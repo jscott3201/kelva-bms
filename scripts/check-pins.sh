@@ -7,14 +7,19 @@
 #   bash scripts/check-pins.sh --manifests   the checks that only read this tree (gate hygiene)
 #   bash scripts/check-pins.sh --self-test   check the rules below against fixed cases (gate hygiene)
 #
-# The library's pin is read from the checkout cargo resolved, at the commit in Cargo.lock. That needs
-# cargo and, once per commit, the network, so it runs in the lint part, which fetches the library
-# anyway; hygiene needs neither. Every file that can break the equality turns that part's lane on,
-# and the self-test holds scripts/ci-lanes.sh to it. A pin that cannot be read is a failure.
+# The library's pin is read from git, at the commit the manifests name, in the checkout cargo
+# resolved. The folder's own file is not trusted: a source replacement can point cargo at an edited
+# copy that still reports the pinned commit. Reading it needs cargo and, once per commit, the
+# network, so it runs in the lint part, which fetches the library anyway; hygiene needs neither.
+# Every file that can break the equality turns that part's lane on, and the self-test holds
+# scripts/ci-lanes.sh to it. A pin that cannot be read is a failure.
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
+
+# Manifests are read with the standard library's TOML parser, which Python has had since 3.11.
+python3 -I -c 'import tomllib' 2>/dev/null || fail 'the pin check needs Python 3.11 or later'
 
 # read_pin <file> <what it is>: prints the commit, or fails.
 read_pin() {
@@ -30,7 +35,7 @@ read_pin() {
 # dependencies manifests <pin>: refuses an engine or library entry in any manifest that is not a git
 #   dependency at the pinned commit, however the entry is written.
 # dependencies resolved <pin>: the same for the packages cargo resolved, which also covers an
-#   override no manifest shows. Prints the directory of the library's checkout.
+#   override no manifest shows. Prints the library's commit, then the directory of its checkout.
 dependencies() {
   python3 -I - "$@" <<'PY'
 import json
@@ -38,11 +43,7 @@ import os
 import re
 import subprocess
 import sys
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    sys.exit("FAIL: the pin check needs Python 3.11 or later, for tomllib")
+import tomllib
 
 ENGINE = "https://github.com/jscott3201/open-control-engine"
 LIBRARY = "https://github.com/jscott3201/open-control-library"
@@ -160,13 +161,14 @@ if mode == "resolved":
     found, checkouts = resolved(pin, commits[0])
     refuse(found)
     if len(checkouts) != 1:
-        sys.exit("FAIL: the library's engine pin cannot be read: cargo resolves no library package")
-    print(checkouts[0])
+        sys.exit("FAIL: the library's engine pin cannot be read: "
+                 f"cargo resolves {len(checkouts)} library packages, not one")
+    print(commits[0], checkouts[0], sep="\n")
 PY
 }
 
 check() { # check <manifests|resolved>
-  local pin library theirs
+  local pin library commit blob theirs
   cd "$(git rev-parse --show-toplevel)"
   pin=$(read_pin ENGINE_PIN ENGINE_PIN)
   library=$(dependencies "$1" "$pin")
@@ -174,7 +176,14 @@ check() { # check <manifests|resolved>
     echo "Engine and library dependencies are at their pins (engine $pin)."
     return
   fi
-  theirs=$(read_pin "$library/ENGINE_PIN" "the library's ENGINE_PIN")
+  commit=${library%%$'\n'*} library=${library#*$'\n'}
+  blob=$(mktemp)
+  # Expanded now: blob is local to this function.
+  # shellcheck disable=SC2064
+  trap "rm -f '$blob'" EXIT
+  git -C "$library" show "$commit:ENGINE_PIN" > "$blob" ||
+    fail "the library's ENGINE_PIN cannot be read from commit $commit in $library"
+  theirs=$(read_pin "$blob" "the library's ENGINE_PIN")
   [[ $theirs == "$pin" ]] ||
     fail "ENGINE_PIN is $pin, but the pinned library is verified on engine $theirs"
   echo "Engine pin equals the library's ($pin)."
@@ -182,27 +191,45 @@ check() { # check <manifests|resolved>
 
 # Each case is a scratch repository with a stub cargo, so no case needs a toolchain or the network.
 self_test() {
-  local tmp failed=0 pin other commit engine library
+  local tmp failed=0 pin other commit engine library on_other no_pin empty_pin
   tmp=$(mktemp -d)
   # Expanded now: tmp is local to this function.
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" EXIT
-  pin=$(printf 'a%.0s' {1..40}) other=$(printf 'b%.0s' {1..40}) commit=$(printf 'c%.0s' {1..40})
+  pin=$(printf 'a%.0s' {1..40}) other=$(printf 'b%.0s' {1..40})
   engine=https://github.com/jscott3201/open-control-engine
   library=https://github.com/jscott3201/open-control-library
 
   mkdir "$tmp/bin"
   cat > "$tmp/bin/cargo" <<'STUB'
 #!/usr/bin/env bash
+[[ " $* " == *' --locked '* ]] || { echo 'stub cargo: called without --locked' >&2; exit 101; }
 cat resolved.json 2>/dev/null || { echo 'stub cargo: offline' >&2; exit 101; }
 STUB
-  chmod +x "$tmp/bin/cargo"
+  mkdir "$tmp/old-python"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/old-python/python3"
+  chmod +x "$tmp/bin/cargo" "$tmp/old-python/python3"
+
+  # The library's checkout, with a commit for each pin a case needs.
+  library_commit() { # library_commit <name>: commits the folder as it is and prints the commit
+    git -C "$tmp/library" add -A
+    git -C "$tmp/library" -c user.name=gate -c user.email=gate@invalid commit -q --allow-empty -m "$1"
+    git -C "$tmp/library" rev-parse HEAD
+  }
+  git init -q "$tmp/library"
+  no_pin=$(library_commit no-pin)
+  : > "$tmp/library/ENGINE_PIN"
+  empty_pin=$(library_commit empty-pin)
+  echo "$other" > "$tmp/library/ENGINE_PIN"
+  on_other=$(library_commit on-another-engine)
+  echo "$pin" > "$tmp/library/ENGINE_PIN"
+  commit=$(library_commit on-the-engine-pin)
 
   # A tree every check accepts. A case then breaks one thing in it.
   tree() {
-    rm -rf "$tmp/tree" && mkdir -p "$tmp/tree/crates/a" "$tmp/library" && cd "$tmp/tree"
+    rm -rf "$tmp/tree" && mkdir -p "$tmp/tree/crates/a" && cd "$tmp/tree"
     git init -q .
-    echo "$pin" | tee ENGINE_PIN > "$tmp/library/ENGINE_PIN"
+    echo "$pin" > ENGINE_PIN
     cat > Cargo.toml <<TOML
 [workspace]
 members = ["crates/*"]
@@ -222,12 +249,16 @@ serde = { version = "1", features = ["derive"] }
 TOML
     resolve "git+$engine?rev=$pin#$pin" "git+$library?rev=$commit#$commit"
   }
-  resolve() { # resolve <engine source> <library source>
+  # resolve <engine source> <library source, or null for a path> [library folder] [another package]
+  resolve() {
+    local source="\"$2\""
+    [[ $2 != null ]] || source=null
     cat > resolved.json <<JSON
 {"packages": [
   {"name": "a", "source": null, "manifest_path": "$tmp/tree/crates/a/Cargo.toml"},
   {"name": "oce-api", "source": "$1", "manifest_path": "$tmp/engine/Cargo.toml"},
-  {"name": "open-control-library", "source": "$2", "manifest_path": "$tmp/library/Cargo.toml"}
+  {"name": "open-control-library", "source": $source, "manifest_path": "${3:-$tmp/library}/Cargo.toml"}
+  ${4:+, $4}
 ]}
 JSON
   }
@@ -237,6 +268,11 @@ JSON
   root_entry() {
     grep -v "^$1 = " Cargo.toml > edited && mv edited Cargo.toml
     echo "$1 = $2" >> Cargo.toml
+  }
+  # library_at <commit> [folder]: the library at another commit, in the manifest and as resolved.
+  library_at() {
+    root_entry open-control-library "{ git = \"$library\", rev = \"$1\" }"
+    resolve "git+$engine?rev=$pin#$pin" "git+$library?rev=$1#$1" "${2:-$tmp/library}"
   }
 
   # want <accepted|text of the refusal> <name> [option]: runs this script on the tree, then resets it.
@@ -255,22 +291,43 @@ JSON
   tree
   want accepted equal_pins
   want accepted manifests_at_their_pins --manifests
+  # The stub cargo refuses a call without --locked, which could resolve what Cargo.lock does not hold.
+  want accepted cargo_metadata_runs_locked
+  PATH="$tmp/old-python:$PATH" want 'needs Python 3.11 or later' a_python_without_a_toml_parser --manifests
 
   # The library's pin: a different one, and every way of failing to read it.
-  echo "$other" > "$tmp/library/ENGINE_PIN"
+  library_at "$on_other"
   want "the pinned library is verified on engine $other" a_library_verified_on_another_engine
+  library_at "$on_other"
+  echo "$pin" > "$tmp/library/ENGINE_PIN"
+  want "the pinned library is verified on engine $other" a_library_checkout_with_an_edited_pin
   echo "$other" > ENGINE_PIN
   root_entry oce-api "{ git = \"$engine\", rev = \"$other\" }"
   resolve "git+$engine?rev=$other#$other" "git+$library?rev=$commit#$commit"
   want "the pinned library is verified on engine $pin" an_engine_pin_advanced_without_the_library
-  rm "$tmp/library/ENGINE_PIN"
-  want "the library's ENGINE_PIN is missing" a_library_without_a_pin_file
-  : > "$tmp/library/ENGINE_PIN"
+  library_at "$no_pin"
+  want "the library's ENGINE_PIN cannot be read from commit $no_pin" a_library_without_a_pin_file
+  library_at "$empty_pin"
   want "the library's ENGINE_PIN is not one 40-hex commit" an_empty_library_pin
+  # Copies of the library that report the pinned commit: outside any repository, and in the node's.
+  mkdir "$tmp/copy"
+  echo "$pin" > "$tmp/copy/ENGINE_PIN"
+  library_at "$commit" "$tmp/copy"
+  want "the library's ENGINE_PIN cannot be read from commit $commit" a_library_folder_outside_a_checkout
+  mkdir -p vendor/library
+  echo "$pin" > vendor/library/ENGINE_PIN
+  library_at "$commit" "$tmp/tree/vendor/library"
+  want "the library's ENGINE_PIN cannot be read from commit $commit" a_library_vendored_in_this_tree
   rm resolved.json
   want 'cargo metadata failed' a_library_cargo_cannot_fetch
   echo '{"packages": []}' > resolved.json
-  want 'cargo resolves no library package' a_library_cargo_does_not_resolve
+  want 'cargo resolves 0 library packages' a_library_cargo_does_not_resolve
+  resolve "git+$engine?rev=$pin#$pin" "git+$library?rev=$commit#$commit" "$tmp/library" \
+    "{\"name\": \"open-control-library\", \"source\": \"git+$library?rev=$commit#$commit\",
+      \"manifest_path\": \"$tmp/library/second/Cargo.toml\"}"
+  want 'cargo resolves 2 library packages' two_library_packages_resolved
+  resolve "git+$engine?rev=$pin#$pin" null
+  want 'cargo resolves open-control-library from a local path' a_library_resolved_from_a_path
   resolve "git+$engine?rev=$pin#$pin" "git+$library?rev=$other#$other"
   want 'cargo resolves open-control-library from' a_library_resolved_at_another_commit
 
@@ -301,6 +358,8 @@ JSON
   want 'dependencies.oce-bind must spell its source' an_engine_source_spelled_another_way --manifests
   crate <<< "bind = { package = \"oce-bind\", git = \"https://example.com/fork\", rev = \"$pin\" }"
   want 'dependencies.bind must spell its source' a_renamed_engine_fork --manifests
+  crate <<< "bind = { git = \"$engine\", rev = \"$other\" }"
+  want "dependencies.bind has a 'rev' other than" an_engine_entry_named_by_its_url_only --manifests
   crate <<< 'oce-bind = "0.12"'
   want 'dependencies.oce-bind is not a git dependency' an_engine_crate_from_a_registry --manifests
   crate <<< 'oce-bind = { path = "../../../engine/crates/oce-bind" }'
@@ -340,6 +399,8 @@ TOML
   want "dependencies.open-control-library uses 'branch'" a_library_branch --manifests
   root_entry open-control-library "{ git = \"$library\", rev = \"${commit:0:12}\" }"
   want "dependencies.open-control-library has a 'rev' that is not one" a_short_library_rev --manifests
+  crate <<< "rules = { git = \"$library\", branch = \"development\" }"
+  want "dependencies.rules uses 'branch'" a_library_entry_named_by_its_url_only --manifests
   crate <<< "ocl = { package = \"open-control-library\", git = \"$library\", rev = \"$other\" }"
   want 'must name one library commit, and name 2' two_library_commits --manifests
   grep -v open-control-library Cargo.toml > edited && mv edited Cargo.toml

@@ -105,8 +105,9 @@ Change a gate command in the script; the workflow only chooses which part a job 
 `scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
 weakening the gate.
 
-It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
-fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.md).
+It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3.11 or later, cargo-nextest and
+cargo-deny. How tests are laid out and kept fast, and how CI uses lanes and caches, is in
+[`docs/testing.md`](docs/testing.md).
 
 ## The lead and its specialists
 

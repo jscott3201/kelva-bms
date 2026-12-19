@@ -57,7 +57,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   the lane that reads it. When you add a top-level path, add a rule and a self-test case for it.
 - **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads the
   manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
-  library's own, read from the library checkout cargo resolves, and fails when it cannot read it.
+  library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
+  it cannot read it.
 - **Parallel Rust jobs.** Lint (the engine pin, format, Clippy, rustdoc, cargo-deny) and test
   (nextest, doctests) run on separate runners with separate caches: check builds and test builds do
   not share artefacts, so one cache would hold both and evict sooner.
