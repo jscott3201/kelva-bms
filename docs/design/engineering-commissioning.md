@@ -238,7 +238,7 @@ Three screens, all on the site model note’s design:
 
 - **Coverage and worklist.** The applicability table as a worklist: which library rules bind where, and for the rest whether the gap is a missing site fact (fix it here) or a tentative library mapping (bind by hand or wait).
 - **Bulk binding.** One program over a selection of units, results grouped by decision pattern, refused units listed by reason. Bulk never binds by hand.
-- **Binding by hand.** A first-class screen, not an exception dialog, since it is the common path for some time (22 of 137 fault rules get a complete plan today). Search candidates by device fact, kind and unit; see the binder’s refusal beside the choice; the checks for kind, unit and range run before save. For an output, the screen also shows the point’s allow-list entry, its fallback or safe-to-hold flag and its checkout record, so a missing one is visible at binding time and not first at promotion.
+- **Binding by hand.** A first-class screen, not an exception dialog, since it is the common path for some time (22 of 137 fault rules get a complete plan at the library’s pinned commit). Search candidates by device fact, kind and unit; see the binder’s refusal beside the choice; the checks for kind, unit and range run before save. For an output, the screen also shows the point’s allow-list entry, its fallback or safe-to-hold flag and its checkout record, so a missing one is visible at binding time and not first at promotion.
 
 ## Sequences: the editor, shadow and promotion
 
@@ -360,7 +360,7 @@ Every step of the job is complete with AI off. The commissioning assistant perso
 | Test | Scripts by a person | Drafts a script from the sequence’s description and its I/O; explains a failed run | Starting a run |
 | Hand over | The report | Drafts the summary text, labelled as drafted by an agent and edited by a person before acceptance | Accepting the package, setting “in commissioning” |
 
-An agent’s proposals land in the proposals inbox of the operator workspace (AIO-175). The agent stop switch blocks its drafts at once (AIO-17). An agent can run the offline `kelva` checks and the dry runs the API offers, which is how it tests a script or a template before proposing it.
+An agent’s proposed facts about the site model land in the classification review with everyone else’s (site model note, AIO-249). Its other proposals, `pr_` records that wrap a plan for a person to approve, land in the proposals inbox of the operator workspace (AIO-175). The agent stop switch blocks its drafts at once (AIO-17). An agent can run the offline `kelva` checks and the dry runs the API offers, which is how it tests a script or a template before proposing it.
 
 ## Screens by milestone, and what is shared
 
@@ -382,7 +382,7 @@ This note draws no shell of its own. It uses, from the operator workspace note:
 - the one point display (value, unit, quality, age, who is in control), to which this note adds two marks: “checked out” with its date, and “in commissioning”;
 - the phone layout, first used by checkout;
 - the one report view with JSON and CSV export, for checkout, test runs, coverage, divergence and the handover report;
-- the proposals inbox, where the assistant’s commissioning proposals land.
+- the proposals inbox, where the assistant’s `pr_` proposals land; its proposed facts go to the classification review.
 
 The import pages (scan, review, enable) are that note’s, in v0.2.
 
