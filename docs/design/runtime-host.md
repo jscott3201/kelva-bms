@@ -141,6 +141,7 @@ The engine never reads a clock. The host gives each frame a time in seconds, and
 So the host counts frames:
 
 - Each run of an instance has a start, recorded once in its run record as a UTC instant and a model time.
+- “Monotonic clock” in this note means the boot clock (`CLOCK_BOOTTIME` on Linux), which the clock port gives. Nobody sets it and it runs through a suspend. Frames are stamped from it, with its offset to UTC fixed once per process.
 - Frame `k` is due when the monotonic clock reads `start + k × period`, and the program is told exactly that time, whatever the scan thread’s lateness was.
 - The wall clock is used only to label results for history and audit. A step in the wall clock, from a time sync or a person, changes labels and nothing else, with one exception: a forward jump that the monotonic clock did not see is treated as lost time (see below). A frame record carries both its nominal instant and its wall label, so history and replay can align on the instant the program saw.
 
@@ -162,13 +163,13 @@ Gaps are measured on the boot clock, which nobody sets and which keeps counting 
 
 **Lost time.** A hypervisor can pause a virtual machine, and then no clock inside it counts: after an hour’s pause every age would read a few seconds. The node finds such a pause when the wall clock is corrected. The clock port compares how far the two clocks moved, and when wall time went forward by more than a limit that the boot clock did not see, it reports *time lost*, with the amount. The limit is a site setting, 2 seconds by default. A person who sets the clock forward triggers it too, which errs on the safe side. A step back is not lost time; the existing clock event covers it. Lost time is a gap everywhere (decided 2026-12-19, AIO-361; built in AIO-405):
 
-- Every latest value is stale until it is read again. Its age is unknown, so it is not usable.
+- Every latest value is stale until it is read again, which means read after the loss was reported. A sample that was read before the loss and arrives after it does not count, however young its age looks on the boot clock. The age of a value from before the loss is unknown, so the value is not usable, and a last good value that a binding put in its place ends as well.
 - The frame tracker starts again and the next frame reads not continuous. An instance starts fresh when the loss is longer than its continuation limit.
-- Every lease and timed override also carries a wall-clock end, and ends at whichever comes first. A pause can shorten a lease and never lengthens one.
+- Every lease and timed override also carries a wall-clock end, and ends at whichever comes first. From the moment the wall clock is corrected, no lease is longer than it was granted. Between the end of the pause and that correction nothing inside the machine can tell, which is why the correction has to come fast (next paragraph).
 - Alarm delays start again from the next read.
 - The journal records a clock event with the amount.
 
-**A virtual machine must be able to tell.** A pause is found only if something corrects the guest’s wall clock afterwards. On a virtual machine the install profile adds a time reference from the host (the KVM clock `ptp_kvm` as a chrony `refclock`, or the hypervisor’s guest time service) and lets chrony step the clock at any time (`makestep 1 -1`; AIO-406). The node checks for that profile when it starts on a virtual machine. Without it the node refuses automation writes, from programs and from agents, raises a High node alarm, and shows the clock as unproven. Reading goes on, and so do a person’s writes. A site setting lifts the refusal only with a named approver, and that is journaled (decided 2026-12-19, owner).
+**A virtual machine must be able to tell.** A pause is found only if something corrects the guest’s wall clock afterwards. On a virtual machine the install profile adds a time reference from the host (the KVM clock `ptp_kvm` as a chrony `refclock`, or the hypervisor’s guest time service) and lets chrony step the clock at any time (`makestep 1 -1`; AIO-406). The node checks for that profile when it starts on a virtual machine. Without it the node refuses automation writes, raises a High node alarm, and shows the clock as unproven. Automation here is every level except a person’s: Demand, Agent, Request, Sequence and Schedule. New claims and renewals are refused; a release or an expiry always goes ahead. Reading goes on, and so do a person’s writes. “Unproven” stands beside the clock trust state and does not change it: a clock can be trusted, because it is synchronised, and still be unproven. A site setting lifts the refusal only with a named approver, and that is journaled (decided 2026-12-19, owner).
 
 ## How the host consumes driver values
 
@@ -214,7 +215,7 @@ Some inputs have no building point behind them. The binding marks them as host-p
 
 ### The first frame after a start
 
-After the node starts, every point is “never read” until its first sample arrives. An instance stays in Warming, and runs no frame, until every required input has passed the gate at least once. Last-good and fallback reactions do not count toward that: a program does not start on substitutes alone.
+After the node starts, every point is “never read” until its first sample arrives, or “down” once its device is found not to answer. An instance stays in Warming, and runs no frame, until every required input has passed the gate at least once. Last-good and fallback reactions do not count toward that: a program does not start on substitutes alone.
 
 ## Where outputs go
 
@@ -268,7 +269,7 @@ Both tiers hold the same record:
 | Engine version (three numbers) and node build | Tells before decoding which snapshots this build will refuse |
 | Frame number, model time, UTC at capture, the run’s start | Places the snapshot on the run’s time base and gives its age |
 | A generation counter per deployment | Only the newest is ever restored |
-| The engine’s bytes, compressed with zstd at level 3 | Never edited or migrated: they restore to exactly the bytes the engine gave. The decompressed size is capped at 64 MiB, the engine’s own limit |
+| The engine’s bytes, compressed with zstd at level 3 | Never edited or migrated: they restore to exactly the bytes the engine gave. The decompressed size is capped at 64 MiB, the engine’s own limit. The cap is checked while decompressing, and a larger one is refused with a typed error |
 | A keyed hash over all of the above | Detects a mixed-up or altered row |
 
 The key lives in the node’s key store. This protects against corruption and mix-ups, not against someone with full control of the machine; nothing on the box can.
@@ -285,7 +286,7 @@ The timer writes the memory tier. The last column names what also writes the fla
 | Shadow sequence | 60 s | Before promotion and planned shutdown |
 | Fault rule | 15 min | Before planned shutdown |
 
-Between orderly stops the flash tier is written at the slowest interval that the daily write budget sets for the node’s own load. The node works that interval out and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
+Between orderly stops the flash tier is written at the shortest interval that keeps the node’s writes inside its daily budget. The node works that interval out from its own load and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
 
 Sizes, as the engine measured them at its commit `377524cf`, which is newer than the one this node pins:
 
@@ -296,7 +297,7 @@ Sizes, as the engine measured them at its commit `377524cf`, which is newer than
 | Guideline 36 programs, as captured | 19.7 KB | 51.6 KB | 483 KB |
 | Guideline 36 programs, compressed | 1.7 KB | 3.9 KB | 39 KB |
 
-Five fault rules stay large when compressed, at 53 to 106 KB, and get a longer interval: HW-0011, VFD-0004, AHU-0022, VAV-0005 and SYS-0006. There is no figure for an air handler controller yet. The sizes at the pinned library, on 64-bit ARM, are AIO-398.
+Five fault rules stay large when compressed, at 53 to 106 KB, and get a longer interval in both tiers: HW-0011, VFD-0004, AHU-0022, VAV-0005 and SYS-0006. There is no figure for an air handler controller yet. The sizes at the pinned library, on 64-bit ARM, are AIO-398.
 
 ### Start-up
 
@@ -375,7 +376,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 | A scan thread stops making progress | The watchdog stops reporting to the service manager. The process is killed and restarted | Leases lapse during the restart; the start-up sweep and grace period apply |
 | The output queue is full | The batch is dropped and counted. The frame is not run again | A missed renewal |
 | Command authority refuses a claim for bounds | Shown as a deployment fault. Repeated refusals park the instance | The refused value is never written |
-| Snapshot storage fails | Snapshots stop and an alarm is raised. Frames continue from memory | Nothing now; the next restart starts fresh |
+| Storage for snapshots fails, in either tier | An alarm is raised, and snapshots go on in the tier that works. Frames continue from memory | Nothing now. A restart uses the newest snapshot that is left, inside the continuation limit, and otherwise starts fresh |
 | The wall clock steps, back or within the lost time limit | Nothing. Scheduling and model time use the monotonic clock | Nothing |
 | The machine is suspended and resumes | Seen as a gap. Short: continue with continuity false. Long: start fresh | Leases will have lapsed |
 | The hypervisor pauses the machine and resumes it | Not seen until the wall clock is corrected; then it is lost time. Values are stale until read again and the frame is not continuous. A loss longer than the continuation limit: start fresh | Leases end at the wall-clock end they carry. On a virtual machine without the clock profile, automation writes are refused from the start |
@@ -520,7 +521,7 @@ Made on 2026-12-19 in the text above, from the accepted notes on units, locale a
 
 - **A hypervisor pause** is found by the wall clock and is lost time. The note said before that a paused virtual machine is seen as a gap; that holds only when the operating system itself suspends (AIO-361, AIO-405, AIO-406).
 - **The frame clock.** Frames are stamped from the boot clock, with its offset to UTC fixed once per process, so a settable clock never reaches a frame’s time. Reading the time again after a loss is not enough: the engine lead’s simulation showed that a continuous frame can still be reported after a lost one. Every restart and every loss starts a new frame tracker (AIO-195).
-- **Two snapshot tiers and compression** replace one tier on the timer, and measured sizes replace the assumed 4 KB, which was too low by far. The 381,071 B controller in the section above is a cooling-only terminal unit. Engine #1261 and #1262 are planned for engine 0.14.0 without a date, and nothing here waits for them (AIO-196).
+- **Two snapshot tiers and compression** replace one tier on the timer, and measured sizes replace the assumed 4 KB. That guess was far below the size of a snapshot as captured, and happens to be near the mean of a compressed one. The 381,071 B controller in the section above is a cooling-only terminal unit. Engine #1261 and #1262 are planned for engine 0.14.0 without a date, and nothing here waits for them (AIO-196).
 
 ## Sources, and what was not checked
 

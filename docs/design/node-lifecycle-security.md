@@ -89,7 +89,7 @@ The node opens two network listeners and one local socket, and needs no outbound
 
 ### Interface roles
 
-Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with two, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). Until a person has set the roles on such a box, at the console with `kelva setup` or in `node.toml`, the HTTPS listener opens on none of its interfaces (decided 2026-12-19, owner; AIO-264). The node never routes between them, and the package warns at install when the operating system has IP forwarding on.
+Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with more than one, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). Until a person has set the roles on such a box, at the console with `kelva setup` or in `node.toml`, the HTTPS listener opens on none of its interfaces (decided 2026-12-19, owner; AIO-264). The node never routes between them, and the package warns at install when the operating system has IP forwarding on.
 
 Roles also fix origin. A request on a management listener has origin “site network”; on the console socket, “console”. The site link (FS-29, later) will be a third listener with its own origin, so Emergency and fresh sign-in rules keep working when it arrives.
 
@@ -97,7 +97,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
-| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always |
+| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always, once a box with more than one interface has its roles |
 | Console socket | Unix socket, mode `0660`, owner `root`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
@@ -260,7 +260,7 @@ The node reports on itself through the same machinery it uses for a building: he
 | Resources | CPU, resident memory, free disk for store and history, store and history size | Free disk under 10 % |
 | Runtime | Load per scan thread, overruns, shed instances (AIO-7) | Any active sequence shed (cannot happen by decision, so it means a defect) |
 | Drivers | Link state per network, request error rate, subscriptions in use | Network down (already in AIO-8 and AIO-10) |
-| Clock | Sync state, estimated offset, trusted or not (AIO-83) | Clock untrusted |
+| Clock | Sync state, estimated offset, trusted or not (AIO-83); on a virtual machine, proven or not | Clock untrusted; a virtual machine without the clock profile (High, AIO-405) |
 | Certificates | Days to expiry, per certificate | Under 30 days |
 | Backup | Age of the last bundle, its result | No bundle in 7 days |
 | Update | Installed version, waiting update, last preflight result | An update waiting for a person |

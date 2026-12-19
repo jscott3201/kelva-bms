@@ -465,7 +465,7 @@ The driver reads each point once before calling it ok, renews subscriptions at t
 
 - **Driver task crash.** The supervisor restarts it. Its points become stale by time, not by a signal the crash might fail to send.
 - **Node restart.** Every point starts as never read. Nothing is restored from disk as a current value. A point whose device does not answer goes from never read to down, with the reason and no value.
-- **Clock change.** Ages use the monotonic clock, so stepping the wall clock never makes a value look fresh. A forward jump of more than 2 seconds that the monotonic clock did not see is lost time, as after a hypervisor pause: every age is then unknown, and every point is stale until it is read again (AIO-405; the runtime host note, “Late and missed frames”).
+- **Clock change.** Ages use the monotonic clock, so stepping the wall clock never makes a value look fresh. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is lost time, as after a hypervisor pause: every age is then unknown, and every point is stale until it is read again, by a read made after the loss was reported (AIO-405; the runtime host note, “Late and missed frames”).
 - **Overload.** When the request budget cannot carry the plan, the slow class is stretched first and the network reads degraded, with the shortfall in numbers.
 
 ### What a person sees

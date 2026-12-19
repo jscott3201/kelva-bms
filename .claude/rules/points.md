@@ -19,8 +19,11 @@ wins: tell the lead so this file is corrected.
   Source time is the node's receive time with the boot counter and a sequence number: the time the
   answer arrived, from the clock port. The device's own time is for logs only. "Fault" is a device
   flag and a fault rule's answer, never a quality.
-- Only a point whose quality is ok holds a value to act on. The last good value stays visible beside
-  any other quality, with its own age, until the point is disabled.
+- A driver hands over a plain sample that its contract defines. This crate converts and checks it,
+  and decides quality and staleness. A sample read before the one that is there is refused.
+- Only a point whose quality is ok holds a value to act on. Beside bad, stale and down, the last value
+  that was ok stays visible, with its own age.
+- After lost time every value is stale until a read that was made after the loss was reported.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
 
@@ -39,6 +42,8 @@ wins: tell the lead so this file is corrected.
 ## Ending a write
 
 - Each lease and timed override has a monotonic end and a wall-clock end, and ends at the first.
+- On a virtual machine without the clock profile, refuse claims and renewals at every level except a
+  person's. Releases and expiries always go ahead.
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. Modbus
   restores only if the value is still ours.
 - A timed-out write is never replayed.

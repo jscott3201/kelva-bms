@@ -122,7 +122,7 @@ Five records, all in the node store, the one SQLite file the node’s crates sha
 | Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts; for a library bundle its card, vectors and mutants | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision |
 | Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision |
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
-| Deployment record | Promotions, rollbacks, holds and state snapshots. No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
+| Deployment record | Promotions, rollbacks and holds. State snapshots are kept by the runtime (AIO-196). No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
 
 ### Tuning and per-unit values
 
@@ -185,7 +185,7 @@ Unit conversion happens here, outside the engine, from the point’s native unit
 
 ### State, restarts and gaps
 
-The runtime takes a state snapshot of each deployment on a period and at clean shutdown, and stores it with the deployment record. After a node restart:
+The runtime takes a state snapshot of each deployment on a period and at clean shutdown. It keeps them in two tiers, in memory and in the node store, as the runtime host note sets out. After a node restart:
 
 - If a snapshot exists, matches the revision and is younger than the deployment’s gap limit, restore it and continue. The engine then treats the outage as elapsed time, which is what a timer or a moving average should see.
 - Otherwise it starts fresh and keeps its mode, as decided on AIO-7. Its instance is Warming, and an active deployment’s outputs are withheld only for its settling time, the one warm-up field, default none. Command authority’s start-up grace lasts until Warming ends.

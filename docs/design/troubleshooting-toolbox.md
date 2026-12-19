@@ -355,8 +355,8 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | Milestone | What lands | Rides with |
 | --- | --- | --- |
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
-| v0.2 Watch | Health counters and events; passive evidence; the point trace for BACnet; BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` | AIO-189, AIO-190, AIO-262, AIO-249 to 251 |
-| v0.3 Command | Surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export | AIO-188, AIO-192 |
+| v0.2 Watch | Health counters and events; passive evidence; the point trace for BACnet; BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run`; `kelva console` | AIO-189, AIO-190, AIO-262, AIO-249 to 251, AIO-391 |
+| v0.3 Command | Surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; `kelva diag watch` | AIO-188, AIO-192, AIO-392 |
 | v0.5 | The five MCP tools and the agent rights for diagnostics; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.3 write lane (AIO-192) | AIO-160, AIO-157 |
 | v0.6 First release | Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
 | After the first release | Modbus tools and a Modbus frame tap, with the Modbus driver after the stack refresh; wire capture if owner question 1 is answered yes later | Modbus driver issue (not cut yet) |
