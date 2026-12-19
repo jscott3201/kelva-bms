@@ -207,7 +207,7 @@ A rule that is live keeps its trial report, and the same figures keep accumulati
 
 ## Episodes and the fault case
 
-A case is one fault on one piece of equipment, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
+A case is one rule's finding on one piece of equipment, or on one point for a rule that runs per point, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
 
 ### From answers to episodes
 
@@ -231,7 +231,7 @@ The first episode of a live rule on a piece of equipment opens a case. Later epi
 | Fix claimed | Someone states the repair is done, with a note | Technician, or the maintenance system through the API |
 | Re-test | The rule must now show clear under conditions that exercise it | The service, by itself |
 | Closed, verified | The re-test passed; a receipt is attached | The service |
-| Closed, unverified | A person closed it without a passing re-test, with a reason | A person with the right |
+| Closed, unverified | A person closed it without a passing re-test, with a reason; “rule replaced” is one, confirmed when a successor is made live (see the amendment after library #209) | A person with the right |
 | Dismissed | Judged a false alarm, a known condition or a duplicate, with a reason | A person with the right |
 | Snoozed | Set aside until a date, with a reason | A person with the right |
 
@@ -282,7 +282,7 @@ No ranking of causes by learned statistics, no automatic root cause across unrel
 
 ### Severity
 
-A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today, which fits a supervisory node: life safety is not its job. Three things may change a case’s severity, each recorded.
+A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today, which fits a supervisory node: life safety is not its job. Library #209 adds the first, the fail-to-start rules for fans. Three things may change a case’s severity, each recorded.
 
 - **A site override per rule or per equipment**, set by a person: a severity 3 fault on the operating theatre air handler may be a 2.
 - **Escalation by time**: a case that stays unacknowledged or in fault beyond a site-set time moves up one level, once.
@@ -488,12 +488,15 @@ The node’s Demand, Agent, Request, Sequence and Schedule claims never count. S
 
 **For every rule, a clear after a binding or commissioning change is not proof of a fix.** Re-test evidence counts only from frames evaluated under the binding and commissioning facts that were in force when the case opened. If those facts change while a case is open, re-test restarts under the new instance, or a person closes the case as unverified with a reason.
 
-**A case belongs to a rule as the library publishes it, not to a physical fault (2026-12-19, after library #209).** AHU-0039 covers both directions of supply fan proof today, fails to start and runs unbidden, at 15 s with one severity. Library #209 will split it, and FPB-0001 and FCU-0006, into a fail-to-start rule (15 s, severity 1) and a fail-to-stop rule (60 s, severity 3), and will publish an old-to-new id map. So:
+**A case belongs to a rule as the library publishes it, not to a physical fault (2026-12-19, after library #209).** Today AHU-0039 covers both directions of supply fan proof (fails to start, runs unbidden) at 15 s each way with one severity, and FPB-0001 and FCU-0006 do the same for their fans at 60 s each way. Library #209 will split all three into a fail-to-start rule (15 s, severity 1) and a fail-to-stop rule (60 s, severity 3), and will publish an old-to-new id map. So:
 
-- A case is keyed by the rule’s bundle id and the equipment, as above. The node never derives a direction or a sub-fault from a rule’s diagnostic outputs (`yFailToStart`, `yUnexpectedRun`). It shows them as evidence only.
-- Severity, timers and the playbook are read from the card of the program revision that ran, never stored against a bundle id.
-- When a library advance replaces a rule by others, the node reads the library’s map. Each open case of the replaced rule closes with the outcome “rule replaced” and names the successor rules on that equipment. A case in Fix claimed or Re-test closes unverified for the same reason, because its re-test can no longer run. The old case’s history stays on it and is linked from the successors’ cases, never merged into them. A successor opens its own case on its own first episode.
-- Until the split, one AHU-0039 case on a fan covers both directions, and its evidence shows which flag was true.
+- **Key.** A case is keyed by the rule's bundle id and the instance's subject: the equipment, or the point for a rule that runs one instance per point, such as AHU-0027. The node never derives a direction or a sub-fault from a rule's diagnostic outputs (`yFailToStart`, `yUnexpectedRun`); it shows them as evidence only. Until the split, one AHU-0039 case on a fan covers both directions, and its evidence shows which flag was true.
+- **Severity and timers.** A case's starting severity, its timers and its playbook are read from the card of the program revision that ran. A site's severity override is a site setting stored against the bundle id (or the equipment), as above.
+- **A successor that keeps the bundle id** is a new revision of the same rule (see "The catalogue"). Its open cases stay open and carry on. It goes through the requalification pass like any revision, and a re-test in progress restarts under the new revision, as for a binding change.
+- **A successor with a new bundle id** is a new rule on that equipment. It needs its own binding, gate or waiver, trial and named person before it opens cases (owner decisions 1 and 2). Until one of the replaced rule's successors is live on that equipment, the replaced rule keeps running there at its current revision, so a fan that is still failed stays in sight. Its open case stays open, marked "rule replaced, successor not live", and the coverage report shows the same. If the replaced revision cannot load after an engine advance, the case stays open as not evaluated with that mark. An open case never closes because its rule was replaced, just as it never closes because its rule stopped evaluating.
+- **What is offered to a successor.** When a person prepares a successor for a piece of equipment, the node offers what the replaced rule had there. The binding is offered as a hand binding for each input whose name and meaning the library's map carries over, and the binder's own plan is shown beside it; a binding is never swapped silently. The gate or waiver is offered, because the card's precondition may have changed. Retuned parameters are offered where the map says the parameter carries over (the AHU-0039 card tells belt-drive sites to raise `start_proof_time`). A per-rule severity override is offered for each successor. Nothing is copied without that person accepting it, and the trial runs as for any new rule, using history replay where history allows.
+- **Closing the replaced rule's case.** Only a person closes it, under owner decision 3. When the person who makes a successor live on that equipment confirms the step, the node shows each open case of the replaced rule there and closes it as closed unverified, with that person as the actor and "rule replaced" as the reason, unless they choose to keep it open. The replaced rule then stops on that equipment. The old case's history stays on it and is linked from the successors' cases, never merged into them, and a successor opens its own case on its own first episode. A site that decides not to run any successor closes the case the same way, by a person with a reason.
+- **Alarms.** After the split the library has its first severity 1 rules (fail to start). The fail-to-stop rules move to severity 3, so a fail-to-stop case no longer posts an alarm under the default site setting (severity 1 and 2), as AHU-0039's unexpected-run direction does today at severity 2. A site that wants it posted sets that per rule.
 
 The thin slice drives the fail-to-start direction, whose 15 s does not change with the split. Its tests assert on the frame answer, not on severity or the stop timer.
 
