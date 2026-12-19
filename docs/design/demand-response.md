@@ -6,7 +6,7 @@ Status: accepted by the owner on 2026-12-19, with all nine questions decided. De
 
 Every demand signal the node receives resolves to one demand state per demand group: a mode and a level from 0 to 3. Verified library sequences turn that state into setpoint shifts, written at the Demand command level with a lease. A new host crate, `kelva-demand`, owns the state, the OpenADR 3 client, the served BACnet Load Control objects, demand monitoring, the baseline and the event report. It contains no control logic and never writes to equipment.
 
-This note works inside the owner decisions on AIO-33 and in the decision log and does not reopen them. Demand response stays after the first release; only four small hooks land before it.
+This note works inside the owner decisions on AIO-33 and does not reopen them. Demand response stays after the first release; only four small hooks land before it.
 
 Three findings since the deep dive change the plan:
 
@@ -140,7 +140,7 @@ Documents say the node implements OpenADR 3, as decided. A Title 24 site pairs t
 
 ## The served BACnet Load Control object
 
-The node serves one Load Control object per demand group that a person enables for it. A Niagara station, a utility gateway or a certified third party VEN writes a requested level, a start time and a duration; the node treats the request as one more signal and reports honestly whether the loads comply. The object is off for every group until a person turns it on, since the first release serves only a Device object.
+The node serves one Load Control object per demand group that a person enables for it. An existing building management system (BMS), a utility gateway or a certified third party VEN writes a requested level, a start time and a duration; the node treats the request as one more signal and reports honestly whether the loads comply. The object is off for every group until a person turns it on, since the first release serves only a Device object.
 
 **What rusty-bacnet already does.** The object, its shed state machine, and a `LoadShedder` hook with two calls, `shed` and `stop`. The object keeps a pending or active request across a restart when given storage, and offers it again at start. The request it hands the hook carries the requested level, the matching entry of `Shed_Levels`, the start time, the duration, the duty window and the baseline. It does not carry who wrote it.
 
@@ -268,9 +268,9 @@ A strategy that writes an adjusted setpoint to the point it also reads would add
 
 The design fails toward comfort: when the node cannot tell, it releases and alarms. The cost is a possible demand peak or a missed event. The last row is the one place this is not automatic, and it is the residual risk the command authority note already carries.
 
-### Beside a Niagara station
+### Beside an existing BMS
 
-A strategy reaches only units whose automation owner is the node. At a station site before handover, the node can monitor demand, receive events and report, and the station can request a shed from the node through a Load Control object. Shedding station-owned units means writing through the station, which the first release does not do.
+A strategy reaches only units whose automation owner is the node. At a site with a BMS before handover, the node can monitor demand, receive events and report, and the BMS can request a shed from the node through a Load Control object. Shedding BMS-owned units means writing through the BMS, which the first release does not do.
 
 ## The baseline and the event result report
 
@@ -434,7 +434,7 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 - open-control-engine at `7dc66d0a` (0.13.0 in development): the `OptimalStart` fixtures and the closed-loop replay test, and that both are ancestors of the library’s engine pin `2fc24871`. `DemandLimitLevels` is a constant package the importer grounds. `ThermalZones/Setpoints` is not in the vendored subset.
 - open-control-library at `acf734e`: two reference routines (thermal zone state, cooling-only airflow setpoint), no demand routine, and the source inventory entries for zone setpoints and demand limit levels.
 - `openleadr-wire` and `openleadr-client` 0.2.9 from crates.io, published 2026-11-27: licences, dependencies and public surface.
-- The accepted design notes through their project records, and the decision log.
+- The accepted design notes through their project records.
 
 **Read on the web:**
 
@@ -450,6 +450,6 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 - The text of Guideline 36 and of ASHRAE 135 clause 12.28. Load Control behaviour is taken from rusty-bacnet’s implementation and its comments.
 - Whether any controller at a likely pilot site exposes a demand limit level or offset point.
 - Which Brick classes fit demand values.
-- The projection formula is standard arithmetic written for this note; the Metasys equations did not come through in the page read.
+- The projection formula is standard arithmetic written for this note; the equations in the demand limiting bulletin did not come through in the page read.
 - Every default in this note (caps, 6 hours, 60 minutes, 80%, 3 minutes, 5 minutes) is a proposal with no measurement behind it.
 - Nothing was built, compiled or replayed.

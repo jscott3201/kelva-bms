@@ -6,7 +6,7 @@ Design note for AIO-7. Accepted by the owner on 2026-12-19 as the baseline for t
 
 ## Summary and recommendation
 
-The engine is a library that turns one complete set of inputs into one set of outputs, and nothing else. It has no clock, no threads, no storage and no fail-safe. The runtime host is the part of the Kelva site node that supplies all of that: it decides when each program runs, what it is fed, where its results go, and what happens when something is lost. It is the nearest thing in Kelva to the control engine inside a Niagara station.
+The engine is a library that turns one complete set of inputs into one set of outputs, and nothing else. It has no clock, no threads, no storage and no fail-safe. The runtime host is the part of the Kelva site node that supplies all of that: it decides when each program runs, what it is fed, where its results go, and what happens when something is lost. It is the nearest thing in Kelva to the control engine inside a building management system (BMS).
 
 The recommended design, in eight points:
 
@@ -25,7 +25,7 @@ The engine already offers almost everything this needs. The note asks it for fou
 
 | Decision (date) | What it means here |
 | --- | --- |
-| The host is built fresh in the platform repository, on the engine’s public API (2026-12-18) | It is the crate `kelva-runtime`. It is not the engine’s planned `oce-host` reference host, and it does not start from the archived `open-control-runtime` |
+| The host is built fresh in the platform repository, on the engine’s public API (2026-12-18) | It is the crate `kelva-runtime`. It is not the engine’s planned `oce-host` reference host, and it does not start from an earlier private prototype |
 | One Rust binary; drivers are tokio tasks; the engine runs on synchronous threads (platform outline) | The scan threads share a process with the drivers, the point table and command authority |
 | The runtime never calls a driver; outputs are leased claims (AIO-15, AIO-31) | The whole output side of this note is one hand-over to command authority |
 | A sequence commands equipment only after evidence, a shadow run and promotion by a person (2026-12-19) | Shadow and active are two modes of one running instance, so promotion keeps warm state |
@@ -196,8 +196,9 @@ The engine requires every input on every frame and fills no gaps: no hold-last, 
 For each input, in order:
 
 1. Quality is ok and the age is inside the limit.
-2. The value converts to the input’s type and unit.
-3. The value is finite and inside the binding’s plausible range. The binding range may narrow the point’s range and never widen it.
+2. The device does not report a fault for the point. A binding may pass this one flag for this one input (below). Where the binding says so, the device also does not report the point out of service.
+3. The value converts to the input’s type and unit.
+4. The value is finite and inside the binding’s plausible range. The binding range may narrow the point’s range and never widen it.
 
 An input that fails gets the reaction its binding names:
 
@@ -206,6 +207,13 @@ An input that fails gets the reaction its binding names:
 | Hold (default) | Nothing. The frame is not run | Any input the program cannot do without |
 | Last good value | The last value that passed the gate, for a stated longer limit, after which it becomes Hold | Slow signals, such as outdoor air temperature from a weather point |
 | Fallback value | A value set in the binding and approved with it | Inputs with a safe conservative reading, such as occupancy treated as occupied |
+
+By default only the device’s fault flag fails the gate. Out of service, overridden and in alarm pass. Every flag on an input is recorded with the frame, and a frame that ran with an out of service input carries that mark to the fault service with the substitution and continuity marks. Two settings on each input change the default:
+
+- `device_fault = pass`, with a reason and the person who approved it, as for a fallback value. It is meant for a fault rule whose job is to judge that sensor. A sequence has no such job, so a sequence’s binding cannot set it (proposed).
+- `out_of_service = hold`, for an input that must not be forced.
+
+An input held for a flag gives the frame the reason “input held” and the cause “device reports fault” or “device reports out of service”. When both flags are set, the fault flag decides. A flag never changes the point’s quality: quality is the node’s judgement, the flag is the device’s statement, and the gate is what reads it.
 
 Every substitution is counted, recorded with the frame, and shown on the instance. Where the program declares a quality input for a signal, the host sets it, so the program itself can react. A plausible value that the sensor never reported is exactly what the engine’s refusal exists to prevent, so the host never substitutes a range limit or a type default. This is the one input gate: no other note adds checks of its own. Rate and skew checks are optional binding policy where a routine needs them. History stores quality and device flags as separate fields, and replay, requalification and the shadow divergence report use this gate byte for byte (AIO-55, AIO-62).
 
@@ -238,7 +246,7 @@ The same batch goes to the divergence recorder instead. Each deployment output, 
 
 ### Fault rules
 
-Outputs go to the fault service with the frame time and the substitution and continuity flags, so a fault raised on substituted data can be told from one raised on measured data. Fault outputs never reach command authority.
+Outputs go to the fault service with the frame time and three marks: substituted input, not continuous, out of service input. A fault raised on substituted or forced data can so be told from one raised on measured data. Fault outputs never reach command authority.
 
 ### Under the stop switches
 
@@ -367,7 +375,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 
 | What fails | What the host does | What the equipment sees |
 | --- | --- | --- |
-| An input is stale, down, out of range or not finite | Applies the binding’s reaction. With Hold, the frame is not run and the instance is Holding | Leases lapse after three periods; each point follows its behaviour on loss |
+| An input is stale, down, out of range or not finite, or its device reports a fault | Applies the binding’s reaction. With Hold, the frame is not run and the instance is Holding | Leases lapse after three periods; each point follows its behaviour on loss |
 | The engine refuses the frame (type, domain, time) | No state changed. Holding; retried at the next period with new inputs | Same |
 | A numeric fault inside the frame | Checked mode discards the frame and keeps the previous state. Holding; the fault names the block | Same |
 | The same refusal persists | After a set number of consecutive refusals or a set time, the instance is Parked and an alarm is raised | Same, until a person acts |
@@ -439,7 +447,7 @@ What this asks of other platform notes:
 - **AIO-8, driver binding:** the nine-point boundary above.
 - **AIO-15, command authority:** nothing changes in the accepted note. The lease length (three periods, at least ten seconds) and the shape of the output batch stay proposals until implementation.
 - **AIO-31, sequence deployment:** carry the period, the continuation limit, the settling time and the “always starts fresh” mark on the deployment record.
-- **AIO-16, fault detection:** accept substitution and continuity flags with each fault output.
+- **AIO-16, fault detection:** accept the substitution, continuity and out of service marks with each fault output.
 - **AIO-21, hardware:** storage must tolerate the daily write budget of its class, 1 GB of logical writes a day on the smallest (AIO-393).
 
 ## Owner decisions needed
@@ -458,8 +466,8 @@ Brought one at a time as decision cards, in this order. The status column shows 
 
 The two engine items were filed on 2026-12-19 after the owner’s approval. The two platform items wait for AIO-21 and AIO-20.
 
-- [OCE-1223](https://linear.app/aionforgelabs/issue/OCE-1223/bench-observe-per-instance-memory-snapshot-size-and-capture-cost-on), filed: observations for memory per instance, snapshot size and snapshot cost on 64-bit ARM, and a readable footprint.
-- [OCE-1224](https://linear.app/aionforgelabs/issue/OCE-1224/docs-list-the-classes-whose-result-depends-on-absolute-model-time-and), filed: documentation of classes that depend on absolute model time.
+- [Engine #1243](https://github.com/jscott3201/open-control-engine/issues/1243), filed: observations for memory per instance, snapshot size and snapshot cost on 64-bit ARM, and a readable footprint.
+- [Engine #1244](https://github.com/jscott3201/open-control-engine/issues/1244), filed: documentation of classes that depend on absolute model time.
 - AIO: a measurement pass on the chosen board once AIO-21 names it (frame time tail, memory, snapshot size, start-up time).
 - AIO: implementation issues for `kelva-runtime`, cut in AIO-20.
 
@@ -514,6 +522,10 @@ Made on 2026-12-19 from the engine lead’s review, checked against engine `7071
 - **Snapshot cost.** The same controller’s snapshot is 381,071 B; a capture requests 4.4 MB in 12,236 allocations and peaks at 2.1 MB. These figures were measured before engine #1266 changed the snapshot layout; the store issue (AIO-196) measures again on the pinned engine. At the proposed 60 s interval that is about 549 MB a day per instance, so the interval is set from a daily write budget, captures are staggered, and the store issue (AIO-196) sizes it before Ready. Owner decision: engine #1261 asks for a snapshot whose length follows the state, not the repeated block names.
 - **Content ids and digests.** Confirming a mapping family in the library (procedure merged as library #297; 41 of its 137 rules have an eligible binding plan at library `37b6f1f4`, up from 22 at `15707e3`) changes bundle digests, not content ids. Neither is the key: deployments key on the program key, the SHA-256 of the CXF source, as above.
 - **No stored previous time (engine development, 19 December).** No engine block stores a previous time any more. No output and no content id moves, but the snapshot layout changes, so the advance to the library release that carries engine 0.13.0 (AIO-283) refuses every older snapshot by version and each instance starts fresh, as the update row above already says. Nothing else in this note changes (AIO-196).
+
+### Amendment on device flags
+
+Made on 2026-12-19 by decision of the design lead (AIO-7, AIO-69): the input gate reads the device’s fault flag and holds the input by default; out of service passes with a mark; overridden and in alarm pass and are recorded. A binding may pass the fault flag for one input, with a reason and an approver, or hold on out of service. Live, replay, requalification and the shadow report change together, because they use one gate.
 
 ### Amendments on lost time and snapshot tiers
 

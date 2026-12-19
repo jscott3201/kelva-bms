@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on [AIO-9](https://linear.app/aionforgelabs/issue/AIO-9/design-note-the-live-semantic-model); the binder request part answers [AIO-61](https://linear.app/aionforgelabs/issue/AIO-61/generate-the-binder-request-from-the-site-model). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
@@ -39,7 +39,7 @@ These are settled and this note builds on them.
 
 In scope: the entities and relations, identity, how imported points get their meaning, Haystack tags, revisions and history, the generated graph, the vocabulary pin, how the binder request is built, and how people and agents query the model.
 
-Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-15); what a deployment is (AIO-31); the API’s shape and permissions (AIO-18, AIO-17); the fault service (AIO-16); portfolio models across sites, which belong to the fleet tier.
+Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-15); what a deployment is (AIO-31); the API’s shape and permissions (AIO-18, AIO-17); the fault service (AIO-16); portfolio models across sites, which belong to a reserved portfolio service.
 
 ## Entities and relations
 
@@ -98,7 +98,7 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 - **In the graph.** The IRI is `urn:kelva:` followed by the site id and the entity id. It is the same in every revision, so a query saved last year still names the same thing.
 - **For people.** Each entity also has a name and a generated display path, such as “Main / Level 2 / AHU-3 / Supply air temperature”. Paths are for reading and search. Nothing stores a path as a reference.
 
-Niagara identifies a point by its slot path, so a rename can break a link. Here the path is a label and the id is the reference.
+Some building management systems (BMS) identify a point by its path, so a rename can break a link. Here the path is a label and the id is the reference.
 
 A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), proposed facts (`pf_`, a fact in a draft waiting for a person to accept it; an accepted fact keeps its `pf_` id as provenance) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
 
@@ -125,7 +125,7 @@ A proposed fact carries its reason in words, such as “object name matches rule
 
 ### The steps
 
-1. **Evidence.** The scan stores what each device offered: object name, description, object type, unit, state text, commandable or not (the `device_fact` table of AIO-8). Haystack tags and Niagara station names arrive the same way.
+1. **Evidence.** The scan stores what each device offered: object name, description, object type, unit, state text, commandable or not (the `device_fact` table of AIO-8). Haystack tags and the names in an existing BMS arrive the same way.
 2. **Narrowing.** Kind, unit and direction rule classes out before anything is guessed. A read-only analog input in degrees Celsius cannot be a command or a status. This step uses the class’s Brick ancestors (`Sensor`, `Setpoint`, `Command`, `Status`, `Alarm`, `Parameter`) and its quantity.
 3. **Proposers.** Each one writes proposed facts and nothing else.
 4. **Review.** A person works a list grouped by equipment, accepts, corrects or rejects.
@@ -175,7 +175,7 @@ When the Haystack driver imports a point, its tags are kept as device facts, on 
 - `equipRef`, `siteRef` and `spaceRef` propose the owner and the location.
 - `unit` and `kind` feed the narrowing step.
 
-Niagara stations that expose nHaystack tags come in by the same route.
+BMS products that serve Haystack tags come in by the same route.
 
 ### Going out
 
@@ -211,7 +211,7 @@ The model changes in drafts and takes effect in published revisions.
 
 Publishing checks the whole model, not only the changes: every accepted point has an accepted owner, no class is missing from the pack, no population has a retired member, no two drafts changed the same row. A failed check blocks the publish and lists the rows.
 
-A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later fleet tier would collect.
+A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later portfolio service would collect.
 
 Undo is a new draft that reverses a revision’s changes. There are no branches in the first release.
 
@@ -378,7 +378,7 @@ Three trees are generated from the relations, so nobody builds them by hand:
 - **By system:** what feeds what. Plant, air handler, terminal unit, zone.
 - **By network:** network, device, point, from the driver tables. This is the tree an integrator starts in.
 
-Niagara asks an integrator to build a nav file or a tag-based hierarchy. Here the first two trees appear as soon as relations are accepted. A site can save its own views, each a stored filter and a grouping; that can follow the first release.
+Some BMS products ask an integrator to build a navigation file or a tag-based hierarchy. Here the first two trees appear as soon as relations are accepted. A site can save its own views, each a stored filter and a grouping; that can follow the first release.
 
 ### Search and filters
 
@@ -424,7 +424,7 @@ In short: the node takes ideas and conventions and no code dependency (owner dec
 | A generic entity and tag table, as Haystack servers and the rusty-haystack app use | Any tag can be attached to anything, so nothing can be checked at write time. The binder needs exact classes and explicit edges, not tag sets |
 | Storing Brick class and Haystack tags side by side as two edited truths | They drift. One is stored, the other is derived |
 | Accepting a proposed fact automatically above a confidence score | A wrong class on a point becomes a wrong fault or a wrong command. A score cannot be reviewed; a reason can |
-| Live edits with no publish step | A half-finished re-homing of 40 VAV boxes would be visible to the binder midway. Niagara works this way and relies on the integrator’s care |
+| Live edits with no publish step | A half-finished re-homing of 40 VAV boxes would be visible to the binder midway. Some BMS products work this way and rely on the integrator’s care |
 | Running a reasoner over the graph | Cost and surprise on a small device. The node writes the inverse edges it needs and keeps a class closure table |
 | Letting a site add subclass edges to the vocabulary | The binder accepts one fixed equipment index and refuses site edges by design |
 | Modelling ducts, pipes and connection points (223P style) in the first release | No rule or sequence in the library asks for it; `feeds` with a medium covers what they need |
@@ -437,7 +437,7 @@ The owner approved filing these on 2026-12-19. `OCE` and `OCL` issues are public
 | Where | Ask | Why | Filed as |
 | --- | --- | --- | --- |
 | Engine | Ship the pinned equipment index bytes with `oce-bind`, or name who produces them | The crate exports the digest (`INDEX_SHA256`), but the bytes are a test fixture. A host must copy or regenerate them | A comment on [engine #1145](https://github.com/jscott3201/open-control-engine/issues/1145), which already proposes making the index an input |
-| Engine | A supported way for a host to write an `oce/bind/v1` request: public types, or the JSON shape stated as the contract with fixtures | The node builds every request, and the request types are in a private module | [OCE-1225](https://linear.app/aionforgelabs/issue/OCE-1225) |
+| Engine | A supported way for a host to write an `oce/bind/v1` request: public types, or the JSON shape stated as the contract with fixtures | The node builds every request, and the request types are in a private module | [Engine #1245](https://github.com/jscott3201/open-control-engine/issues/1245) |
 | Ontology | A migration record with each extension release: classes renamed, replaced or retired since the last one | Moving a site to a new vocabulary pack needs it | [ontology #34](https://github.com/jscott3201/open-control-ontology/issues/34) |
 | Ontology | For the derivation functions, a firm rule for eligible and missing members, and test vectors for the seven aggregate functions | Two hosts should compute `Max_Zone_Damper_Position` the same way. The README example and the function’s definition read differently on a missing member | [ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35) |
 
@@ -494,8 +494,8 @@ Read in code and documents on 2026-12-19; nothing was compiled or run.
 - **open-control-ontology** at `69f4feb` (v0.1.0 released at `3fcde55`): the README, `pins/upstream.json`, the extension source and the extension design note. Verified: Brick 1.5.0, QUDT 3.3.0 and RealEstateCore 4.0 inside Brick are the pins; 223P is a reference-only record; the pinned Brick file defines `Loop`, `System`, `hasLocation`, `isMeteredBy`, the RealEstateCore space classes, a BACnet external reference class, and `hasAssociatedTag` on its classes; the extension declares associated tags.
 - **open-control-engine** at `a6f44d6f`: the `oce-bind` README, `docs/design/brick-binding.md` and `docs/design/semantic-records.md`. Verified: the binder’s three inputs, its limits, its host lifecycle, the exported index digest, and that the index bytes sit under `tests/`.
 - **open-control-library** at `15707e3`: `docs/design/binding-exchange.md`, the point dictionaries and the data package section of `SCHEMA.md`. Verified: the request’s fields and host fact tables; 164 determinate and 203 insufficient decisions over 367 fault input uses; 22 eligible fault plans; 15 dictionary files with 185 point rows, 51 of them `oco:` classes; the data package ships the dictionaries and the extension bytes.
-- **open-building-model** at `a2070e3` (owner’s machine): the README, the `obm-profile` README and the evidence specification’s headings and identity section.
-- **Linear:** AIO-9 with its three comments, AIO-61, and the agent guide.
+- **open-building-model** at `a2070e3`: the README, the `obm-profile` README and the evidence specification’s headings and identity section.
+- **Linear:** AIO-9 with its three comments, and AIO-61.
 - Taken from project notes, not re-read: the Oxigraph load measurement; what the driver binding, runtime host, sequence deployment and command authority notes say.
 
 Not checked:

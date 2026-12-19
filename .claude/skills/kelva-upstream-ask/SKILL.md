@@ -25,5 +25,5 @@ offer:
 
 The implementation lead turns the report into the public ask. The lead also records the blocker on
 the Kelva issue in Linear, as a relation or a link. An engine or library change reaches Kelva only
-through a pin advance, which is its own issue. The protocol stacks belong to Justin: work in them
+through a pin advance, which is its own issue. The protocol stacks belong to the owner: work in them
 happens under an issue there, by that repository's own process.

@@ -16,6 +16,8 @@ not apply.
   and time.
 - **Stale and missing values.** Never read, stale after its limit, bad, down, disabled. The
   quality must travel with the value; nothing substitutes a value unless a binding names it.
+- **Device flags.** Fault holds an input by default, out of service passes with a mark, overridden
+  and in alarm pass and are recorded. No flag changes the quality. Try every combination.
 - **Loss of a device.** Timeout, refusal, slow responses, a device that goes and comes back, a
   device replaced by another with the same address.
 - **Restart.** A crash between recording an intent and acting on it; boot with claims, cases or

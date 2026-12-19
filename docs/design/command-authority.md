@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 with all eight decisions answered, after the owner’s review. Design only; nothing here is built or tested. Linear issue [AIO-15](https://linear.app/aionforgelabs/issue/AIO-15/design-note-command-authority). Amended on 2026-12-19 with the corrections of the four cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 with all eight decisions answered, after the owner’s review. Design only; nothing here is built or tested. Linear issue AIO-15. Amended on 2026-12-19 with the corrections of the four cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
@@ -22,7 +22,7 @@ The owner answered the note’s eight questions on 2026-12-19, each as recommend
 
 ## Decisions this note respects, and its scope
 
-These are settled in the [decision log](https://linear.app/aionforgelabs/document/decision-log-f1aeee65c44f) and are not reopened here.
+The owner has settled these, and they are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
@@ -56,7 +56,7 @@ A write request names the writer, the point, the level, a value or a release, a 
 
 1. **Identify.** The API authenticates the caller. The control runtime and the scheduler carry service identities that only the node can mint.
 2. **Check the right.** The writer needs a grant for Write on this point at this level, or for Invoke on a named action. No grant, no write.
-3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a station site the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
+3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a site with a building management system (BMS) the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
 4. **Check the bounds.** Value limits, rate of change, write budget, and a lease that is present and no longer than the grant allows.
 5. **Decide against the ledger.** Is this level free on this point, held by the same writer, or held by another?
 6. **Dry run stops here** and returns the plan: the decision, the limits that applied and the predicted present value.
@@ -225,7 +225,7 @@ One list answers “what is not running on its sequence, and why”. It shows ev
 | Since and until | Start time and expiry |
 | Action | Release, extend, or take over, as the viewer’s rights allow |
 
-**Overrides made elsewhere.** The node reads the full priority array of commandable points on a slow cycle and the overridden status flag with every sample. A value at a slot the node holds no claim for is listed as an outside override with the time it was first seen. That gives “in hand since Tuesday” a start time even when the override was made at the building’s own front end or a Niagara station. The node can show these and cannot release them unless a person takes them over.
+**Overrides made elsewhere.** The node reads the full priority array of commandable points on a slow cycle and the overridden status flag with every sample. A value at a slot the node holds no claim for is listed as an outside override with the time it was first seen. That gives “in hand since Tuesday” a start time even when the override was made at the building’s own front end or BMS. The node can show these and cannot release them unless a person takes them over.
 
 **Expiry is enforced by the node.** When an override ends the node releases it and records the release. A warning event is raised before a long override expires, so the owner can extend it.
 
@@ -364,7 +364,7 @@ Three measures, in order of strength:
 
 1. **Fast restart and a start-up sweep.** A supervisor restarts the node, and the start-up checks above release everything that expired. This bounds the exposure to the outage. It is always on.
 2. **Write intent, not actuators.** Supervisory writes are setpoints, modes and requests wherever the controller offers them. A stale setpoint is far less harmful than a stale valve position.
-3. **A fallback on the device.** Where the controller supports it, the controller itself lets go: either its own logic watches a heartbeat point the node writes, or a BACnet Timer object releases the slot on expiry. The research note in energy-research cites the Timer object for this (BACnet 135-2016 clause 12.57); the clause was not checked here.
+3. **A fallback on the device.** Where the controller supports it, the controller itself lets go: either its own logic watches a heartbeat point the node writes, or a BACnet Timer object releases the slot on expiry. An earlier private research note cites the Timer object for this (BACnet 135-2016 clause 12.57); the clause was not checked here.
 
 Decided by the owner on 2026-12-19: measures 1 and 2 always. For a direct output command by automation or an agent, such as a valve or a damper, require measure 3 or a point flagged at commissioning as safe to hold. People may command any allowed point, as they can in every building system today. The rule limits where level 3 agents and sequences may drive outputs directly on controllers that cannot be changed. The exposure grows as node schedules and demand strategies write more points, so for occupancy and demand targets the node offers a device-side fallback wherever one exists (a heartbeat point or the controller’s own timer), and the site’s risk page lists every written point that has none.
 
@@ -502,7 +502,7 @@ Bounds that depend on live values (cases 8 and 12) may sit better outside the po
 
 ## Owner decisions needed
 
-Eight questions, all answered by the owner on 2026-12-19. Each answer is recorded on AIO-15 and in the decision log, and this note is then updated.
+Eight questions, all answered by the owner on 2026-12-19. Each answer is recorded on AIO-15, and this note is then updated.
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
@@ -522,7 +522,7 @@ The decisions are answered, so these can now be cut from a settled note.
 - AIO-59, the Cedar trial, is unblocked by the cases above.
 - AIO-58, demand response, and AIO-31, sequence deployment, can rely on the level table and the standing claim contract.
 - One check in rusty-bacnet: reading `Value_Source_Array` and `Current_Command_Priority` from a remote device through `bacnet-ops`. An RB issue only if the check finds a gap.
-- A model check of the lease and release rules under crash, restart and clock faults. The research proposal in energy-research describes this in TLA+ and is the natural start. It is a test of this design, not part of the first release scope unless the owner wants it.
+- A model check of the lease and release rules under crash, restart and clock faults. An earlier private research proposal describes this in TLA+ and is the natural start. It is a test of this design, not part of the first release scope unless the owner wants it.
 - Implementation issues for the ledger, the device lanes, the level table editor, the override register and the stop switches are cut in AIO-20.
 
 ## Amendments after the cross-feature reviews
@@ -555,12 +555,11 @@ Decided by the owner on 2026-12-19 (card): the shipped default for Emergency is 
 
 Read for this note on 2026-12-19:
 
-- The [decision log](https://linear.app/aionforgelabs/document/decision-log-f1aeee65c44f) and the [agent guide](https://linear.app/aionforgelabs/document/how-agents-work-in-open-building-system-dfdcee77f5d9), in full.
-- [Open Building System: AI-optional control design note](ai-optional-control.md), in full.
-- Hearthward mining: ideas worth carrying over, the rows on writes, safety and the edge-data-router write path.
-- The archived edge-data-router command arbiter design, sections 4.8, 6, 7.3, 7.4, 8, 12 and 14 and its summary. It is the main source for claims, release without stomping, budgets, the stop switch and the restart rules. Its other sections were not reread.
+- [AI-optional control](ai-optional-control.md), in full.
+- Ideas worth carrying over from an earlier private prototype: writes and safety.
+- The command arbiter design of an earlier private prototype, in part. It is the main source for claims, release without stomping, budgets, the stop switch and the restart rules. Its other sections were not reread.
 - VOLTTRON design lessons for the site node, Demand response and optimization deep dive and Kelva platform outline and technology survey, the passages on writes, priorities and command authority only.
-- The energy-research proposal on lease-verified write admission, the passages on lease mechanisms only.
+- An earlier private research proposal on lease-verified write admission, the passages on lease mechanisms only.
 - rusty-bacnet at commit `f7b6df9`: the `bacnet-ops` device write, relinquish, priority array and preview functions and the write policy. rusty-modbus at `70c8e50`: the client write methods and retry rules. open-control-engine at `a6f44d6f`: the host responsibilities document, the fail-safe and lifecycle sections.
 
 Not checked:
@@ -568,7 +567,7 @@ Not checked:
 - The BACnet standard itself. Statements about priority levels, the Timer object and the value source properties come from the driver’s documentation and the archived notes.
 - Whether `bacnet-ops` can read the value source properties from a remote device.
 - Haystack write behaviour, and the rusty-haystack code.
-- How Niagara handles override expiry today. The required end date in question 4 is proposed without that comparison.
+- How existing BMS products handle override expiry today. The required end date in question 4 is proposed without that comparison.
 - How many existing field controllers offer a Timer object or can be given a heartbeat. This decides how much question 6 costs in practice.
 - Any numbers. The default lease, budget and override durations are proposals with no measurement behind them.
 - Nothing was prototyped.

@@ -2,11 +2,11 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue [AIO-8](https://linear.app/aionforgelabs/issue/AIO-8/design-note-driver-binding). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
-Driver binding is the layer between field protocols and everything else on a Kelva site node. It finds devices, imports their points, keeps a current value and a quality for each point, and carries out the writes that command authority approves. It is the node’s equivalent of Niagara’s driver framework and proxy points.
+Driver binding is the layer between field protocols and everything else on a Kelva site node. It finds devices, imports their points, keeps a current value and a quality for each point, and carries out the writes that command authority approves. It does the work that a driver framework does in a building management system (BMS).
 
 The recommended design, in eight points:
 
@@ -17,20 +17,20 @@ The recommended design, in eight points:
 5. **COV where the device takes it, polling where it does not, and a check read either way.** A subscribed point that says nothing is not proof that its value is unchanged, so every subscribed point is also read on a slow cycle.
 6. **Every value carries its quality and age.** No consumer ever receives a bare number. A value that cannot be trusted is marked, never replaced.
 7. **Drivers cannot write on their own.** Only command authority holds the write half of a driver. The hot path for values never touches the semantic model.
-8. **A polite second client.** Beside a Niagara station the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration and stays off MS/TP trunks in the first release.
+8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration and stays off MS/TP trunks in the first release.
 
 The owner answered the note’s six questions on 2026-12-19, each as recommended. On the sixth he also asked that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
 
 ## Decisions this note respects, and its scope
 
-These are settled in the decision log and are not reopened here.
+These are settled and are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
 | The first release is a site node that supervises existing field controllers | Almost every point lives on someone else’s device. The node is a client first |
 | BACnet first, Haystack next, Modbus available, oBIX dropped | Three drivers are designed; BACnet sets the shape |
 | `rusty-haystack-core` and `rusty-haystack-client` are the Haystack driver library | The driver task supervises reconnects and watches, which the client leaves to its caller |
-| Running beside a Niagara station is in scope | Reading a station through its BACnet export is a first-class case |
+| Running beside an existing BMS is in scope | Reading a BMS through its BACnet export is a first-class case |
 | Drivers are tokio tasks in one Rust binary, with no message bus | The contract is a Rust trait and channels, not a wire protocol |
 | The site model is typed SQLite tables; the Brick graph is generated from them | Networks, devices and points are tables. The graph is never on the value path |
 | Every write goes through command authority’s ledger (AIO-15) | A driver exposes writes to the authority only |
@@ -39,7 +39,7 @@ These are settled in the decision log and are not reopened here.
 | The BACnet vendor id is deferred until the node runs | Development builds carry a clearly marked placeholder |
 | BTL certification is a stretch goal | The driver does not block a BTL profile, and commits to none |
 
-In scope: the driver contract, discovery and import, the point tables, how values are collected and handed on, how approved writes reach a device, behaviour beside a Niagara station, and health.
+In scope: the driver contract, discovery and import, the point tables, how values are collected and handed on, how approved writes reach a device, behaviour beside an existing BMS, and health.
 
 Out of scope, with the owning note: rights, levels, leases and how writes end (AIO-15, accepted). What a sequence sees when an input is not usable (AIO-7). Equipment, classes and the binder request (AIO-9, AIO-61). History storage (AIO-55). Alarm routing (AIO-10). Serving the node’s points to other systems and the wider coexistence plan (AIO-19).
 
@@ -75,7 +75,7 @@ A driver never decides whether a write is allowed, never retries a write that ti
 
 ### Adding a driver
 
-In the first release a driver is a Rust crate compiled into the node. It implements the trait, registers its address columns and ships a simulator. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as Niagara lets others add drivers as Java modules. The next section is that design pass.
+In the first release a driver is a Rust crate compiled into the node. It implements the trait, registers its address columns and ships a simulator. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as some BMS products let others add drivers as modules. The next section is that design pass.
 
 Every driver ships with a simulator that runs in the node’s test suite. `rusty-bacnet` has an in-repo server and an MS/TP simulator, and `rusty-modbus` has `rusty-modbus-sim`. A driver without a simulator is not accepted.
 
@@ -114,7 +114,7 @@ A plugin receives only these capabilities, each scoped by its manifest and by th
 | Sample sink | Publish a sample for a point the plugin owns |
 | Health and log sinks | Report status and write log lines, both rate limited |
 
-The node, not the plugin, enforces the request budget on every channel. A plugin that tries to flood a network is slowed by the same pacing a built-in driver gets, which is what keeps the rules for sharing a site with a Niagara station true for code nobody on the project wrote.
+The node, not the plugin, enforces the request budget on every channel. A plugin that tries to flood a network is slowed by the same pacing a built-in driver gets, which is what keeps the rules for sharing a site with a BMS true for code nobody on the project wrote.
 
 A plugin gets no filesystem, no general network, no access to the point table beyond its own points, no access to other drivers and no way to call command authority.
 
@@ -137,7 +137,7 @@ A plugin declares its point address as a schema in its manifest. Its points are 
 
 ### Trust and signing
 
-A site installs a plugin deliberately. The node runs signed plugins from publishers the site has accepted and refuses the rest; an unsigned plugin runs only in a development mode that is visible on every status page. Niagara 5 makes module signing mandatory, and integrators already expect it.
+A site installs a plugin deliberately. The node runs signed plugins from publishers the site has accepted and refuses the rest; an unsigned plugin runs only in a development mode that is visible on every status page. At least one BMS platform is making module signing mandatory, so integrators will expect it.
 
 The sandbox limits what a plugin can reach. It does not make a plugin correct, which is why a plugin’s points pass the same gates as any other before they are commanded.
 
@@ -167,17 +167,17 @@ The owner maintains all three protocol stacks, so they can be shaped to fit this
 
 So the rule for a built-in driver in the first release is the contract and the acceptance suite, with no access to the database, the point table or command authority except through the contract. Node-owned I/O is required of plugins from the start and is adopted by the built-in drivers as their stacks allow. The node’s channel interfaces are written with RB-2995’s adapter rules in mind, so the BACnet cores and the node’s channels meet without a translation layer.
 
-### Compared with Niagara
+### Compared with drivers inside a BMS
 
-|  | Niagara | Kelva |
+|  | The studied BMS, as the [coexistence note](bms-coexistence.md) calls it | Kelva |
 | --- | --- | --- |
-| Unit | Java module in the station’s JVM | WebAssembly component in the node |
-| Reach | The station’s object model and, with granted permissions, the host | Only the channels and sinks in its manifest |
-| Framework | Driver base classes: network, device, proxy point, tuning policy, poll scheduler | One contract: network, device, point, with pacing, polling and health supplied by the node |
-| Signing | Required | Required outside development mode |
-| Writes | The driver writes when a proxy point’s input changes | The driver writes only when command authority calls it |
+| Unit | A module inside the BMS’s own process | WebAssembly component in the node |
+| Reach | The BMS’s object model and, with granted permissions, the host | Only the channels and sinks in its manifest |
+| Framework | Base classes for networks, devices, points, tuning and polling | One contract: network, device, point, with pacing, polling and health supplied by the node |
+| Signing | Required, or becoming so | Required outside development mode |
+| Writes | The driver writes when its own copy of a point changes | The driver writes only when command authority calls it |
 
-The biggest differences are reach and writes. A Niagara driver author has to get polling, tuning and write behaviour right. Here the node supplies them, so a new driver is mostly a codec and a register of what its device offers.
+The biggest differences are reach and writes. The author of such a module has to get polling, tuning and write behaviour right. Here the node supplies them, so a new driver is mostly a codec and a register of what its device offers.
 
 ### Open for a later note
 
@@ -206,7 +206,7 @@ Profiles are data in the site’s configuration, shareable between sites. A prof
 
 A later scan of a known device produces a difference, not an overwrite: objects added, objects gone, names or units changed. Added objects become candidates. A changed name or unit is flagged on the point and on anything bound to it. An object that is gone marks its point as missing and its quality as down; the point row stays, so history and bindings keep their reference.
 
-A Niagara station can renumber the objects of its BACnet export when its export table is edited. When object identifiers move but names match, the node proposes a rematch by name. It never applies one by itself.
+A BMS can renumber the objects of its BACnet export when someone edits the export. When object identifiers move but names match, the node proposes a rematch by name. It never applies one by itself.
 
 ### With AI off and with AI on
 
@@ -228,13 +228,13 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
 | `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
-| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold, last good with a limit, or fallback value) and who approved it, how the binding was made, by whom |
+| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold, last good with a limit, or fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it), what out of service does (pass by default, or hold), how the binding was made, by whom |
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
 ### What a point is
 
-- **Stable id.** Assigned at import and never reused; enabling is a flag, so proposed facts and matched station records can name a point that is not collected. Every point also has a source kind: field (from a device, the subject of this note), published (written by one named node service, with no command levels, AIO-194) or node-held (writable through command authority’s ledger only, AIO-165). All three share one pt\_ id space, one quality set and one history; only field points have a device and a protocol address. Everything else refers to it: bindings, history, alarms, grants, claims and the semantic model.
+- **Stable id.** Assigned at import and never reused; enabling is a flag, so proposed facts and matched BMS records can name a point that is not collected. Every point also has a source kind: field (from a device, the subject of this note), published (written by one named node service, with no command levels, AIO-194) or node-held (writable through command authority’s ledger only, AIO-165). All three share one pt\_ id space, one quality set and one history; only field points have a device and a protocol address. Everything else refers to it: bindings, history, alarms, grants, claims and the semantic model.
 - **Kind.** Number, boolean, multistate or text. Fixed at enable, checked on every sample.
 - **Unit.** One entry from a closed list, or none. Absolute and difference temperatures are different units. A sample is held in the point’s own unit; conversion happens at each binding, from the same closed list.
 - **Direction.** Input, output or setpoint. This is a description for people and for binding checks. The right to command a point is command authority’s allow list, not this column.
@@ -260,7 +260,7 @@ For every enabled point the point table holds the latest sample:
 | via | First read, notification, poll or check read |
 | reason | Why the quality is not ok, in the driver’s words |
 
-Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both.
+Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both. The runtime’s input gate reads the device’s fault flag and holds the input by default (AIO-7); the point’s quality is unchanged by it. A BACnet object whose reliability is not good is reported the same way, through its fault flag.
 
 A value that fails its kind check, falls outside the range the point declares, or decodes to a value that is not a number is given the quality bad, with its cause, and is not handed on as a value. The last good value stays beside it, marked as such and with its own age, for a person to see. Only a point whose quality is ok holds a value to act on. A Modbus point read with the wrong word order usually lands far outside its declared range, which is how the node catches it; a register map entry without a declared range is flagged at import for that reason.
 
@@ -293,7 +293,7 @@ The driver uses the `bacnet-ops` watch hub, which already does most of the work:
 The node adds two rules on top:
 
 - **The check read.** Every subscribed point is also read on the slow cycle. A device can stop sending notifications without refusing anything, and silence then looks the same as a steady value. The check read turns that into a detected fault within one slow cycle.
-- **A subscription budget per device.** Field controllers have small subscription tables, and a Niagara station may already hold most of the slots. The node takes at most a configured number of subscriptions per device and polls the rest. The candidate default leaves the table half empty when its size is known and is 16 when it is not.
+- **A subscription budget per device.** Field controllers have small subscription tables, and a BMS may already hold most of the slots. The node takes at most a configured number of subscriptions per device and polls the rest. The candidate default leaves the table half empty when its size is known and is 16 when it is not.
 
 The node does not write COV\_Increment on a device it does not own. Where a finer increment is needed it uses SubscribeCOVProperty with its own increment if the device supports it, and polls otherwise.
 
@@ -332,7 +332,7 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | The host never calls or subscribes to a driver | It samples the latest-value table at the start of each frame. There is no queue from a driver to the engine thread |
 | What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, boot counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
 | Who decides what | This layer decides when a point is stale and reports it. The host decides what a sequence or rule sees for an input that is not ok. The driver layer never substitutes a value |
-| What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
+| What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. The binding also carries the two settings for device flags (fault: hold by default; out of service: pass by default). The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
 | Maximum age | A binding may tighten the point’s limit and never loosen it. A freshness no class can meet is refused when the binding is made |
 | Refresh | The host registers interest (point, needed refresh) when a deployment is admitted and withdraws it at retirement. The poll plan belongs to this layer |
 | Coherence | There is no atomic read across points. Coherent means every input is within its maximum age at frame start |
@@ -401,9 +401,9 @@ The driver has no call for these, whoever asks: writing device configuration (CO
 
 Before automation or an agent may command a point, a person runs a test write on site. The driver performs it as an ordinary claim at the Operator level with a short expiry: inspect, apply, read back, release, read back. Command authority records the result on the point’s allow-list entry. A point whose release does not return it to its earlier state fails the test.
 
-## Beside a Niagara station on the same BACnet network
+## Beside an existing BMS on the same BACnet network
 
-At the target pilot site a Niagara station is already the BACnet client of every controller. The node arrives second and must not degrade what works. These rules are defaults a site can relax per network, never silently.
+At the target pilot site a BMS is already the BACnet client of every controller. The node arrives second and must not degrade what works. These rules are defaults a site can relax per network, never silently.
 
 ### Joining the network
 
@@ -417,20 +417,20 @@ At the target pilot site a Niagara station is already the BACnet client of every
 - **Paced requests.** One outstanding request per device, a rate per network, and a global rate, all set low by default. The first full inventory of a site is spread over time.
 - **Few subscriptions.** The per-device subscription budget above. A full table is met with polling, not retries.
 - **Scoped scans.** Discovery uses instance ranges and network numbers. A global Who-Is is a deliberate act.
-- **Nothing that changes a device’s behaviour.** No configuration writes and no communication control. Device actions (time synchronisation, field schedule writes, acknowledging on the controller) stay off at a station site unless enabled per device.
+- **Nothing that changes a device’s behaviour.** No configuration writes and no communication control. Device actions (time synchronisation, field schedule writes, acknowledging on the controller) stay off at a site with a BMS unless enabled per device.
 - **Its own subscriber process identifiers.** The hub takes a range clear of the small numbers other clients tend to use, so cancelling its own subscription cannot cancel another client’s.
 
-### Reading the station itself
+### Reading the BMS itself
 
-A station’s BACnet export shows as one device with many objects. The node treats it as any device, with three cautions. The object list can be large, so inventory is batched and paced. The values are the station’s copies, so each carries the station’s own polling delay on top of the node’s. Object identifiers can change when the export is edited, so rescans propose rematches by name.
+A BMS’s BACnet export shows as one device with many objects. The node treats it as any device, with three cautions. The object list can be large, so inventory is batched and paced. The values are the BMS’s copies, so each carries the BMS’s own polling delay on top of the node’s. Object identifiers can change when the export is edited, so rescans propose rematches by name.
 
-The same physical point can be reachable twice: directly on its controller and through the station’s export, or through nHaystack. The node flags two enabled points that resolve to the same source, and one of them is marked the authority. The direct path to the controller is the authority wherever the controller is reachable on BACnet; the station is used for points that exist only there (owner decision 1).
+The same physical point can be reachable twice: directly on its controller and through the BMS’s export, or through its Haystack server. The node flags two enabled points that resolve to the same source, and one of them is marked the authority. The direct path to the controller is the authority wherever the controller is reachable on BACnet; the BMS is used for points that exist only there (owner decision 1).
 
-### Writing where Niagara also writes
+### Writing where the BMS also writes
 
 Command authority’s rules apply unchanged: the site’s level table maps each node level to its own BACnet priority and is confirmed on site before any write; the node never writes into a slot that holds another writer’s value and never fights for one. The driver’s contribution is the inspect call before every first write and every release, and the read back after.
 
-A station commanding a point through its own proxy shows the node’s write as a changed input, and may raise an override alarm of its own. That effect is site specific and is part of the on-site test write.
+A BMS that commands the same point may show the node’s write as a changed input, and may raise an override alarm of its own. That effect is site specific and is part of the on-site test write.
 
 ## Health and offline handling
 
@@ -476,11 +476,11 @@ Each network, device and point has a status page with the last successful exchan
 
 ### Haystack
 
-The Haystack driver is a client of a Haystack server, most often a Niagara station running nHaystack. A network is one server connection with its credentials. A device is the server, or a `connRef` group where the server exposes its own connectors. Points come from a filter read, and the server’s tags are kept as device facts.
+The Haystack driver is a client of a Haystack server, often a BMS with a Haystack module. A network is one server connection with its credentials. A device is the server, or a `connRef` group where the server exposes its own connectors. Points come from a filter read, and the server’s tags are kept as device facts.
 
 - The client leaves reconnection, watch renewal and retry to its caller, so the driver task owns all three and reports each as health.
 - Tags from the server are evidence for the site model, on the same terms as a BACnet object name. They are never copied into the model as decisions.
-- A point read through Haystack from a station is the station’s copy, with the same caution on delay as its BACnet export.
+- A point read through Haystack from a BMS is the BMS’s copy, with the same caution on delay as its BACnet export.
 - Credentials are stored by the configuration service (AIO-17), never in the point tables.
 
 ### Modbus
@@ -500,9 +500,9 @@ Modbus describes nothing, so every Modbus point comes from a register map in a d
 | A new BACnet polling and subscription engine in the node | `bacnet-ops` already has one with restart, move and refusal handling and tests. Rebuilding it would copy its bugs back in |
 | Drivers as separate processes on a message bus | One binary and no bus are decided. VOLTTRON’s process-per-agent model is the cautionary case |
 | Points stored as tag dictionaries | Typed tables are decided. Tag blobs hide kind and unit errors until run time |
-| Protocol address as the point’s identity | A re-exported station or a moved device would break every binding and split every history |
+| Protocol address as the point’s identity | A re-exported BMS or a moved device would break every binding and split every history |
 | Trusting COV alone | A silent subscription is indistinguishable from a steady value |
-| Poll every imported point | A station export can hold thousands of objects; polling all of them by default loads the site for values nobody uses |
+| Poll every imported point | A BMS export can hold thousands of objects; polling all of them by default loads the site for values nobody uses |
 | Normalising every value to one unit system at ingest | It destroys what the device said and makes a wrong conversion invisible. Conversion at the binding keeps both |
 | Letting the runtime ask a driver for a fresh value | It would put network time inside a control frame and break the one write path’s mirror on the read side |
 
@@ -533,11 +533,11 @@ Each question went to the owner as one decision card with the recommendation, on
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | At a site with a Niagara station, does the node read and command controllers directly, or through the station? | Directly wherever the controller is reachable on BACnet; through the station only for points that exist only there | Decided 2026-12-19, as recommended |
+| 1 | At a site with a BMS, does the node read and command controllers directly, or through the BMS? | Directly wherever the controller is reachable on BACnet; through the BMS only for points that exist only there | Decided 2026-12-19, as recommended |
 | 2 | Does the first release join MS/TP trunks itself? | No. Reach MS/TP through the routers on site; a serial port on a trunk comes later, after a passive listen and a person’s go-ahead | Decided 2026-12-19, as recommended |
 | 3 | Is every imported point collected, or only the ones enabled? | Only enabled points. Import records everything a device offers; profiles and filters enable in bulk | Decided 2026-12-19, as recommended |
 | 4 | When a device is replaced, do its bindings and automation writes carry on? | No. Reads continue and are flagged; bindings and automation writes are suspended until a person confirms the device | Decided 2026-12-19, as recommended |
-| 5 | Does the node serve its own points as BACnet objects in the first release? | No. A minimal Device object only. A read-only mirror is designed with the Niagara coexistence note (AIO-19) | Decided 2026-12-19, as recommended |
+| 5 | Does the node serve its own points as BACnet objects in the first release? | No. A minimal Device object only. A read-only mirror is designed with the BMS coexistence note (AIO-19) | Decided 2026-12-19, as recommended |
 | 6 | How do other people add a driver in the first release? | As a Rust crate compiled into the node, with a simulator. Anything else connects from outside through the API. No plugin loader yet | Decided 2026-12-19: compiled-in crates in the first release, and the driver contract is designed now so that sandboxed plugins can follow |
 
 ## Amendments after the cross-feature reviews
@@ -552,8 +552,9 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. Stored numbers tied to a point are in the point’s unit; display units only at the edge (DF11).
 7. The binding range narrows the point range and never widens it; the host’s gate is the one gate (DF7).
 8. Bindings cite the program key (SHA-256 of the CXF source); a binding revision is a minted, immutable bn\_ id; suspension and rebinding are runtime state (DF1, DF2; AIO-203).
-9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) join the write half, held only by command authority, off by default and off at a station site unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
+9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
 10. Fault rule frame periods also include 150, 180 and 300 s (AIO-7 amendment).
+11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69).
 
 ### Amendments after the engine team’s review
 
@@ -578,10 +579,10 @@ Not checked:
 - The watch hub’s settings show no per-device subscription cap, client COV increment or periodic read of subscribed points; RB-3124 and RB-3125 ask for them. Which rusty-bacnet test suites run on ARM Linux was not read; its workflows do name ARM runners.
 - Whether `rusty-haystack-client` implements `pointWrite` and reads the write array.
 - Foreign device registration from `bacnet-ops` end to end; the codec and core support it.
-- How a Niagara station assigns and changes object identifiers in its BACnet export. The note’s caution comes from field experience and should be confirmed on a 4.15 station.
+- How a BMS assigns and changes object identifiers in its BACnet export. The note’s caution comes from field experience and should be confirmed on a real BMS.
 - Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at the pilot site.
 - The poll class defaults (5 s, 30 s, 5 min) against a real site’s request budget.
 - The text of the BACnet standard. Clause numbers quoted in the stack’s comments were not compared with it.
-- For the plugin design pass: wasmtime is at 51.0.2 on crates.io (2026-12-17). Nothing was prototyped. Not checked: the current state of the WASI socket and async interfaces, wasmtime’s size and speed on ARM node hardware, and the details of Niagara’s driver framework beyond what the Niagara study recorded.
+- For the plugin design pass: wasmtime is at 51.0.2 on crates.io (2026-12-17). Nothing was prototyped. Not checked: the current state of the WASI socket and async interfaces, wasmtime’s size and speed on ARM node hardware, and the details of a BMS’s driver framework beyond what the earlier product study recorded.
 
 Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), rusty-haystack review, platform outline, ideas from archived prior work.

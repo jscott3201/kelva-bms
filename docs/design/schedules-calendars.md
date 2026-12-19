@@ -26,9 +26,9 @@ The note proposes:
 | open-control-engine | `a6f44d6f` | `CDL.Reals.Sources.CalendarTime` splits model time into year, month, day, hour, minute and weekday from a fixed table, with time zone 0. Its own comment says it reads no wall clock, locale, daylight saving rule or host zone. `CivilTime` emits model time. `docs/host-responsibilities.md` says the host owns the mapping between model seconds and UNIX time. |
 | Engine issue OCE-1224 (GitHub #1244) | 2026-12-19 | Owner decision: each class gets a catalog field with three kinds of time dependence: calendar origin, anchored to a parameter, differences only. Design note first, built after #1232. |
 | open-control-library | `15707e3`, engine pin `2fc2487` | Fault rule AHU-0018 requires the host to evaluate the schedule “(time zone, calendar, holidays) into the boolean occ\_schedule point” and to report NO\_EVAL when schedule provenance is unknown or stale. The points dictionaries map that input to Brick `Occupancy_Command` and note that neither ontology has a schedule concept. The G36 cooling-only airflow routine takes `group_mode` (occupied, cooldown, setup, warmup, setback, unoccupied) as an input. |
-| Accepted Kelva notes | 2026-12-19 | Command authority (AIO-15), runtime host (AIO-7), driver binding (AIO-8), site model (AIO-9), and the owner decisions in the decision log. |
+| Accepted Kelva notes | 2026-12-19 | Command authority (AIO-15), runtime host (AIO-7), driver binding (AIO-8), site model (AIO-9), and the owner’s decisions. |
 
-Not checked: the text of ASHRAE 135 (clause numbers are taken from rusty-bacnet’s comments); whether `bacnet-ops` has a typed call to read or write a remote Schedule; how many time values and exceptions real controllers accept; how Niagara exports its schedules to BACnet; Haystack schedule conventions; the `jiff` crate’s behaviour at zone transitions.
+Not checked: the text of ASHRAE 135 (clause numbers are taken from rusty-bacnet’s comments); whether `bacnet-ops` has a typed call to read or write a remote Schedule; how many time values and exceptions real controllers accept; how a building management system (BMS) exports its schedules to BACnet; Haystack schedule conventions; the `jiff` crate’s behaviour at zone transitions.
 
 ## Principles
 
@@ -178,7 +178,7 @@ A hard stop of the node leaves schedule values in BACnet slots, as command autho
 
 ### One request to command authority
 
-Editing a field schedule means writing Weekly\_Schedule, Exception\_Schedule, Effective\_Period or a Calendar’s Date\_List in a controller. These are configuration properties with no priority array. The repository rule is that nothing writes to equipment except through the command path, so the ledger needs a second kind of entry: a **property write**, recording writer, device, object, property, a digest of the value before and after, and the outcome, with a read-back. It needs its own right, separate from Write on a point. This is an implementation issue for `kelva-points`, listed at the end. Command authority now defines it as the device action entry, one kind shared with time synchronisation, reinitialise and acknowledge on the controller: off by default, sent only by command authority, and off at a station site unless enabled for the device (AIO-15).
+Editing a field schedule means writing Weekly\_Schedule, Exception\_Schedule, Effective\_Period or a Calendar’s Date\_List in a controller. These are configuration properties with no priority array. The repository rule is that nothing writes to equipment except through the command path, so the ledger needs a second kind of entry: a **property write**, recording writer, device, object, property, a digest of the value before and after, and the outcome, with a read-back. It needs its own right, separate from Write on a point. This is an implementation issue for `kelva-points`, listed at the end. Command authority now defines it as the device action entry, one kind shared with time synchronisation, reinitialise and acknowledge on the controller: off by default, sent only by command authority, and off at a site with a BMS unless enabled for the device (AIO-15).
 
 ## BACnet Schedule and Calendar objects
 
@@ -209,7 +209,7 @@ Every imported field schedule starts as observed. A person with the manage right
 | No value | NULL |  |
 | Value type | One primitive datatype | Recorded per field schedule: Boolean, Enumerated, Unsigned or Real |
 | Targets | List\_Of\_Object\_Property\_References, Priority\_For\_Writing | Read and shown; mapped to node points where the node knows them. Not edited by the node in the first release |
-| Health | Reliability, Out\_Of\_Service, Status\_Flags | Shown, and carried into the schedule point’s quality |
+| Health | Reliability, Out\_Of\_Service, Status\_Flags | Shown, and kept as the schedule point’s device flags, which the input gate reads. They do not change its quality |
 
 ### What does not map
 
@@ -222,7 +222,7 @@ Every imported field schedule starts as observed. A person with the manage right
 ### Not in the first release
 
 - **Serving Schedule objects from the node’s own BACnet device.** The owner decided the first release serves a minimal device only. rusty-bacnet’s server already has both objects with the full calculation, so this is cheap to add with the point mirror later.
-- **Station schedules at Niagara sites.** A station can push its schedules into controllers. Where it does, a field schedule the node manages would diverge at every push. Those stay observed until a person turns the station’s push off for that schedule. How the station does this was not checked and goes to the “beside Niagara” note (AIO-19).
+- **Schedules of an existing BMS.** A BMS can push its schedules into controllers. Where it does, a field schedule the node manages would diverge at every push. Those stay observed until a person turns the BMS’s push off for that schedule. How the BMS does this was not checked and goes to the coexistence note (AIO-19).
 - **Haystack and Modbus.** Schedule values held as points are read like any point. No schedule editing over either protocol.
 
 ## Engine, sequences and fault rules
@@ -402,7 +402,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. One clock trust gate (AIO-83) answers for every service; schedule claims keep the decided 60 minute hold and are exempt from the boot release; “clock not trusted” is posted once, by the gate (C2).
 7. Flagged: after the decided hold, the schedule releases by letting its leases lapse, so each point follows its one behaviour-on-loss field (G12; AIO-104). For points set to release, which is the usual setting, this is the decided behaviour; for a point a person set to Hold, the point now stays held instead of being released. The owner may confirm or reverse this.
 8. The agent stop switch removes agent-made one-off changes at once and lists them (G6, decided).
-9. Field schedule writes and time synchronisation are device actions in the command ledger: off by default, sent only by command authority, off at a station site unless enabled per device (C3; AIO-15).
+9. Field schedule writes and time synchronisation are device actions in the command ledger: off by default, sent only by command authority, off at a site with a BMS unless enabled per device (C3; AIO-15).
 10. The level list gains Request (13), which also outranks a schedule (G1; AIO-181).
 
 ### Amendments after the engine team’s review

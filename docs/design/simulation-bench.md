@@ -6,7 +6,7 @@ project. Built so far: the clock port (`clock` in `kelva-base`) and the first si
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
 The node goes into a pilot building only for the v0.6 run, so v0.1 to v0.5 are proven on this
-bench. No real controller and no Niagara station are used: the bench is simulation only.
+bench. No real controller and no building management system (BMS) are used: the bench is simulation only.
 
 ## Decisions
 
@@ -42,7 +42,7 @@ definitions are reused.
 - Sensor faults (bias, drift, frozen value, noise, dropout) and actuator faults (stuck or floored
   positions) are injected in the adapter, so the same fault scripts run on both plants. Faults
   inside the equipment, such as a fouled coil, need the fidelity model and come after v0.4.
-- The station stand-in (AIO-150), the schedule controller (AIO-86) and the billing meter
+- The BMS stand-in (AIO-150), the schedule controller (AIO-86) and the billing meter
   (AIO-168) sit on the same segment and the same clock.
 
 ## Time

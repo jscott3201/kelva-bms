@@ -41,7 +41,7 @@ Three facts from the engine shape the design more than any other:
 - **A stamp holds for one engine version.** A new engine build can change a content id with no edit to the graph, and it refuses blobs and state snapshots written by any other version.
 - **The binder refuses on weak evidence.** Of 367 fault input uses in the library, 182 are confirmed and 185 are tentative. The 9 routine inputs have no confirmed mapping. A refused required input blocks a plan.
 
-Owner decisions this note works inside: the host is built in the platform project on `oce-api`; the host owns fail-safe and field controllers keep their local loops; the host starts fresh and borrows three ideas from the archived runtime (input qualification, immutable program revisions, shadow mode); the site model is typed SQLite tables with a generated Brick graph; the platform works fully with AI off.
+Owner decisions this note works inside: the host is built in the platform project on `oce-api`; the host owns fail-safe and field controllers keep their local loops; the host starts fresh and borrows three ideas from an earlier private prototype (input qualification, immutable program revisions, shadow mode); the site model is typed SQLite tables with a generated Brick graph; the platform works fully with AI off.
 
 ## The lifecycle
 
@@ -172,6 +172,8 @@ This is the runtime host’s one input gate (AIO-7), and replay runs the same ga
 | Check | Fails when | Set by |
 | --- | --- | --- |
 | Status | The point’s quality is not ok: bad, stale, down, disabled or never read | Driver |
+| Device fault | The device reports a fault for the point | Device. A fault rule’s binding may pass it for one input |
+| Out of service | The device reports the point out of service, and the binding says that this holds. By default it passes with a mark | Binding |
 | Age | The sample is older than the input’s limit | Binding, with a default per point kind |
 | Range | The value is outside the point’s range, which the binding may narrow and never widen | Site model |
 | Rate | The value moved faster than its limit since the last frame | Binding, optional |
@@ -179,7 +181,7 @@ This is the runtime host’s one input gate (AIO-7), and replay runs the same ga
 | Kind and unit | The point’s native type or unit no longer matches the binding | Binding, checked on every site model change |
 | Finite | A Real is NaN or infinite | Always. The engine refuses it as well |
 
-Each input also names what to do when it fails: hold the frame (the default), or use a stated fallback value recorded as a substitution with the frame. An overridden point is not a failure. The sequence reads what is in control, and the receipt notes the override.
+Each input also names what to do when it fails: hold the frame (the default), or use a stated fallback value recorded as a substitution with the frame. A point that is overridden or in alarm is not a failure. The sequence reads what is in control, and every flag is recorded with the frame.
 
 Unit conversion happens here, outside the engine, from the point’s native unit to the unit the program declares. Absolute temperatures and temperature differences are separate conversions and never interchangeable.
 
@@ -237,19 +239,19 @@ Also decided there: each level is mirrored to its own BACnet priority slot; the 
 
 ## The flow on the reference site
 
-The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a Niagara station already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
+The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
 
 | Stage | What is deployed | Writes to equipment? | What it proves |
 | --- | --- | --- | --- |
 | 1 | Fault rules on the air handlers and VAV boxes. The library holds 40 air handler rules, 11 VAV rules and 10 chilled water rules | No | Import, admission, binding at scale (one rule, many boxes), input qualification, the frame clock |
 | 2 | The two Guideline 36 reference routines in permanent shadow beside the VAV controllers | No | Sequence conformance: does each box follow its specified sequence |
-| 3 | One supervisory sequence on one air handler, in shadow, then active: a supply air temperature or static pressure reset is the natural first | Yes, one or two setpoints | Promotion, leased claims, rollback, and living beside the station |
+| 3 | One supervisory sequence on one air handler, in shadow, then active: a supply air temperature or static pressure reset is the natural first | Yes, one or two setpoints | Promotion, leased claims, rollback, and living beside the BMS |
 | 4 | The same sequence across the remaining air handlers, then a chilled water reset if the plant is there | Yes | Bulk deployment and per-unit inputs |
 
 Three things about this site shape the design:
 
 - **The field controllers keep control.** Every sequence in stage 3 and 4 writes a setpoint the controller already accepts, not an actuator. When a deployment is held, its claim lapses and the controller’s own value returns.
-- **A Niagara station is a second supervisor.** It may already write the same setpoints at its own priority. Before a sequence is promoted, its shadow record shows every frame where the station, not the sequence, would have been in control. How the node’s slots sit beside the station’s is settled in the Niagara note (AIO-19): one automation owner per unit, a slot survey before the level table is confirmed, and the station’s override honoured.
+- **An existing BMS is a second supervisor.** It may already write the same setpoints at its own priority. Before a sequence is promoted, its shadow record shows every frame where the BMS, not the sequence, would have been in control. How the node’s slots sit beside the BMS’s is settled in the coexistence note (AIO-19): one automation owner per unit, a slot survey before the level table is confirmed, and the BMS’s override honoured.
 - **VAV boxes are the scale case.** A school has tens to hundreds of them. They are why one revision must serve many units and why binding has a bulk action with an exception list.
 
 Stage 1 depends on decision 2 below, because many fault rules have at least one input the binder will refuse. Stage 2 depends on the library giving the routines confirmed point classes, or on manual binding. Stages 3 and 4 depend on a sequence that does not exist in the library yet.
@@ -311,7 +313,7 @@ Every step above works from the workspace and the API with no model involved. AI
 | --- | --- |
 | The OCEB blob as the node’s deployment artefact | It is accepted only by the exact engine version that wrote it and carries no names, units or semantic records. The node has the full facade and loses nothing by loading CXF. The blob stays for `no_std` controller hardware |
 | Live parameter tuning inside a running deployment | The engine restarts the run on any parameter edit, so “live” tuning would silently reset timers and integrators. A new revision warmed in shadow does the same job openly |
-| Admission in a disposable child process, as the archived runtime did | The engine bounds memory and CPU at load, refuses with typed errors and has no unsafe code. A throwaway engine instance in the node process is enough for version one. Revisit if untrusted third-party bundles become common |
+| Admission in a disposable child process, as an earlier private prototype did | The engine bounds memory and CPU at load, refuses with typed errors and has no unsafe code. A throwaway engine instance in the node process is enough for version one. Revisit if untrusted third-party bundles become common |
 | A separate rule engine for event-triggered actions | Two execution models to verify, explain and audit. Generating a small CDL sequence keeps one |
 | A streaming comparator for sequence conformance | New engine-side work for a verdict nobody needs second by second. A daily rolling window uses what exists |
 | Sequences that carry their own safe-state outputs | Two places would then decide what a point does in trouble. Lease lapse and the point’s policy decide it once |
@@ -319,13 +321,13 @@ Every step above works from the workspace and the API with no model involved. AI
 
 ## Owner decisions needed
 
-Seven decisions, all answered by the owner on 2026-12-19, each as recommended. They are recorded on AIO-31 and in the Linear decision log.
+Seven decisions, all answered by the owner on 2026-12-19, each as recommended. They are recorded on AIO-31.
 
 | # | Decision | Recommendation | Why it matters |
 | --- | --- | --- | --- |
 | 1 | What must be true before a sequence may command equipment | Decided 2026-12-19, as recommended. Three things: an evidence level the site accepts, a minimum shadow period with a divergence report, and promotion by a named person | It is the gate the whole lifecycle exists to enforce |
 | 2 | Whether a person may bind an input by hand when the binder refuses | Decided 2026-12-19, as recommended. Yes, recorded as a manual binding with the person’s name, still checked for kind, unit and range. Bulk binding stays binder-only | Without it, about half the fault library and both routines cannot be deployed today |
-| 3 | Whether tuning is a new revision or a live edit | Decided 2026-12-19, as recommended. A new revision warmed in shadow. Per-unit values are inputs. Operator setpoints are points | It departs from Niagara habit, where a technician edits a running block |
+| 3 | Whether tuning is a new revision or a live edit | Decided 2026-12-19, as recommended. A new revision warmed in shadow. Per-unit values are inputs. Operator setpoints are points | It departs from the habit in some BMS products, where a technician edits a running block |
 | 4 | What happens automatically when an active sequence fails | Decided 2026-12-19, as recommended. Automatic hold and lease lapse, so points fall to their own policy. Rollback to the earlier revision is a person’s act in version one | Automatic rollback is a second writer taking over without a person |
 | 5 | Whether an agent may promote a deployment to active | Decided 2026-12-19, as recommended. No in version one. An agent prepares and proposes; a person promotes. Agents keep their bounded direct writes | Promotion creates a standing writer, which is a different class of act from one bounded write |
 | 6 | How Kelva labels a library routine it deploys | Decided 2026-12-19, as recommended. Deployment qualification is a record on the node, per deployment. The library keeps `reference`, and Kelva shows “reference routine, qualified on this site” | The library’s own rules say a routine is not deployable, and they should not be bent from outside |
@@ -358,9 +360,11 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. A fresh start keeps the deployment’s mode, as decided on AIO-7; settling time is the one warm-up field, default none, and the start-up grace lasts until Warming ends (C8).
 9. Requalification on engine update follows AIO-64: same, changed or cannot load; restart order active, fault rules, shadows; a same deployment returns to its mode on the named update confirmation, decided 2026-12-19 (G11, loose ends question 4); the update waits at most one agent lease, 60 minutes (G10; AIO-223).
 10. The on-site test write is decided, and a direct output also needs its recorded physical effect (G7, decided; AIO-185).
-11. The level list gains Request (13), and the Niagara priority question is answered by the Niagara note (C10; AIO-181, AIO-19).
+11. The level list gains Request (13), and the question of which priority slot the BMS uses is answered by the coexistence note (C10; AIO-181, AIO-19).
 12. Site-written fault rules need their own vectors as well as the trial (loose ends question 3, decided; AIO-178).
 13. The records live in the node store, the one SQLite file (loose ends; AIO-180).
+
+**Device flags at the input gate (2026-12-19, design lead).** The input table gained the device fault and out of service rows. The runtime host note has the rule.
 
 ### Amendments after the engine team’s review
 
@@ -385,12 +389,12 @@ Read for this note, on 2026-12-19:
 
 - Engine at `a6f44d6f`: [host responsibilities](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md), [compiled-schedule blob](https://github.com/jscott3201/open-control-engine/blob/development/docs/compiled-schedule-blob.md), [state continuation](https://github.com/jscott3201/open-control-engine/blob/development/docs/state-compatibility.md), [status and roadmap](https://github.com/jscott3201/open-control-engine/blob/development/docs/status-and-roadmap.md), the design notes for [Brick binding](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/brick-binding.md), [the registry index](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/registry-index.md), [structural diff](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/diff.md), [commissioning](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (the last two in part), and the READMEs of the leverage crates.
 - Library at `15707e3`: [the bundle contract](https://github.com/jscott3201/open-control-library/blob/development/SCHEMA.md) (identity, the verified bar, binding evidence), [the handoff boundaries](https://github.com/jscott3201/open-control-library/blob/development/Handoff.md), and `registry.json`.
-- Project documents: the platform outline, the archive findings, the demand response deep dive, and the Linear decision log.
+- Project documents: the platform outline, the findings on an earlier private prototype, and the demand response deep dive.
 
 Not checked:
 
 - No code was run. Run seeds across many instances, snapshot size and restore time, and replay speed over a year of history are read from documents, not measured.
-- The archived runtime’s code was not read. Its three ideas come from the archive findings document.
+- The code of the earlier private prototype was not read. Its three ideas come from a document about it.
 - The engine’s inspection calls for the live logic view are named in its documents and were not exercised.
 - The split of fault rules into “every input confirmed” and “at least one tentative” was not counted per rule. The 182 and 185 are counts of input uses.
 - The boundary is agreed between two drafts, not with the owner. Three of the command authority note’s open owner questions can still change it.

@@ -20,7 +20,7 @@ This note designs inside decisions the owner has already made. It does not reope
 
 | Settled | Where | What it means for history |
 | --- | --- | --- |
-| All on-site history is open, with no retention cap and open export. Hosted long retention is commercial. | Decision log, 2026-12-18 | The node never deletes history by default, and the stored files are themselves an open format. |
+| All on-site history is open, with no retention cap and open export. Hosted long retention is commercial. | Owner, 2026-12-18 | The node never deletes history by default, and the stored files are themselves an open format. |
 | The node is one Rust binary with no server dependency, and must later fit ARM hardware. | Platform outline; site node decision | No external database. The store is embedded and its writes are gentle on flash. |
 | A point is a stable id (`pt_` plus a ULID). Its protocol address lives in a separate table. | Driver binding note (AIO-8), site model note (AIO-9) | A history is keyed by point id, so a rename or a new address does not start a new history. |
 | Drivers push samples to the latest-value table. Each sample has a value, a quality, a source time and an age. History reads the sample stream directly. | AIO-8 and runtime host note (AIO-7) | History is a consumer of the stream. It never calls a driver for live values. |
@@ -28,7 +28,7 @@ This note designs inside decisions the owner has already made. It does not reope
 | Units are converted at the binding, never in the driver. | AIO-8 | History stores values in the point’s own unit and records which unit that was; display units convert only at the API and the workspace. |
 | Site model changes take effect as published revisions. | AIO-9 decision | A history records which site revision, by number and model section digest, each stretch was collected under. |
 | A sequence commands equipment only after a shadow run with a divergence report. Replay over past data is part of verification. | Sequence deployment note (AIO-31), AIO-62 | History must turn stored samples into replay frames with the same input checks the live host applies. |
-| Regulated compliance (21 CFR Part 11) is designed for now and certified later. | Decision log, 2026-12-18 | Sealed history is immutable and carries digests. Nothing is edited in place. |
+| Regulated compliance (21 CFR Part 11) is designed for now and certified later. | Owner, 2026-12-18 | Sealed history is immutable and carries digests. Nothing is edited in place. |
 | Under overload the host sheds shadow instances, then fault rules, never active sequences. | AIO-7 decision | History must never slow a driver or a scan thread. When it falls behind it records a gap, it does not block. |
 
 Metering and energy views (FS-21) and reports (FS-16) are out of scope here. This note stores counter values as collected and leaves consumption arithmetic to FS-21.
@@ -75,7 +75,7 @@ Nothing is interpolated or filled in storage. Filling is a choice a reader makes
 
 The recommendation is that every enabled point is recorded from the moment it is enabled, with a policy chosen from its class, and that a person changes the policy only where the default is wrong. This is owner question 1.
 
-In Niagara a point has no history until someone adds a history extension to it, and each history has a record capacity that rolls over. That costs engineering hours and loses data nobody thought to trend. With no retention cap on site, the cheaper mistake is to record too much.
+In some building management systems (BMS) a point has no history until someone adds one to it, and each history has a record capacity that rolls over. That costs engineering hours and loses data nobody thought to trend. With no retention cap on site, the cheaper mistake is to record too much.
 
 ### Two recording policies
 
@@ -195,18 +195,18 @@ Two things follow. Most questions on a node are about recent data on a handful o
 
 ## Rust data tooling: Arrow, Polars and a time series database
 
-The node’s read path is built on Arrow from the start, Polars and DataFusion are tried on the bench before either goes into the node, and a time series database is a question for the hosted offering.
+The node’s read path is built on Arrow from the start, Polars and DataFusion are tried on the bench before either goes into the node, and a time series database is a question for a service off the node.
 
 | Tool | What it is | Where it fits | Position |
 | --- | --- | --- | --- |
 | Arrow (`arrow` 60.2.0, Apache-2.0) | The standard in-memory columnar format, with compute kernels for filtering, sorting and aggregating | The `parquet` crate already reads into Arrow record batches. The read path passes record batches end to end, and the API can stream them as Arrow IPC so Python, Polars and DuckDB clients parse nothing. | Adopt. It arrives with Parquet. |
 | Polars (`polars` 0.55.2, MIT) | A dataframe engine with lazy queries over Parquet, time-window grouping and as-of joins | As-of joins are exactly the aligned read, and time-window grouping is the rollup. It is also the natural tool for specialists working on exported files. | Trial on the bench for the node. Recommend it to users off the node now. |
 | DataFusion (`datafusion` 56.0.0) | A SQL query engine over Arrow and Parquet | Free-form SQL on the node, if that becomes a real need | Same trial |
-| A time series database | A server built for ingest, retention and query at scale | Many sites, many years, many concurrent readers: the hosted service, not the node | Evaluate when the hosted offering is designed |
+| A time series database | A server built for ingest, retention and query at scale | Many sites, many years, many concurrent readers: a service off the node | Not for the node |
 
 The bench trial writes the aligned and rollup reads three ways (Arrow kernels by hand, Polars lazy, DataFusion) against one recorded data set and reports binary size, build time, peak memory and read time on x86 and ARM. The node takes the smallest tool that meets the read targets. A second engine can be added later without touching stored data, because all three read the same files.
 
-For the hosted side, candidates worth evaluating include TimescaleDB, InfluxDB 3, QuestDB and GreptimeDB. None was evaluated for this note. What this design guarantees them is a clean feed: immutable Parquet segments with digests, a catalog and a manifest, which any of them can ingest.
+No time series database was evaluated for this note. What this design guarantees any of them is a clean feed: immutable Parquet segments with digests, a catalog and a manifest, which any of them can ingest.
 
 ## Reading
 
@@ -254,7 +254,7 @@ The epoch table is small and is the answer to “why does this trend look differ
 
 Point ids are never reused (AIO-9), so a new point can never inherit an old point’s history by accident.
 
-## Backfill from devices and import from a Niagara station
+## Backfill from devices and import from an existing BMS
 
 Samples that did not come through the live stream enter by two doors, and both obey one rule: they fill only where the node has no collected sample, and they are marked with their origin. A backfilled or imported sample never replaces a collected one.
 
@@ -270,19 +270,19 @@ Device clocks are often wrong. At each log read the node records the difference 
 
 Device log backfill is designed here and proposed for after the first read-only milestone. That is owner question 6.
 
-### History from a Niagara station
+### History from an existing BMS
 
-A site that already runs a station has years of history the node should be able to show. Three routes exist, in order of preference.
+A site that already runs a BMS has years of history the node should be able to show. Three routes exist, in order of preference.
 
-| Route | Needs on the station | Notes |
+| Route | Needs on the BMS | Notes |
 | --- | --- | --- |
-| Haystack history read | A Haystack server module on the station (for example nHaystack) | Pulls by point, resumable, and keeps status. The same code as live Haystack backfill. |
-| BACnet | Histories exported by the station as Trend Log objects | Works with the BACnet driver the node already has, but only for histories someone exported. |
-| File import | A chart or history export to CSV from the station | Always available. Needs a mapping from each history name to a point id. |
+| Haystack history read | A Haystack server on the BMS | Pulls by point, resumable, and keeps status. The same code as live Haystack backfill. |
+| BACnet | Histories exported by the BMS as Trend Log objects | Works with the BACnet driver the node already has, but only for histories someone exported. |
+| File import | A chart or history export to CSV from the BMS | Always available. Needs a mapping from each history name to a point id. |
 
-oBIX is not used: it was dropped as a protocol. The station’s own history database files are a private format and are not parsed.
+oBIX is not used: it was dropped as a protocol. The BMS’s own history database files are a private format and are not parsed.
 
-The import door is general, not Niagara-specific: an import job takes CSV or Parquet in the node’s documented shape plus a mapping file, runs as a draft that reports how many samples each point would gain and what it would skip, and lands only when a person accepts it. Niagara name matching, and which route a site uses, belong to the Niagara coexistence note (AIO-19). The proposal for timing is owner question 7.
+The import door is general and not tied to one product: an import job takes CSV or Parquet in the node’s documented shape plus a mapping file, runs as a draft that reports how many samples each point would gain and what it would skip, and lands only when a person accepts it. Name matching, and which route a site uses, belong to the BMS coexistence note (AIO-19). The proposal for timing is owner question 7.
 
 ## Retention, compaction and a full disk
 
@@ -320,7 +320,7 @@ Sealed files and the manifest are the whole interface. Anything that holds histo
 - **Open, on site.** The node can copy sealed files to an archive target the site owns: a mounted path or an S3-compatible bucket. The copy is verified against the digest. A site rule may then drop the local copy after N years, and the catalog keeps listing the archived span and where it went.
 - **Commercial, hosted.** A hosted retention service pulls through the same two calls. It gets no private hook and no format of its own. What is paid for is the storage, the long horizon and whatever is built on many sites’ data.
 
-The self-managed archive target is in open core (owner decision, question 8). It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. RustFS, an S3-compatible object store written in Rust that the owner named, is the first candidate for a site or for Aionforge to host buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
+The self-managed archive target is in open core (owner decision, question 8). It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. RustFS, an S3-compatible object store written in Rust, is the first candidate for a site to keep buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
 
 ## Export, and the open and commercial boundary
 
@@ -342,7 +342,7 @@ Every export is logged with who asked and what left. An export of raw samples in
 | Open core | Commercial |
 | --- | --- |
 | Recording, the store, rollups, reads, charts | A hosted retention service that keeps history off site |
-| All on-site history, no cap, for as long as the disk lasts | Cross-site history, benchmarking and portfolio analytics (the reserved fleet tier) |
+| All on-site history, no cap, for as long as the disk lasts | Cross-site history, benchmarking and portfolio analytics (reserved for a paid portfolio service) |
 | Every export format above, and import |  |
 | The manifest and fetch calls any archive or service uses |  |
 | A self-managed archive target: the site’s own disk or bucket |  |
@@ -360,7 +360,7 @@ The engine side is fixed and not touched: `oce-replay` takes frames as rows by i
 1. **Which points.** The deployment’s binding lists each program input and the point bound to it, with its conversion, range and bad-value reaction. The adapter reads exactly those series.
 2. **Which times.** Frame k is at `t0 + k x period`, with the deployment’s period (1 to 60 s) and a `t0` aligned to it. The node forms these instants itself until the engine’s nominal-instants helper lands (engine issue #1190).
 3. **Which value.** For each input at each frame, the latest sample at or before the frame time. This is what the live host sees when it samples the latest-value table at frame start.
-4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, while flags such as overridden do not refuse an input, the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
+4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, the device fault flag holds the input unless the binding passes it, out of service holds it only where the binding says so, and other flags never do, as in the live gate; the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
 5. **Missing inputs.** A missing input is handed to replay as missing, never as an invented value. Replay’s policy is set from the binding’s reaction: hold refuses the frame, last-good or fallback substitute only where the binding names them. Every refusal and substitution lands in the replay trace, which the engine already writes.
 6. **Frame continuity.** A gap in the frames themselves (node down) is passed as the host-supplied continuity input, as in live operation.
 
@@ -434,7 +434,7 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
 | 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.6 with the pilot run, not for v0.2 | Decided 2026-12-19: built for v0.6 |
-| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.3. Haystack pull from a station in v0.6. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.3, station pull v0.6 |
+| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.3. Haystack pull from a BMS in v0.6. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.3, BMS pull v0.6 |
 | 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket |
 | 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
 
@@ -468,7 +468,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
-1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay (DF6, DF9; AIO-118, AIO-62).
+1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
 2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
@@ -487,15 +487,15 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 - rusty-haystack at `bda6630` (local): `haystack-client` has a buffered and a streamed bounded history read, and the workspace pins `parquet` and `arrow` 59.3.2.
 - Engine at `a6f44d6f` (0.13.0 development): `oce-replay` frame sources, missing-sample policy and trace; `oce-verify` commissioning entry takes CSV and table bytes. The library’s `ENGINE_PIN` names `2fc24871`, engine 0.12.0.
 - crates.io: `parquet` 60.2.0 (Apache-2.0), `rusqlite` 0.44.0 (MIT), `datafusion` 56.0.0, `duckdb` 1.20001.0 (MIT), `redb` 5.0.1, `tsink` 0.10.2.
-- The accepted notes for the runtime host, driver binding, site model and command authority, the Linear decision log conventions, and the engine side’s review positions of 2026-12-19.
+- The accepted notes for the runtime host, driver binding, site model and command authority, and the engine side’s review positions of 2026-12-19.
 
 **Not checked.**
 
 - No code was written and nothing was measured. Bytes per sample, hot store size, seal time, read time and replay time are estimates.
-- Niagara behaviour is from general product knowledge, not from Tridium documents read for this note: that a point has no history without an extension, that histories have a record capacity, that a station can export histories as BACnet Trend Log objects, and that nHaystack serves history reads. The owner’s experience should correct these.
+- What is said of existing BMS products is from general product knowledge, not from vendor documents read for this note: that a point has no history until one is added, that histories have a record capacity, that a BMS can export histories as BACnet Trend Log objects, and that a Haystack module serves history reads. The owner’s experience should correct these.
 - Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the binding can use.
 - Binary size and build time added by the `parquet` crate, and its behaviour on 32-bit or small ARM boards.
 - Flash wear on the eventual controller hardware.
-- How other products size and structure their stores. The comparison in this note is limited to Niagara’s model and to the storage options.
+- How other products size and structure their stores. The comparison in this note is limited to the usual BMS model and to the storage options.
 
-**Related.** Feature set FS-14 (AIO-36), replay feed (AIO-62), alarms and events (AIO-10), API (AIO-18), Niagara coexistence (AIO-19), release plan (AIO-20).
+**Related.** Feature set FS-14 (AIO-36), replay feed (AIO-62), alarms and events (AIO-10), API (AIO-18), BMS coexistence (AIO-19), release plan (AIO-20).

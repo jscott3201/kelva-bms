@@ -7,7 +7,7 @@ written before a thinly specified work item is built and opened as a draft pull 
 The first twenty notes were exported on 2026-12-19 from the documents in which they were written
 and accepted. The originals stay with the design project and still hold the diagrams the export left
 out. So do the other documents the notes name, such as the reviews and the platform outline. Where
-two notes disagree, the later accepted one and the Linear decision log win.
+two notes disagree, the later accepted one wins, and so does a later decision recorded on its issue.
 
 | Note | Issue | Crates and lanes |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ two notes disagree, the later accepted one and the Linear decision log win.
 | [Fault detection](fault-detection.md) | AIO-16 | `kelva-faults` (`kelva-control`) |
 | [Configuration and identity](configuration-identity.md) | AIO-17 | `kelva-base` (ids), `kelva-node` (`kelva-platform`) |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | `kelva-api` (`kelva-api`) |
-| [Running beside a Niagara station](niagara-coexistence.md) | AIO-19 | drivers, command authority, runtime |
+| [Running beside an existing building management system](bms-coexistence.md) | AIO-19 | drivers, command authority, runtime |
 | [Sequence deployment](sequence-deployment.md) | AIO-31 | `kelva-runtime` (`kelva-control`) |
 | [Histories and trends](histories.md) | AIO-55, AIO-62 | `kelva-history` (`kelva-services`) |
 | [Schedules and calendars](schedules-calendars.md) | AIO-56 | `kelva-schedules` (`kelva-services`) |
