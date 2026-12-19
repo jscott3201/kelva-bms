@@ -4,7 +4,8 @@
 set -euo pipefail
 pin=$(cat ENGINE_PIN)
 [[ $pin =~ ^[0-9a-f]{40}$ ]] || { echo 'FAIL: ENGINE_PIN is not one 40-hex commit' >&2; exit 1; }
-[[ $(wc -l < ENGINE_PIN) == 1 ]] || { echo 'FAIL: ENGINE_PIN must be one line' >&2; exit 1; }
+# Compared as a number: macOS pads the count with spaces.
+[[ $(wc -l < ENGINE_PIN) -eq 1 ]] || { echo 'FAIL: ENGINE_PIN must be one line' >&2; exit 1; }
 bad=$(git grep -n 'open-control-engine' -- 'Cargo.toml' 'crates/*/Cargo.toml' | grep 'git *=' | grep -v "rev *= *\"$pin\"" || true)
 if [[ -n $bad ]]; then
   echo 'FAIL: engine dependency not pinned to ENGINE_PIN:' >&2
