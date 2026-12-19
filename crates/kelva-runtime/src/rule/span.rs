@@ -1,6 +1,6 @@
 //! How long a program in a fresh state needs before it can have found a fault.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use oce_api::{CatalogDefault, CatalogEntry, Topology, TopologyBlock, catalog};
@@ -15,7 +15,9 @@ use crate::period::Period;
 /// lengths are the program's own, as the engine holds them.
 ///
 /// A block on such a path that remembers something for which no time is known is refused, and so is a
-/// source that changes with time by itself. `prefix` is what every name in the program begins with.
+/// source that changes with time by itself. A path ends at an input of the program and nowhere else: a
+/// port that nothing is known to feed is refused too. `prefix` is what every name in the program begins
+/// with.
 pub(super) fn of(topology: &Topology, prefix: &str, period: Period) -> Result<Duration, RuleError> {
     let mut block_of = HashMap::new();
     for block in &topology.blocks {
@@ -28,19 +30,20 @@ pub(super) fn of(topology: &Topology, prefix: &str, period: Period) -> Result<Du
         .iter()
         .map(|connection| (&*connection.to, &*connection.from))
         .collect();
-    // A path ends at an input of the program, which no block gives.
-    let before = |block: &TopologyBlock| -> Vec<&TopologyBlock> {
-        let sources = block
-            .inputs
-            .iter()
-            .filter_map(|input| source_of.get(&**input));
-        sources
-            .filter_map(|source| block_of.get(source).copied())
-            .collect()
-    };
-    let refuse = |block: &TopologyBlock| {
-        let name = &*block.instance_path;
-        RuleError::NoKnownSpan(name.strip_prefix(prefix).unwrap_or(name).to_owned())
+    let from_outside: HashSet<&str> = topology.external_inputs.iter().map(|it| &**it).collect();
+    let refuse =
+        |name: &str| RuleError::NoKnownSpan(name.strip_prefix(prefix).unwrap_or(name).to_owned());
+    // The blocks that feed a block. An input of the program is fed by none.
+    let before = |block: &TopologyBlock| -> Result<Vec<&TopologyBlock>, RuleError> {
+        let mut feeding = Vec::new();
+        for input in &block.inputs {
+            match source_of.get(&**input) {
+                Some(source) => feeding.push(*block_of.get(source).ok_or_else(|| refuse(source))?),
+                None if from_outside.contains(&**input) => {}
+                None => return Err(refuse(input)),
+            }
+        }
+        Ok(feeding)
     };
 
     let fault = topology
@@ -49,7 +52,13 @@ pub(super) fn of(topology: &Topology, prefix: &str, period: Period) -> Result<Du
         .find(|output| output.path.strip_prefix(prefix) == Some(FAULT))
         .ok_or(RuleError::NoFaultOutput)?;
     let Some(&last) = block_of.get(&*fault.driver_path) else {
-        return Ok(Duration::ZERO);
+        // An input of the program that is its fault output as well waits for nothing.
+        let mut straight_through = topology.pass_through.iter();
+        return if straight_through.any(|pair| pair.output == fault.path) {
+            Ok(Duration::ZERO)
+        } else {
+            Err(refuse(&fault.driver_path))
+        };
     };
 
     // The periods up to and with each block. `None` while those before it are being worked out: a
@@ -63,14 +72,14 @@ pub(super) fn of(topology: &Topology, prefix: &str, period: Period) -> Result<Du
             open.pop();
             continue;
         }
-        let own = own_periods(block, period).ok_or_else(|| refuse(block))?;
+        let own = own_periods(block, period).ok_or_else(|| refuse(name))?;
         periods.insert(name, None);
         let mut longest = 0;
         let mut all_known = true;
-        for earlier in before(block) {
+        for earlier in before(block)? {
             match periods.get(&*earlier.instance_path) {
                 Some(Some(known)) => longest = longest.max(*known),
-                Some(None) => return Err(refuse(earlier)),
+                Some(None) => return Err(refuse(&earlier.instance_path)),
                 None => {
                     open.push(earlier);
                     all_known = false;

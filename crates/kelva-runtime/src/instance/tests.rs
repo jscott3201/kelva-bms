@@ -18,7 +18,7 @@ fn start(table: &Table) -> Instance {
 /// A new value of `x`, and the frame that is due.
 fn frame(instance: &mut Instance, table: &Table, x: f64) -> Frame {
     table.take(x, None);
-    instance.step(table.now(), &table.latest).unwrap()
+    instance.step(|| table.now(), &table.latest).unwrap()
 }
 
 /// The time that the program says it was told.
@@ -239,6 +239,46 @@ fn a_late_frame_gives_no_answer_even_when_the_rule_has_no_delay() {
 }
 
 #[test]
+fn the_time_of_a_frame_is_read_after_its_inputs_were_copied() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    table.take(HIGH, None);
+    let mut readings = 0;
+    let frame = instance.step(
+        || {
+            readings += 1;
+            if readings == 2 {
+                // The thread is held up once it has the inputs, and a new value comes meanwhile.
+                table.clock.advance(Duration::from_secs(2));
+                table.take(HIGH * 2.0, None);
+            }
+            table.now()
+        },
+        &table.latest,
+    );
+    let frame = frame.unwrap();
+    assert_eq!(readings, 2);
+    assert_eq!(frame.inputs[0].value, Some(Value::Number(HIGH)));
+    assert_eq!(
+        (frame.read_at, frame.late_by()),
+        (table.now(), Duration::from_secs(2))
+    );
+    assert_eq!(told(&frame), 2.0);
+    assert!(!frame.continuous);
+
+    // With no frame due the clock is read once.
+    let mut readings = 0;
+    let none = instance.step(
+        || {
+            readings += 1;
+            table.now()
+        },
+        &table.latest,
+    );
+    assert_eq!((none, readings), (None, 1));
+}
+
+#[test]
 fn no_value_stays_in_the_instance_between_frames() {
     let table = Table::new();
     let mut instance = start(&table);
@@ -252,6 +292,6 @@ fn a_time_before_the_start_has_no_frame() {
     let before = table.now();
     table.clock.advance(PERIOD);
     let mut instance = start(&table);
-    assert_eq!(instance.step(before, &table.latest), None);
-    assert!(instance.step(table.now(), &table.latest).is_some());
+    assert_eq!(instance.step(|| before, &table.latest), None);
+    assert!(instance.step(|| table.now(), &table.latest).is_some());
 }

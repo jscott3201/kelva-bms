@@ -121,6 +121,13 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
     let outputs = wires.iter().filter(|(_, to)| !to.contains('.'));
     for (from, to) in outputs.clone() {
         let (_, port_type) = ports.iter().find(|(name, _)| name == from).unwrap();
+        // The input `x` can be an output of the program as well.
+        let is_number = port_type.starts_with("Real");
+        let port_type = if is_number {
+            "RealOutput"
+        } else {
+            "BooleanOutput"
+        };
         ports.push(((*to).to_owned(), port_type));
     }
     nodes.extend(ports.iter().map(|(name, port_type)| {
@@ -155,7 +162,12 @@ fn ports_of(class: &str) -> (&'static [(&'static str, PortType)], PortType) {
         "Reals.Sources.Constant" | "Reals.Sources.CivilTime" => (&[], "RealOutput"),
         "Reals.Divide" => (&[("u1", "RealInput"), ("u2", "RealInput")], "RealOutput"),
         "Reals.MovingAverage" | "Discrete.Sampler" => (&[("u", "RealInput")], "RealOutput"),
-        "Reals.GreaterThreshold" => (&[("u", "RealInput")], "BooleanOutput"),
+        "Reals.GreaterThreshold" | "Reals.LessThreshold" => {
+            (&[("u", "RealInput")], "BooleanOutput")
+        }
+        "Reals.Greater" | "Reals.Less" => {
+            (&[("u1", "RealInput"), ("u2", "RealInput")], "BooleanOutput")
+        }
         "Logical.TrueDelay" | "Logical.Pre" => (&[("u", "BooleanInput")], "BooleanOutput"),
         "Logical.And" | "Logical.Or" => (
             &[("u1", "BooleanInput"), ("u2", "BooleanInput")],

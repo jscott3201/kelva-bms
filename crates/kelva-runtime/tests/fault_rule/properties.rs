@@ -157,7 +157,7 @@ proptest! {
             prop_assert_eq!(frame.number, u64::from(number));
             let engine_time = if is_late { event.late_by } else { PERIOD * number };
             prop_assert_eq!(frame.engine_time, engine_time);
-            prop_assert_eq!(frame.continuous, unbroken.len() > 1);
+            prop_assert_eq!(frame.continuous, !is_late);
             for output in ["yFailToStart", "yUnexpectedRun"] {
                 prop_assert_eq!(is_on(&frame, output), proven == Some(output), "{:?}", frame);
             }

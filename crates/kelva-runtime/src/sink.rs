@@ -6,7 +6,7 @@
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{
     Receiver, RecvError, RecvTimeoutError, SyncSender, TryRecvError, sync_channel,
 };
@@ -25,7 +25,7 @@ pub trait FrameSink: Send {
 #[derive(Debug)]
 pub struct FrameQueue {
     sender: SyncSender<Frame>,
-    dropped: Arc<AtomicU64>,
+    status: QueueStatus,
 }
 
 /// The receiving end of a queue of records.
@@ -36,30 +36,80 @@ pub struct FrameQueue {
 #[derive(Debug)]
 pub struct FrameReceiver {
     receiver: Receiver<Frame>,
-    dropped: Arc<AtomicU64>,
+    status: QueueStatus,
 }
 
-/// Makes a queue that holds at most `capacity` records. Its memory is taken here.
+/// What becomes of the records of a queue, for whoever keeps the scan thread.
+///
+/// The thread takes the sending end with it and tells nobody when its records reach no one, so take
+/// this from [`FrameQueue::status`] before it starts. It stays readable when both ends are gone.
+#[derive(Clone, Debug, Default)]
+pub struct QueueStatus(Arc<Counts>);
+
+#[derive(Debug, Default)]
+struct Counts {
+    dropped: AtomicU64,
+    receiver_is_gone: AtomicBool,
+}
+
+impl QueueStatus {
+    /// How many records were dropped since the queue was made, because it was full or the receiver was
+    /// gone.
+    ///
+    /// The place of a dropped record shows in the records around it: from one to the next,
+    /// [`Frame::due`] moves on by one period and one more for each frame in [`Frame::skipped`], unless a
+    /// record between them was dropped.
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.0.dropped.load(Ordering::Relaxed)
+    }
+
+    /// Whether the receiver is gone. The rule still runs then, and nobody learns what it finds.
+    #[must_use]
+    pub fn receiver_is_gone(&self) -> bool {
+        self.0.receiver_is_gone.load(Ordering::Relaxed)
+    }
+}
+
+/// Makes a queue that holds at most `capacity` records.
+///
+/// The memory for all of them is taken here. With a capacity that needs more than there is, this panics
+/// or ends the process, so bound a number that comes from a file before it gets here.
 #[must_use]
 pub fn frame_queue(capacity: NonZeroUsize) -> (FrameQueue, FrameReceiver) {
     let (sender, receiver) = sync_channel(capacity.get());
-    let dropped = Arc::new(AtomicU64::new(0));
+    let status = QueueStatus::default();
     (
         FrameQueue {
             sender,
-            dropped: Arc::clone(&dropped),
+            status: status.clone(),
         },
-        FrameReceiver { receiver, dropped },
+        FrameReceiver { receiver, status },
     )
 }
 
+impl FrameQueue {
+    /// What becomes of the records of this queue.
+    #[must_use]
+    pub fn status(&self) -> QueueStatus {
+        self.status.clone()
+    }
+}
+
 impl FrameSink for FrameQueue {
-    /// Puts the record in the queue. When the queue is full, or nobody receives any more, the record is
+    /// Puts the record in the queue. When the queue is full, or the receiver is gone, the record is
     /// dropped and counted.
     fn deliver(&mut self, frame: Frame) {
         if self.sender.try_send(frame).is_err() {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
+            self.status.0.dropped.fetch_add(1, Ordering::Relaxed);
         }
+    }
+}
+
+impl Drop for FrameReceiver {
+    fn drop(&mut self) {
+        let is_gone = &self.status.0.receiver_is_gone;
+        is_gone.store(true, Ordering::Relaxed);
     }
 }
 
@@ -91,13 +141,9 @@ impl FrameReceiver {
         self.receiver.try_recv()
     }
 
-    /// How many records were dropped since the queue was made.
-    ///
-    /// The place of a dropped record shows in the records around it: from one to the next,
-    /// [`Frame::due`] moves on by one period and one more for each frame in [`Frame::skipped`], unless a
-    /// record between them was dropped.
+    /// How many records were dropped since the queue was made. See [`QueueStatus::dropped`].
     #[must_use]
     pub fn dropped(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
+        self.status.dropped()
     }
 }

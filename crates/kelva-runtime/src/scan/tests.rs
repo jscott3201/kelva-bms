@@ -114,6 +114,21 @@ fn a_thread_gives_its_first_frame_at_once_and_stops_without_waiting_for_the_next
 }
 
 #[test]
+fn whoever_keeps_the_thread_sees_that_its_records_reach_nobody() {
+    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
+    let status = queue.status();
+    let thread = thread(queue);
+    frames.recv_timeout(PATIENCE).unwrap();
+    assert!(!status.receiver_is_gone());
+    drop(frames);
+    assert!(status.receiver_is_gone());
+    // The rule runs on all the same.
+    assert!(!thread.has_ended());
+    assert_eq!(thread.stop(), Ok(()));
+    assert!(status.receiver_is_gone());
+}
+
+#[test]
 fn a_thread_whose_handle_is_dropped_ends() {
     let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
     drop(thread(queue));

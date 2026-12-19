@@ -10,12 +10,14 @@ use crate::support::Fan;
 #[test]
 fn a_full_queue_drops_the_new_record_and_counts_it_and_nobody_waits() {
     let (mut queue, frames) = frame_queue(NonZeroUsize::new(2).unwrap());
+    let status = queue.status();
     let mut fan = Fan::new();
     // Nobody receives. This test would not end if the queue made its sender wait.
     for _ in 0..5 {
         queue.deliver(fan.frame(true, true));
     }
-    assert_eq!(frames.dropped(), 3);
+    assert_eq!((frames.dropped(), status.dropped()), (3, 3));
+    assert!(!status.receiver_is_gone());
     for number in [0, 1] {
         assert_eq!(frames.try_recv().unwrap().number, number);
     }
@@ -30,13 +32,22 @@ fn a_full_queue_drops_the_new_record_and_counts_it_and_nobody_waits() {
 }
 
 #[test]
-fn a_queue_that_nobody_receives_from_any_more_does_not_stop_the_sender() {
+fn a_queue_that_nobody_receives_from_any_more_does_not_stop_the_sender_and_says_so() {
     let (mut queue, frames) = frame_queue(NonZeroUsize::MIN);
+    let status = queue.status();
+    assert!(!status.receiver_is_gone());
     drop(frames);
     let mut fan = Fan::new();
-    for _ in 0..3 {
+    for dropped in 1..=3 {
         queue.deliver(fan.frame(true, true));
+        assert_eq!(
+            (status.receiver_is_gone(), status.dropped()),
+            (true, dropped)
+        );
     }
+    // It can still be asked when the thread took the queue down with it.
+    drop(queue);
+    assert_eq!((status.receiver_is_gone(), status.dropped()), (true, 3));
 }
 
 #[test]

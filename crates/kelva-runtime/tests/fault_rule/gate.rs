@@ -279,6 +279,57 @@ fn an_overridden_or_alarmed_status_runs_the_frame_and_its_flags_reach_the_record
 }
 
 #[test]
+fn of_every_combination_of_flags_only_fault_and_out_of_service_decide_as_the_binding_says() {
+    let on = |bits: u8, flag: u8| bits & (1 << flag) != 0;
+    for (bits, settings) in (0..16).flat_map(|bits| (0..4).map(move |settings| (bits, settings))) {
+        let flags = DeviceFlags {
+            in_alarm: on(bits, 0),
+            fault: on(bits, 1),
+            overridden: on(bits, 2),
+            out_of_service: on(bits, 3),
+        };
+        let (fault_passes, out_of_service_holds) = (on(settings, 0), on(settings, 1));
+        let mut fan = Fan::with_status_bound(|binding| InputBinding {
+            device_fault: if fault_passes {
+                DeviceFault::Pass {
+                    reason: FieldText::new("this rule judges the sensor"),
+                }
+            } else {
+                DeviceFault::Hold
+            },
+            out_of_service: if out_of_service_holds {
+                OutOfService::Hold
+            } else {
+                OutOfService::Pass
+            },
+            ..binding
+        });
+        let frame = with_flags(&mut fan, Some(flags));
+
+        // When both hold the frame, the fault is the reason.
+        let expected = if flags.fault && !fault_passes {
+            held(STATUS, HoldCause::DeviceFault)
+        } else if flags.out_of_service && out_of_service_holds {
+            held(STATUS, HoldCause::OutOfService)
+        } else {
+            Answer::Clear
+        };
+        let case = format!("{flags:?}, {fault_passes}, {out_of_service_holds}");
+        let ran = expected == Answer::Clear;
+        assert_eq!(frame.answer, expected, "{case}");
+        assert_eq!(
+            (frame.continuous, frame.outputs.len()),
+            (ran, if ran { 3 } else { 0 })
+        );
+        assert_eq!(
+            frame.out_of_service_input,
+            ran && flags.out_of_service,
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn a_device_that_says_nothing_reports_no_fault_and_the_record_says_that_it_said_nothing() {
     let silent = with_flags(&mut Fan::new(), None);
     assert_eq!(silent.answer, Answer::Clear);

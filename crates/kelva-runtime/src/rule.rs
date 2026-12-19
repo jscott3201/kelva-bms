@@ -279,9 +279,9 @@ pub enum RuleError {
     UnknownOutput(String),
     /// The program has no `yFault` that is on or off.
     NoFaultOutput,
-    /// This block stands on a path to `yFault`, and nobody can say for how long it holds back a fault in
-    /// a fresh program: it averages, samples, counts, or is in a loop. The host would not know from when
-    /// on a clear answer may be believed.
+    /// This block or port stands on a path to `yFault`, and nobody can say for how long it holds back a
+    /// fault in a fresh program: it averages, samples, counts, is in a loop, or nothing is known to feed
+    /// it. The host would not know from when on a clear answer may be believed.
     NoKnownSpan(String),
     /// The vector file does not say at what step it was verified.
     Vectors(Box<dyn Error + Send + Sync>),
@@ -308,9 +308,9 @@ impl fmt::Display for RuleError {
                 )
             }
             Self::NoFaultOutput => write!(f, "the rule has no output {FAULT} that is on or off"),
-            Self::NoKnownSpan(block) => write!(
+            Self::NoKnownSpan(name) => write!(
                 f,
-                "nobody can say for how long the block {block} of the rule holds back a fault"
+                "nobody can say for how long the rule holds back a fault at {name}"
             ),
             Self::Vectors(_) => write!(f, "the rule's vector file cannot be read"),
             Self::NoSuchPeriod(step) => write!(

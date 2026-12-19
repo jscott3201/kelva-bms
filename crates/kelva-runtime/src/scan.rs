@@ -102,7 +102,7 @@ fn scan(
     mut wait: impl FnMut(Duration) -> bool,
 ) {
     loop {
-        if let Some(frame) = instance.step(clock.now(), latest) {
+        if let Some(frame) = instance.step(|| clock.now(), latest) {
             sink.deliver(frame);
         }
         // `None` is a frame that came due while the last one ran.

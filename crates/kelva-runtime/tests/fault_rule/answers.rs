@@ -3,9 +3,12 @@
 use std::time::Duration;
 
 use kelva_points::text::FieldText;
+use kelva_runtime::binding::{BindingCause, InputBinding};
 use kelva_runtime::frame::{Answer, HoldCause, RunStart};
 
-use crate::support::{CLEAR, COMMAND, Fan, PERIOD, RESTARTED, STATUS, held, is_on, warming};
+use crate::support::{
+    CLEAR, COMMAND, Fan, PERIOD, RESTARTED, STATUS, held, is_on, point, rule, warming,
+};
 
 #[test]
 fn a_fan_that_does_not_start_is_a_fault_15_s_after_its_command() {
@@ -84,7 +87,7 @@ fn a_mismatch_from_before_a_hold_has_to_prove_itself_again() {
     assert_eq!((first.number, first.run.number), (0, 2));
     assert_eq!(first.run.cause, RunStart::InputsBack);
     assert_eq!(first.answer, RESTARTED);
-    assert!(!first.continuous && !is_on(&first, "yFailToStart"));
+    assert!(first.continuous && !is_on(&first, "yFailToStart"));
     assert_eq!(fan.answers(2, true, false), [RESTARTED, RESTARTED]);
     let fault = fan.frame(true, false);
     assert_eq!(fault.answer, Answer::Fault);
@@ -125,6 +128,27 @@ fn inputs_come_back_one_by_one(fan: &mut Fan, run_before: u64) {
 }
 
 #[test]
+fn a_rule_that_would_compare_a_point_with_itself_is_not_bound() {
+    let fan = Fan::new();
+    let one = point(COMMAND);
+    // On one point they always agree: the fan that does not start would be clear for ever.
+    for bindings in [[COMMAND, STATUS], [STATUS, COMMAND]] {
+        let to_one = bindings.map(|input| InputBinding::new(input, one));
+        let refused = rule().bind(to_one, &fan.latest).unwrap_err();
+        let BindingCause::SamePoint { other, point } = &refused.cause else {
+            panic!("{refused:?}");
+        };
+        let mut named = [refused.input.as_str(), other.as_str()];
+        named.sort_unstable();
+        assert_eq!((named, *point), ([STATUS, COMMAND], one));
+        let words = refused.to_string();
+        for part in [COMMAND, STATUS, &one.to_string()] {
+            assert!(words.contains(part), "{words}");
+        }
+    }
+}
+
+#[test]
 fn at_load_a_run_begins_only_once_every_input_is_current() {
     let mut fan = Fan::new();
     let nothing = fan.frame_as_is();
@@ -140,8 +164,7 @@ fn after_a_hold_a_run_begins_only_once_every_input_is_current() {
         fan.set_enabled(input, false);
     }
     assert_eq!(fan.frame_as_is().answer, held(STATUS, HoldCause::Disabled));
-    // An enabled point shows its last sample again while that is young enough. Let it go stale.
-    fan.clock.advance(PERIOD * 3);
+    // A point that is enabled again has no sample until its device answers.
     inputs_come_back_one_by_one(&mut fan, 1);
 }
 

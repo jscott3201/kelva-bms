@@ -105,7 +105,63 @@ fn a_frame_more_than_a_quarter_of_the_period_late_counts_for_no_tick() {
         (next.engine_time, next.late_by()),
         (Duration::ZERO, Duration::ZERO)
     );
-    assert!(!next.continuous);
+    // Only the late one was no observation of its tick.
+    assert_eq!((late.continuous, next.continuous), (false, true));
+}
+
+#[test]
+fn a_thread_held_up_before_it_copies_the_inputs_runs_a_late_frame() {
+    let mut fan = Fan::new();
+    fan.until_clear();
+    // The thread looks at the clock on the tick. The mismatch is there when it copies the inputs.
+    let held_up = Duration::from_millis(4900);
+    let late = fan.step_held_up(held_up, true, false);
+    assert_eq!((late.late_by(), late.read_at), (held_up, fan.now()));
+    assert_eq!((late.number, late.engine_time), (0, held_up));
+    assert_eq!(late.run.cause, RunStart::NotContinuous(Reason::Unplaced));
+    assert_eq!((&late.answer, late.continuous), (&RESTARTED, false));
+
+    // So the 15 s count from the next tick, and not from the one that the thread looked at.
+    fan.clock.advance(PERIOD - held_up);
+    assert_eq!(fan.answers(3, true, false), [RESTARTED; 3]);
+    let fault = fan.frame(true, false);
+    assert_eq!(fault.answer, Answer::Fault);
+    assert_eq!(fault.due, late.due.saturating_add(PERIOD * 4));
+}
+
+#[test]
+fn a_thread_held_up_for_no_more_than_a_quarter_of_the_period_is_on_time() {
+    let mut fan = Fan::new();
+    fan.until_clear();
+    let frame = fan.step_held_up(PERIOD / 4, true, true);
+    assert_eq!(frame.late_by(), PERIOD / 4);
+    assert_eq!((frame.number, frame.engine_time), (4, PERIOD * 4));
+    assert_eq!((frame.answer, frame.continuous), (CLEAR, true));
+}
+
+#[test]
+fn a_thread_held_up_into_a_later_tick_runs_a_late_frame_and_goes_on_from_that_tick() {
+    let ms = Duration::from_millis;
+    // How long it is held up, the frames that it misses altogether, and how late the next then is.
+    for (held_up, missed, next_late_by) in [
+        (ms(5_000), 0, ms(0)),
+        (ms(5_500), 0, ms(500)),
+        (ms(16_000), 2, ms(1_000)),
+    ] {
+        let mut fan = Fan::new();
+        fan.until_clear();
+        let late = fan.step_held_up(held_up, true, true);
+        assert_eq!((late.late_by(), late.engine_time), (held_up, held_up));
+        assert_eq!((&late.answer, late.continuous), (&RESTARTED, false));
+
+        assert!(fan.instance.next_due() <= fan.now().monotonic());
+        let next = fan.step().unwrap();
+        assert_eq!((next.skipped, next.late_by()), (missed, next_late_by));
+        assert_eq!((next.number, next.engine_time), (0, Duration::ZERO));
+        assert_eq!((next.run.number, next.continuous), (3, true));
+        assert_eq!(next.answer, RESTARTED);
+        assert_eq!(fan.step(), None);
+    }
 }
 
 #[test]
@@ -145,7 +201,7 @@ fn a_first_frame_that_comes_two_ticks_late_does_not_move_the_grid() {
 }
 
 #[test]
-fn after_a_missed_frame_the_rule_is_fresh_and_the_next_verdict_is_continuous() {
+fn after_a_missed_frame_the_rule_is_fresh_and_its_run_says_why() {
     let mut fan = Fan::new();
     let first_due = fan.now().monotonic();
     fan.frame(true, true);
@@ -154,7 +210,8 @@ fn after_a_missed_frame_the_rule_is_fresh_and_the_next_verdict_is_continuous() {
     fan.clock.advance(PERIOD);
     let at_15 = fan.frame(true, true);
     assert_eq!(at_15.due, first_due.saturating_add(PERIOD * 3));
-    assert_eq!((at_15.continuous, at_15.skipped), (false, 1));
+    // Nothing came before it in its run.
+    assert_eq!((at_15.continuous, at_15.skipped), (true, 1));
     assert_eq!((at_15.number, at_15.engine_time), (0, Duration::ZERO));
     assert_eq!(at_15.run.cause, RunStart::NotContinuous(Reason::Missed));
 
@@ -170,7 +227,7 @@ fn ten_missed_frames_run_one_frame_and_no_more() {
     fan.until_clear();
     fan.clock.advance(PERIOD * 10);
     let after = frame_now(&mut fan, true, true);
-    assert_eq!((after.skipped, after.continuous), (10, false));
+    assert_eq!((after.skipped, after.number, after.run.number), (10, 0, 2));
     assert_eq!(after.late_by(), Duration::ZERO);
     assert_eq!(fan.step(), None);
 }

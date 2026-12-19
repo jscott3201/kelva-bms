@@ -45,7 +45,7 @@ fn every_scenario_of_the_rule_gives_the_outputs_that_the_library_expects() {
 
         for (&time, frame) in times.iter().zip(&frames) {
             assert_eq!(frame.engine_time.as_secs(), time, "{name}");
-            assert_eq!(frame.continuous, time > 0, "{name} at {time} s");
+            assert!(frame.continuous, "{name} at {time} s");
             let fault = is_on(frame, "yFault");
             let answer = if time < settling {
                 // No scenario has a fault that the answer would hide.

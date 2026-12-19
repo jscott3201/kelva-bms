@@ -135,27 +135,31 @@ impl FaultRule {
             }
         }
         // The order of the inputs is settled here, once.
-        let inputs = program
-            .inputs
-            .iter()
-            .map(|port| {
-                let refuse = |cause| BindingError::new(&port.name, cause);
-                let at = bindings
-                    .iter()
-                    .position(|binding| binding.input == *port.name)
-                    .ok_or_else(|| refuse(BindingCause::NotBound))?;
-                let binding = bindings.swap_remove(at);
-                let reading = points
-                    .read(binding.point)
-                    .map_err(|_| refuse(BindingCause::NoSuchPoint(binding.point)))?;
-                check(port, &binding, reading.point()).map_err(refuse)?;
-                Ok(BoundInput {
-                    name: Arc::clone(&port.name),
-                    kind: port.kind,
-                    binding,
-                })
-            })
-            .collect::<Result<Vec<_>, BindingError>>()?;
+        let mut inputs: Vec<BoundInput> = Vec::with_capacity(program.inputs.len());
+        for port in &program.inputs {
+            let refuse = |cause| BindingError::new(&port.name, cause);
+            let at = bindings
+                .iter()
+                .position(|binding| binding.input == *port.name)
+                .ok_or_else(|| refuse(BindingCause::NotBound))?;
+            let binding = bindings.swap_remove(at);
+            let reading = points
+                .read(binding.point)
+                .map_err(|_| refuse(BindingCause::NoSuchPoint(binding.point)))?;
+            check(port, &binding, reading.point()).map_err(refuse)?;
+            let mut before = inputs.iter();
+            if let Some(other) = before.find(|other| other.binding.point == binding.point) {
+                return Err(refuse(BindingCause::SamePoint {
+                    other: other.name.to_string(),
+                    point: binding.point,
+                }));
+            }
+            inputs.push(BoundInput {
+                name: Arc::clone(&port.name),
+                kind: port.kind,
+                binding,
+            });
+        }
         Ok(BoundRule {
             program: Arc::clone(program),
             period: self.period(),
@@ -240,6 +244,14 @@ pub enum BindingCause {
     NotBound,
     /// The table has no such point.
     NoSuchPoint(PointId),
+    /// The point feeds another input of the rule as well. A rule that compares a point with itself finds
+    /// no difference, and would say that all is well for ever.
+    SamePoint {
+        /// The name of the other input.
+        other: String,
+        /// The point that feeds both.
+        point: PointId,
+    },
     /// The point's values are of another kind than the input's.
     WrongKind {
         /// The kind the program takes.
@@ -272,6 +284,9 @@ impl fmt::Display for BindingError {
             BindingCause::BoundTwice => write!(f, "it is bound more than once"),
             BindingCause::NotBound => write!(f, "no point feeds it"),
             BindingCause::NoSuchPoint(point) => write!(f, "the table has no point {point}"),
+            BindingCause::SamePoint { other, point } => {
+                write!(f, "the point {point} feeds the input {other:?} as well")
+            }
             BindingCause::WrongKind { input, point } => {
                 write!(f, "it takes {input:?} and the point gives {point:?}")
             }

@@ -174,7 +174,7 @@ fn every_error_says_what_is_wrong_in_words() {
         (RuleError::UnsupportedType("yCount".into()), "yCount"),
         (RuleError::UnknownOutput("yTime".into()), "yTime"),
         (RuleError::NoFaultOutput, "yFault"),
-        (RuleError::NoKnownSpan("mean".into()), "block mean"),
+        (RuleError::NoKnownSpan("mean".into()), "mean"),
         (RuleError::NoSuchPeriod(4.0), "4 s"),
         (RuleError::Card("it is blank".into()), "it is blank"),
         (RuleError::CardDisagrees("proof_time".into()), "proof_time"),

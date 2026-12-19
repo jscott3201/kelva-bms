@@ -19,27 +19,33 @@ pub struct Frame {
     /// The run of the program that the frame belongs to.
     pub run: Run,
     /// The place of the frame in its run. The first is 0.
+    ///
+    /// While an input is held there is no new run yet, and the frames count on in the old one. Those of
+    /// an instance that has not run yet count from its start.
     pub number: u64,
     /// The time that the program was told, or would have been if it had run. It counts from
     /// [`Run::origin`] and says nothing about the time of day.
     ///
     /// For a frame that is no more than a quarter of the period late it is exactly `number` periods. A
     /// later one is no observation of its instant, and it is told when it really ran: `number` periods
-    /// and [`late_by`](Self::late_by).
+    /// and [`late_by`](Self::late_by). In a held frame it counts on in the old run, as `number` does,
+    /// and no program was told it.
     pub engine_time: Duration,
     /// When the frame was due, on the monotonic clock.
     pub due: MonotonicTime,
-    /// The reading of the clock at which the frame was looked at. Its monotonic time is at or after
-    /// [`due`](Self::due), and its civil time is the label for a record that a person reads. A person
-    /// or a time sync can set the civil clock, so no other time here follows from it.
+    /// The reading of the clock right after the inputs were copied: they show nothing later. Its
+    /// monotonic time is at or after [`due`](Self::due), and its civil time is the label for a record
+    /// that a person reads. A person or a time sync can set the civil clock, so no other time here
+    /// follows from it.
     pub read_at: Moment,
     /// How many frames came due and were missed since the last that was looked at. They are never made
     /// up for.
     pub skipped: u64,
     /// The answer.
     pub answer: Answer,
-    /// Whether the program ran on this frame and on the one before it, so that it saw a step of one
-    /// period. False in the first frame of a run, and when the program did not run.
+    /// Whether the program ran and nothing was lost since the frame before it in the same run. It is the
+    /// [verdict](crate::continuity::Verdict) that the frame ran under. The first frame of a run has none
+    /// before it, so it is continuous when it is on time; [`Run::cause`] says what ended the run before.
     pub continuous: bool,
     /// Whether the program ran on a value that the device says is out of service, and that may have
     /// been set by hand. False when the program did not run.
@@ -51,7 +57,8 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// How long after it was due the frame was looked at. Always less than a period.
+    /// How long after the frame was due its inputs had been copied. It can be more than a period, when
+    /// the thread was held up while it copied them.
     #[must_use]
     pub fn late_by(&self) -> Duration {
         let read_at = self.read_at.monotonic();

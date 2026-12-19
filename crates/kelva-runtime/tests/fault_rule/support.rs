@@ -69,13 +69,7 @@ impl Fan {
 
     /// The device answered for the point of `input`, now.
     pub fn answer(&self, input: &str, value: Result<Value, FieldText>, flags: Option<DeviceFlags>) {
-        let observation = Observation {
-            value,
-            flags,
-            via: Via::Poll,
-            arrived: self.now(),
-        };
-        self.intake.take(point(input), observation).unwrap();
+        answer_at(self.now(), &self.intake, input, value, flags);
     }
 
     /// A good sample of `input` from a device that says nothing about it.
@@ -89,7 +83,28 @@ impl Fan {
 
     /// The frame that is due now, if one is.
     pub fn step(&mut self) -> Option<Frame> {
-        self.instance.step(self.now(), &self.latest)
+        self.instance
+            .step(|| self.clock.clock().now(), &self.latest)
+    }
+
+    /// The frame that is due now, on a thread that is held up for this long between its look at the clock
+    /// and its copy of the inputs. The new samples come at the end of that.
+    pub fn step_held_up(&mut self, held_up: Duration, command: bool, status: bool) -> Frame {
+        let looked_at = self.now();
+        let mut readings = 0;
+        let now = || {
+            readings += 1;
+            if readings > 1 {
+                return self.clock.clock().now();
+            }
+            self.clock.advance(held_up);
+            let arrived = self.clock.clock().now();
+            for (input, on) in [(COMMAND, command), (STATUS, status)] {
+                answer_at(arrived, &self.intake, input, Ok(Value::Boolean(on)), None);
+            }
+            looked_at
+        };
+        self.instance.step(now, &self.latest).unwrap()
     }
 
     /// New samples of both points and the frame that is due now, and then the wait for the next.
@@ -118,6 +133,22 @@ impl Fan {
         let answers = self.answers(4, true, true);
         assert_eq!(answers, [RESTARTED, RESTARTED, RESTARTED, Answer::Clear]);
     }
+}
+
+fn answer_at(
+    arrived: Moment,
+    intake: &Intake,
+    input: &str,
+    value: Result<Value, FieldText>,
+    flags: Option<DeviceFlags>,
+) {
+    let observation = Observation {
+        value,
+        flags,
+        via: Via::Poll,
+        arrived,
+    };
+    intake.take(point(input), observation).unwrap();
 }
 
 pub fn start() -> SystemTime {

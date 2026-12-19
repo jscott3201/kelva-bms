@@ -1,17 +1,17 @@
 //! A bound rule, running.
 //!
-//! [`Instance::step`] is all there is to it: given the time, it runs the frame that is due, if one is,
-//! and gives the record of it. It reads no clock of its own, waits for nothing and starts no thread,
-//! so the same steps over the same values give the same records. Whoever calls it does the waiting:
-//! [`ScanThread`](crate::scan::ScanThread) in the node, and a test with a simulated clock.
+//! [`Instance::step`] is all there is to it: given a way to read the clock, it runs the frame that is
+//! due, if one is, and gives the record of it. It has no clock of its own, waits for nothing and starts
+//! no thread, so the same steps over the same values give the same records. Whoever calls it does the
+//! waiting: [`ScanThread`](crate::scan::ScanThread) in the node, and a test with a simulated clock.
 //!
 //! # Time
 //!
 //! Frames are due on a grid, one period apart, that begins when the instance starts and never moves. It
 //! is the monotonic clock's, so setting the time of day changes no frame.
 //!
-//! - **On time.** A frame that is looked at no more than a quarter of the period after it was due runs on
-//!   its own instant, and the program cannot tell.
+//! - **On time.** A frame whose inputs were copied no more than a quarter of the period after it was due
+//!   runs on its own instant, and the program cannot tell.
 //! - **Late.** A later one is no observation of its instant. It runs by itself in a fresh program that is
 //!   told when it really ran, and the next frame starts fresh again. Were it taken for its instant, a
 //!   delay that began with it would end too early by as much as it was late.
@@ -118,17 +118,23 @@ impl Instance {
         self.program.continuity.report(cause);
     }
 
-    /// Runs the frame that is due at `now`, or gives `None` when none is.
+    /// Runs the frame that is due, or gives `None` when none is.
     ///
     /// When several are due it runs the last of them and skips the others. The inputs are copied from
     /// `latest`, all at once and for this frame only.
     ///
-    /// `now` comes from the clock that `latest` judges ages with, read before this call: the ages are
-    /// then never younger than they were at `now`.
-    pub fn step(&mut self, now: Moment, latest: &LatestValues) -> Option<Frame> {
+    /// `now` reads the clock that `latest` judges ages with. It is called once to find the frame that is
+    /// due, and once more when the inputs have been copied. The second reading says how late the frame
+    /// is: the thread can be held up between the two, and the inputs then show a later time than the
+    /// first reading does.
+    pub fn step(
+        &mut self,
+        mut now: impl FnMut() -> Moment,
+        latest: &LatestValues,
+    ) -> Option<Frame> {
         // `None` is a time from before the start.
-        let since_start = now.monotonic().checked_duration_since(self.started)?;
-        let (instant, late_by) = self.cadence.locate(since_start);
+        let since_start = now().monotonic().checked_duration_since(self.started)?;
+        let (instant, _) = self.cadence.locate(since_start);
         if self.last_seen.is_some_and(|seen| instant <= seen) {
             return None;
         }
@@ -136,8 +142,13 @@ impl Instance {
         self.last_seen = Some(instant);
 
         let (inputs, passed) = self.pass_gate(latest, instant);
+        let due = self.due(instant);
+        let read_at = now();
+        // The clock never goes back, and it was past this instant at the first reading.
+        let late_by = read_at.monotonic().checked_duration_since(due);
+        let late_by = late_by.unwrap_or_default();
         let ran = match passed {
-            Ok(()) => self.run(instant, late_by, now),
+            Ok(()) => self.run(instant, late_by, read_at),
             Err(reason) => {
                 // What the program remembers is no longer gone on from.
                 self.program.engine = None;
@@ -151,24 +162,32 @@ impl Instance {
         let engine_time = self.cadence.stamp(number, late_by);
         let is_settled = self.cadence.is_on_time(late_by) && engine_time >= self.rule.settling;
         let ran_at_all = ran.is_ok();
-        let (answer, outputs) = match ran {
-            Ok(outputs) if !is_settled => (Answer::NotEvaluated(NotEvaluated::Restarted), outputs),
-            Ok(outputs) if outputs[self.rule.program.fault].value == Value::Boolean(true) => {
-                (Answer::Fault, outputs)
+        let (answer, continuous, outputs) = match ran {
+            Err(reason) => (Answer::NotEvaluated(reason), false, Vec::new()),
+            Ok(Ran {
+                outputs,
+                continuous,
+            }) => {
+                let fault = &outputs[self.rule.program.fault].value;
+                let answer = if !is_settled {
+                    Answer::NotEvaluated(NotEvaluated::Restarted)
+                } else if *fault == Value::Boolean(true) {
+                    Answer::Fault
+                } else {
+                    Answer::Clear
+                };
+                (answer, continuous, outputs)
             }
-            Ok(outputs) => (Answer::Clear, outputs),
-            Err(reason) => (Answer::NotEvaluated(reason), Vec::new()),
         };
         Some(Frame {
             run,
             number,
             engine_time,
-            due: self.due(instant),
-            read_at: now,
+            due,
+            read_at,
             skipped,
             answer,
-            // A frame that does not follow the one before it is the first of a new run.
-            continuous: ran_at_all && number > 0,
+            continuous,
             out_of_service_input: ran_at_all && inputs.iter().any(is_out_of_service),
             inputs,
             outputs,
@@ -223,14 +242,14 @@ impl Instance {
         (records, passed)
     }
 
-    /// Runs the program once on `self.values`, in a new run when it cannot go on from its state, and
-    /// gives its outputs.
+    /// Runs the program once on `self.values`, in a new run when it cannot go on from its state.
+    /// `read_at` is when the values had been copied, and `late_by` how long after the instant that was.
     fn run(
         &mut self,
         instant: u64,
         late_by: Duration,
-        now: Moment,
-    ) -> Result<Vec<Output>, NotEvaluated> {
+        read_at: Moment,
+    ) -> Result<Ran, NotEvaluated> {
         let due = self.due(instant);
         let Running {
             run,
@@ -238,7 +257,7 @@ impl Instance {
             continuity,
             engine,
         } = &mut self.program;
-        let verdict = continuity.verdict(instant - *first, late_by);
+        let mut verdict = continuity.verdict(instant - *first, late_by);
         let cause = match (verdict.reason, &engine) {
             // The tracker stays through a hold, so a loss that was reported before it or in it is not
             // forgotten.
@@ -253,10 +272,12 @@ impl Instance {
                 number: run.number.saturating_add(1),
                 cause,
                 origin: due,
-                began: now,
+                began: read_at,
             };
             *first = instant;
             *continuity = CadenceTracker::new(self.cadence);
+            // Nothing came before this frame in its run, so it only has to be on time.
+            verdict = continuity.verdict(0, late_by);
         }
         let (engine, slots) = match engine {
             Some(engine) => engine,
@@ -277,7 +298,7 @@ impl Instance {
             continuity.accept(number);
         }
         let outputs = self.rule.program.outputs.iter().zip(accepted.outputs());
-        Ok(outputs
+        let outputs = outputs
             .map(|(port, value)| Output {
                 name: port.name.clone(),
                 value: match *value {
@@ -287,8 +308,18 @@ impl Instance {
                     _ => unreachable!("a rule with an output of another type is refused at load"),
                 },
             })
-            .collect())
+            .collect();
+        Ok(Ran {
+            outputs,
+            continuous: verdict.continuous,
+        })
     }
+}
+
+/// What a frame that the engine accepted gave.
+struct Ran {
+    outputs: Vec<Output>,
+    continuous: bool,
 }
 
 fn is_out_of_service(input: &InputRecord) -> bool {

@@ -144,10 +144,6 @@ fn a_block_without_a_known_time_is_refused_by_its_name() {
     let sample: Block = ("sample", "Discrete.Sampler", &[("samplePeriod", 60.0)]);
     let sample = after_x(sample, "sample");
 
-    let with_hysteresis: Block = ("band", "Reals.GreaterThreshold", &[("t", 0.1), ("h", 0.05)]);
-    let wires = [("x", "band.u"), ("band.y", "yFault")];
-    let band = load(&program(&[with_hysteresis], &wires), VECTORS, CARD, &[]);
-
     // A source that moves with time by itself.
     let blocks: [Block; 2] = [("clock", "Reals.Sources.CivilTime", &[]), HIGH];
     let wires = [("clock.y", "high.u"), ("high.y", "yFault")];
@@ -166,7 +162,6 @@ fn a_block_without_a_known_time_is_refused_by_its_name() {
     for (refused, name) in [
         (mean, "mean"),
         (sample, "sample"),
-        (band, "band"),
         (clock, "clock"),
         (latch, "last"),
     ] {
@@ -175,6 +170,106 @@ fn a_block_without_a_known_time_is_refused_by_its_name() {
             "{name}: {refused:?}"
         );
     }
+}
+
+#[test]
+fn a_comparison_is_refused_by_its_name_when_it_has_a_hysteresis_and_only_then() {
+    let compare = |class, parameters: &[(&str, f64)]| {
+        let blocks: [Block; 2] = [
+            ("limit", "Reals.Sources.Constant", &[("k", 0.1)]),
+            ("band", class, parameters),
+        ];
+        let wires: &[_] = if class.ends_with("Threshold") {
+            &[("x", "band.u"), ("band.y", "yFault")]
+        } else {
+            &[
+                ("x", "band.u1"),
+                ("limit.y", "band.u2"),
+                ("band.y", "yFault"),
+            ]
+        };
+        load(&program(&blocks, wires), VECTORS, CARD, &[])
+    };
+    for class in [
+        "Reals.Greater",
+        "Reals.GreaterThreshold",
+        "Reals.Less",
+        "Reals.LessThreshold",
+    ] {
+        for without in [&[][..], &[("h", 0.0)]] {
+            let rule = compare(class, without).unwrap();
+            assert_eq!(rule.settling(), Duration::ZERO, "{class}");
+        }
+        let refused = compare(class, &[("h", 0.05)]);
+        assert!(
+            matches!(&refused, Err(RuleError::NoKnownSpan(block)) if block == "band"),
+            "{class}: {refused:?}"
+        );
+    }
+}
+
+/// The graph of a program, as the engine gives it.
+fn topology(blocks: &[Block], wires: &[(&str, &str)]) -> Topology {
+    let mut engine = oce_api::Engine::new();
+    let cxf = program(blocks, wires).to_string();
+    engine.load_cxf(cxf.as_bytes()).unwrap();
+    engine.topology()
+}
+
+fn span(topology: &Topology) -> Result<Duration, RuleError> {
+    of(
+        topology,
+        "urn:made-up.",
+        Period::for_fault_rule(5.0).unwrap(),
+    )
+}
+
+#[test]
+fn a_path_that_ends_at_no_input_of_the_program_is_refused_by_the_name_of_its_end() {
+    // The engine gives no such graph. If it ever did, the span of what is missing would not be zero.
+    let whole = topology(
+        &[HIGH, delay("held", &[("delayTime", 15.0)])],
+        &[("x", "high.u"), ("high.y", "held.u"), ("held.y", "yFault")],
+    );
+    assert_eq!(span(&whole).unwrap(), Duration::from_secs(15));
+
+    let mut input_unknown = whole.clone();
+    input_unknown.external_inputs.clear();
+    let mut wire_gone = whole.clone();
+    wire_gone.connections.clear();
+    let mut source_unknown = whole.clone();
+    source_unknown.connections[0].from = "urn:made-up.nowhere.y".into();
+    let mut driver_unknown = whole.clone();
+    driver_unknown.boundary_outputs[0].driver_path = "urn:made-up.nowhere.y".into();
+    for (broken, name) in [
+        (input_unknown, "x"),
+        (wire_gone, "held.u"),
+        (source_unknown, "nowhere.y"),
+        (driver_unknown, "nowhere.y"),
+    ] {
+        let refused = span(&broken);
+        assert!(
+            matches!(&refused, Err(RuleError::NoKnownSpan(end)) if end == name),
+            "{name}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn an_input_that_is_the_fault_output_as_well_waits_for_nothing() {
+    let mut straight_through = topology(
+        &[HIGH],
+        &[("x", "high.u"), ("high.y", "yOther"), ("x", "yFault")],
+    );
+    assert_eq!(span(&straight_through).unwrap(), Duration::ZERO);
+
+    // That some other output is an input says nothing of this one.
+    straight_through.pass_through[0].output = "urn:made-up.yOther".into();
+    let refused = span(&straight_through);
+    assert!(
+        matches!(&refused, Err(RuleError::NoKnownSpan(end)) if end == "yFault"),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -193,15 +288,8 @@ fn a_loop_of_blocks_that_remember_nothing_is_refused_and_ends() {
         ("both.y", "yFault"),
         ("high.y", "either.u2"),
     ];
-    let mut engine = oce_api::Engine::new();
-    let cxf = program(&blocks, &wires).to_string();
-    engine.load_cxf(cxf.as_bytes()).unwrap();
-    let mut topology = engine.topology();
-    let period = Period::for_fault_rule(5.0).unwrap();
-    assert_eq!(
-        of(&topology, "urn:made-up.", period).unwrap(),
-        Duration::ZERO
-    );
+    let mut topology = topology(&blocks, &wires);
+    assert_eq!(span(&topology).unwrap(), Duration::ZERO);
 
     let back = topology
         .connections
@@ -209,7 +297,7 @@ fn a_loop_of_blocks_that_remember_nothing_is_refused_and_ends() {
         .find(|connection| connection.to.ends_with("either.u2"))
         .unwrap();
     back.from = "urn:made-up.both.y".into();
-    let refused = of(&topology, "urn:made-up.", period);
+    let refused = span(&topology);
     assert!(
         matches!(refused, Err(RuleError::NoKnownSpan(_))),
         "{refused:?}"
