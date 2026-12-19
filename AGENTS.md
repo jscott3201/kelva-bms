@@ -36,6 +36,7 @@ a pull request: comment on the issue and keep building.
 | `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
+| `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
 | `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
@@ -59,6 +60,9 @@ consumes them at a pinned commit and never copies their code.
   the engine and its leverage crates are always one set. `scripts/check-pins.sh` enforces both.
 - **Library, ontology and protocol stacks:** a git dependency with an explicit `rev`, or a
   crates.io version. Never a branch.
+- **rusty-bacnet:** one commit of its `dev` branch until its next stable release, which Kelva then
+  takes (owner, 2026-12-19). Every BACnet crate names the same commit in the root `Cargo.toml`, and
+  `scripts/check-pins.sh` enforces it. Move it only to a commit whose CI is green.
 - A pin advances only under an issue that says so. Advancing the library or the engine is a
   requalification pass: stamps, content ids and snapshots hold for one engine version.
 - Work the node needs from one of those repositories is an issue there, not a patch or a

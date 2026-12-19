@@ -33,3 +33,6 @@ wins: tell the lead so this file is corrected.
 - Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network.
+- A request that timed out may still have taken effect. Test both cases against
+  `kelva-bench-device`: `stop_answering` loses the request, and `lose_answers` lets it land and loses
+  the answer.

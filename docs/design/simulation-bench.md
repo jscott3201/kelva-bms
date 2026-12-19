@@ -2,7 +2,8 @@
 
 Design note for AIO-212, accepted by the owner on 2026-12-19. The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
-project. Nothing here is built yet.
+project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
+(`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
 The node goes into a pilot building only for the v0.6 run, so v0.1 to v0.5 are proven on this
 bench. No real controller and no Niagara station are used: the bench is simulation only.
