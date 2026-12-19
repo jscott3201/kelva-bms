@@ -36,6 +36,7 @@ export default defineConfig({
       // A section appears here when its first page lands, never as an empty page.
       sidebar: [
         { label: 'Product', items: ['index'] },
+        { label: 'Configure', items: [{ autogenerate: { directory: 'configure' } }] },
         { label: 'Develop', items: [{ autogenerate: { directory: 'develop' } }] },
       ],
       customCss: ['./src/styles/kelva.css'],

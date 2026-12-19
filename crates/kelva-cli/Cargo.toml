@@ -1,0 +1,21 @@
+[package]
+name = "kelva-cli"
+description = "The `kelva` command line tool."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kelva"
+path = "src/main.rs"
+
+[dependencies]
+getrandom = "0.4.4"
+kelva-base = { path = "../kelva-base" }
+
+[lints]
+workspace = true

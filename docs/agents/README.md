@@ -25,7 +25,7 @@ crates.
 | `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | about 51 |
 | `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | about 27 |
 | `kelva-web` | `web/` | Web workspace (`ui`) | none | about 38 |
-| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
+| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
 | `kelva-reviewer` | nothing: reads only | none | none | none |
 
 Issue counts are the open build issues on 2026-12-19, sorted by project and label. They show where
