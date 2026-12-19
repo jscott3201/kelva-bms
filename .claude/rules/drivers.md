@@ -7,7 +7,7 @@ paths:
 
 Source: [`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
 [`driver-model.md`](../../docs/design/driver-model.md),
-[`niagara-coexistence.md`](../../docs/design/niagara-coexistence.md) (AIO-19),
+[`bms-coexistence.md`](../../docs/design/bms-coexistence.md) (AIO-19),
 [`troubleshooting-toolbox.md`](../../docs/design/troubleshooting-toolbox.md) and the owner decisions
 recorded on them. If a rule here disagrees with the note or a later decision, the note
 wins: tell the lead so this file is corrected.
@@ -26,7 +26,7 @@ wins: tell the lead so this file is corrected.
   per-device subscription budget. Never write COV_Increment.
 - MS/TP is reached through routers only in the first release.
 - A replaced device suspends its bindings and automation writes until a person confirms.
-- Beside a Niagara station: talk directly to controllers, use the station only for station-only
+- Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.

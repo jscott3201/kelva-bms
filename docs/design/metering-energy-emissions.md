@@ -96,7 +96,7 @@ A meter’s points come in three kinds, and the service prefers them in this ord
 
 ### Where readings come from
 
-Live drivers (BACnet first, Haystack in the first release, Modbus after its refresh); device log backfill (BACnet Trend Log, v0.6 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack station pull. History already records each sample’s origin.
+Live drivers (BACnet first, Haystack in the first release, Modbus after its refresh); device log backfill (BACnet Trend Log, v0.6 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack pull from an existing building management system. History already records each sample’s origin.
 
 ### Meter events
 

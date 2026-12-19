@@ -98,7 +98,7 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 - **In the graph.** The IRI is `urn:kelva:` followed by the site id and the entity id. It is the same in every revision, so a query saved last year still names the same thing.
 - **For people.** Each entity also has a name and a generated display path, such as “Main / Level 2 / AHU-3 / Supply air temperature”. Paths are for reading and search. Nothing stores a path as a reference.
 
-Niagara identifies a point by its slot path, so a rename can break a link. Here the path is a label and the id is the reference.
+Some building management systems (BMS) identify a point by its path, so a rename can break a link. Here the path is a label and the id is the reference.
 
 A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), proposed facts (`pf_`, a fact in a draft waiting for a person to accept it; an accepted fact keeps its `pf_` id as provenance) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
 
@@ -125,7 +125,7 @@ A proposed fact carries its reason in words, such as “object name matches rule
 
 ### The steps
 
-1. **Evidence.** The scan stores what each device offered: object name, description, object type, unit, state text, commandable or not (the `device_fact` table of AIO-8). Haystack tags and Niagara station names arrive the same way.
+1. **Evidence.** The scan stores what each device offered: object name, description, object type, unit, state text, commandable or not (the `device_fact` table of AIO-8). Haystack tags and the names in an existing BMS arrive the same way.
 2. **Narrowing.** Kind, unit and direction rule classes out before anything is guessed. A read-only analog input in degrees Celsius cannot be a command or a status. This step uses the class’s Brick ancestors (`Sensor`, `Setpoint`, `Command`, `Status`, `Alarm`, `Parameter`) and its quantity.
 3. **Proposers.** Each one writes proposed facts and nothing else.
 4. **Review.** A person works a list grouped by equipment, accepts, corrects or rejects.
@@ -175,7 +175,7 @@ When the Haystack driver imports a point, its tags are kept as device facts, on 
 - `equipRef`, `siteRef` and `spaceRef` propose the owner and the location.
 - `unit` and `kind` feed the narrowing step.
 
-Niagara stations that expose nHaystack tags come in by the same route.
+BMS products that serve Haystack tags come in by the same route.
 
 ### Going out
 
@@ -378,7 +378,7 @@ Three trees are generated from the relations, so nobody builds them by hand:
 - **By system:** what feeds what. Plant, air handler, terminal unit, zone.
 - **By network:** network, device, point, from the driver tables. This is the tree an integrator starts in.
 
-Niagara asks an integrator to build a nav file or a tag-based hierarchy. Here the first two trees appear as soon as relations are accepted. A site can save its own views, each a stored filter and a grouping; that can follow the first release.
+Some BMS products ask an integrator to build a navigation file or a tag-based hierarchy. Here the first two trees appear as soon as relations are accepted. A site can save its own views, each a stored filter and a grouping; that can follow the first release.
 
 ### Search and filters
 
@@ -424,7 +424,7 @@ In short: the node takes ideas and conventions and no code dependency (owner dec
 | A generic entity and tag table, as Haystack servers and the rusty-haystack app use | Any tag can be attached to anything, so nothing can be checked at write time. The binder needs exact classes and explicit edges, not tag sets |
 | Storing Brick class and Haystack tags side by side as two edited truths | They drift. One is stored, the other is derived |
 | Accepting a proposed fact automatically above a confidence score | A wrong class on a point becomes a wrong fault or a wrong command. A score cannot be reviewed; a reason can |
-| Live edits with no publish step | A half-finished re-homing of 40 VAV boxes would be visible to the binder midway. Niagara works this way and relies on the integrator’s care |
+| Live edits with no publish step | A half-finished re-homing of 40 VAV boxes would be visible to the binder midway. Some BMS products work this way and rely on the integrator’s care |
 | Running a reasoner over the graph | Cost and surprise on a small device. The node writes the inverse edges it needs and keeps a class closure table |
 | Letting a site add subclass edges to the vocabulary | The binder accepts one fixed equipment index and refuses site edges by design |
 | Modelling ducts, pipes and connection points (223P style) in the first release | No rule or sequence in the library asks for it; `feeds` with a medium covers what they need |

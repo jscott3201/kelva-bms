@@ -35,7 +35,7 @@ and the bench run against.
 1. `AGENTS.md` (already loaded) and the brief for your issue.
 2. `.claude/rules/drivers.md`, which loads when you open the crate: the binding rules of the
    AIO-8 note, with the AIO-15 write rules for the write half.
-   The notes behind them are in `docs/design/`: `driver-binding.md`, `driver-model.md`, `niagara-coexistence.md` and `troubleshooting-toolbox.md`. Read the sections your issue
+   The notes behind them are in `docs/design/`: `driver-binding.md`, `driver-model.md`, `bms-coexistence.md` and `troubleshooting-toolbox.md`. Read the sections your issue
    touches; the note wins where a rule is shorter.
 3. The protocol stack you call, at the version the workspace pins: rusty-bacnet's `bacnet-ops`
    (client, watch hub, request limits, write and relinquish), rusty-haystack's client,

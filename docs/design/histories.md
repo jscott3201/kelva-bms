@@ -75,7 +75,7 @@ Nothing is interpolated or filled in storage. Filling is a choice a reader makes
 
 The recommendation is that every enabled point is recorded from the moment it is enabled, with a policy chosen from its class, and that a person changes the policy only where the default is wrong. This is owner question 1.
 
-In Niagara a point has no history until someone adds a history extension to it, and each history has a record capacity that rolls over. That costs engineering hours and loses data nobody thought to trend. With no retention cap on site, the cheaper mistake is to record too much.
+In some building management systems (BMS) a point has no history until someone adds one to it, and each history has a record capacity that rolls over. That costs engineering hours and loses data nobody thought to trend. With no retention cap on site, the cheaper mistake is to record too much.
 
 ### Two recording policies
 
@@ -254,7 +254,7 @@ The epoch table is small and is the answer to “why does this trend look differ
 
 Point ids are never reused (AIO-9), so a new point can never inherit an old point’s history by accident.
 
-## Backfill from devices and import from a Niagara station
+## Backfill from devices and import from an existing BMS
 
 Samples that did not come through the live stream enter by two doors, and both obey one rule: they fill only where the node has no collected sample, and they are marked with their origin. A backfilled or imported sample never replaces a collected one.
 
@@ -270,19 +270,19 @@ Device clocks are often wrong. At each log read the node records the difference 
 
 Device log backfill is designed here and proposed for after the first read-only milestone. That is owner question 6.
 
-### History from a Niagara station
+### History from an existing BMS
 
-A site that already runs a station has years of history the node should be able to show. Three routes exist, in order of preference.
+A site that already runs a BMS has years of history the node should be able to show. Three routes exist, in order of preference.
 
-| Route | Needs on the station | Notes |
+| Route | Needs on the BMS | Notes |
 | --- | --- | --- |
-| Haystack history read | A Haystack server module on the station (for example nHaystack) | Pulls by point, resumable, and keeps status. The same code as live Haystack backfill. |
-| BACnet | Histories exported by the station as Trend Log objects | Works with the BACnet driver the node already has, but only for histories someone exported. |
-| File import | A chart or history export to CSV from the station | Always available. Needs a mapping from each history name to a point id. |
+| Haystack history read | A Haystack server on the BMS | Pulls by point, resumable, and keeps status. The same code as live Haystack backfill. |
+| BACnet | Histories exported by the BMS as Trend Log objects | Works with the BACnet driver the node already has, but only for histories someone exported. |
+| File import | A chart or history export to CSV from the BMS | Always available. Needs a mapping from each history name to a point id. |
 
-oBIX is not used: it was dropped as a protocol. The station’s own history database files are a private format and are not parsed.
+oBIX is not used: it was dropped as a protocol. The BMS’s own history database files are a private format and are not parsed.
 
-The import door is general, not Niagara-specific: an import job takes CSV or Parquet in the node’s documented shape plus a mapping file, runs as a draft that reports how many samples each point would gain and what it would skip, and lands only when a person accepts it. Niagara name matching, and which route a site uses, belong to the Niagara coexistence note (AIO-19). The proposal for timing is owner question 7.
+The import door is general and not tied to one product: an import job takes CSV or Parquet in the node’s documented shape plus a mapping file, runs as a draft that reports how many samples each point would gain and what it would skip, and lands only when a person accepts it. Name matching, and which route a site uses, belong to the BMS coexistence note (AIO-19). The proposal for timing is owner question 7.
 
 ## Retention, compaction and a full disk
 
@@ -434,7 +434,7 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
 | 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.6 with the pilot run, not for v0.2 | Decided 2026-12-19: built for v0.6 |
-| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.3. Haystack pull from a station in v0.6. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.3, station pull v0.6 |
+| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.3. Haystack pull from a BMS in v0.6. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.3, BMS pull v0.6 |
 | 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket |
 | 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
 
@@ -492,10 +492,10 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 **Not checked.**
 
 - No code was written and nothing was measured. Bytes per sample, hot store size, seal time, read time and replay time are estimates.
-- Niagara behaviour is from general product knowledge, not from Tridium documents read for this note: that a point has no history without an extension, that histories have a record capacity, that a station can export histories as BACnet Trend Log objects, and that nHaystack serves history reads. The owner’s experience should correct these.
+- What is said of existing BMS products is from general product knowledge, not from vendor documents read for this note: that a point has no history until one is added, that histories have a record capacity, that a BMS can export histories as BACnet Trend Log objects, and that a Haystack module serves history reads. The owner’s experience should correct these.
 - Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the binding can use.
 - Binary size and build time added by the `parquet` crate, and its behaviour on 32-bit or small ARM boards.
 - Flash wear on the eventual controller hardware.
-- How other products size and structure their stores. The comparison in this note is limited to Niagara’s model and to the storage options.
+- How other products size and structure their stores. The comparison in this note is limited to the usual BMS model and to the storage options.
 
-**Related.** Feature set FS-14 (AIO-36), replay feed (AIO-62), alarms and events (AIO-10), API (AIO-18), Niagara coexistence (AIO-19), release plan (AIO-20).
+**Related.** Feature set FS-14 (AIO-36), replay feed (AIO-62), alarms and events (AIO-10), API (AIO-18), BMS coexistence (AIO-19), release plan (AIO-20).

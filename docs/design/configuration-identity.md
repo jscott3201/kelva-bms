@@ -8,7 +8,7 @@ Status: accepted by the owner on 2026-12-19 as the baseline for configuration an
 
 A Kelva site is described by one revisioned site configuration held in the node’s own store, with every entity named by an id that never changes. Text files, the backup bundle and the running node are three views of that one thing, and each can be checked against the others by digest.
 
-Niagara keeps a station in one opaque file, uses the slot path as identity, and has broken sites on upgrade. The recommendation answers each of those:
+Some building management systems (BMS) keep a whole site in one opaque file, use a point’s path as its identity, and can break a site on upgrade. The recommendation answers each of those:
 
 1. **Ids, not names.** Every entity carries a type prefix and a ULID, minted once and never reused. Names and paths are labels. This extends the site model’s rule to devices, bindings, deployments, people, agents, grants and tokens.
 2. **Four kinds of data, kept apart.** Node settings (one small file per box), site configuration (revisioned, portable), secrets (encrypted, never exported as text) and operating state (claims, history, audit). Only the second is “configuration” in the sense of this note.
@@ -85,7 +85,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `pr_` | Proposal: a validated plan that expires and is approved by someone other than its author | API and agents (AIO-18) |
 | `de_` | Demand event | Demand response (AIO-58) |
 
-A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched station records always point at an id.
+A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched BMS records always point at an id.
 
 ### Rules
 
@@ -116,7 +116,7 @@ A program revision is named on the node by the SHA-256 of its CXF source bytes. 
 
 ## What counts as configuration
 
-The node holds four kinds of data, and each has its own home, its own change path and its own place in a backup. Mixing them is how a station file becomes opaque.
+The node holds four kinds of data, and each has its own home, its own change path and its own place in a backup. Mixing them is how a site’s file becomes opaque.
 
 | Kind | What it is | Where it lives | How it changes | In the text export | In the bundle |
 | --- | --- | --- | --- | --- | --- |
@@ -313,7 +313,7 @@ At first setup the node makes a **site recovery key** and shows it once, as a pr
 | What if the sheet is lost while the node runs | An administrator makes a new key. Later bundles use it. Earlier bundles stay sealed to the old key |
 | What if the sheet and the node are both lost | The bundles cannot be opened. The setup page says this plainly, and the health page shows when the sheet was last confirmed to exist |
 
-This is the opposite of a station passphrase known only to whoever commissioned the site.
+This is the opposite of a passphrase known only to whoever commissioned the site.
 
 ### Losing the way in
 
@@ -634,7 +634,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 
 | Option | Why not |
 | --- | --- |
-| Names or paths as identity | A rename splits history and breaks links. This is the Niagara problem the issue starts from |
+| Names or paths as identity | A rename splits history and breaks links. This is the problem the issue starts from |
 | Ids derived from a hash of the address or name | A re-addressed controller or a renamed point would change id |
 | A repository as the authority, with the node following it | See “Why the store and not the files is the authority” |
 | YAML for the site directory | Scalars that read two ways, and several ways to write the same document, which defeats a deterministic export |
@@ -689,5 +689,5 @@ Not checked:
 - How large a site directory and a bundle are for a real site, and how long an export, a plan and a store copy take on the target hardware.
 - Whether SQLite’s online backup holds up under the node’s write load.
 - How the protocol stacks take certificates and keys.
-- Niagara’s own backup and passphrase behaviour is described from the owner’s issue text and general knowledge, not from a source read for this note.
+- How existing BMS products handle backups and passphrases is described from the owner’s issue text and general knowledge, not from a source read for this note.
 - The Cedar trial has not run. The roles and cases here are inputs to it.

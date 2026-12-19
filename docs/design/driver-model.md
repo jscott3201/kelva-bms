@@ -53,14 +53,14 @@ Values from devices and outside systems enter through one intake; services read 
 | --- | --- | --- | --- | --- |
 | BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.2; trend backfill v0.6 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
 | BACnet/SC driver | The same, over the site’s SC hub | The same | v0.6 | Designed (AIO-177, AIO-277) |
-| Haystack client driver | Samples, server tags as evidence, station histories | Read half; history pull | v0.6 | Designed (AIO-193, AIO-149, AIO-134) |
+| Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.6 | Designed (AIO-193, AIO-149, AIO-134) |
 | Modbus driver | Samples from register maps | Read half | After the stack refresh | Designed in AIO-8; no build issue |
 | Read back after a write | The value the device now holds | Write half returns it as a sample | v0.3 | Designed (AIO-192) |
 | Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.2; Load Control after v1 | Designed (AIO-191, AIO-173) |
 | HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.2 to v0.4 | Designed (AIO-18) |
 | MCP | The same operations for agents | The same application layer | v0.5 | Designed (AIO-160) |
 | Content | Library data package, device profiles, templates, integrator file packs | Schema-checked data with a digest, through the API | As services land | Designed (AIO-18, AIO-260) |
-| Files | History CSV, bulk edit CSV, update file; station backup later | API, then the owning service | v0.3 to v0.6 | Designed (AIO-128, AIO-255, AIO-273) |
+| Files | History CSV, bulk edit CSV, update file; BMS backup later | API, then the owning service | v0.3 to v0.6 | Designed (AIO-128, AIO-255, AIO-273) |
 | OpenADR 3 | Demand events, polled from the utility’s server | Demand resolver | After v1 | Designed (AIO-58) |
 | Outside data with no device | Weather, utility interval data, prices, occupancy counts, sensors behind an IoT gateway | **None** | Not planned | **Gap 1** |
 
@@ -158,7 +158,7 @@ Every driver describes itself in one manifest. A compiled-in driver’s manifest
 | Transports | Datagram, stream, serial or HTTP channels it needs | The node, to lend channels (and the plugin sandbox) |
 | Address schema | The point address as a JSON Schema, generated from the same Rust type as the typed address table | Workspace forms, profiles, CSV import, API, the binder’s evidence |
 | Settings schema | Network, device and point settings with defaults | Workspace forms, configuration checks |
-| Discovery | The scan scopes it supports and what each sends | Import review, the Niagara rules |
+| Discovery | The scan scopes it supports and what each sends | Import review, the rules for a site with a BMS |
 | Collection modes | Poll, subscribe with lease, unsolicited, each with its silence rule | Point service, health |
 | Write model | Slotted, single value with checked restore, or none; the slot or level set | Command authority, level table |
 | Status mapping | Protocol status to quality and device flags | Intake; conformance goldens |
@@ -203,13 +203,13 @@ Command authority already requires an on-site test write with a read back before
 
 ### Requests, budgets and time
 
-- **Every request carries its cause and principal**: collection, command authority, or diagnose with the person or agent behind it. Each cause has its own account in the network’s budget. The diagnose share of a network’s rate is capped, a quarter as a starting guess to measure. The cap, the tool classes’ station-site defaults and every pacing value are site settings with these as defaults, changeable at run time by an integrator.
+- **Every request carries its cause and principal**: collection, command authority, or diagnose with the person or agent behind it. Each cause has its own account in the network’s budget. The diagnose share of a network’s rate is capped, a quarter as a starting guess to measure. The cap, the tool classes’ defaults at a site with a BMS and every pacing value are site settings with these as defaults, changeable at run time by an integrator.
 - **The node owns the budget**; the driver declares request costs. A plan that does not fit is refused at enable with the numbers (AIO-8).
 - **Drivers read time only from the node’s clock port** (AIO-244). For the BACnet driver this is already true through Tokio’s clock, which the bench can pause; for a plugin it is the timer capability. The conformance kit runs every driver on a paused clock (gap 10).
 
 ## Diagnostics in the contract
 
-The integrator toolbox runs inside the node through the driver contract, agreed with the toolbox thread on 2026-12-19. The node owns UDP 47808 on the field interface, so a second BACnet stack on the box would fail to bind or lose replies, and would bypass the request limits that keep a Niagara site safe. rusty-bacnet’s CLI, terminal UI and MCP server stay laptop tools; the node exports a tool profile for the site and accepts a laptop’s capture for viewing. The tools themselves, their phasing and the stack asks they need are in the \[integrator troubleshooting toolbox note\](troubleshooting-toolbox.md), whose section “The seam with the common driver model” lists the same nine parts. The hooks (cause, accounts, exchange log, collection state) go into the contract from the thin slice, AIO-68, because adding them to every request later means touching every call site.
+The integrator toolbox runs inside the node through the driver contract, agreed with the toolbox thread on 2026-12-19. The node owns UDP 47808 on the field interface, so a second BACnet stack on the box would fail to bind or lose replies, and would bypass the request limits that keep a site with a BMS safe. rusty-bacnet’s CLI, terminal UI and MCP server stay laptop tools; the node exports a tool profile for the site and accepts a laptop’s capture for viewing. The tools themselves, their phasing and the stack asks they need are in the \[integrator troubleshooting toolbox note\](troubleshooting-toolbox.md), whose section “The seam with the common driver model” lists the same nine parts. The hooks (cause, accounts, exchange log, collection state) go into the contract from the thin slice, AIO-68, because adding them to every request later means touching every call site.
 
 | Part | What the driver provides | Default |
 | --- | --- | --- |
@@ -219,9 +219,9 @@ The integrator toolbox runs inside the node through the driver contract, agreed 
 | Frame tap | Raw frames in and out of one network, decoded by the protocol’s own decoder (bacnet-ops-core, run in the browser as WebAssembly, so the node serves only octets), exported as pcap where the medium allows | Off; started by a person with the diagnostics right, bounded in time and size |
 | Typed tools | Each tool declared by the driver with its inputs, what it sends, its cost and its class | Run on the diagnose half |
 
-Tool classes, each stating whether it runs at a site with a Niagara station by default:
+Tool classes, each stating whether it runs at a site with a BMS by default:
 
-| Class | Sends | Example | Station site default |
+| Class | Sends | Example | Default at a site with a BMS |
 | --- | --- | --- | --- |
 | Passive | Nothing | Read the arrival log, decode a capture | Yes |
 | Probe | Unicast reads to one device | Read any property, read the device clock beside node time, Modbus register probe, Haystack about | Yes |
@@ -388,7 +388,7 @@ One more line comes from the planned points section: a new issue for plan import
 
 Design only; nothing was compiled, run or measured. Read on 2026-12-19:
 
-- The accepted notes: [driver binding](driver-binding.md) in full, the data flow review in full, and the API and agents note (AIO-18) by section (seams, stream, webhooks, Haystack). Project notes for alarms, histories, demand response, Niagara coexistence, commissioning, node lifecycle, site model and ontology use.
+- The accepted notes: [driver binding](driver-binding.md) in full, the data flow review in full, and the API and agents note (AIO-18) by section (seams, stream, webhooks, Haystack). Project notes for alarms, histories, demand response, BMS coexistence, commissioning, node lifecycle, site model and ontology use.
 - Linear: the Kelva drivers project’s issues and AIO-68 and AIO-84 in full.
 - Code: rusty-bacnet f7b6df9 (bacnet-ops, bacnet-ops-core, bacnet-tool, bacnet-mcp, bacnet-cli, bacnet-client, bacnet-transport module headers and types), rusty-modbus 70c8e50 (crate headers, simulator, CLI), rusty-haystack bda6630 (client operations and Transport trait), kelva d72aaa5 (kelva-drivers placeholder, simulation bench note).
 - crates.io, 2026-12-19: rumqttc 0.25.1 (Apache-2.0), async-opcua 0.20.0 (MPL-2.0), knxkit 0.1.3 (EPL-2.0 or GPL-3.0), sparkplug-rs 0.5.1, wasmtime and wasmtime-wasi 51.0.2 (wasmtime-wasi offers p2 and p3 interfaces; MSRV 1.97.0).

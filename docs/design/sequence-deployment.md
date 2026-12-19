@@ -237,19 +237,19 @@ Also decided there: each level is mirrored to its own BACnet priority slot; the 
 
 ## The flow on the reference site
 
-The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a Niagara station already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
+The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
 
 | Stage | What is deployed | Writes to equipment? | What it proves |
 | --- | --- | --- | --- |
 | 1 | Fault rules on the air handlers and VAV boxes. The library holds 40 air handler rules, 11 VAV rules and 10 chilled water rules | No | Import, admission, binding at scale (one rule, many boxes), input qualification, the frame clock |
 | 2 | The two Guideline 36 reference routines in permanent shadow beside the VAV controllers | No | Sequence conformance: does each box follow its specified sequence |
-| 3 | One supervisory sequence on one air handler, in shadow, then active: a supply air temperature or static pressure reset is the natural first | Yes, one or two setpoints | Promotion, leased claims, rollback, and living beside the station |
+| 3 | One supervisory sequence on one air handler, in shadow, then active: a supply air temperature or static pressure reset is the natural first | Yes, one or two setpoints | Promotion, leased claims, rollback, and living beside the BMS |
 | 4 | The same sequence across the remaining air handlers, then a chilled water reset if the plant is there | Yes | Bulk deployment and per-unit inputs |
 
 Three things about this site shape the design:
 
 - **The field controllers keep control.** Every sequence in stage 3 and 4 writes a setpoint the controller already accepts, not an actuator. When a deployment is held, its claim lapses and the controller’s own value returns.
-- **A Niagara station is a second supervisor.** It may already write the same setpoints at its own priority. Before a sequence is promoted, its shadow record shows every frame where the station, not the sequence, would have been in control. How the node’s slots sit beside the station’s is settled in the Niagara note (AIO-19): one automation owner per unit, a slot survey before the level table is confirmed, and the station’s override honoured.
+- **An existing BMS is a second supervisor.** It may already write the same setpoints at its own priority. Before a sequence is promoted, its shadow record shows every frame where the BMS, not the sequence, would have been in control. How the node’s slots sit beside the BMS’s is settled in the coexistence note (AIO-19): one automation owner per unit, a slot survey before the level table is confirmed, and the BMS’s override honoured.
 - **VAV boxes are the scale case.** A school has tens to hundreds of them. They are why one revision must serve many units and why binding has a bulk action with an exception list.
 
 Stage 1 depends on decision 2 below, because many fault rules have at least one input the binder will refuse. Stage 2 depends on the library giving the routines confirmed point classes, or on manual binding. Stages 3 and 4 depend on a sequence that does not exist in the library yet.
@@ -325,7 +325,7 @@ Seven decisions, all answered by the owner on 2026-12-19, each as recommended. T
 | --- | --- | --- | --- |
 | 1 | What must be true before a sequence may command equipment | Decided 2026-12-19, as recommended. Three things: an evidence level the site accepts, a minimum shadow period with a divergence report, and promotion by a named person | It is the gate the whole lifecycle exists to enforce |
 | 2 | Whether a person may bind an input by hand when the binder refuses | Decided 2026-12-19, as recommended. Yes, recorded as a manual binding with the person’s name, still checked for kind, unit and range. Bulk binding stays binder-only | Without it, about half the fault library and both routines cannot be deployed today |
-| 3 | Whether tuning is a new revision or a live edit | Decided 2026-12-19, as recommended. A new revision warmed in shadow. Per-unit values are inputs. Operator setpoints are points | It departs from Niagara habit, where a technician edits a running block |
+| 3 | Whether tuning is a new revision or a live edit | Decided 2026-12-19, as recommended. A new revision warmed in shadow. Per-unit values are inputs. Operator setpoints are points | It departs from the habit in some BMS products, where a technician edits a running block |
 | 4 | What happens automatically when an active sequence fails | Decided 2026-12-19, as recommended. Automatic hold and lease lapse, so points fall to their own policy. Rollback to the earlier revision is a person’s act in version one | Automatic rollback is a second writer taking over without a person |
 | 5 | Whether an agent may promote a deployment to active | Decided 2026-12-19, as recommended. No in version one. An agent prepares and proposes; a person promotes. Agents keep their bounded direct writes | Promotion creates a standing writer, which is a different class of act from one bounded write |
 | 6 | How Kelva labels a library routine it deploys | Decided 2026-12-19, as recommended. Deployment qualification is a record on the node, per deployment. The library keeps `reference`, and Kelva shows “reference routine, qualified on this site” | The library’s own rules say a routine is not deployable, and they should not be bent from outside |
@@ -358,7 +358,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. A fresh start keeps the deployment’s mode, as decided on AIO-7; settling time is the one warm-up field, default none, and the start-up grace lasts until Warming ends (C8).
 9. Requalification on engine update follows AIO-64: same, changed or cannot load; restart order active, fault rules, shadows; a same deployment returns to its mode on the named update confirmation, decided 2026-12-19 (G11, loose ends question 4); the update waits at most one agent lease, 60 minutes (G10; AIO-223).
 10. The on-site test write is decided, and a direct output also needs its recorded physical effect (G7, decided; AIO-185).
-11. The level list gains Request (13), and the Niagara priority question is answered by the Niagara note (C10; AIO-181, AIO-19).
+11. The level list gains Request (13), and the question of which priority slot the BMS uses is answered by the coexistence note (C10; AIO-181, AIO-19).
 12. Site-written fault rules need their own vectors as well as the trial (loose ends question 3, decided; AIO-178).
 13. The records live in the node store, the one SQLite file (loose ends; AIO-180).
 
