@@ -124,7 +124,7 @@ A rule runs as one engine instance per piece of equipment in the runtime host, a
 
 ### The clock
 
-A rule’s evidence holds at one clock step, so the deployment takes its period from the bundle’s vector file and offers no other. Frames carry planned times, whole periods from the start of the instance, which is what the eight sampled-counter rules require and what the runtime host note already does.
+A rule’s evidence holds at one clock step, so the deployment takes its period from the bundle’s vector file and offers no other. Frames that run on time carry planned times, whole periods from the start of the instance, which is what the eight sampled-counter rules require and what the runtime host note already does.
 
 **Settled with the runtime host. That note offered** periods of 1, 2, 5, 10, 15, 30 and 60 seconds. 46 rules are verified at 300 seconds, one at 150 and one at 180. Running them at 60 seconds would run them outside their evidence, and for the rules that sample it changes what they measure, so admission refuses any other period for those. The recommendation is that the host accepts 150, 180 and 300 seconds for fault rules. This is recorded on AIO-7 as an amendment to the accepted note: the host also accepts 150, 180 and 300 seconds, for fault rules only.
 
@@ -144,11 +144,11 @@ The reasons for not evaluated are a closed list, checked in this order. The firs
 
 1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
 2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, reported faulty by its device, or on a substitute value. Where the binding says so, out of service counts too.
-3. **Engine refused the frame.** The inputs passed the gate, and the engine refused the frame with a typed error, which is recorded. The next frame starts fresh (proposed, 2026-12-19; AIO-69).
+3. **Engine refused the frame.** The inputs passed the gate, and the engine refused the frame with a typed error, which is recorded. The next frame starts fresh, except for a daily rule (proposed, 2026-12-19; AIO-69).
 4. **Restarted.** The rule started fresh, after a restart, a hold or a missed reading, and has not yet run for its warm-up span (runtime host note, “Continue or start fresh”). The first frame after a restore counts too, and so does the day’s close of a daily rule that did not run from local midnight.
 5. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
 6. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
-7. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false. It does not replace reason 4: a rule answers clear only when its warm-up span has run and all these outputs are true. VAV-0007, VAV-0008 and VAV-0009 add up evidence before they can judge. While their ready outputs are false, a frame without a fault is shown as “not enough evidence yet”.
+7. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false. It does not replace reason 4: a rule answers clear only when its warm-up span has run and all these outputs are true. VAV-0007, VAV-0008 and VAV-0009 add up evidence before they can judge. While their ready outputs are false, this reason is shown as “not enough evidence yet”.
 8. **Excluded.** A person marked the equipment as under test, in maintenance or being commissioned, with an end date.
 9. **Suppressed.** A rule listed in this rule’s `suppressed_by` is in fault on the related equipment.
 
@@ -481,7 +481,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. New subsection: site-written and agent-drafted fault rules (gaps review; AIO-178). Their own vectors as well as the trial were decided on 2026-12-19 (loose ends question 3).
 7. A fault answer keeps the marks of its frame: substituted input, not continuous, out of service input. An input that its device reports faulty is held (design lead, 2026-12-19; AIO-7, AIO-70).
 8. New reason for not evaluated: restarted. A fresh rule does not judge until its warm-up span has run, and each rule shows when it was last fully evaluated (design lead, 2026-12-19; AIO-70, AIO-196).
-9. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
+9. New reason for not evaluated: the engine refused the frame (proposed, 2026-12-19; AIO-69).
+10. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
 
 **Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:
 

@@ -35,11 +35,14 @@ later decision, the note wins: tell the lead so this file is corrected.
   while it runs. A frame within a quarter period of its instant carries the planned time; a later one
   runs at its measured time and is not continuous. Wall time is recorded beside engine time, never
   turned into it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
+- Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
+  Replay needs them, and they cannot be added later.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it. Out of service
   passes with a mark unless the binding holds it; overridden and in alarm pass and are recorded. No
   flag changes a point's quality. Bad input holds by default; last good or a fallback only where the
-  binding names it and a person approved it. The host never invents a value or a safe output.
+  binding names it and a person approved it. The host never invents a value or a safe output; the one
+  exception is the placeholder that the card of the two daily rules defines for a masked slot.
 - Outputs go per accepted frame to command authority, the divergence recorder or the fault service.
   A frame is never re-run to retry delivery. The runtime never calls a driver.
 - Restart, hold, suspend and panic follow one path. A sequence continues inside its limit (5 min by
@@ -54,7 +57,7 @@ later decision, the note wins: tell the lead so this file is corrected.
   parameters. Clear also needs every ready output of the rule to be true. The rule's vectors check the
   sum in tests; admission refuses nothing for it.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
-  pulse, sample trigger or ramp needs a named person's confirmation. A sequence that starts compressors
+  pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257).
 - Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold begins;
   active sequences also to memory on a timer and to flash inside their share of the daily write budget.
