@@ -29,7 +29,7 @@ This note adds to the accepted notes and does not reopen them.
 | MS/TP is reached only through BACnet routers; the node does not join trunks | Driver binding |
 | The node collects only enabled points, and serves only a minimal BACnet Device object | Driver binding |
 | Polite second client: paced requests, a subscription budget per device, scoped scans, no configuration writes, foreign device and not BBMD | Driver binding |
-| Six named command levels mirror to their own BACnet slots; the shipped table (5, 8, 10, 12, 14, 15) must be confirmed on site before any write | [Command authority](command-authority.md) (AIO-15) |
+| Seven named command levels mirror to their own BACnet slots; the shipped table (7, 8, 10, 12, 13, 14, 15) must be confirmed on site before any write | [Command authority](command-authority.md) (AIO-15) |
 | A slot changed by something else is rewritten only if it is empty; the node never fights | Command authority |
 | Every point needs a recorded on-site test write before automation or agents may command it | Command authority |
 | Automation commands a valve or damper directly only where it has a fallback or is flagged | Command authority |

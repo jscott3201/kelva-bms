@@ -13,8 +13,10 @@ wins: tell the lead so this file is corrected.
 ## Points and samples
 
 - A point has a stable id (`pt_` + ULID); its protocol address lives in the driver's tables.
-- A sample carries value, quality (ok, stale, fault, down, disabled, never read), device flags,
+- A sample carries value, quality (ok, stale, bad, down, disabled, never read), device flags,
   source time, monotonic age, via and reason. A point is "never read" until its first sample.
+  Source time is the node's receive time with the boot counter and a sequence number; the device's
+  own time is for logs only. "Fault" is a device flag and a fault rule's answer, never a quality.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
 

@@ -1,5 +1,6 @@
 ---
 paths:
+  - "crates/kelva-base/**"
   - "crates/kelva-node/**"
   - ".github/**"
   - ".agents/**"
@@ -10,12 +11,20 @@ paths:
   - ".config/**"
 ---
 
-# kelva-node and the repository tooling
+# kelva-base, kelva-node and the repository tooling
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
+
+## The bottom crate
+
+- `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
+  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244) and the
+  node journal (AIO-79).
+- An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
+  entity kind adds a row to the register.
 
 ## The node
 

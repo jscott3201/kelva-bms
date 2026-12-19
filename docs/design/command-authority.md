@@ -505,7 +505,7 @@ Eight questions, all answered by the owner on 2026-12-19. Each answer is recorde
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
 | 1 | On a BACnet device, is each active level written to its own slot, or does the node resolve and write only the winner? | Mirror each level to its own slot | Decided 2026-12-19: mirror |
-| 2 | Does a new site start from a shipped default level table, or must the integrator set every number? | Ship the candidate default (5, 8, 10, 12, 14, 15). Writes stay off until a person confirms the table for the site | Decided 2026-12-19: shipped default, confirmed on site |
+| 2 | Does a new site start from a shipped default level table, or must the integrator set every number? | Ship the candidate default (5, 8, 10, 12, 14, 15). Writes stay off until a person confirms the table for the site | Decided 2026-12-19: shipped default, confirmed on site. The numbers changed later that day: Emergency is 7, not 5, and Request was added at 13 (see “The levels”) |
 | 3 | When a sequence’s slot is found empty or holding another value, what does the node do? | Write again after a device restart, with a limit. Never fight another writer: mark the point contested and alarm | Decided 2026-12-19: rewrite if empty, never fight |
 | 4 | Must every operator override have an end date? | Yes. Default 4 hours, ceiling 7 days for an operator, a separate right for “until released” with a review date | Decided 2026-12-19: required, with a separate right for until released |
 | 5 | One stop switch or two? | Two: stop agents, and stop all automation. Low bar to trip, administrator to reset | Decided 2026-12-19: two switches |

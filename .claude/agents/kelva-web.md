@@ -31,7 +31,7 @@ facility operators and integrators use every day, served by the node binary.
 ## How you work
 
 - The workspace shows what the node knows, including what it does not: every value with its unit,
-  quality and age; stale, fault and never-read look different from a good value.
+  quality and age; stale, bad and never-read look different from a good value.
 - A dangerous action is a dialog that says what will happen, to which equipment, for how long, and
   how it ends. The node enforces the rules; the workspace explains them.
 - Phone-sized screens are real users (rounds, comfort calls). Test the layouts the issue names.

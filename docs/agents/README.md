@@ -23,7 +23,7 @@ slot: two sessions of the same kind may run at once when their issues touch diff
 | `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | about 51 |
 | `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | about 27 |
 | `kelva-web` | `web/` | Web workspace (`ui`) | none | about 38 |
-| `kelva-platform` | `crates/kelva-node`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
+| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
 | `kelva-reviewer` | nothing: reads only | none | none | none |
 
 Issue counts are the open build issues on 2026-12-19, sorted by project and label. They show where
@@ -107,10 +107,18 @@ the crates it touches.
 
 ## The lead
 
-Specialists never write to Linear; they may read it. The lead picks the next Ready issue for a free
-slot, writes the brief (the issue text, its blockers, the design note to read and anything decided
-since), files upstream asks, and moves issues. Today the lead is the Kelva project's coordinator in
-Claude, which already keeps Linear; Justin starts the slots and hands each its brief.
+Two roles share the lead, and Justin carries messages between them:
+
+- **The design project** (the Kelva project in Claude) owns design and planning, and is the only
+  writer of Linear: it shapes issues to Ready, moves them and records decisions.
+- **The implementation lead** (a Claude Code session in the main checkout) runs the build. It picks
+  the next Ready issue for a free slot, writes the brief (the issue text, its blockers, the design
+  note to read and anything decided since), prepares upstream asks, and keeps merges one at a time.
+  It reads Linear and never writes it: status, questions and needed issue changes go in a short note
+  for Justin to pass on.
+
+Specialists may read Linear and never write it. Decisions go to Justin one at a time, each with a
+recommendation.
 
 ## Review and merge
 

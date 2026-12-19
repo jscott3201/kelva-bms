@@ -14,7 +14,7 @@ not apply.
 - **Bad input.** Malformed, truncated, oversized, out of range, wrong unit, NaN and infinities,
   empty, duplicate, unknown enum values. Expect a typed refusal, never a panic, and bounded memory
   and time.
-- **Stale and missing values.** Never read, stale after its limit, fault, down, disabled. The
+- **Stale and missing values.** Never read, stale after its limit, bad, down, disabled. The
   quality must travel with the value; nothing substitutes a value unless a binding names it.
 - **Loss of a device.** Timeout, refusal, slow responses, a device that goes and comes back, a
   device replaced by another with the same address.
