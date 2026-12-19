@@ -1,0 +1,81 @@
+//! The clock a test or the bench steps.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use super::{Clock, Moment, MonotonicTime, Source};
+
+/// A clock that stands still until it is stepped, for tests and the bench.
+///
+/// The test keeps this and gives the service under test a [`Clock`] from [`clock`](Self::clock),
+/// which can read the time and not move it. Clones share one time.
+///
+/// ```
+/// use std::time::{Duration, UNIX_EPOCH};
+///
+/// use kelva_base::clock::SimulatedClock;
+///
+/// let simulated = SimulatedClock::starting_at(UNIX_EPOCH);
+/// let clock = simulated.clock();
+/// let before = clock.now();
+///
+/// simulated.advance(Duration::from_secs(5));
+/// let after = clock.now();
+/// assert_eq!(
+///     after.monotonic().checked_duration_since(before.monotonic()),
+///     Some(Duration::from_secs(5))
+/// );
+/// assert_eq!(after.civil(), UNIX_EPOCH + Duration::from_secs(5));
+/// ```
+#[derive(Clone, Debug)]
+pub struct SimulatedClock(Arc<Mutex<Moment>>);
+
+impl SimulatedClock {
+    /// A clock that stands at `civil`.
+    #[must_use]
+    pub fn starting_at(civil: SystemTime) -> Self {
+        Self(Arc::new(Mutex::new(Moment {
+            monotonic: MonotonicTime(Duration::ZERO),
+            civil,
+        })))
+    }
+
+    /// The clock to give to a service.
+    #[must_use]
+    pub fn clock(&self) -> Clock {
+        Clock(Source::Simulated(self.clone()))
+    }
+
+    /// Moves both times forward by `step`, as one change: no reader sees one moved and not the
+    /// other.
+    ///
+    /// # Panics
+    ///
+    /// When `step` takes civil time past what a [`SystemTime`] holds. Neither time has moved then.
+    pub fn advance(&self, step: Duration) {
+        let mut moment = self.lock();
+        let civil = moment
+            .civil
+            .checked_add(step)
+            .expect("the step ends within the range of civil time");
+        *moment = Moment {
+            monotonic: moment.monotonic.saturating_add(step),
+            civil,
+        };
+    }
+
+    /// Sets civil time alone, forward or back, as a person or a time sync does. Monotonic time
+    /// stays where it is; nothing moves it back.
+    pub fn set_civil(&self, civil: SystemTime) {
+        self.lock().civil = civil;
+    }
+
+    pub(super) fn now(&self) -> Moment {
+        *self.lock()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Moment> {
+        // A step that panics has changed nothing, so the moment is whole.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}

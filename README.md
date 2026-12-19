@@ -15,7 +15,7 @@ before 1.0.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids and the register of their prefixes. |
+| `crates/kelva-base` | The bottom crate: entity ids, the register of their prefixes and the clock port. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table and the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in field protocol drivers. |
 | `crates/kelva-model` | The site model: typed tables, drafts and published revisions. |

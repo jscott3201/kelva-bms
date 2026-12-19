@@ -27,7 +27,10 @@ hide: timing, ordering or a shared resource is wrong.
 ## Keeping tests fast and independent
 
 - **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
-  run in milliseconds.
+  run in milliseconds. Code that reads the time takes the node's clock (`kelva_base::clock`): give
+  it a `SimulatedClock` and step that. The type needs `kelva-base`'s feature `simulated-clock`,
+  enabled in `[dev-dependencies]` only. The two clocks do not follow each other, so a test of code
+  that also waits on Tokio steps both by the same amount.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
