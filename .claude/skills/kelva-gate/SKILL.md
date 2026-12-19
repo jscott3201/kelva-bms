@@ -17,7 +17,9 @@ what it printed.
 | Only `web/` | `bash .agents/gate.sh` too: the hygiene part checks the fragments |
 | Only docs, `.claude/` or `changelog.d/` | `bash .agents/gate.sh hygiene` |
 
-Parts can be run alone while you work: `hygiene`, `rust`, `web`.
+Parts can be run alone while you work: `hygiene`, `rust` (or its halves `lint` and `test`),
+`web`. CI skips the lanes a change cannot affect; `docs/testing.md` says how, and how tests stay
+fast.
 
 ## Rules
 
