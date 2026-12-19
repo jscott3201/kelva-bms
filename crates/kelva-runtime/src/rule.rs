@@ -5,6 +5,7 @@
 //! they belong together. The node adds no logic and no threshold of its own.
 
 mod card;
+mod identity;
 mod span;
 
 use std::error::Error;
@@ -18,6 +19,7 @@ use open_control_library::Bundle;
 use serde::Deserialize;
 
 use self::card::Card;
+pub use self::identity::{ProgramIdentity, ProgramKey};
 use crate::period::Period;
 
 /// The output that every fault rule has, and that its answer comes from.
@@ -41,6 +43,7 @@ const ADMITTED: &[(&str, &[&str])] = &[("AHU-0039", &["yFailToStart", "yUnexpect
 #[derive(Debug)]
 pub struct FaultRule {
     id: String,
+    identity: ProgramIdentity,
     program: Arc<Program>,
     period: Period,
     settling: Duration,
@@ -134,11 +137,15 @@ impl FaultRule {
             let value = engine.get_param(&format!("{prefix}{parameter}")).ok()?;
             value.as_real().ok()
         })?;
+        let content_id = engine
+            .content_id()
+            .map_err(|error| RuleError::Program(Box::new(error)))?;
         let topology = engine.topology();
         let program = Program::of(engine, &prefix, diagnostics)?;
         let settling = span::of(&topology, &prefix, period)?;
         Ok(Self {
             id: id.to_owned(),
+            identity: ProgramIdentity::new(graph, &content_id),
             program: Arc::new(program),
             period,
             settling,
@@ -151,6 +158,12 @@ impl FaultRule {
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// What names the rule's program, for a record of what ran.
+    #[must_use]
+    pub const fn identity(&self) -> &ProgramIdentity {
+        &self.identity
     }
 
     /// The period the rule runs at: the step its vectors were verified at, and no other.
@@ -335,5 +348,7 @@ impl Error for RuleError {
     }
 }
 
+#[cfg(test)]
+mod other_bundles;
 #[cfg(test)]
 mod tests;
