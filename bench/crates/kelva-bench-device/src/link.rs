@@ -10,6 +10,9 @@ use bacnet_types::data_link::DataLink;
 use bacnet_types::error::Error;
 use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
+use tokio::time::sleep;
+
+use crate::answers::Answers;
 
 /// Frames that wait between the transport and the server, as many as the transports queue.
 const QUEUE_FRAMES: usize = 256;
@@ -25,7 +28,8 @@ pub(crate) enum Traffic {
     Neither,
 }
 
-/// A transport that loses the frames that the script does not let through.
+/// A transport that loses the frames that the script does not let through, and changes the answers
+/// that the script wants changed.
 ///
 /// A lost frame is an ordinary loss to both ends: the send succeeds, and the frame never arrives.
 /// On UDP the link also takes frames from this machine only. The transport binds port 0 on the
@@ -34,19 +38,22 @@ pub(crate) enum Traffic {
 pub(crate) struct ScriptedLink {
     transport: AnyTransport,
     traffic: watch::Receiver<Traffic>,
+    answers: watch::Receiver<Answers>,
     receiver: Option<AbortHandle>,
 }
 
 impl ScriptedLink {
-    /// Wraps `transport`, which has not started. The link carries what `traffic` holds, frame by
-    /// frame.
+    /// Wraps `transport`, which has not started. The link carries what `traffic` holds and changes
+    /// what `answers` holds, frame by frame.
     pub(crate) fn new(
         transport: impl Into<AnyTransport>,
         traffic: watch::Receiver<Traffic>,
+        answers: watch::Receiver<Answers>,
     ) -> Self {
         Self {
             transport: transport.into(),
             traffic,
+            answers,
             receiver: None,
         }
     }
@@ -54,14 +61,19 @@ impl ScriptedLink {
     fn loses_what_is_sent(&self) -> bool {
         *self.traffic.borrow() != Traffic::Both
     }
+
+    fn in_place_of(&self, npdu: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        self.answers.borrow().in_place_of(npdu)
+    }
 }
 
 /// Passes on what the transport receives, unless the script or its sender rules it out, until
-/// either end closes.
+/// either end closes. Each frame waits for as long as the script says, one after the other.
 async fn receive(
     mut from_transport: mpsc::Receiver<ReceivedNpdu>,
     to_server: mpsc::Sender<ReceivedNpdu>,
     traffic: watch::Receiver<Traffic>,
+    answers: watch::Receiver<Answers>,
     link: Option<DataLink>,
 ) {
     loop {
@@ -73,6 +85,10 @@ async fn receive(
         let Some(frame) = frame else { return };
         let lost = *traffic.borrow() == Traffic::Neither;
         let passes = !lost && sent_from_this_machine(link, &frame.source_mac);
+        let delay = answers.borrow().delay;
+        if passes && !delay.is_zero() {
+            sleep(delay).await;
+        }
         if passes && to_server.send(frame).await.is_err() {
             return;
         }
@@ -93,9 +109,9 @@ impl TransportPort for ScriptedLink {
     async fn start(&mut self) -> Result<mpsc::Receiver<ReceivedNpdu>, Error> {
         let from_transport = self.transport.start().await?;
         let (to_server, from_link) = mpsc::channel(QUEUE_FRAMES);
-        let traffic = self.traffic.clone();
+        let (traffic, answers) = (self.traffic.clone(), self.answers.clone());
         let link = self.transport.data_link();
-        let task = tokio::spawn(receive(from_transport, to_server, traffic, link));
+        let task = tokio::spawn(receive(from_transport, to_server, traffic, answers, link));
         self.receiver = Some(task.abort_handle());
         Ok(from_link)
     }
@@ -114,6 +130,8 @@ impl TransportPort for ScriptedLink {
         if self.loses_what_is_sent() {
             return Ok(());
         }
+        let instead = self.in_place_of(npdu)?;
+        let npdu = instead.as_deref().unwrap_or(npdu);
         self.transport.send_unicast(npdu, mac).await
     }
 
@@ -126,6 +144,8 @@ impl TransportPort for ScriptedLink {
         if self.loses_what_is_sent() {
             return Ok(());
         }
+        let instead = self.in_place_of(npdu)?;
+        let npdu = instead.as_deref().unwrap_or(npdu);
         self.transport
             .send_unicast_with_data_attributes(npdu, mac, data_attributes)
             .await
@@ -217,13 +237,14 @@ mod tests {
         let (from_network, from_transport) = mpsc::channel(QUEUE_FRAMES);
         let (to_server, mut from_link) = mpsc::channel(QUEUE_FRAMES);
         let (_script, traffic) = watch::channel(Traffic::Both);
+        let (_script, answers) = watch::channel(Answers::default());
         for sender in senders {
             let source = (*sender).into();
             let frame = ReceivedNpdu::unverified(Default::default(), source, false, vec![], None);
             assert!(from_network.send(frame).await.is_ok());
         }
         drop(from_network);
-        receive(from_transport, to_server, traffic, Some(link)).await;
+        receive(from_transport, to_server, traffic, answers, Some(link)).await;
         let mut heard = Vec::new();
         while let Some(frame) = from_link.recv().await {
             heard.push(frame.source_mac.to_vec());

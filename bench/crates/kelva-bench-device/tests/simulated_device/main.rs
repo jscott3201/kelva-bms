@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod answers;
 mod clock;
+mod line;
 mod loopback_udp;
 mod points;
 mod priorities;

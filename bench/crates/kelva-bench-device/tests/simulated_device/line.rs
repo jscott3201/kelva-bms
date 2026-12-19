@@ -1,0 +1,97 @@
+//! The in-memory link whose ends come and go.
+
+use std::time::Duration;
+
+use bacnet_client::client::BACnetClient;
+use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::error::Error;
+use bacnet_types::primitives::PropertyValue::Real;
+use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, Point, SimulatedDevice};
+
+use crate::support::{
+    Client, ONE_SCAN, REQUEST_TIMEOUT, client_config, device_object, went_unanswered,
+};
+
+async fn client_on(link: &InMemoryLink) -> Client<NodePort> {
+    let started = BACnetClient::start(client_config(REQUEST_TIMEOUT), link.node_port());
+    Client {
+        bacnet: started.await.unwrap(),
+        device_mac: vec![2],
+    }
+}
+
+fn device(instance: u32) -> DeviceOptions {
+    DeviceOptions {
+        instance,
+        clock: None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_can_be_restarted_or_replaced_under_a_client_that_stays() {
+    let link = InMemoryLink::new();
+    let client = client_on(&link).await;
+    let nobody = client.read(Point::SupplyAirTemperature).await;
+    assert!(went_unanswered(&nobody), "{nobody:?}");
+
+    let first = SimulatedDevice::start_on(&link, device(1001))
+        .await
+        .unwrap();
+    first
+        .set_value(Point::SupplyAirTemperature, Real(21.5))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.read(Point::SupplyAirTemperature).await.unwrap(),
+        Real(21.5)
+    );
+    first.stop().await.unwrap();
+    let gone = client.read(Point::SupplyAirTemperature).await;
+    assert!(went_unanswered(&gone), "{gone:?}");
+
+    let _restarted = SimulatedDevice::start_on(&link, device(1001))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.read(Point::SupplyAirTemperature).await.unwrap(),
+        Real(13.0)
+    );
+
+    let _other = SimulatedDevice::start_on(&link, device(1002))
+        .await
+        .unwrap();
+    let name = PropertyIdentifier::OBJECT_IDENTIFIER;
+    let old = client.read_all(device_object(&device(1001)), name).await;
+    assert!(matches!(old, Err(Error::Remote(_))), "{old:?}");
+    let new = client.read_all(device_object(&device(1002)), name).await;
+    assert!(new.is_ok(), "{new:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_that_is_cut_off_cannot_send_or_open_a_port_until_it_is_reconnected() {
+    let link = InMemoryLink::new();
+    let _device = SimulatedDevice::start_on(&link, DeviceOptions::default())
+        .await
+        .unwrap();
+    let client = client_on(&link).await;
+    client.read(Point::Freezestat).await.unwrap();
+    let sent = link.sent_by_node().len();
+
+    link.cut_off_node();
+    let refused = client.read(Point::Freezestat).await;
+    assert!(matches!(refused, Err(Error::Transport(_))), "{refused:?}");
+    let config = client_config(REQUEST_TIMEOUT);
+    assert!(BACnetClient::start(config, link.node_port()).await.is_err());
+    assert_eq!(link.sent_by_node().len(), sent);
+
+    link.reconnect_node();
+    let second = client_on(&link).await;
+    second.read(Point::Freezestat).await.unwrap();
+    assert_eq!(link.sent_by_node().len(), sent + 1);
+    tokio::time::sleep(ONE_SCAN + Duration::from_secs(1)).await;
+    assert_eq!(
+        link.sent_by_node().len(),
+        sent + 1,
+        "a client sends nothing by itself"
+    );
+}

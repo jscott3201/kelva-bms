@@ -32,6 +32,7 @@ bacnet-device-core = { git = "https://github.com/jscott3201/rusty-bacnet", rev =
 bacnet-encoding = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 bacnet-objects = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 bacnet-server = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-services = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 bacnet-transport = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 bacnet-types = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 

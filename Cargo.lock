@@ -372,6 +372,7 @@ dependencies = [
  "bacnet-encoding",
  "bacnet-objects",
  "bacnet-server",
+ "bacnet-services",
  "bacnet-transport",
  "bacnet-types",
  "bytes",

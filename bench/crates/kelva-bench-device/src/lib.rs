@@ -6,15 +6,24 @@
 //! through [`SimulatedDevice`]: what a sensor reads, whether the fan proves, what another system
 //! holds in a priority slot, and whether the device answers at all.
 //!
-//! # Two links
+//! # The links
 //!
 //! - [`SimulatedDevice::start_in_memory`] for tests on Tokio's paused clock. Nothing leaves the
 //!   process and no request moves the clock, so every run is the same.
+//! - [`SimulatedDevice::start_on`] is the same with an [`InMemoryLink`], where the device can be
+//!   restarted or replaced and the node's end can fail and come back.
 //! - [`SimulatedDevice::start_on_loopback_udp`] for the node binary, in real time.
 //!
 //! Do not pause the clock over UDP. Tokio advances a paused clock whenever every task waits, and a
 //! task that waits for a socket counts as waiting: a request then times out, now and then, with
 //! its answer already on the way.
+//!
+//! # A device that lies
+//!
+//! [`SimulatedDevice::answer_with`] puts anything in the place of one property's answer: a wrong type,
+//! NaN, an error, an answer about another object. [`SimulatedDevice::answer_after`] makes the device
+//! slow and [`SimulatedDevice::refuse_multiple`] makes it an old one, which reads one property at a
+//! time. The points behind it keep their true values.
 //!
 //! # Scope
 //!
@@ -22,11 +31,15 @@
 //! It has no plant model, and it is a development dependency only: nothing in `crates/` may build
 //! with it, which `scripts/check-bench-containment.py` checks.
 
+mod answers;
 mod controller;
 mod device;
+mod line;
 mod link;
 mod point;
 pub mod scenario;
 
+pub use answers::Instead;
 pub use device::{DeviceError, DeviceOptions, SimulatedDevice};
+pub use line::{InMemoryLink, NodePort};
 pub use point::{ACTIVE, INACTIVE, Point};
