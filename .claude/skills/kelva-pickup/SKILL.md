@@ -22,8 +22,8 @@ denied is also a reason to stop: do not get the same thing done another way.
   acceptance checks, "do not touch" list, blockers, the design note to follow. Copy it to
   `_brief/AIO-n.md` in your worktree. `_*/` folders are never committed.
 - The brief is the contract. You may also read the issue in Linear when that connector is
-  available to you. **Never write to Linear**: no status changes,
-  comments or new issues. The design project does that; what you need changed goes in your report.
+  available to you. **Never write to Linear**: no status changes, comments or new issues. What you
+  need changed goes in your report, and the lead takes it from there.
 - Stop, without writing code, when:
   - the issue is not Ready, or a "blocked by" issue is still open;
   - its entry points are outside your agent's paths and the brief does not allow them (say which
