@@ -5,7 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for the report. It will be public, so leave out passwords, keys, network addresses and names from a real site. For a security vulnerability, follow the [security policy](https://github.com/jscott3201/kelva/blob/development/SECURITY.md) instead.
+        Thank you for the report. Kelva is not ready for a building: please never run it against real equipment to show a bug.
+
+        The report will be public, so leave out passwords, keys, network addresses and names from a real site. For a security vulnerability, follow the [security policy](https://github.com/jscott3201/kelva/blob/development/SECURITY.md) instead.
   - type: input
     id: version
     attributes:
@@ -31,7 +33,7 @@ body:
     id: happened
     attributes:
       label: What happened
-      description: Include the exact error message or log lines, if there are any.
+      description: Include the exact error message or log lines, if there are any. Remove passwords, keys, addresses and site names first.
     validations:
       required: true
   - type: textarea
@@ -44,17 +46,17 @@ body:
     id: steps
     attributes:
       label: Steps to see it
-      description: The fewest steps or the smallest program that show it. Name the controller or other system involved, if there is one.
+      description: The fewest steps or the smallest program that show it. Name the make and model of a controller or other system involved, not the site.
     validations:
       required: true
   - type: dropdown
     id: equipment
     attributes:
-      label: Did it change, or fail to change, anything on real equipment?
+      label: Was Kelva connected to real equipment when it happened?
       options:
+        - Not sure
         - "No"
         - "Yes"
-        - Not sure
     validations:
       required: true
   - type: input

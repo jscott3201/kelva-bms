@@ -3,6 +3,10 @@
 Kelva is being built to command equipment in buildings, so a security fault can become a physical
 one. Please report it in private.
 
+**Kelva is not ready for a building.** There is no release, and much of what this page speaks of, such
+as sign-in and the stop switches, is planned and not built yet. The [README](README.md) says what runs
+today.
+
 ## Report a vulnerability
 
 Open a private report with
@@ -17,9 +21,8 @@ Say what you can of these:
 - the steps or a small program that show it;
 - whether anyone else knows.
 
-Use a test setup of your own, such as the simulated controller in `bench/`. Never try anything on a
-building or a network without its owner's permission. Leave real passwords, keys and site data out of
-the report.
+Test on a setup of your own, such as the simulated controller in `bench/`, and never on a real building
+or its equipment. Leave real passwords, keys and site data out of the report.
 
 ## What happens next
 
@@ -32,7 +35,7 @@ the report.
 
 | Version | Fixes |
 | --- | --- |
-| `development` branch | Yes |
+| `development` branch | Yes, every fix lands here first. It is for building and testing Kelva, not for a building |
 | Latest release | Yes, as a patch release. There is no release yet |
 | Older releases | No. Until 1.0, update to the latest |
 
@@ -47,7 +50,8 @@ the report.
 - An update or a dependency that was tampered with.
 
 BACnet/IP itself has no sign-in: anyone on that network can write to its controllers, with or without
-Kelva. That is a known limit of the protocol, not a fault in Kelva.
+Kelva. That is a limit of the protocol. What Kelva does with what it receives there is still worth a
+report.
 
 A fault in a project that Kelva builds on belongs in that project's own report:
 [Open Control Engine](https://github.com/jscott3201/open-control-engine/security),

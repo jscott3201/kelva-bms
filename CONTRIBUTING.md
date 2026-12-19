@@ -1,8 +1,10 @@
 # Contributing to Kelva
 
-Bug reports, ideas, tests, documentation and focused patches are welcome. Kelva is being built to
-command equipment in buildings, so a change needs tests that cover what can go wrong, and the review
-looks there first.
+Bug reports, ideas, tests, documentation and focused patches are welcome. The [README](README.md) says
+what Kelva is and what runs today. Kelva is being built to command equipment in buildings, so a change
+needs tests that cover what can go wrong, and the review looks there first.
+
+**Kelva is not ready for a building.** Never test a change on a real building or its equipment.
 
 ## Report a problem or an idea
 
@@ -25,8 +27,7 @@ is said on the issue.
 2. Read [`AGENTS.md`](AGENTS.md). It has the layout crate by crate and the standing rules, for people
    and coding agents alike. Where it speaks of the lead, the specialists or their issues, it describes
    how the maintainers work. The steps on this page are yours.
-3. Read the note in [`docs/design/`](docs/design/README.md) behind the part you change. Each crate
-   names its note at the top of its `lib.rs`.
+3. Read the design note behind the part you change. [`docs/design/`](docs/design/README.md) lists them.
 
 Some work belongs elsewhere. Fault rules and sequences live in the
 [Open Control Library](https://github.com/jscott3201/open-control-library), control execution in the
@@ -36,27 +37,34 @@ Some work belongs elsewhere. Fault rules and sequences live in the
 ## Build and test
 
 [Build from source](guide/src/content/docs/develop/build-from-source.md) lists the tools you need. One
-script runs every check that CI runs:
+script, the gate, runs every check that GitHub runs on a pull request:
 
 ```bash
 bash .agents/gate.sh            # everything
-bash .agents/gate.sh hygiene    # one part: hygiene, rust, lint, test or web
+bash .agents/gate.sh hygiene    # the rules for files, dependencies and documents
+bash .agents/gate.sh lint       # Rust: format, lints and API documentation
+bash .agents/gate.sh test       # Rust: the tests
+bash .agents/gate.sh web        # the web workspace and the guide
 ```
 
 No test needs a building or a real controller. The simulated controller in `bench/crates/` stands in
-for one, and it can stop answering or lose its replies.
+for one, and it can stop answering or lose its replies. [`docs/testing.md`](docs/testing.md) says how
+tests are laid out and kept fast.
 
 ## Open a pull request
 
-1. Fork the repository and branch from `development`. `main` only takes releases.
-2. Keep it to one outcome, and link its issue with `Fixes #123`.
+1. Fork the repository and branch from `development`. `main` only takes releases. Name the branch for
+   its part and what it does, such as `points/latest-value-table`.
+2. Keep it to one outcome. Give it a title such as `fix(drivers): report a device that stops
+   answering`, and link its issue with `Fixes #123`.
 3. Test the cases that go wrong: bad input, a stale or missing value, a lost device, a restart.
-4. For a change that a user or a caller can see, add a fragment in
-   [`changelog.d/`](changelog.d/README.md) and update its page in the [guide](guide/README.md).
+4. For a change that a user or a caller can see, add a changelog fragment, one short file in
+   [`changelog.d/`](changelog.d/README.md) that says what changed, and update its page in the
+   [guide](guide/README.md).
 5. Run the gate on your last commit, and paste the end of its output into the pull request.
 
-A maintainer reviews it and merges it once `CI OK` is green. The first time you contribute, the checks
-may wait until a maintainer starts them.
+A maintainer reviews it and merges it once the check named `CI OK` is green. The first time you
+contribute, the checks may wait until a maintainer starts them.
 
 ## Standards
 
