@@ -420,7 +420,7 @@ Already covered elsewhere, so not asked again: the nominal-instants and frame-co
 
 Nothing is asked of the library or the ontology. Dead-band defaults by quantity could one day live beside the library’s point dictionaries, but they stay in the node until the bench has tuned them.
 
-One note for the node’s own repository: `ENGINE_PIN` in Kelva currently names engine `a6f44d6f`, the engine’s development tip, while the engine side advises taking the commit from the library’s `ENGINE_PIN` (`2fc24871`, engine 0.12.0). That is outside this note and is passed to the coordinator.
+One note for the node’s own repository: `ENGINE_PIN` in Kelva names the library’s own engine pin, `2fc24871` (engine 0.12.0), and the gate holds the two equal (AIO-75). This note read the engine at `a6f44d6f`, its development tip at the time.
 
 ## Owner decisions
 

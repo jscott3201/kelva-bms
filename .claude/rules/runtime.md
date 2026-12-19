@@ -47,8 +47,15 @@ later decision, the note wins: tell the lead so this file is corrected.
   a closed ordered list, stored as intervals.
 - A rule opens cases only after a trial (default 7 days silent, 1,000 evaluated frames), with a
   gate or a named waiver, made live by a named person.
-- One case per rule and equipment, with frozen, replayable evidence. It closes on a passing
-  re-test, or unverified with a person's reason.
+- One case per rule and subject: the equipment, or the point for a rule that runs per point. Its
+  evidence is frozen and replayable. Never key a case on a rule's diagnostic outputs. It closes on a
+  passing re-test, or unverified with a person's reason, and nothing else closes it. A re-test cannot
+  verify a fault the running revision does not cover.
+- A library advance adds revisions. It never removes or stops an admitted revision or a running
+  deployment. A replaced rule keeps running until its live successors cover all it watched, or a
+  person records what is left unwatched. Its cases stay open unless a person closes them.
+- A library rule's card, vectors and mutants are stored with its revision. Read severity and timers
+  from the card of the revision that ran.
 - Grouping only by relations the library declares. Impact figures only from measurements, else
   the card's range, labelled.
 - Rule logic, thresholds and vectors are library content: Kelva never edits them.
