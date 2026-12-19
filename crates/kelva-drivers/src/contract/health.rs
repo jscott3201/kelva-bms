@@ -127,8 +127,9 @@ pub struct DeviceHealth {
     pub since: Moment,
     /// When its last answer arrived, if it ever gave one since the driver started.
     pub last_answer: Option<Moment>,
-    /// How many regular reads in a row it has left unanswered. A read that goes unanswered while the
-    /// device answers another one counts for its points and not for the device.
+    /// How many regular reads in a row it has left unanswered. Reads that go unanswered while the
+    /// device answers others count for their points. Only the first of them in a cycle counts here too,
+    /// until the next answer.
     pub missed: u32,
     /// The last thing that went wrong with a request to it.
     pub last_error: Option<LastError>,
