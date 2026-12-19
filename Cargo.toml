@@ -20,6 +20,11 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/jscott3201/kelva"
 publish = false
 
+# The library's fault rules, as data. ENGINE_PIN is the engine commit this library commit is verified
+# on: scripts/check-pins.sh holds the two equal, so neither moves without the other.
+[workspace.dependencies]
+open-control-library = { git = "https://github.com/jscott3201/open-control-library", rev = "37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"

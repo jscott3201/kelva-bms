@@ -108,6 +108,9 @@ version = "0.1.0"
 [[package]]
 name = "kelva-runtime"
 version = "0.1.0"
+dependencies = [
+ "open-control-library",
+]
 
 [[package]]
 name = "kelva-schedules"
@@ -127,6 +130,11 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "open-control-library"
+version = "0.3.0"
+source = "git+https://github.com/jscott3201/open-control-library?rev=37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500#37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500"
 
 [[package]]
 name = "proptest"
