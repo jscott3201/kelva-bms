@@ -5,7 +5,7 @@ request that edits the note, and the Linear issue links the file. A new note is 
 written before a thinly specified work item is built and opened as a draft pull request.
 
 The first twenty notes were exported on 2026-12-19 from the documents in which they were written
-and accepted. Each names its original at the top, which still holds the diagrams the export left
+and accepted. The originals stay with the design project and still hold the diagrams the export left
 out. Where two notes disagree, the later accepted one and the Linear decision log win.
 
 | Note | Issue | Crates and lanes |

@@ -1,6 +1,6 @@
 # Kelva design note: node lifecycle and platform security (AIO-177)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/PsgJsYRKKgJym2ho6tzFYf). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: first draft for the owner’s review, 2026-12-19. All nine owner questions were answered on 2026-12-19, eight as recommended; releases are signed keylessly in CI (question 4). The owner accepted the note on 2026-12-19; build issues are AIO-263 to AIO-279. Design only: nothing here is built or measured. Tracked on AIO-177; it also carries the agent-lease wait proposed on AIO-64.
 
@@ -426,7 +426,7 @@ Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed on
 Read for this note:
 
 - Linear AIO-177, AIO-64 and their comments; FS-02, FS-24 and FS-28 (AIO-24, AIO-46, AIO-50); the Node platform project’s issues.
-- The [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL), including its proposed AIO-64 answers.
+- The gaps review and the loose ends doc, including its proposed AIO-64 answers.
 - The accepted [configuration and identity note](configuration-identity.md) in full: sign-in, sessions, first boot, audit, versioning and handoffs. The other accepted notes (AIO-7, 8, 10, 15, 18, 19, 55, 56) through their decision records in project notes.
 - rusty-bacnet at f7b6df9 (0.16.0): the README’s transport and cryptography sections, `bacnet-sc-codec`, and `ScNodeTlsConfig` in `bacnet-transport`.
 - crates.io on 2026-12-19, versions only: tough 0.24.1, rcgen 0.14.12, instant-acme 0.8.6, cargo-cyclonedx 0.5.10, cargo-auditable 0.7.8, tss-esapi 7.7.0, sigstore 0.16.0, rustls 0.23.49.

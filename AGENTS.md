@@ -142,8 +142,10 @@ design note; where they disagree, the note wins and the rule is corrected.
    engine. This repository hosts them and adds none of its own.
 8. Identifiers name the thing, never the change: no issue numbers, milestones, `v2`, `_new`,
    `util` or `misc` in a file, module, type or test name.
-9. Keep absolute home paths, UUID-shaped strings and secrets out of every tracked file; the
-   tracked-file scan rejects them. Generate identifiers in tests instead of pasting them.
+9. Keep absolute home paths, UUID-shaped strings, secrets and `claude.ai` links (projects, chats,
+   sessions, artifacts) out of every tracked file; the tracked-file scan rejects them. Commit
+   messages, pull requests and comments carry no such link either: name the document instead.
+   Generate identifiers in tests instead of pasting them.
 10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place:
     no importer, no dual-read path.
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.

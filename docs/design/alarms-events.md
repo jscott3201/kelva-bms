@@ -1,6 +1,6 @@
 # Kelva design note: alarms and events (AIO-10)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/FwfTEqYLfz7DBYrQxiyGeJ). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -481,7 +481,7 @@ To be cut when this note is accepted. Milestones are proposals against the first
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), the gaps review and the loose ends doc. No owner decision of this note was changed.
 
 1. The bad-data quality is “bad” with its cause, not “fault”, and flags stay apart from quality (DF9, DF6; AIO-179).
 2. Alarm limits are stored in the point’s unit; the display unit is for the workspace only (DF11).

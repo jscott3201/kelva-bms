@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Refuses absolute home paths, UUID-shaped strings and common secret shapes in tracked files.
+# Refuses absolute home paths, UUID-shaped strings, common secret shapes and links to Claude
+# projects, chats, sessions and artifacts in tracked files.
 set -euo pipefail
 export LC_ALL=C
 
@@ -21,4 +22,5 @@ scan '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----' 'private key'
 scan 'xox[abprs]-[A-Za-z0-9-]{10,}' 'Slack token'
 scan '(gh[pousr]_|github_pat_)[A-Za-z0-9_]{36,}' 'GitHub token'
 scan '(^|[^[:alnum:]_])sk-[A-Za-z0-9_-]{20,}' 'API token'
+scan 'claude\.ai/' 'claude.ai link'
 echo 'Tracked-file scan clean.'

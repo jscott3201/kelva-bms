@@ -1,6 +1,6 @@
 # Design note: running beside a Niagara station (AIO-19)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/5NuN1Hp2LaeEKVmqXMX2fn). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Accepted by the owner on 2026-12-19 as the baseline for running beside a station, with all five owner decisions answered. Design only: nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -36,7 +36,7 @@ This note adds to the accepted notes and does not reopen them.
 | A sequence commands equipment only after a shadow run with a divergence report and promotion by a named person | [Sequence deployment](sequence-deployment.md) (AIO-31) |
 | Site model facts are proposed, then accepted by people; changes go through drafts and published revisions | [Site model](site-model.md) (AIO-9) |
 | The Haystack driver uses rusty-haystack core and client | Decision log, 2026-12-19 |
-| The pilot building is needed only for the final run; earlier milestones run on simulators and bench gear | [First release](https://claude.ai/artifact/VNmEEA71MEEstzf9t1aaF9) (AIO-20) |
+| The pilot building is needed only for the final run; earlier milestones run on simulators and bench gear | First release (AIO-20) |
 
 ## How the two systems connect
 
@@ -285,7 +285,7 @@ All five were answered on decision cards on 2026-12-19, each as recommended.
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (finding 19) and the [plan check](https://claude.ai/artifact/MpVamF7BKWDSVHUAdg79jz). No owner decision of this note was changed; the override rule and option A stand as decided.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (finding 19) and the plan check. No owner decision of this note was changed; the override rule and option A stand as decided.
 
 1. The interim rule for option A is restated so it can hold: until a point has its override test and the slot survey ships, node automation on station-owned equipment needs a site acceptance per point, at every automation level, not only Sequence and Schedule (C4; AIO-147). Request is included with Demand, Agent, Sequence and Schedule, since it also writes from the node.
 2. A station override status that cannot be read: read the device’s priority array first, else count the point as overridden, withhold automation, and alarm after two station read periods (G15, data flow 19; AIO-147).
