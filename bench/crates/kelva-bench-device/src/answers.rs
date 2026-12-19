@@ -1,13 +1,16 @@
 //! What the script makes the device answer in place of the truth.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use bacnet_encoding::apdu::{Apdu, ComplexAck, RejectPdu, decode_apdu, encode_apdu};
 use bacnet_encoding::npdu::{Npdu, decode_npdu, encode_npdu};
 use bacnet_encoding::primitives::encode_property_value;
 use bacnet_encoding::tags::{encode_closing_tag, encode_opening_tag};
-use bacnet_services::rpm::{ReadAccessResult, ReadPropertyMultipleACK, ReadResultElement};
+use bacnet_services::read_property::ReadPropertyRequest;
+use bacnet_services::rpm::{
+    ReadAccessResult, ReadPropertyMultipleACK, ReadPropertyMultipleRequest, ReadResultElement,
+};
 use bacnet_types::enums::{
     ConfirmedServiceChoice, ErrorClass, ErrorCode, PropertyIdentifier, RejectReason,
 };
@@ -40,6 +43,20 @@ pub(crate) struct Answers {
     /// The device does not know ReadPropertyMultiple.
     pub(crate) refuses_multiple: bool,
     pub(crate) instead: BTreeMap<(ObjectIdentifier, PropertyIdentifier), Instead>,
+    /// A read that names one of these gets no answer.
+    pub(crate) ignored: BTreeSet<ObjectIdentifier>,
+    /// A read that names more objects than this gets no answer.
+    pub(crate) most_objects: Option<usize>,
+    /// How an answer to a ReadPropertyMultiple is divided.
+    pub(crate) segments: Option<Segments>,
+}
+
+/// An answer in pieces.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Segments {
+    pub(crate) count: u8,
+    /// The time between one piece and the next.
+    pub(crate) pause: Duration,
 }
 
 impl Answers {
@@ -69,11 +86,54 @@ impl Answers {
                 ..answer
             })
         };
-        let (mut payload, mut encoded) = (BytesMut::new(), BytesMut::new());
-        encode_apdu(&mut payload, &apdu)?;
-        let payload = payload.freeze();
-        encode_npdu(&mut encoded, &Npdu { payload, ..frame })?;
-        Ok(Some(encoded.to_vec()))
+        encoded(&frame, &apdu).map(Some)
+    }
+
+    /// Whether the device loses this frame from the node as if it had never come.
+    pub(crate) fn loses(&self, npdu: &[u8]) -> bool {
+        if self.ignored.is_empty() && self.most_objects.is_none() && self.segments.is_none() {
+            return false;
+        }
+        match apdu_in(npdu) {
+            Some((_, Apdu::ConfirmedRequest(request))) => {
+                let objects = objects_in(request.service_choice, &request.service_request);
+                self.most_objects.is_some_and(|most| objects.len() > most)
+                    || !self.ignored.is_disjoint(&objects)
+            }
+            // The server behind the link does not know that its answers go out in pieces.
+            Some((_, Apdu::SegmentAck(_))) => self.segments.is_some(),
+            _ => false,
+        }
+    }
+
+    /// The pieces that go out in place of `npdu`, with the time between two of them, or `None` when
+    /// it goes out whole.
+    ///
+    /// # Errors
+    ///
+    /// The stack's, when a piece cannot be encoded.
+    pub(crate) fn pieces_of(&self, npdu: &[u8]) -> Result<Option<(Vec<Vec<u8>>, Duration)>, Error> {
+        let Some(Segments { count, pause }) = self.segments else {
+            return Ok(None);
+        };
+        let Some((frame, answer)) = read_property_multiple_answer(npdu) else {
+            return Ok(None);
+        };
+        let whole = answer.service_ack.clone();
+        let length = whole.len().div_ceil(usize::from(count)).max(1);
+        let last = whole.chunks(length).count() - 1;
+        let pieces = whole.chunks(length).enumerate().map(|(number, octets)| {
+            let piece = Apdu::ComplexAck(ComplexAck {
+                segmented: true,
+                more_follows: number < last,
+                sequence_number: u8::try_from(number).ok(),
+                proposed_window_size: Some(1),
+                service_ack: Bytes::copy_from_slice(octets),
+                ..answer.clone()
+            });
+            encoded(&frame, &piece)
+        });
+        Ok(Some((pieces.collect::<Result<_, _>>()?, pause)))
     }
 
     /// Encodes the results with the script's changes. The stack's own encoder refuses some of what
@@ -112,13 +172,47 @@ impl Answers {
     }
 }
 
-/// The frame and its whole answer to a ReadPropertyMultiple, if it holds one.
-fn read_property_multiple_answer(npdu: &[u8]) -> Option<(Npdu, ComplexAck)> {
+/// `apdu` in the place of what `frame` holds.
+fn encoded(frame: &Npdu, apdu: &Apdu) -> Result<Vec<u8>, Error> {
+    let (mut payload, mut encoded) = (BytesMut::new(), BytesMut::new());
+    encode_apdu(&mut payload, apdu)?;
+    let payload = payload.freeze();
+    let frame = frame.clone();
+    encode_npdu(&mut encoded, &Npdu { payload, ..frame })?;
+    Ok(encoded.to_vec())
+}
+
+/// The frame and what it holds for the application, if it is for that.
+fn apdu_in(npdu: &[u8]) -> Option<(Npdu, Apdu)> {
     let frame = decode_npdu(Bytes::copy_from_slice(npdu)).ok()?;
     if frame.is_network_message() {
         return None;
     }
-    match decode_apdu(frame.payload.clone()).ok()? {
+    let apdu = decode_apdu(frame.payload.clone()).ok()?;
+    Some((frame, apdu))
+}
+
+/// The objects that a request to read names. Any other request names none here.
+fn objects_in(service: ConfirmedServiceChoice, request: &[u8]) -> BTreeSet<ObjectIdentifier> {
+    match service {
+        ConfirmedServiceChoice::READ_PROPERTY => ReadPropertyRequest::decode(request)
+            .map(|read| BTreeSet::from([read.object_identifier]))
+            .unwrap_or_default(),
+        ConfirmedServiceChoice::READ_PROPERTY_MULTIPLE => {
+            let Ok(read) = ReadPropertyMultipleRequest::decode(request) else {
+                return BTreeSet::new();
+            };
+            let wanted = read.list_of_read_access_specs.iter();
+            wanted.map(|one| one.object_identifier).collect()
+        }
+        _ => BTreeSet::new(),
+    }
+}
+
+/// The frame and its whole answer to a ReadPropertyMultiple, if it holds one.
+fn read_property_multiple_answer(npdu: &[u8]) -> Option<(Npdu, ComplexAck)> {
+    let (frame, apdu) = apdu_in(npdu)?;
+    match apdu {
         Apdu::ComplexAck(answer)
             if !answer.segmented
                 && answer.service_choice == ConfirmedServiceChoice::READ_PROPERTY_MULTIPLE =>

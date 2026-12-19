@@ -3,9 +3,11 @@
 use std::time::Duration;
 
 use bacnet_client::client::BACnetClient;
+use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::Error;
 use bacnet_types::primitives::PropertyValue::Real;
+use bytes::Bytes;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, Point, SimulatedDevice};
 
 use crate::support::{
@@ -94,4 +96,41 @@ async fn a_node_that_is_cut_off_cannot_send_or_open_a_port_until_it_is_reconnect
         sent + 1,
         "a client sends nothing by itself"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_port_whose_receive_side_ends_still_sends_and_hears_nothing_until_a_new_one_opens() {
+    let link = InMemoryLink::new();
+    let _device = SimulatedDevice::start_on(&link, DeviceOptions::default())
+        .await
+        .unwrap();
+    for end in [InMemoryLink::end_receiving, InMemoryLink::silence_receiving] {
+        let client = client_on(&link).await;
+        client.read(Point::Freezestat).await.unwrap();
+        let sent = link.sent_by_node().len();
+        end(&link);
+        let deaf = client.read(Point::Freezestat).await;
+        assert!(went_unanswered(&deaf), "{deaf:?}");
+        assert_eq!(link.sent_by_node().len(), sent + 1);
+        let again = client_on(&link).await;
+        again.read(Point::Freezestat).await.unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_an_ended_receive_side_tells_the_port() {
+    let link = InMemoryLink::new();
+    let mut port = link.node_port();
+    let mut from_link = port.start().await.unwrap();
+    link.hand_to_node(Bytes::from_static(&[1]));
+    assert_eq!(from_link.recv().await.unwrap().npdu.as_ref(), [1]);
+
+    link.silence_receiving();
+    link.hand_to_node(Bytes::from_static(&[2]));
+    let wait = tokio::time::timeout(REQUEST_TIMEOUT, from_link.recv()).await;
+    assert!(wait.is_err(), "{wait:?}");
+
+    let mut from_link = port.start().await.unwrap();
+    link.end_receiving();
+    assert!(from_link.recv().await.is_none());
 }

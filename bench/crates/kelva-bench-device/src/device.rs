@@ -19,7 +19,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
-use crate::answers::{Answers, Instead};
+use crate::answers::{Answers, Instead, Segments};
 use crate::controller::{Controller, Reply, Request};
 use crate::line::InMemoryLink;
 use crate::link::{ScriptedLink, Traffic};
@@ -304,7 +304,32 @@ impl SimulatedDevice {
             .send_modify(|answers| answers.refuses_multiple = true);
     }
 
-    /// Ends [`Self::answer_with`], [`Self::answer_after`] and [`Self::refuse_multiple`].
+    /// Makes the device lose every read that names `object`, alone or with others, as a controller
+    /// does that fails over one of its own objects. It answers everything else.
+    pub fn ignore(&self, object: ObjectIdentifier) {
+        self.answers.send_modify(|answers| {
+            answers.ignored.insert(object);
+        });
+    }
+
+    /// Makes the device lose every read that names more than `most` objects.
+    pub fn ignore_more_objects_than(&self, most: usize) {
+        self.answers
+            .send_modify(|answers| answers.most_objects = Some(most));
+    }
+
+    /// Makes the device divide each answer to a ReadPropertyMultiple into `count` segments and wait
+    /// for `pause` between one and the next. It does not wait for the node to acknowledge them.
+    ///
+    /// [`Self::stop_answering`] and [`Self::lose_answers`] end an answer that is on its way.
+    pub fn answer_in_segments(&self, count: u8, pause: Duration) {
+        let count = count.max(1);
+        self.answers
+            .send_modify(|answers| answers.segments = Some(Segments { count, pause }));
+    }
+
+    /// Ends everything that changes the device's answers, from [`Self::answer_with`] to
+    /// [`Self::answer_in_segments`].
     pub fn answer_truly(&self) {
         self.answers.send_replace(Answers::default());
     }

@@ -1,6 +1,8 @@
 //! The device's connection to its network, which the script can cut and mend.
 
+use std::borrow::Cow;
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::time::Duration;
 
 use bacnet_transport::any::AnyTransport;
 use bacnet_transport::bip::BipTransport;
@@ -62,8 +64,38 @@ impl ScriptedLink {
         *self.traffic.borrow() != Traffic::Both
     }
 
-    fn in_place_of(&self, npdu: &[u8]) -> Result<Option<Vec<u8>>, Error> {
-        self.answers.borrow().in_place_of(npdu)
+    /// The frames that go out for `npdu`, with the time between two of them.
+    fn frames_for<'a>(&self, npdu: &'a [u8]) -> Result<(Vec<Cow<'a, [u8]>>, Duration), Error> {
+        let answers = self.answers.borrow();
+        let npdu = answers
+            .in_place_of(npdu)?
+            .map_or(Cow::Borrowed(npdu), Cow::Owned);
+        Ok(match answers.pieces_of(&npdu)? {
+            Some((pieces, pause)) => (pieces.into_iter().map(Cow::Owned).collect(), pause),
+            None => (vec![npdu], Duration::ZERO),
+        })
+    }
+
+    /// Sends what goes out for `npdu`. A device that falls silent between two pieces sends no more.
+    async fn send(
+        &self,
+        npdu: &[u8],
+        mac: &[u8],
+        data_attributes: &[DataAttribute],
+    ) -> Result<(), Error> {
+        let (frames, pause) = self.frames_for(npdu)?;
+        for (number, frame) in frames.iter().enumerate() {
+            if number > 0 {
+                sleep(pause).await;
+            }
+            if self.loses_what_is_sent() {
+                return Ok(());
+            }
+            self.transport
+                .send_unicast_with_data_attributes(frame, mac, data_attributes)
+                .await?;
+        }
+        Ok(())
     }
 }
 
@@ -83,8 +115,9 @@ async fn receive(
             frame = from_transport.recv() => frame,
         };
         let Some(frame) = frame else { return };
-        let lost = *traffic.borrow() == Traffic::Neither;
-        let passes = !lost && sent_from_this_machine(link, &frame.source_mac);
+        let is_lost =
+            *traffic.borrow() == Traffic::Neither || answers.borrow().loses(&frame.npdu);
+        let passes = !is_lost && sent_from_this_machine(link, &frame.source_mac);
         let delay = answers.borrow().delay;
         if passes && !delay.is_zero() {
             sleep(delay).await;
@@ -127,12 +160,7 @@ impl TransportPort for ScriptedLink {
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
-        if self.loses_what_is_sent() {
-            return Ok(());
-        }
-        let instead = self.in_place_of(npdu)?;
-        let npdu = instead.as_deref().unwrap_or(npdu);
-        self.transport.send_unicast(npdu, mac).await
+        self.send(npdu, mac, &[]).await
     }
 
     async fn send_unicast_with_data_attributes<'a>(
@@ -141,14 +169,7 @@ impl TransportPort for ScriptedLink {
         mac: &'a [u8],
         data_attributes: &'a [DataAttribute],
     ) -> Result<(), Error> {
-        if self.loses_what_is_sent() {
-            return Ok(());
-        }
-        let instead = self.in_place_of(npdu)?;
-        let npdu = instead.as_deref().unwrap_or(npdu);
-        self.transport
-            .send_unicast_with_data_attributes(npdu, mac, data_attributes)
-            .await
+        self.send(npdu, mac, data_attributes).await
     }
 
     async fn send_broadcast(&self, npdu: &[u8]) -> Result<(), Error> {

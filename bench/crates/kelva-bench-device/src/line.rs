@@ -38,6 +38,9 @@ struct Ends {
     device: Mutex<Option<Arc<LoopbackTransport>>>,
     /// Where the frames for the node go, while it has a port open.
     node: Mutex<Option<mpsc::Sender<ReceivedNpdu>>>,
+    /// The way to a port of the node that hears nothing any more. It is kept so that the port does
+    /// not learn of it.
+    silenced: Mutex<Option<mpsc::Sender<ReceivedNpdu>>>,
     sent_by_node: Mutex<Vec<Bytes>>,
     node_cut_off: AtomicBool,
 }
@@ -67,6 +70,28 @@ impl InMemoryLink {
     /// Ends [`Self::cut_off_node`].
     pub fn reconnect_node(&self) {
         self.0.node_cut_off.store(false, Ordering::Relaxed);
+    }
+
+    /// Ends the receive side of the node's open port and nothing else: the port still sends, and what
+    /// comes for the node is lost until it opens another. The stack's UDP port is left like this when
+    /// a read from its socket fails.
+    pub fn end_receiving(&self) {
+        lock(&self.0.node).take();
+    }
+
+    /// Lets the node's open port hear nothing any more, without a sign of it, until the node opens
+    /// another.
+    pub fn silence_receiving(&self) {
+        *lock(&self.0.silenced) = lock(&self.0.node).take();
+    }
+
+    /// Hands the node a frame that seems to come from the device's address. Anyone on a real network
+    /// can send one.
+    pub fn hand_to_node(&self, npdu: Bytes) {
+        let frame = ReceivedNpdu::unverified(npdu, DEVICE_MAC.into(), false, vec![], None);
+        if let Some(node) = &*lock(&self.0.node) {
+            let _ = node.try_send(frame);
+        }
     }
 
     /// Every frame that the node sent so far, in order, also the ones that no device took.

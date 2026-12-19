@@ -23,7 +23,9 @@
 //! [`SimulatedDevice::answer_with`] puts anything in the place of one property's answer: a wrong type,
 //! NaN, an error, an answer about another object. [`SimulatedDevice::answer_after`] makes the device
 //! slow and [`SimulatedDevice::refuse_multiple`] makes it an old one, which reads one property at a
-//! time. The points behind it keep their true values.
+//! time. [`SimulatedDevice::ignore`] makes it lose every read of one object, and
+//! [`SimulatedDevice::answer_in_segments`] makes it send its answers in pieces. The points behind it
+//! keep their true values.
 //!
 //! # Scope
 //!

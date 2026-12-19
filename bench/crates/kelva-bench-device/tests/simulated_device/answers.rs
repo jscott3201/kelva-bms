@@ -156,3 +156,54 @@ async fn a_slow_device_answers_late_and_one_request_after_the_other() {
     assert!(went_unanswered(&outcome), "{outcome:?}");
     drop::<SimulatedDevice>(device);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_device_loses_the_reads_of_one_object_and_answers_the_others() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let (air, freezestat) = (
+        Point::SupplyAirTemperature.object(),
+        Point::Freezestat.object(),
+    );
+    device.ignore(air);
+    let both = read_multiple(&client, &[freezestat, air]).await;
+    assert!(went_unanswered(&both), "{both:?}");
+    let alone = client.read(Point::SupplyAirTemperature).await;
+    assert!(went_unanswered(&alone), "{alone:?}");
+    read_multiple(&client, &[freezestat]).await.unwrap();
+    client.read(Point::Freezestat).await.unwrap();
+    device.answer_truly();
+    read_multiple(&client, &[freezestat, air]).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_loses_the_reads_of_more_objects_than_it_can_take() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let objects = Point::ALL.map(Point::object);
+    device.ignore_more_objects_than(2);
+    let three = read_multiple(&client, &objects[..3]).await;
+    assert!(went_unanswered(&three), "{three:?}");
+    let two = read_multiple(&client, &objects[..2]).await.unwrap();
+    assert_eq!(two.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_in_segments_is_whole_and_takes_as_long_as_the_pauses() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let objects = Point::ALL.map(Point::object);
+    let whole = read_multiple(&client, &objects).await.unwrap();
+    device.answer_in_segments(4, Duration::from_secs(2));
+    for _ in 0..2 {
+        let began = Instant::now();
+        let found = read_multiple(&client, &objects).await.unwrap();
+        assert_eq!(found, whole);
+        assert_eq!(began.elapsed(), Duration::from_secs(6));
+    }
+
+    // A device that dies on the way sends no more of it.
+    let read = read_multiple(&client, &objects);
+    let (cut, ()) = tokio::join!(read, async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        device.stop_answering();
+    });
+    assert!(cut.is_err(), "{cut:?}");
+}
