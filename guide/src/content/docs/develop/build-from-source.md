@@ -1,0 +1,54 @@
+---
+title: Build from source
+description: Build the Kelva node, its web workspace and this guide, and run the checks CI runs.
+---
+
+Build Kelva from a clone of its repository and run the same checks CI runs.
+
+## Before you start
+
+Install these:
+
+| Tool | Version | Used for |
+| --- | --- | --- |
+| [rustup](https://rustup.rs) | Any; it installs the toolchain pinned in `rust-toolchain.toml` | The node |
+| [Node.js](https://nodejs.org) | 22.23.4 or later in the 22 line | The web workspace and this guide |
+| Python | 3 | Repository checks |
+| [cargo-nextest](https://nexte.st) | Current | Rust tests |
+| [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | Current | Licence and advisory checks |
+
+## Build and check
+
+1. From the repository root, run every check CI runs:
+
+   ```bash
+   bash .agents/gate.sh
+   ```
+
+   The last line reads `Gate OK (all).` when every check passes.
+
+2. Run the node:
+
+   ```bash
+   cargo run -p kelva-node -- --version
+   ```
+
+   It prints its version and exits.
+
+## Work on this guide
+
+1. Install the guide's packages and start the preview:
+
+   ```bash
+   cd guide
+   npm ci
+   npm run dev
+   ```
+
+2. Open the address it prints. Pages reload as you save.
+3. Before you open a pull request, run the web part of the gate from the repository root. It
+   builds the guide, and a broken link between pages fails it:
+
+   ```bash
+   bash .agents/gate.sh web
+   ```

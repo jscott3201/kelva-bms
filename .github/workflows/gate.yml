@@ -117,7 +117,10 @@ jobs:
         with:
           node-version-file: web/.node-version
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The web part builds the web workspace and the user guide.
+          cache-dependency-path: |
+            web/package-lock.json
+            guide/package-lock.json
       - run: bash .agents/gate.sh web
 
   ci-ok:

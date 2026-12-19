@@ -35,6 +35,7 @@ a pull request: comment on the issue and keep building.
 | `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
+| `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
@@ -82,6 +83,11 @@ to the same branch; never a second pull request for the same work.
 **Changelog.** Every change to behaviour, a surface or a published claim adds a fragment in
 `changelog.d/` in the same pull request. See [the fragment rules](changelog.d/README.md).
 
+**Guide.** A change that adds or changes something a person does or calls (an operator or
+integrator task, a setting, a CLI flag, an API operation) updates its page in `guide/` in the same
+pull request, following [the guide's writing rules](guide/README.md). The guide covers product,
+use, configuration, development and the API; design rationale stays in Linear and `docs/design/`.
+
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. Squash-merge into `development` once `CI OK` is green on a branch that is up to
 date with `development`. Releases go from `development` to `main` and are tagged `v0.x`.
@@ -95,7 +101,7 @@ Change a gate command in the script; the workflow only chooses which part a job 
 `scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
 weakening the gate.
 
-It needs rustup, Node 22, Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
+It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
 fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.md).
 
 ## Specialist sessions
