@@ -1,0 +1,311 @@
+//! A simulated device, the BACnet driver and the table, as a reader of the table sees them.
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::primitives::PropertyValue;
+use kelva_base::clock::{MonotonicTime, SimulatedClock};
+use kelva_base::id::{DeviceId, NetworkId, PointId};
+use kelva_bench_device::{
+    DeviceOptions, InMemoryLink, Instead, Point as Simulated, SimulatedDevice,
+};
+use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
+use kelva_drivers::contract::{Driver, PointAddress, PointSource, StationAddress};
+use kelva_points::collection::Collector;
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
+use kelva_points::sample::{BadCause, DeviceFlags, Value, Via};
+use kelva_points::table::{Intake, LatestValues, PointState, Quality};
+use kelva_points::text::FieldText;
+use tokio::time::sleep;
+
+const SECOND: Duration = Duration::from_secs(1);
+const STEP: Duration = Duration::from_millis(50);
+
+/// Three missed reads at the default poll interval.
+const STALE_AFTER: Duration = Duration::from_secs(15);
+
+/// The points that are read, with the ids 1, 2 and 3.
+const READ: [Simulated; 3] = [
+    Simulated::SupplyAirTemperature,
+    Simulated::Freezestat,
+    Simulated::SupplyFanStatus,
+];
+
+fn id(number: u8) -> PointId {
+    PointId::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+/// A node that collects the three points from the device on `link`.
+struct Node {
+    clock: SimulatedClock,
+    link: InMemoryLink,
+    latest: LatestValues,
+    collector: Arc<Collector>,
+    driver: Driver,
+}
+
+impl Node {
+    fn start() -> Self {
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_800_000_000));
+        let celsius = PointUnit {
+            unit: Unit::DegreesCelsius,
+            scale: Scale::Absolute,
+        };
+        let temperature = Accepts::Number {
+            unit: Some(celsius),
+            range: Some(-40.0..=80.0),
+        };
+        let accepts = [temperature, Accepts::Boolean, Accepts::Boolean];
+        let points = (1..).zip(accepts).map(|(number, accepts)| Point {
+            id: id(number),
+            name: FieldText::new("A point of the simulated device"),
+            accepts,
+            stale_after: STALE_AFTER,
+            enabled: true,
+        });
+        let intake = Intake::new(points, clock.clock(), 1).unwrap();
+        let latest = intake.latest_values();
+        let collector = Arc::new(Collector::new(intake));
+
+        let device = DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap();
+        let settings = NetworkSettings {
+            network: NetworkId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
+            device: DeviceSettings {
+                id: device,
+                instance: DeviceOptions::default().instance,
+                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+            },
+            limits: Limits::default(),
+        };
+        let link = InMemoryLink::new();
+        let port = link.clone();
+        let driver = start_on(settings, clock.clock(), move || Ok(port.node_port())).unwrap();
+        let sources = (1..).zip(READ).map(|(number, point)| {
+            let object = point.object();
+            let object_type = u16::try_from(object.object_type().to_raw()).unwrap();
+            PointSource {
+                point: id(number),
+                device,
+                address: PointAddress::present_value(object_type, object.instance_number()),
+            }
+        });
+        let mut updates = driver.read.watch(sources.collect()).unwrap();
+        let running = Arc::clone(&collector);
+        tokio::spawn(async move { running.run(&mut updates).await });
+        Self {
+            clock,
+            link,
+            latest,
+            collector,
+            driver,
+        }
+    }
+
+    async fn start_device(&self, options: DeviceOptions) -> SimulatedDevice {
+        SimulatedDevice::start_on(&self.link, options)
+            .await
+            .unwrap()
+    }
+
+    /// Lets `time` pass on both clocks.
+    async fn pass(&self, time: Duration) {
+        self.watch_for(time, |_| {}).await;
+    }
+
+    /// Lets `time` pass on both clocks, and shows every state on the way to `look`.
+    async fn watch_for(&self, time: Duration, mut look: impl FnMut(&Self)) {
+        let mut left = time;
+        while !left.is_zero() {
+            let step = left.min(STEP);
+            self.clock.advance(step);
+            sleep(step).await;
+            left -= step;
+            look(self);
+        }
+    }
+
+    fn now(&self) -> MonotonicTime {
+        self.clock.clock().now().monotonic()
+    }
+
+    fn qualities(&self) -> [Quality; 3] {
+        [1, 2, 3].map(|number| self.latest.read(id(number)).unwrap().quality())
+    }
+
+    /// The qualities of the three points while `time` passes, each change once.
+    async fn changes(&self, time: Duration) -> Vec<[Quality; 3]> {
+        let mut seen = vec![self.qualities()];
+        self.watch_for(time, |node| {
+            let now = node.qualities();
+            if seen.last() != Some(&now) {
+                seen.push(now);
+            }
+        })
+        .await;
+        seen
+    }
+
+    fn temperature(&self) -> Option<f64> {
+        match self.latest.read(id(1)).unwrap().state() {
+            PointState::Ok {
+                value: Value::Number(number),
+                ..
+            } => Some(*number),
+            _ => None,
+        }
+    }
+
+    fn down_reason(&self) -> String {
+        match self.latest.read(id(1)).unwrap().state() {
+            PointState::Down { reason, .. } => reason.as_str().to_owned(),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn points_are_ok_then_down_when_the_device_stops_and_ok_again_only_after_a_new_read() {
+    let node = Node::start();
+    assert_eq!(node.qualities(), [Quality::NeverRead; 3]);
+    let device = node.start_device(DeviceOptions::default()).await;
+    node.pass(SECOND).await;
+
+    // Values, with what the device says of them.
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+    assert_eq!(node.temperature(), Some(13.0));
+    let reading = node.latest.read(id(1)).unwrap();
+    let arrival = *reading.arrival().unwrap();
+    assert_eq!(arrival.flags, Some(DeviceFlags::default()));
+    assert_eq!(arrival.via, Via::FirstRead);
+    node.pass(60 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+
+    // The device stops. Its values go stale by their age, and then each point is down by name.
+    device.stop_answering();
+    let seen = node.changes(60 * SECOND).await;
+    assert_eq!(
+        seen,
+        [[Quality::Ok; 3], [Quality::Stale; 3], [Quality::Down; 3]]
+    );
+    let reason = node.down_reason();
+    assert_eq!(reason, "the device did not answer 3 requests in a row");
+    let reading = node.latest.read(id(1)).unwrap();
+    let PointState::Down { last, .. } = reading.state() else {
+        panic!("{reading:?}");
+    };
+    assert_eq!(last.unwrap().value, &Value::Number(13.0));
+
+    // It returns with another value. No point is ok before its own new answer.
+    let written = PropertyValue::Real(21.5);
+    device
+        .set_value(Simulated::SupplyAirTemperature, written)
+        .await
+        .unwrap();
+    device.resume_answering();
+    let resumed = node.now();
+    node.watch_for(120 * SECOND, |node| {
+        for number in [1, 2, 3] {
+            let reading = node.latest.read(id(number)).unwrap();
+            if reading.quality() == Quality::Ok {
+                assert!(reading.arrival().unwrap().received > resumed);
+            }
+        }
+    })
+    .await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+    assert_eq!(node.temperature(), Some(21.5));
+
+    let counts = node.collector.counts();
+    assert_eq!(counts.downs, 3);
+    let refused = (counts.outdated, counts.after_now, counts.unknown);
+    assert_eq!(refused, (0, 0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_never_answered_leaves_its_points_down_with_the_cause() {
+    let node = Node::start();
+    let seen = node.changes(60 * SECOND).await;
+    assert_eq!(seen, [[Quality::NeverRead; 3], [Quality::Down; 3]]);
+    assert!(node.down_reason().contains("did not answer"));
+    let _device = node.start_device(DeviceOptions::default()).await;
+    node.pass(61 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_point_looks_fresh_while_the_link_is_gone_or_another_device_answers() {
+    let node = Node::start();
+    let _device = node.start_device(DeviceOptions::default()).await;
+    node.pass(7 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+
+    node.link.cut_off_node();
+    let seen = node.changes(120 * SECOND).await;
+    assert_eq!(seen, [[Quality::Ok; 3], [Quality::Down; 3]]);
+    assert!(node.down_reason().contains("the driver failed"));
+    node.link.reconnect_node();
+    node.pass(61 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+
+    let other = DeviceOptions {
+        instance: DeviceOptions::default().instance + 1,
+        ..DeviceOptions::default()
+    };
+    let _other = node.start_device(other).await;
+    let seen = node.changes(120 * SECOND).await;
+    // The old device may have been asked for the last time before or after the other one started.
+    assert!(seen.len() <= 2, "{seen:?}");
+    assert_eq!(seen.last(), Some(&[Quality::Down; 3]));
+    assert!(node.down_reason().contains("another device"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_driver_that_stops_leaves_its_points_down() {
+    let node = Node::start();
+    let _device = node.start_device(DeviceOptions::default()).await;
+    node.pass(SECOND).await;
+    let latest = node.latest.clone();
+    node.driver.task.stop().await;
+    sleep(STEP).await;
+    for number in [1, 2, 3] {
+        assert_eq!(latest.read(id(number)).unwrap().quality(), Quality::Down);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_wrong_answer_makes_one_point_bad_and_leaves_the_others() {
+    let node = Node::start();
+    let device = node.start_device(DeviceOptions::default()).await;
+    node.pass(SECOND).await;
+    let air = Simulated::SupplyAirTemperature.object();
+    let cause = |node: &Node| match node.latest.read(id(1)).unwrap().state() {
+        PointState::Bad { cause, last } => {
+            assert_eq!(last.unwrap().value, &Value::Number(13.0));
+            cause.clone()
+        }
+        other => panic!("{other:?}"),
+    };
+    let value = PropertyIdentifier::PRESENT_VALUE;
+    for (number, expected) in [
+        (f32::NAN, BadCause::NotFinite),
+        (80.5, BadCause::OutOfRange),
+    ] {
+        device.answer_with(air, value, Instead::Value(PropertyValue::Real(number)));
+        node.pass(5 * SECOND).await;
+        assert_eq!(cause(&node), expected);
+        assert_eq!(node.qualities()[1..], [Quality::Ok; 2]);
+    }
+    device.answer_truly();
+    // Degrees Fahrenheit, as after someone set the controller up anew.
+    let unit = Instead::Value(PropertyValue::Enumerated(64));
+    device.answer_with(air, PropertyIdentifier::UNITS, unit);
+    node.pass(5 * SECOND).await;
+    let BadCause::Unreadable(text) = cause(&node) else {
+        panic!("{:?}", cause(&node));
+    };
+    assert!(text.as_str().contains("not the point's unit"), "{text:?}");
+    device.answer_truly();
+    node.pass(5 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+}

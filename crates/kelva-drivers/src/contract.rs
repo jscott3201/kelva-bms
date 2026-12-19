@@ -1,0 +1,65 @@
+//! The driver contract, revision 1.
+//!
+//! One driver runs one network: one way to reach devices, such as a BACnet/IP port. It starts once
+//! and gives a [`Driver`], whose halves are separate values for separate holders:
+//!
+//! | Half | Holder | What it does |
+//! | --- | --- | --- |
+//! | [`ReadHalf`] | the point service | finds devices and points, collects values, tells its health |
+//! | [`WriteHalf`] | command authority alone | changes a device |
+//! | [`DiagnoseHalf`] | the API, under a right | the exchange log, tools; never a write |
+//!
+//! Nothing leads from one half to another. Who holds the read half cannot write:
+//!
+//! ```compile_fail,E0599
+//! use kelva_drivers::contract::{ReadHalf, WriteOrder};
+//!
+//! fn write(read: &dyn ReadHalf, order: WriteOrder) {
+//!     let _ = read.apply(order);
+//! }
+//! ```
+//!
+//! # What a driver says of a value
+//!
+//! A [`Sample`] is what the device said and nothing more: the value in the device's own unit, or why
+//! there is none, the flags the device set, and the [`Moment`](kelva_base::clock::Moment) at which
+//! the answer arrived. A driver converts nothing, judges no range and never fills in a value it did
+//! not read. Silence is not a sample: it is a [`Down`].
+//!
+//! # Every request has a cause
+//!
+//! Whoever asks says why, with a [`Cause`]: collection, command authority, or a person or program
+//! that looks for a fault. The driver charges the cost to that cause and writes it in the
+//! [`Exchange`] record.
+
+mod address;
+mod exchange;
+mod halves;
+mod health;
+mod inventory;
+mod sample;
+mod updates;
+
+pub use address::{PointAddress, PointSource, StationAddress};
+pub use exchange::{
+    Cause, Covers, Exchange, ExchangeId, ExchangePage, Operation, Outcome, Principal, RawText, Wire,
+};
+pub(crate) use exchange::{Ended, ExchangeLog};
+pub use halves::{
+    CallError, DiagnoseHalf, Driver, DriverTask, FrameTap, NotOffered, Pending, ReadHalf,
+    ReleaseOrder, ToolReport, WatchRefused, WriteHalf, WriteOrder, WriteOutcome,
+};
+pub use health::{
+    Collected, CollectionState, DeviceHealth, DeviceState, Failure, FailureKind, LastError,
+    NetworkHealth, NetworkState, Reason, Spent, Usage,
+};
+pub use inventory::{
+    DeviceFacts, FoundDevice, FoundPoint, Inventory, PropertyProblem, ScanScope, UnreadObject,
+};
+pub use sample::{
+    BacnetError, DeviceText, DeviceUnit, Flags, ProtocolError, ReadProblem, Sample, Value, Via,
+};
+pub use updates::{Down, DownReason, Update, UpdateSink, Updates};
+
+/// The revision of this contract. It changes in place and stays 1 until the node's 1.0.
+pub const REVISION: u32 = 1;
