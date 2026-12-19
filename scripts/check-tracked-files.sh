@@ -4,9 +4,10 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Print file names only: a matched token must not end up in CI logs.
+# Print file names only: a matched token must not end up in CI logs. A third argument is passed to
+# git grep, such as -i to ignore case.
 scan() {
-  if git grep -lE -e "$1" -- :/ ':(top,exclude)scripts/check-tracked-files.sh'; then
+  if git grep -lE ${3:+"$3"} -e "$1" -- :/ ':(top,exclude)scripts/check-tracked-files.sh'; then
     echo "FAIL: $2 in tracked files" >&2
     exit 1
   else
@@ -22,5 +23,7 @@ scan '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----' 'private key'
 scan 'xox[abprs]-[A-Za-z0-9-]{10,}' 'Slack token'
 scan '(gh[pousr]_|github_pat_)[A-Za-z0-9_]{36,}' 'GitHub token'
 scan '(^|[^[:alnum:]_])sk-[A-Za-z0-9_-]{20,}' 'API token'
-scan 'claude\.ai/' 'claude.ai link'
+scan '(https?://([[:alnum:]-]+\.)*claude\.ai|claude\.ai(:[0-9]+)?[/?#])' 'claude.ai link' -i
+scan 'claude\.com/(share|chat|code|project|artifact|public)s?([/?#]|$)' 'link to a Claude chat, session or artifact' -i
+scan '(^|[^[:alnum:]_])(session|chan|cmsg|cse)_01[0-9A-Za-z]{18,}' 'Claude session or thread id'
 echo 'Tracked-file scan clean.'
