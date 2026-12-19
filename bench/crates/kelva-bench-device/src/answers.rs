@@ -59,6 +59,13 @@ pub(crate) struct Segments {
     pub(crate) pause: Duration,
 }
 
+/// The frames that go out for one answer.
+pub(crate) struct Pieces {
+    pub(crate) frames: Vec<Vec<u8>>,
+    /// The time between one frame and the next.
+    pub(crate) pause: Duration,
+}
+
 impl Answers {
     /// The frame that goes out in place of `npdu`, or `None` when it goes out as it is: the script
     /// changes nothing in it, or it is no answer to a ReadPropertyMultiple.
@@ -106,13 +113,12 @@ impl Answers {
         }
     }
 
-    /// The pieces that go out in place of `npdu`, with the time between two of them, or `None` when
-    /// it goes out whole.
+    /// The pieces that go out in place of `npdu`, or `None` when it goes out whole.
     ///
     /// # Errors
     ///
     /// The stack's, when a piece cannot be encoded.
-    pub(crate) fn pieces_of(&self, npdu: &[u8]) -> Result<Option<(Vec<Vec<u8>>, Duration)>, Error> {
+    pub(crate) fn pieces_of(&self, npdu: &[u8]) -> Result<Option<Pieces>, Error> {
         let Some(Segments { count, pause }) = self.segments else {
             return Ok(None);
         };
@@ -122,7 +128,7 @@ impl Answers {
         let whole = answer.service_ack.clone();
         let length = whole.len().div_ceil(usize::from(count)).max(1);
         let last = whole.chunks(length).count() - 1;
-        let pieces = whole.chunks(length).enumerate().map(|(number, octets)| {
+        let frames = whole.chunks(length).enumerate().map(|(number, octets)| {
             let piece = Apdu::ComplexAck(ComplexAck {
                 segmented: true,
                 more_follows: number < last,
@@ -133,7 +139,8 @@ impl Answers {
             });
             encoded(&frame, &piece)
         });
-        Ok(Some((pieces.collect::<Result<_, _>>()?, pause)))
+        let frames = frames.collect::<Result<_, _>>()?;
+        Ok(Some(Pieces { frames, pause }))
     }
 
     /// Encodes the results with the script's changes. The stack's own encoder refuses some of what

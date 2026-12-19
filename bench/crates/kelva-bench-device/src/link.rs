@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
 
-use crate::answers::Answers;
+use crate::answers::{Answers, Pieces};
 
 /// Frames that wait between the transport and the server, as many as the transports queue.
 const QUEUE_FRAMES: usize = 256;
@@ -64,16 +64,18 @@ impl ScriptedLink {
         *self.traffic.borrow() != Traffic::Both
     }
 
-    /// The frames that go out for `npdu`, with the time between two of them.
-    fn frames_for<'a>(&self, npdu: &'a [u8]) -> Result<(Vec<Cow<'a, [u8]>>, Duration), Error> {
+    /// The frames that go out for `npdu`.
+    fn frames_for(&self, npdu: &[u8]) -> Result<Pieces, Error> {
         let answers = self.answers.borrow();
         let npdu = answers
             .in_place_of(npdu)?
             .map_or(Cow::Borrowed(npdu), Cow::Owned);
-        Ok(match answers.pieces_of(&npdu)? {
-            Some((pieces, pause)) => (pieces.into_iter().map(Cow::Owned).collect(), pause),
-            None => (vec![npdu], Duration::ZERO),
-        })
+        let whole = |npdu: Cow<'_, [u8]>| Pieces {
+            frames: vec![npdu.into_owned()],
+            pause: Duration::ZERO,
+        };
+        let pieces = answers.pieces_of(&npdu)?;
+        Ok(pieces.unwrap_or_else(|| whole(npdu)))
     }
 
     /// Sends what goes out for `npdu`. A device that falls silent between two pieces sends no more.
@@ -83,7 +85,7 @@ impl ScriptedLink {
         mac: &[u8],
         data_attributes: &[DataAttribute],
     ) -> Result<(), Error> {
-        let (frames, pause) = self.frames_for(npdu)?;
+        let Pieces { frames, pause } = self.frames_for(npdu)?;
         for (number, frame) in frames.iter().enumerate() {
             if number > 0 {
                 sleep(pause).await;
@@ -115,8 +117,7 @@ async fn receive(
             frame = from_transport.recv() => frame,
         };
         let Some(frame) = frame else { return };
-        let is_lost =
-            *traffic.borrow() == Traffic::Neither || answers.borrow().loses(&frame.npdu);
+        let is_lost = *traffic.borrow() == Traffic::Neither || answers.borrow().loses(&frame.npdu);
         let passes = !is_lost && sent_from_this_machine(link, &frame.source_mac);
         let delay = answers.borrow().delay;
         if passes && !delay.is_zero() {
