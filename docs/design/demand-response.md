@@ -236,7 +236,7 @@ This is the seam between the open core and a commercial optimizer. The optimizer
 
 ### What the routines need from below
 
-- **`OptimalStart`** needs the time to next occupancy, which the schedule service already publishes as a schedule point. It samples its history on a daily trigger, so it needs the calendar-anchored time base the engine is adding (engine issue #1244).
+- **`OptimalStart`** needs the time to next occupancy, which the schedule service already publishes as a schedule point. It samples its history on a daily trigger, and engine time cannot tell it the time of day, because every instance counts from zero. How it gets it is open (see the amendments; engine issue #1244).
 - **Zone setpoint adjustment** needs the setpoint beneath its own write, not the value it wrote. See the next section.
 
 ## Writes: the Demand level, leases and recovery

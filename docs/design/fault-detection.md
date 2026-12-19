@@ -124,9 +124,9 @@ A rule runs as one engine instance per piece of equipment in the runtime host, a
 
 ### The clock
 
-A rule’s evidence holds at one clock step, so the deployment takes its period from the bundle’s vector file and offers no other. Frame times are nominal, start plus k times the period, which is what the eight sampled-counter rules require and what the runtime host note already does.
+A rule’s evidence holds at one clock step, so the deployment takes its period from the bundle’s vector file and offers no other. Frames carry planned times, whole periods from the start of the instance, which is what the eight sampled-counter rules require and what the runtime host note already does.
 
-**Settled with the runtime host. That note offered** periods of 1, 2, 5, 10, 15, 30 and 60 seconds. 46 rules are verified at 300 seconds, one at 150 and one at 180. Running them at 60 seconds would run them outside their evidence, and for the sampled-counter rules among them it changes what a skipped sample means. The recommendation is that the host accepts 150, 180 and 300 seconds for fault rules. This is recorded on AIO-7 as an amendment to the accepted note: the host also accepts 150, 180 and 300 seconds, for fault rules only.
+**Settled with the runtime host. That note offered** periods of 1, 2, 5, 10, 15, 30 and 60 seconds. 46 rules are verified at 300 seconds, one at 150 and one at 180. Running them at 60 seconds would run them outside their evidence, and for the rules that sample it changes what they measure, so admission refuses any other period for those. The recommendation is that the host accepts 150, 180 and 300 seconds for fault rules. This is recorded on AIO-7 as an amendment to the accepted note: the host also accepts 150, 180 and 300 seconds, for fault rules only.
 
 ### The engine pin
 
@@ -143,15 +143,16 @@ The engine side’s position is that a host takes its engine commit from the lib
 The reasons for not evaluated are a closed list, checked in this order. The first that applies is recorded.
 
 1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
-2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, or reported faulty by its device. Where the binding says so, out of service counts too.
-3. **Restarted.** The rule started fresh, after a restart, a hold or a missed reading, and has not yet run for its warm-up span (runtime host note, “Continue or start fresh”). The first frame after a restore counts too.
-4. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
-5. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
-6. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false.
-7. **Excluded.** A person marked the equipment as under test, in maintenance or being commissioned, with an end date.
-8. **Suppressed.** A rule listed in this rule’s `suppressed_by` is in fault on the related equipment.
+2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, reported faulty by its device, or on a substitute value. Where the binding says so, out of service counts too.
+3. **Engine refused the frame.** The inputs passed the gate, and the engine refused the frame with a typed error, which is recorded. The next frame starts fresh (proposed, 2026-12-19; AIO-69).
+4. **Restarted.** The rule started fresh, after a restart, a hold or a missed reading, and has not yet run for its warm-up span (runtime host note, “Continue or start fresh”). The first frame after a restore counts too, and so does the day’s close of a daily rule that did not run from local midnight.
+5. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
+6. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
+7. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false. It does not replace reason 4: a rule answers clear only when its warm-up span has run and all these outputs are true. VAV-0007, VAV-0008 and VAV-0009 add up evidence before they can judge. While their ready outputs are false, a frame without a fault is shown as “not enough evidence yet”.
+8. **Excluded.** A person marked the equipment as under test, in maintenance or being commissioned, with an end date.
+9. **Suppressed.** A rule listed in this rule’s `suppressed_by` is in fault on the related equipment.
 
-The engine still runs the frame in cases 3 to 8, so the rule’s timers and windows keep their state as its vectors assume. Only the answer changes. Whether a rule’s internal state should be held or reset when a gate drops is a property of the rule, and several cards say which; the service follows the card and does not choose.
+The engine still runs the frame in cases 4 to 9, so the rule’s timers and windows keep their state as its vectors assume. Only the answer changes. Whether a rule’s internal state should be held or reset when a gate drops is a property of the rule, and several cards say which; the service follows the card and does not choose.
 
 ### The precondition gate
 
@@ -413,15 +414,15 @@ The runtime host’s accepted rules apply to fault rules unchanged, and the serv
 | Event | Host behaviour | What the service shows |
 | --- | --- | --- |
 | Input lost | Frame held | Not evaluated, reason input held; open cases stay open and are marked “not being evaluated” |
-| Node restart, no reading missed | Continues from the snapshot of the orderly stop. The eight counter rules start fresh | Not evaluated for the first frame, reason restarted |
-| Node restart, a reading missed | Fresh start, with an event | Not evaluated, reason restarted, until the rule’s warm-up span has run; for the sampled-counter rules that is up to about two hours, as their cards state |
-| One reading missed while running | Fresh start. The two daily rules run the slot as masked and go on | As above; for a daily rule, nothing changes |
+| Node restart after an orderly stop, no reading missed | Continues from the snapshot of that stop. The eight counter rules start fresh | Not evaluated for the first frame, reason restarted; a daily rule hides that day’s close |
+| Node restart with a reading missed, or after a crash or a power cut | Fresh start, with an event | Not evaluated, reason restarted, until the rule’s warm-up span has run; for the sampled-counter rules that is up to about two hours, as their cards state |
+| One reading missed while running | Fresh start. The two daily rules run the slot as masked and go on | As above; for a daily rule, nothing changes until more than one hour of readings is lost in a day, which hides that day’s close |
 | Device replaced | Bindings suspended until a person confirms | Not evaluated, reason not running; re-tests pause |
 | Site model revision undercuts a binding | Rule keeps running, flagged | Cases opened while flagged carry the flag |
 
 An open case never closes because its rule stopped evaluating. Silence is not a repair.
 
-A rule with a long span may seldom finish one. CHW-0002 and HW-0008 need 8 unbroken days, CHW-0003 and HW-0006 need 4. At one missed reading in a thousand, 8 unbroken days at 300 s frames happen only about one time in ten. So the rule’s page and the coverage report show, for each rule and equipment, when the rule was last fully evaluated. Without that date a rule that never finishes looks like one that found nothing.
+A rule with a long span may seldom finish one. CHW-0002 and HW-0008 need 8 unbroken days, CHW-0003 and HW-0006 need 4, SYS-0009 needs 2 hours 15 minutes. At one missed reading in a thousand, 8 unbroken days at 300 s frames happen only about one time in ten. So the rule’s page and the coverage report show, for each rule and equipment, when the rule was last fully evaluated. Without that date a rule that never finishes looks like one that found nothing.
 
 ### Overload
 

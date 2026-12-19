@@ -307,7 +307,7 @@ Claims and their end times are in the ledger, so they survive a restart. On star
 
 1. Each claim is checked against its device. A claim whose write never landed is deleted. A claim whose slot holds another value is recorded as replaced.
 2. A claim that expired while the node was down is released. In the same boot, which the stored boot id shows, the boot deadline decides exactly. In a new boot the wall-clock end decides, if the claim has one and the clock is trusted now.
-3. Where neither can decide, the claim is released: the clock cannot be trusted after the reboot, or the claim has no wall-clock end. Schedule claims are the exception: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, sequences start fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). The next section has the clocks.
+3. Where neither can decide, the claim is released: the clock cannot be trusted after the reboot, or the claim has no wall-clock end. Schedule claims are the exception: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, an instance whose gap spans a reboot starts fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). The start-up decides with the trust it has when it reaches the claim; whether it should wait for the first time sync is open. The next section has the clocks.
 4. A priority slot that holds a value in the node’s levels, with no claim in the ledger, is an orphan from an earlier install. It is listed for a person and never released automatically.
 
 ### Which clock a lease runs on
@@ -359,7 +359,7 @@ Agent claims always release. An agent has no hold setting.
 | Storage fails | New and stronger claims are refused. Releases and expiries go ahead from memory and are recorded when storage returns |
 | Time was lost, as after a pause of the virtual machine | Once the loss is confirmed, each lease and timed override loses its length from the time it has left. Every value read before the loss is unusable until it is read again (AIO-405) |
 | A virtual machine has no clock profile | Claims at every level except a person’s are refused, renewals included. Releases and expiries go ahead (AIO-405) |
-| The clock cannot be trusted | Writes still work and leases run on the monotonic clock. After the next restart leased claims are released, except Schedule claims, which hold 60 minutes first (see “Leases across a restart”) |
+| The clock cannot be trusted | Writes still work and leases run on the monotonic clock. After a reboot leased claims are released, except Schedule claims, which hold 60 minutes first; a restart of the node alone releases none for this (see “Leases across a restart”) |
 | A planned restart or update | Claims are kept and checked on start-up. An update waits at most one agent lease (60 minutes), then trips Stop agents for the update and says so |
 | A planned shutdown | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |
 | The node loses power or crashes | Nothing can be released until it is back. See below |
@@ -545,7 +545,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. One behaviour-on-loss field replaces the separate hold-on-stop flag; a schedule that gives up lets its lease lapse (G12; AIO-104, AIO-180).
 7. Untrusted clock at restart: one clock trust gate; Schedule claims are exempt from the boot release and follow the decided 60 minute hold (C2; AIO-83, AIO-184).
 8. A refused or failed sequence write is a recorded outcome, not a state change; repeated refusals park (C1). The start-up grace lasts until Warming ends (C8). Both follow the runtime host note.
-9. Sequence write requests cite the program key (SHA-256 of the CXF source) and a minted bn\_ binding revision, with the frame’s nominal instant (DF1, DF2, DF10).
+9. Sequence write requests cite the program key (SHA-256 of the CXF source) and a minted bn\_ binding revision, with the frame’s engine time, number and UTC reading (DF1, DF2, DF10; amended 2026-12-19).
 10. Points with no device: published points (AIO-194) and writable node-held points (AIO-165), and the value beneath a level (AIO-166) (G2, G3, G9; boundary section of the data flow review). Permanent setpoint changes go through node-held defaults or overrides; Relinquish\_Default is not written in the first release.
 11. The audit record is the command part of the one node journal in a bottom crate, written in the same transaction (owner decision 2026-12-19, DF17; AIO-79). The ledger, configuration and journal share one node store SQLite file (loose ends; AIO-79, AIO-180).
 12. Disk full: history stops recording with gap marks and deletes nothing, as decided in AIO-55 (DF16).
