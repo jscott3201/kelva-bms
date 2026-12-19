@@ -1,6 +1,6 @@
 # Kelva configuration and identity design note (AIO-17)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/8zeJTgu54RTKAXVrYJb6Di). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on [AIO-17](https://linear.app/aionforgelabs/issue/AIO-17/design-note-configuration-entity-identity-and-versioning). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -657,7 +657,7 @@ Handoffs to other notes: which fields are operated (AIO-56 schedules, AIO-10 ala
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, T), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, T), the data flow review (DF) and the loose ends doc. No owner decision of this note was changed.
 
 1. “A new role” is removed from the Additive class; any grant, role or allow list entry is Authority, which only a person publishes (C5; AIO-110).
 2. A standalone agent publishes only inside its own grants, and only label and additive changes (C6; AIO-114).
@@ -672,9 +672,9 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 Read for this note:
 
-- The accepted notes: [command authority](command-authority.md), [site model](site-model.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [driver binding](driver-binding.md), and the [first release plan](https://claude.ai/artifact/VNmEEA71MEEstzf9t1aaF9).
-- The [ideas carried over from earlier work](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT): plan, apply and confirm with self-revert; the setup window; the node stamping identity; no token forwarding; no hidden administrator; dated project grants.
-- The [personas and stories](https://claude.ai/artifact/HL5LKr1AcAMkoJ34BvGazE) (S04, S18, S30, S31, S32) and the [feature map](https://claude.ai/artifact/SvSS8QW3sg7jKhDRt1PeYz) (FS-19, FS-23, FS-24, FS-28).
+- The accepted notes: [command authority](command-authority.md), [site model](site-model.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [driver binding](driver-binding.md), and the first release plan.
+- The ideas carried over from earlier work: plan, apply and confirm with self-revert; the setup window; the node stamping identity; no token forwarding; no hidden administrator; dated project grants.
+- The personas and stories (S04, S18, S30, S31, S32) and the feature map (FS-19, FS-23, FS-24, FS-28).
 - The engine at commit `a6f44d6f`: its agent guide, the facade contract’s identity glossary and compatibility descriptor. The library at `15707e3`: the data package’s exported pins. The node repository at its scaffold commit.
 - crates.io on 2026-12-19, for versions only: `cedar-policy` 4.16.0, `age` 0.13.0, `openidconnect` 4.1.0, `argon2` 0.6.0, `ulid` 3.0.0, `samael` 0.0.22.
 

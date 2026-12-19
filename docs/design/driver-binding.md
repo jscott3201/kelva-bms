@@ -1,6 +1,6 @@
 # Driver binding in the Kelva site node
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/PQLf6AcT2YV7k8JCDzoXv8). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue [AIO-8](https://linear.app/aionforgelabs/issue/AIO-8/design-note-driver-binding). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -542,7 +542,7 @@ Each question went to the owner as one decision card with the recommendation, on
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the boundary items both reviews agreed. No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C), the data flow review (DF) and the boundary items both reviews agreed. No owner decision of this note was changed.
 
 1. pt\_ ids are minted at import; enable is a flag (DF4; AIO-109, AIO-201).
 2. Three point source kinds in one id space: field, published (AIO-194) and writable node-held (AIO-165). Host outputs and host-provided inputs are published points (boundary items; DF13).
@@ -584,4 +584,4 @@ Not checked:
 - The text of the BACnet standard. Clause numbers quoted in the stack’s comments were not compared with it.
 - For the plugin design pass: wasmtime is at 51.0.2 on crates.io (2026-12-17). Nothing was prototyped. Not checked: the current state of the WASI socket and async interfaces, wasmtime’s size and speed on ARM node hardware, and the details of Niagara’s driver framework beyond what the Niagara study recorded.
 
-Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), [rusty-haystack review](https://claude.ai/artifact/8zU34yhXpUz3KrSMCHz1Vq), [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f), [ideas from archived prior work](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT).
+Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), rusty-haystack review, platform outline, ideas from archived prior work.

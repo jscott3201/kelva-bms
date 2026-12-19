@@ -1,6 +1,6 @@
 # Design note: command authority (AIO-15)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/QKQsrU7Pn3y43RCBCtad1S). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 with all eight decisions answered, after the owner’s review. Design only; nothing here is built or tested. Linear issue [AIO-15](https://linear.app/aionforgelabs/issue/AIO-15/design-note-command-authority). Amended on 2026-12-19 with the corrections of the four cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -525,7 +525,7 @@ The decisions are answered, so these can now be cut from a settled note.
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), the gaps review and the loose ends doc. No owner decision of this note was changed.
 
 1. Seventh level, Request, at default priority 13, for occupant request actions (owner decision 2026-12-19, G1; AIO-159). The level table, its order rule and the summary now list seven levels.
 2. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) are one ledger entry kind beside property writes, off by default per network or device, held only by command authority (C3; AIO-85, AIO-192).
@@ -555,9 +555,9 @@ Read for this note on 2026-12-19:
 
 - The [decision log](https://linear.app/aionforgelabs/document/decision-log-f1aeee65c44f) and the [agent guide](https://linear.app/aionforgelabs/document/how-agents-work-in-open-building-system-dfdcee77f5d9), in full.
 - [Open Building System: AI-optional control design note](ai-optional-control.md), in full.
-- [Hearthward mining: ideas worth carrying over](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT), the rows on writes, safety and the edge-data-router write path.
+- Hearthward mining: ideas worth carrying over, the rows on writes, safety and the edge-data-router write path.
 - The archived edge-data-router command arbiter design, sections 4.8, 6, 7.3, 7.4, 8, 12 and 14 and its summary. It is the main source for claims, release without stomping, budgets, the stop switch and the restart rules. Its other sections were not reread.
-- [VOLTTRON design lessons for the site node](https://claude.ai/artifact/AaftcyeTa5EvE76159BJAj), [Demand response and optimization deep dive](https://claude.ai/artifact/3LfpgXZCGV88ozk3kGW1QM) and [Kelva platform outline and technology survey](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f), the passages on writes, priorities and command authority only.
+- VOLTTRON design lessons for the site node, Demand response and optimization deep dive and Kelva platform outline and technology survey, the passages on writes, priorities and command authority only.
 - The energy-research proposal on lease-verified write admission, the passages on lease mechanisms only.
 - rusty-bacnet at commit `f7b6df9`: the `bacnet-ops` device write, relinquish, priority array and preview functions and the write policy. rusty-modbus at `70c8e50`: the client write methods and retry rules. open-control-engine at `a6f44d6f`: the host responsibilities document, the fail-safe and lifecycle sections.
 

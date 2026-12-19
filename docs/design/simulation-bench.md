@@ -1,9 +1,8 @@
 # Simulation bench
 
 Design note for AIO-212, accepted by the owner on 2026-12-19. The full recommendation, with the
-candidates compared and the sources checked, is the
-[bench tooling document](https://claude.ai/artifact/TBF58tyLgoZzqmPpGcHzHd). Nothing here is
-built yet.
+candidates compared and the sources checked, is the bench tooling document, kept with the design
+project. Nothing here is built yet.
 
 The node goes into a pilot building only for the v0.6 run, so v0.1 to v0.5 are proven on this
 bench. No real controller and no Niagara station are used: the bench is simulation only.

@@ -1,6 +1,6 @@
 # Kelva design note: metering, energy and emissions (FS-21)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/VLWs8CNGYP1koLhdRiumAT). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 ## Summary
 

@@ -1,6 +1,6 @@
 # Kelva fault detection service design note (AIO-16)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/6pi5CraGvcVFipj2FdL1AN). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built, run or measured. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -105,7 +105,7 @@ An integrator enables rules by family and equipment template, not one row at a t
 
 ### Site-written fault rules
 
-A fault rule written on site, by a person or drafted by an agent, enters the node the way a site sequence does and then follows every rule of this note (AIO-178; [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL)).
+A fault rule written on site, by a person or drafted by an agent, enters the node the way a site sequence does and then follows every rule of this note (AIO-178; loose ends doc).
 
 1. **Source.** Written in the engine’s authoring text form; the node emits CXF with the pinned engine and keys it by the program key.
 2. **Shape.** The same outputs as a library rule: the fault output and optionally a window-valid output. It never writes equipment. It declares its inputs and a tick from the periods the host accepts for fault rules.
@@ -465,7 +465,7 @@ Seven questions, each brought as its own decision card in this order. The table 
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), the gaps review and the loose ends doc. No owner decision of this note was changed.
 
 1. Program revisions are keyed by the program key, the SHA-256 of the CXF source; content id and engine version are attributes of what ran (DF1; AIO-17).
 2. Case evidence cites the program key, the binding revision’s bn\_ id, and the site revision number with the model section’s digest (DF2, DF3).
