@@ -49,10 +49,10 @@ later decision, the note wins: tell the lead so this file is corrected.
   shortest delay behind it and a stale-after shorter than that delay, or the binding is refused.
 - Outputs go per accepted frame to command authority, the divergence recorder or the fault service.
   A frame is never re-run to retry delivery. The runtime never calls a driver.
-- A sequence that misses frames for less time than its command lease skips them in place and takes one
-  longer step. From the end of the lease it is an outage. Restart, hold, suspend and panic then follow
-  one path: inside its limit (5 min by default) a sequence continues with its timers stood still, else
-  it starts fresh with an event. Over 10 min of paused time in an hour parks it.
+- A sequence that misses frames for less time than its command lease, confirmed lost time included,
+  skips them in place and takes one longer step. From the end of the lease, or at once after a restart
+  or a panic, it is an outage: inside its limit (5 min by default) the sequence continues with its
+  timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it.
 - A fault rule continues after a restart only from an orderly stop and within a period and a quarter.
   While it runs, a frame that is not continuous starts it fresh, at the first frame in which every
   input is current. The two daily rules run every slot instead, and the close of a day that did not run
@@ -67,7 +67,7 @@ later decision, the note wins: tell the lead so this file is corrected.
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
   the node works out from the site model which sequences these are.
 - Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold
-  outlasts the lease and, for the one that becomes active, at promotion and rollback;
+  has lasted as long as the lease and, for the one that becomes active, at promotion and rollback;
   active sequences also to memory on a timer and to flash inside their share of the daily write budget.
   They are compressed and restore to exactly the engine's bytes.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as

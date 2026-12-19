@@ -289,7 +289,7 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 3. A scan sends nothing outside its stated scope.
 4. The request budget holds under a full collection plan, and the diagnose share stays under its cap while a survey runs.
 5. A driver or device restart loses no claim and invents no value; every point is never read, or down, until a fresh sample arrives.
-6. A replaced device is flagged and its bindings and automation writes suspend.
+6. A replaced device’s points go down, no write goes to it, and its bindings and automation writes are suspended until a person confirms it.
 7. A write that times out is not sent again; the driver reads to find the outcome.
 8. A release leaves a value the driver did not write untouched.
 9. A point with write model “none” offers no write call.

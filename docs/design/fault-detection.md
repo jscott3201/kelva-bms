@@ -96,7 +96,7 @@ The report is the first thing an integrator sees after importing points, and it 
 - its poll period is at most a third of the shortest delay on its path to the fault output;
 - its stale-after is shorter than that delay.
 
-For AHU-0039, with delays of 15 s, that is a poll of 5 s or faster and a stale-after under 15 s. Otherwise the binding is refused, and the report says “cannot bind: input refreshed too slowly for this rule”. An input that arrives on change of value is not bound by this: one reading may carry the verdict, because the subscription says that nothing has changed, and the gap check of the runtime host covers a lost heartbeat. The fault service works out the refresh that each input needs (AIO-208), and the driver binding refuses what no poll class can meet (AIO-189).
+For AHU-0039, with delays of 15 s, that is a poll of 5 s or faster and a stale-after under 15 s. At a poll of 5 s the point’s own stale-after, three missed refreshes, is 15 s and not shorter, so the binding has to ask for a stricter one. Otherwise the binding is refused, and the report says “cannot bind: input refreshed too slowly for this rule”. An input that arrives on change of value is not bound by this: one reading may carry the verdict, because the subscription says that nothing has changed, and the gap check of the runtime host covers a lost heartbeat. The fault service works out the refresh that each input needs (AIO-208), and the driver binding refuses what no poll class can meet (AIO-189).
 
 ### Binding
 
@@ -424,7 +424,7 @@ The runtime host’s accepted rules apply to fault rules unchanged, and the serv
 | Node restart after an orderly stop, no reading missed | Continues from the snapshot of that stop. The eight counter rules start fresh | Not evaluated for the first frame, reason restarted; a daily rule hides that day’s close |
 | Node restart with a reading missed, or after a crash or a power cut | Fresh start, with an event | Not evaluated, reason restarted, until the rule’s warm-up span has run; for the sampled-counter rules that is up to about two hours, as their cards state |
 | One reading missed while running | Fresh start. The two daily rules run the slot as masked and go on | As above; for a daily rule, nothing changes until more than one hour of readings is lost in a day, which hides that day’s close |
-| Device replaced | Bindings suspended until a person confirms | Not evaluated, reason not running; re-tests pause |
+| Device replaced | Its points are down, and bindings are suspended until a person confirms | Not evaluated, reason input held; re-tests pause |
 | Site model revision undercuts a binding | Rule keeps running, flagged | Cases opened while flagged carry the flag |
 
 An open case never closes because its rule stopped evaluating. Silence is not a repair.
@@ -489,8 +489,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 7. A fault answer keeps the marks of its frame: not continuous, out of service input. Fault rule inputs take hold only, so no answer rests on a substitute value. An input that its device reports faulty is held (design lead, 2026-12-19; AIO-7, AIO-70).
 8. New reason for not evaluated: restarted. A fresh rule does not judge until its warm-up span has run, and each rule shows when it was last fully evaluated (design lead, 2026-12-19; AIO-70, AIO-196).
 9. New reason for not evaluated: the engine refused the frame (design lead, 2026-12-19; AIO-69).
-10. New subsection: how fresh a rule’s inputs must be, checked when a binding is made (design lead, 2026-12-19; AIO-189, AIO-208).
 10. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
+11. New subsection: how fresh a rule’s inputs must be, checked when a binding is made (design lead, 2026-12-19; AIO-189, AIO-208).
 
 **Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:
 

@@ -172,7 +172,7 @@ This is the runtime host’s one input gate (AIO-7), and replay runs the same ga
 | Check | Fails when | Set by |
 | --- | --- | --- |
 | Status | The point’s quality is not ok: bad, stale, down, disabled or never read | Driver |
-| Device fault | The device reports a fault for the point | Device. A fault rule’s binding may pass it for one input |
+| Device fault | The device reports a fault for the point | Device. A binding may pass it for one input, with a reason and an approver |
 | Out of service | The device reports the point out of service, and the binding says that this holds. By default it passes with a mark | Binding |
 | Age | The sample is older than the input’s limit | Binding, with a default per point kind |
 | Range | The value is outside the point’s range, which the binding may narrow and never widen | Site model |

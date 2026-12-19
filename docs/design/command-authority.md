@@ -288,7 +288,7 @@ A write that cannot be ended cleanly should not be started. The archived designs
 | Point | Ending a claim | If it cannot be confirmed |
 | --- | --- | --- |
 | BACnet commandable object | Read the slot. Write NULL only if it still holds the value the device reported after the node’s write. Read back to confirm it is empty | Retry with a growing wait. After 24 hours mark the claim abandoned, raise an alarm and keep it listed for a person |
-| BACnet slot that now holds another value | Do not write. Drop the claim and record that another writer replaced it | Nothing to retry |
+| BACnet slot that now holds another value | Do not write. End the claim and record that another writer replaced it | Nothing to retry |
 | Modbus register or coil, or a BACnet property with no priority array | If the point has a configured release value, write it. Otherwise restore the value stored from before the claim. Either way, only if the register still holds the node’s value | If someone changed it, leave it and raise an alert |
 | Haystack writable point | Write null at the node’s level on the remote server, then read the write array back | As for BACnet. Detail belongs to AIO-8 |
 
