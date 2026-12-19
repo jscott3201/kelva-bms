@@ -1,0 +1,40 @@
+---
+paths:
+  - "crates/kelva-node/**"
+  - ".github/**"
+  - ".agents/**"
+  - "scripts/**"
+  - "Cargo.toml"
+  - "deny.toml"
+  - "rust-toolchain.toml"
+  - ".config/**"
+---
+
+# kelva-node and the repository tooling
+
+Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
+(AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+`AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
+note or a later decision, the note wins: tell the lead so this file is corrected.
+
+## The node
+
+- `kelva-node` is the only crate that wires the others together.
+- Four kinds of data: node settings (a small TOML file per box), site configuration (revisioned,
+  one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
+  store is the authority; the site directory of JSON files is a two-way view.
+- A restored node starts with automation stopped and writes off until an administrator resets them.
+- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles.
+- Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
+  only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
+  no telemetry ever. The update check is off by default.
+- Releases are signed keylessly in CI (no TUF in v1).
+
+## Repository tooling
+
+- `.agents/gate.sh` is the single source of the build, lint and test commands. CI calls it; the
+  workflow only chooses the part. Do not restate its commands elsewhere.
+- One required status, `CI OK`. Actions pinned by full commit SHA with the tag in a trailing
+  comment.
+- The toolchain is the highest channel among the pinned dependencies.
+- `deny.toml` is widened only under an issue. A failing gate is fixed at its cause.

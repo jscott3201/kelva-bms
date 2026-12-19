@@ -1,0 +1,307 @@
+# Kelva design note: metering, energy and emissions (FS-21)
+
+Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/VLWs8CNGYP1koLhdRiumAT). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+## Summary
+
+Kelva should treat energy as a ledger: trusted meter intervals first, then energy by meter, building and use, then Scope 1 and location-based Scope 2 emissions from published factor sets, each result stamped with the factor edition it used. Nothing here needs the engine; it is host work on top of the accepted history, site model and demand notes.
+
+- **Status.** Accepted by Justin on 2026-12-19; design only, nothing built or measured. Feature set FS-21 (tracking issue AIO-43, Split, horizon Next) has had no design note until now.
+- **What it proposes.** A new service crate, `kelva-energy`, that turns meter readings into quality-marked 15-minute energy intervals, rolls them up in site local time, sums virtual meters, normalizes for weather, and converts energy to emissions with versioned factor sets.
+- **What it leaves out.** Tariffs and invoices (commercial, by owner decision), market-based Scope 2 on the node, Scope 3, and any number that is not traceable to a meter, a factor edition and a method.
+- **What the review found.** The library’s 137 fault cards carry an `emissions` block, but its `scope` field is written six ways and its `method` field has values outside the schema; Brick has meters but no emissions terms; the two common marginal-emissions services cannot be redistributed under their free terms.
+- **What waits on Justin.** All six owner questions were answered on 2026-12-19, each as recommended; the note was accepted the same day.
+
+*Diagram: Every figure traces to a meter reading, a fact and a factor edition (energy and emissions data path · 3 inputs, 3 steps, 3 outputs)*
+
+Readings, accepted facts and factor sets go in; intervals, the ledger and emissions are computed in order; every output names the inputs it came from.
+
+## What exists today
+
+The pieces Kelva needs are scattered: the library describes fault impact in words, Brick models meters, the BACnet stack reads accumulators, and three accepted Kelva notes already hold the hooks. Read on 2026-12-19 at engine `707105d9`, library `06e0bab`, ontology `41d5154`, rusty-bacnet `f7b6df9`, rusty-modbus `70c8e50`, kelva `d72aaa5`.
+
+| Where | What it has for energy and emissions | Finding |
+| --- | --- | --- |
+| Engine | CDL blocks that can integrate and sum (`IntegratorWithReset`, `MovingAverage`, `MultiSum`); no energy, cost or emissions concept | Nothing to ask. Accounting is not control, so it stays in the host. Integrating power inside a program would also inherit the frame period’s Euler error. |
+| Library: fault cards | All 137 cards carry `energy_impact {affected_subsystem, savings_range, climate_sensitivity, runtime_estimation}` and `emissions {scope, method}`, plus prose sections | `emissions.scope` is written six ways over all 137 cards: `"2"` 70, `"1+2"` 26, `"1\|2"` 20, `"1"` 13, `"1/2"` 7, `"N/A"` 1. SCHEMA.md gives no value list and no check covers it. The library proposes `"1\|2"` = one, the other or both depending on the plant (`"1/2"` folds into it) and `"1+2"` = both at once ([library #316](https://github.com/jscott3201/open-control-library/issues/316)). |
+| Library: fault cards | `emissions.method`: `PROXY_EMISSIONS` 68, `QUALITATIVE_EMISSIONS` 50, `DIRECT_EMISSIONS` 17, plus `MEASURED_KWH_X_GRID_FACTOR` on `PMP-0006` and `QUALITATIVE_ONLY` (an `estimation_method` value) on `HX-0002` | Two cards are off any list. Prose names an avoided-emissions basis (“MOER” on several cards) that is not a field. Three cards call their method qualitative yet print a kg CO₂e range (`AHU-0004`, `FCU-0001`, `RTU-0006`); Kelva never shows those ranges as estimates. |
+| Library: fault cards | `runtime_estimation` is prose. The library ships no executable estimates (library owner decision, 2026-12-19): under [library #292](https://github.com/jscott3201/open-control-library/issues/292) it publishes each formula’s terms, units and basis as data, with the carrier per term and the inputs a host must supply | Kelva does the calculation from those terms. Both facts Kelva asked for (carrier, and thermal versus input energy) are requested on #292. |
+| Library: fault cards | Several cards cite “Energy Impact Reference §4.4”; one card prints “typical range 2,000–15,000 kg CO₂e/yr” | The reference is not in the repository. A population range must never show as a site figure (already decided on AIO-16). |
+| Library: point dictionaries | Equipment-level power points exist (`Active_Power_Sensor` 5, `Thermal_Power_Sensor` 9, `Natural_Gas_Flow_Sensor`, `Fuel_Input_Power`) | No meter equipment family, which is right: meters are site facts, not rule inputs. |
+| Ontology (Brick 1.5.0 pin) | `Meter` and its kinds (electrical, gas, water, chilled water, hot water, thermal power, building-level variants), `hasSubMeter` / `isSubMeterOf`, `meters` / `isMeteredBy`, `isVirtualMeter`, energy and demand sensors, PV and EV charging classes | No emissions, emission factor or GHG terms anywhere. Brick 1.5.0 also has `electricalFlow` (import, export, net, absolute; electricity only, no sign convention), `aggregate` on a point (interval and function), `Power_Sensor` and `Building_Meter`. The rest of the meter facts are asked for in [ontology #52](https://github.com/jscott3201/open-control-ontology/issues/52); their module is not settled. |
+| rusty-bacnet | Accumulator and Pulse Converter objects, with Scale and Prescale codecs; inventory treats them as their own case | Meter registers over BACnet are covered. Not checked: reading Value\_Before\_Change or Logging\_Record to detect a register reset. |
+| rusty-modbus | Raw register reads and writes | Most meters speak Modbus. Typed decoding (32-bit and 64-bit values, word order, scaling) is driver work; Modbus follows the stack refresh, after the first release. |
+| Haystack (rusty-haystack driver) | `meter` equip with `siteMeter` or `submeterOf`; `hisTotalized` for registers; `import` and `export` with `net = import − export` | A clean mapping source for meter role, hierarchy and register kind. |
+| Kelva: accepted notes | Histories: 15-minute UTC rollups with coverage, no interpolation, mark-invalid only. Site model: `meters` link table with medium, derivations, proposed and accepted facts. Demand: billing meter and tariff facts, interval demand series (AIO-163). Faults: impact only from measurements, one blended rate per carrier, capacities on equipment (AIO-80). | The hooks exist. What is missing is the meter model as a whole, the energy ledger, factors and the views. |
+| Kelva: feature map | FS-21 Metering and energy: open single-site records and views; reserved benchmarking and measurement and verification. FS-22: tenant usage records open, rates and invoices reserved. | The M&V line is tested in owner question 2. |
+
+## Scope: what the node does and does not do
+
+The node owns everything that needs the building’s own meters and time series; anything that needs contracts, prices or other buildings happens elsewhere, fed by the node’s exports.
+
+**The boundary is one site.** A site holds buildings, and energy is attributed down the meter tree to buildings, systems, equipment groups and tenant spaces. A portfolio total is the reserved fleet tier’s job.
+
+| Emissions category | What it covers in a building | On the node |
+| --- | --- | --- |
+| Scope 1, stationary combustion | Gas, oil or propane burned in boilers, furnaces, rooftop units, generators | Yes: fuel meters × fuel factor. |
+| Scope 1, fugitive refrigerant | Refrigerant lost from chillers, heat pumps, split systems | Later: needs service records (kg added × global warming potential), not meters. |
+| Scope 2, location-based | Purchased electricity, district steam, chilled or hot water, at the grid or network average | Yes: the default method. |
+| Scope 2, market-based | The same energy at the rate of the supplier contract, certificates and residual mix | No: the node exports hourly consumption per grid region; the calculation happens in a reporting tool. |
+| Regulatory coefficients | A jurisdiction’s fixed factors, such as NYC Local Law 97’s per-period coefficients | Yes, as a factor set like any other. |
+| Avoided emissions | The emissions a fixed fault or a demand event did not cause | Yes, labelled with its basis (average or marginal). |
+| Scope 3 | Supply chain, travel, waste, upstream fuel | No. |
+
+**What the node computes.** Energy intervals with quality, rollups, virtual meters, load profiles, weather-normalized use, energy use intensity, emissions by scope and method, avoided energy and emissions for fault cases and demand events, and a cost estimate at one blended rate per carrier (already the fault note’s rule).
+
+**What it does not compute.** Tariff bills, demand charges in currency, rate optimization, tenant invoices (commercial or out, by owner decision); certified M&V reports; carbon offsets or certificate retirement.
+
+**Open core line.** Everything above is single-site and open (MIT or Apache-2.0), in line with “everything single-site open”. Single-site baselines and savings are open and portfolio benchmarking stays reserved (Justin, 2026-12-19, owner question 2).
+
+**Works with AI off.** Every number here is computed by the node from meters, facts and factor sets. Agents read results and may propose meter facts; they choose no factor set and change no result.
+
+## Tracking: meters you can trust
+
+A meter is equipment in the site model with a handful of accepted facts; its readings flow through the existing point and history path, and the energy service never reads a driver directly.
+
+### Meter facts in the site model
+
+Each fact is proposed or accepted, with a source, like every other site model fact. Only accepted facts feed the ledger.
+
+| Fact | Values | Why it matters |
+| --- | --- | --- |
+| Class | A Brick meter kind (`Electrical_Meter`, `Gas_Meter`, `Thermal_Power_Meter`, `Building_Electrical_Meter` and so on) | Generated graph and binding stay Brick. |
+| Carrier | Electricity, natural gas, fuel oil, propane, district steam, chilled water, hot water, water | Picks the factor and the unit family. |
+| Role | Billing, main (site or building), sub, check | Billing feeds demand (AIO-163); main and sub build the tree. |
+| Parent | Another meter (`isSubMeterOf`) | The tree, and the unmetered remainder. |
+| Serves | Building, space, equipment or equipment group (`meters` / `isMeteredBy`) | Attribution: what a meter’s energy belongs to. |
+| Direction | Import, export, or net with a sign convention (import positive) | Solar, storage and EV charging. |
+| Multiplier | CT or PT ratio, pulse weight | A change starts a new series epoch. |
+| Register modulus | The value a register wraps at, if any | Tells a rollover from a reset. |
+| Grid region | A factor set’s region code (an eGRID subregion, a country, a utility) | Location-based Scope 2. |
+| Virtual | Yes, with a formula over other meters (`isVirtualMeter`) | Sums and differences without new hardware. |
+
+Proposers, as in the site model note: device profiles, Haystack tags (`siteMeter`, `submeterOf`, `hisTotalized`, `import` and `export` map straight across), equipment templates, file import and agents. People accept.
+
+**Vocabulary.** Where Brick 1.5.0 has a term, the generated graph uses it: `Building_Meter` and its subclasses for main meters, `electricalFlow` (import, export, net, absolute) for direction on electricity, `aggregate` (interval and function) on interval-value points, `Power_Sensor` for rates. Kelva reads import as positive. The utility’s meter, check meters, the running-register mark, register modulus, multiplier and grid region stay in Kelva’s own schema (for the billing meter the ontology will record only that it belongs to the utility, never its tariff: Justin, 2026-12-19) until [ontology #52](https://github.com/jscott3201/open-control-ontology/issues/52) settles them.
+
+**Multiplier, raw or applied.** Sources give both. A BACnet Accumulator reports a raw count, with Scale and Prescale beside it; Modbus meters vary by make (some publish engineering units, some a raw value with a CT or PT ratio in another register); Haystack `hisTotalized` points normally arrive in engineering units. So each meter point’s binding records the multiplier and whether the source already applied it, Kelva applies it once at the binding like a unit conversion, and a change to either starts a new series epoch.
+
+### What a meter reports
+
+A meter’s points come in three kinds, and the service prefers them in this order:
+
+1. **Register**: a running total of energy or volume (BACnet Accumulator or an analog value, a Modbus counter, a Haystack `hisTotalized` point). Exact across gaps, because the difference of two readings is the energy between them.
+2. **Interval value**: energy per interval as the utility or meter publishes it (Green Button, utility CSV, a meter’s own interval log). Exact for each interval it covers.
+3. **Rate**: power or flow. Integrated over time only when samples are no further apart than a bound (default 60 s), and every interval made this way is marked *integrated*.
+
+### Where readings come from
+
+Live drivers (BACnet first, Haystack in the first release, Modbus after its refresh); device log backfill (BACnet Trend Log, v0.6 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack station pull. History already records each sample’s origin.
+
+### Meter events
+
+- **Rollover**: a drop that fits the register modulus is a wrap, counted forward.
+- **Reset or unexplained drop**: the interval is marked *broken*, a check alarm is raised, and a person says what happened. The service never guesses.
+- **Replacement**: a person records the old meter’s final reading and the new one’s first; a new register epoch starts. Energy across the swap is the two partial differences.
+- **Multiplier or unit change**: a new series epoch, as in the histories note.
+
+### Quality of every interval
+
+Nothing is filled in silently. Each 15-minute interval carries one state and a coverage share.
+
+| State | Meaning |
+| --- | --- |
+| Complete | Bracketed by readings at or near both edges. |
+| Integrated | Computed from a rate, within the sampling bound. |
+| In span | A gap that two register readings bracket: the total over the span is exact, its split across intervals is unknown. A day or month that contains the whole span is complete. |
+| Missing | No basis at all. |
+| Broken | A reset or an unexplained drop, waiting for a person. |
+| Invalid | Marked invalid by a person, as histories allow. |
+
+An estimate is never stored in place of a reading. A person may ask for a labelled estimate in a report (for example, a missing day filled from the baseline), and it stays a separate, labelled record.
+
+### Reconciliation checks
+
+- **Unmetered remainder**: parent minus the sum of its children, kept as its own virtual meter. Below zero beyond a tolerance (default 2% of the parent) raises a check alarm: a child meter reads high or a multiplier is wrong.
+- **Bill check**: the billing meter’s month against the utility bill, where a bill is entered. A difference beyond a tolerance (default 1%) raises a check alarm.
+
+## Calculation
+
+Every figure is built from 15-minute UTC energy intervals, the same grid as the history rollups, and every figure carries its coverage and the inputs it used.
+
+### Energy per interval
+
+For a register, the energy of interval *k* is the difference of the latest readings at or before its two edges (the same rule replay uses), times the multiplier, with rollovers counted forward:
+
+```latex
+E_k = m \cdot \big(R(t_{k+1}) - R(t_k) + n_k \cdot M\big)
+```
+
+where *m* is the multiplier (1 when the source already applied it), *R* the register reading, *M* the register modulus and *n\_k* the number of rollovers in the interval. A reading counts as “at the edge” when it is no older than a tolerance (default 2 minutes); otherwise the interval is *in span* or *missing*. Interval values are taken as published. Rates are integrated with the trapezoid rule and marked *integrated*.
+
+### Units and fuel energy
+
+Electricity and thermal energy are kept in kWh. Gas and liquid fuels are kept in their metered unit (m³, therm, litre) and converted to energy with a heating value that is an accepted site fact, with its basis (gross or net). A factor set states which basis it expects; a mismatch is refused, not converted quietly.
+
+### Rollups and periods
+
+Hour, day, month and year roll up in the site’s local time zone, so a daylight saving day has 23 or 25 hours. Fiscal year start and billing periods are site settings; billing periods come from the billing meter facts. A rollup is complete only when every interval in it is complete or inside a span that the rollup contains whole.
+
+### Virtual meters and attribution
+
+A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter.
+
+### Normalization
+
+- **Degree days** from the site’s outdoor air temperature point, with heating and cooling base temperatures as site settings (defaults 18 °C and 18 °C). A weather service is a later source.
+- **Energy use intensity**: annual site energy over gross floor area, an accepted building fact.
+- Source energy and national medians belong to the benchmarking export, not the node.
+
+### Baselines and savings
+
+Whole-building baselines in the shape of ASHRAE Guideline 14 and IPMVP Option C: a change-point regression (three, four or five parameters) of daily or monthly energy on degree days or outdoor temperature, with an occupancy indicator from the site’s schedules. Fit statistics (CV(RMSE), NMBE) are shown beside every baseline. Savings are the baseline’s prediction for the reporting period’s conditions minus the metered energy, with the uncertainty shown. The demand response baseline (10 of 10) stays its own method for event days.
+
+### Emissions
+
+```latex
+G = \sum_k E_k \cdot f(\text{carrier},\, \text{region},\, t_k)
+```
+
+- An annual factor applies to every interval of its validity year; a monthly or hourly factor applies to its own period, and only when the set has one.
+- Every result records its method (location-based, regulatory, marginal), the factor set, edition and digest, the global warming potential basis, and its coverage.
+- Emissions are computed over measured energy only. Missing coverage is shown, never scaled up.
+- Fault cases: avoided emissions = the case’s measured waste energy × factor, which Kelva computes from the terms, units and inputs the library publishes as data (#292); the library ships no executable estimates. Demand events: baseline minus metered × factor. Each is labelled with its basis (owner question 6).
+
+### Cost
+
+Energy × one blended rate per carrier, a site setting, labelled “estimate at a blended rate”. Never a bill, never a tariff.
+
+### Sealed results
+
+When a month closes (default: 7 days after its end, for late data), its ledger is sealed: totals per meter and carrier, emissions per method, the factor editions used, and a digest of the inputs. Late data, a corrected meter fact or a new factor edition makes a new revision with a reason; earlier revisions stay readable, so a report can always be reproduced (owner question 4).
+
+## Emission factors
+
+Factors are versioned data with a licence, never constants in code: Kelva ships the public sets it may redistribute, lets a site add its own, and reaches licensed services only with the site’s own key.
+
+### A factor set
+
+Each set is one manifest plus its rows: id, publisher, title, edition, release date, licence, source URL, digest; kind (location average, regulatory, marginal, residual mix); gas basis (CO₂ or CO₂e, and which IPCC report’s global warming potentials); unit; carriers; region codes; temporal resolution (annual, monthly, hourly); validity period; and, for fuels, the heating value basis it expects.
+
+The site chooses, at runtime, which set applies per carrier, region and method, with a sensible default by country. A new edition never changes a sealed month; recalculating with it makes a new revision.
+
+### Candidate sets
+
+| Set | What it gives | Licence | Ship in Kelva? |
+| --- | --- | --- | --- |
+| [EPA eGRID2023](https://www.epa.gov/egrid/summary-data) (released 2025-01-15, revision 2 on 2025-06-12; no later edition announced) | Annual total output rates for CO₂, CH₄, N₂O and CO₂e for 27 US subregions; national CO₂e 770.884 lb/MWh | Not stated on the pages read; US federal works are usually public domain | Yes, once the licence is confirmed |
+| [UK DESNZ 2026 conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) (published 2026-06-11, flat file republished July 2026) | Scope 1, 2 and 3 factors for fuels, UK electricity, transmission and distribution; a flat file for automated use. The 2026 electricity method cuts the data lag to one year and gives a much lower factor than 2025 | [Open Government Licence v3.0](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) | Yes |
+| [NYC Local Law 97 coefficients](https://www.nyc.gov/assets/buildings/pdf/ll97_emissions.pdf) | Fixed per compliance period: electricity 0.000288962 tCO₂e/kWh and natural gas 0.00005311 tCO₂e/kBtu for 2024–2029; electricity 0.000145 for 2030–2034 | Law; from a DOB presentation, to be checked against 1 RCNY 103-14 | Yes, as a regulatory set |
+| [WattTime](https://watttime.org/docs-dev/data-plans/) | Marginal operating emissions rate (MOER), real time and forecast | [Free terms](https://watttime.org/noncommercial-agreement/) bar redistribution and commercial use | No. A site may add its own key under its own agreement |
+| [Electricity Maps](https://electricitymaps.com/free-tier) | Carbon intensity of consumed electricity for 200+ regions | Free tier for individuals and non-commercial use; commercial use is priced | No. Same as WattTime |
+| Site’s own set | A utility’s published rate, a supplier disclosure, a district network’s factor | The site’s | Entered or imported by a person and accepted |
+
+Not checked yet: European sets (EEA, AIB residual mix), Canada, Australia, and the IEA (commercially licensed). The library’s fault cards name MOER as their avoided-emissions basis; under the terms above Kelva cannot provide MOER by default, so the node labels what it actually used.
+
+### Where the pack lives
+
+In the Kelva repository as data files with a manifest per set, a digest and the licence text, updated only under an issue. Emission factors are not control content, so they do not belong in the library, and the ontology keeps tariff-like data out. A later split into its own repository stays possible.
+
+### Hourly data, for what is coming
+
+The GHG Protocol’s Scope 2 revision is not final. The consultation ran from 2025-10-20 to 2026-01-31; the direction published in 2026 has two market-based methods, one with hourly matching and deliverability, and a hierarchy that prefers the most precise free, public, credible location-based factor. A consolidated consultation is planned for Q2 2027 and the joint GHG Protocol and ISO standard for Q4 2028, with no effective date set ([summary](https://energy-solutions.co/articles/sub/ghg-protocol-updates-2026-scope2-scope3-accounting); [direction](https://alalea.com.tr/en/news/ghg-protocol-scope-2-two-methods-direction)). Every advisory read says the same thing: keep hourly consumption per site and grid region. The node already keeps 15-minute intervals forever by default, so the design only needs an hourly export with the grid region attached, and factor sets that can hold hourly rows.
+
+## Views, reports, exports and agents
+
+The ledger reaches people through the operator workspace, the one report shape and plain exports; agents read it and propose, people decide.
+
+**Workspace views** (on the operator workspace note’s generated pages):
+
+- Meter tree with live demand, today and this month, and a quality strip per meter.
+- Load profile and a day × hour heat map per meter or virtual meter.
+- Energy by carrier, building, system and tenant space; energy use intensity; weather-normalized trend.
+- Emissions by scope and method, with the factor set and edition always named on the figure.
+- Avoided energy, emissions and cost on fault cases and demand event reports, with their basis.
+
+**Reports.** A monthly energy and emissions report in the one report document shape (AIO-225), citing the sealed revision it was drawn from.
+
+**Exports.**
+
+| Export | Horizon |
+| --- | --- |
+| Interval CSV with quality states, per meter | First release |
+| Hourly consumption per meter with grid region, for market-based Scope 2 tools | First release |
+| Green Button and utility interval file import | Next |
+| [ENERGY STAR Portfolio Manager](https://portfoliomanager.energystar.gov/webservices/home/api/meter) monthly push: the meter API creates meters and posts consumption for properties a customer has shared; live use needs registration and DOE approval | Next |
+| Haystack serving of meters and history | With FS-04 |
+
+**Check alarms**, through the alarm service at default severity 3: register reset or unexplained drop, negative unmetered remainder, bill mismatch, stale meter.
+
+**Agents** may read the ledger, explain a change in use, draft a report and propose meter facts. They may not accept a fact, choose a factor set, seal or revise a month, or mark readings invalid. These are people’s acts, recorded as such.
+
+**Runtime settings** (defaults in brackets): interval edge tolerance (2 min), rate sampling bound (60 s), degree-day bases (18 °C), month close delay (7 days), remainder tolerance (2%), bill tolerance (1%), blended rate per carrier (none), factor set per carrier and region (by country), fiscal year start (January).
+
+## Owner questions
+
+Six choices changed the product’s scope or its open core line; Justin answered all six on 2026-12-19, each as recommended.
+
+| # | Question | Recommendation | Status |
+| --- | --- | --- | --- |
+| 1 | When does metering arrive? | Meter facts, energy intervals with quality, virtual meters, interval and hourly exports, and location-based Scope 1 and 2 emissions in the first release (v0.6). Baselines, imports and Portfolio Manager after it. | Decided Justin, 2026-12-19: core in first release (v0.6), as recommended |
+| 2 | Is single-site measurement and verification open? | Yes: whole-building baselines and savings for one site are open; portfolio benchmarking stays reserved. FS-21 today reserves M&V, which clashes with “everything single-site open” and with the open demand response baseline. | Decided Justin, 2026-12-19: open single-site M&V, as recommended |
+| 3 | Does Kelva ship emission factors? | Yes: a public factor pack (eGRID, UK DESNZ, LL97) in the Kelva repository with each licence; licensed services only through a key the site holds. | Decided Justin, 2026-12-19: ship a public factor pack, as recommended |
+| 4 | Are monthly results sealed? | Yes: seal each month 7 days after it ends; corrections make a new revision with a reason; old revisions stay readable. | Decided Justin, 2026-12-19: seal months, keep revisions, as recommended |
+| 5 | Does the node compute market-based Scope 2? | No: it exports hourly consumption with the grid region; contracts and certificates are handled in a reporting tool. | Decided Justin, 2026-12-19: no, export hourly data, as recommended |
+| 6 | Which basis for avoided emissions on faults and demand events? | The location-based average by default; marginal only from a source the site supplies; the basis always named on the figure. | Decided Justin, 2026-12-19: average, marginal if supplied, as recommended |
+
+## Asks of other repositories, and build issues
+
+The engine owes nothing for this feature; the library and ontology get four small, public asks; Kelva gets ten build issues, cut only after the note is accepted. Milestones below assume owner question 1 goes as recommended.
+
+### Public asks, all filed on 2026-12-19
+
+| To | Ask |
+| --- | --- |
+| Library | Close the fault card `emissions` block: a value list for `scope` and `method`, checked by the bundle lint, with the meaning of `"1\|2"` (one or the other, by fuel) against `"1+2"` (both). Correct `HX-0002` (`method: QUALITATIVE_ONLY`) and `PMP-0006` (`method: MEASURED_KWH_X_GRID_FACTOR`). |
+| Library | Make the avoided-emissions basis a field (average, marginal, none) instead of prose, and mark any kg CO₂e per year figure as a population range with its source. |
+| Library | 16 cards cite “Energy Impact Reference §4.4”, which is not in the repository: add it or cite a public source. |
+| Library, as a comment on #292 | Each executable estimate names its energy carrier, and whether it is delivered thermal energy or input energy, with the efficiency inputs that convert one to the other; otherwise a host cannot apply a factor. |
+| Ontology, as a comment on #37 | Meter facts for the `operations` module: role (billing, main, sub, check), direction (import, export, net), register versus interval value versus rate, register modulus, multiplier, grid region, with a mapping from Haystack `siteMeter`, `submeterOf`, `hisTotalized`, `import`, `export`. Brick has the meter classes and sub-meter relations, not these. |
+
+Filed as [library #316](https://github.com/jscott3201/open-control-library/issues/316) (emissions block), [library #317](https://github.com/jscott3201/open-control-library/issues/317) (the 16 cards citing the missing reference; each will state its method or cite a public source), a request on [library #292](https://github.com/jscott3201/open-control-library/issues/292) (carrier per term and the thermal versus input basis; the library publishes terms and inputs as data, not executable estimates), and [ontology #52](https://github.com/jscott3201/open-control-ontology/issues/52) (meter facts, separate from #37). Nothing more is filed for these.
+
+Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a client reads `Value_Before_Change` and `Logging_Record` to spot a reset is checked when the BACnet meter work starts. Typed Modbus meter decoding (32- and 64-bit values, word order, scale registers) belongs to the Modbus driver work after the stack refresh.
+
+### Kelva build issues (proposed)
+
+| # | Issue | Project | Milestone |
+| --- | --- | --- | --- |
+| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual; Haystack tag mapping (builds on AIO-163) | Site model | v0.4 |
+| E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.4 |
+| E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.4 |
+| E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.5 |
+| E5 | Rollups in site local time, periods, fuel heating value, degree days, energy use intensity | Site services | v0.5 |
+| E6 | Factor set format, the public pack with licence check, site-defined sets | Site services | v0.5 |
+| E7 | Emissions by scope and method, sealed months and revisions | Site services | v0.6 |
+| E8 | Workspace: meter tree, load profile and heat map, energy and emissions views | Web workspace | v0.6 |
+| E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.6 |
+| E10 | Avoided energy, emissions and cost on fault cases and demand events (blocked by library #292) | Site services | none |
+
+After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share; a marginal-emissions connector with the site’s key.
+
+## Sources and what was not checked
+
+**Repositories read 2026-12-19:** open-control-library `SCHEMA.md` (fault card front matter) and all 137 `faults/*/*/card.md` counted by script; [library #292](https://github.com/jscott3201/open-control-library/issues/292); open-control-ontology `docs/design/modules.md`, `third_party/Brick.ttl` (Brick 1.5.0) and [ontology #37](https://github.com/jscott3201/open-control-ontology/issues/37); rusty-bacnet Accumulator object and codecs; rusty-modbus codec; open-control-engine block list and `docs/execution-profile.md`; Kelva’s accepted notes on histories, site model, demand response and fault detection; feature map issues AIO-43 (FS-21), AIO-44 (FS-22), AIO-38 (FS-16).
+
+**Pages opened:**
+
+- GHG Protocol Scope 2 revision, secondary summaries (the primary 2026-10-16 status post was not opened): [Energy Solutions](https://energy-solutions.co/articles/sub/ghg-protocol-updates-2026-scope2-scope3-accounting), [Envolv](https://www.envolv.ch/en/insights/ghg-protocol-scope-2-consultation), [Alalea](https://alalea.com.tr/en/news/ghg-protocol-scope-2-two-methods-direction), [ASUENE](https://asuene.com/us/blog/ghg-protocol-scope-2-revision-2026-method-1-vs-method-2-and-what-executives-should-do-now)
+- [EPA eGRID summary data](https://www.epa.gov/egrid/summary-data) and [eGRID home](https://www.epa.gov/energy/emissions-generation-resource-integrated-database-egrid)
+- [NYC DOB LL97 emissions presentation](https://www.nyc.gov/assets/buildings/pdf/ll97_emissions.pdf) and [LL97 REC policy](https://www.nyc.gov/assets/buildings/pdf/ll97_recs_policy.pdf)
+- [UK DESNZ 2026 conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) and [EMA summary](https://www.theema.org.uk/new-defra-desnz-2026-greenhouse-gas-conversion-factors-released/)
+- [WattTime data plans](https://watttime.org/docs-dev/data-plans/) and [noncommercial agreement](https://watttime.org/noncommercial-agreement/); [Electricity Maps free tier](https://electricitymaps.com/free-tier) and [terms of use](https://help.electricitymaps.com/en/articles/11513934-terms-of-use)
+- [ENERGY STAR web services for providers](https://www.energystar.gov/buildings/resources-audience/service-product-providers/existing-buildings/benchmarking-clients/use-pm-web-services) and [meter API](https://portfoliomanager.energystar.gov/webservices/home/api/meter)
+- [Project Haystack meters](https://project-haystack.org/doc/docHaystack/Meters) and [elec-meter](https://project-haystack.org/doc/lib-phIoT/elec-meter)
+- [California SB 253, law-firm summary](https://www.mayerbrown.com/en/insights/publications/2026/08/california-climate-disclosure-laws-carb-finalizes-its-initial-rulemaking-resets-the-2026-deadline-and-previews-the-2027-framework) (CARB’s own page did not load). Context only: Scope 1 and 2 disclosure for companies over $1 billion revenue doing business in California, first reports in 2026; owners of Kelva sites may need the node’s numbers for it.
+
+**Not checked:** the text of ASHRAE Guideline 14, IPMVP, ASHRAE Standard 105 and ISO 50001/50006 (the baseline section follows their well-known shape, not their text); eGRID’s licence statement and any hourly eGRID product; the LL97 rule text; the Portfolio Manager authentication model and terms; Electricity Maps’ API terms of service; European, Canadian and Australian factor sets; how BACnet meters in the field expose resets. All defaults in this note are proposals, not measurements.

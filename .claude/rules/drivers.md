@@ -1,0 +1,35 @@
+---
+paths:
+  - "crates/kelva-drivers/**"
+---
+
+# kelva-drivers: the driver contract and drivers
+
+Source: [`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
+[`driver-model.md`](../../docs/design/driver-model.md),
+[`niagara-coexistence.md`](../../docs/design/niagara-coexistence.md) (AIO-19),
+[`troubleshooting-toolbox.md`](../../docs/design/troubleshooting-toolbox.md) and the owner decisions
+recorded on them. If a rule here disagrees with the note or a later decision, the note
+wins: tell the lead so this file is corrected.
+
+- One shape: network, device, point. One supervised tokio task per network.
+- The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half
+  (apply, release, inspect). Only command authority holds the write half; a driver never offers a
+  write that goes around it.
+- Drivers push samples to the latest-value table; the runtime pulls at frame start and never calls
+  a driver. The binding sets stale-after, may only tighten max age, and is refused when the driver
+  cannot meet the freshness it asks for.
+- Conversion and units happen at the binding in `kelva-points`, never in a driver.
+- Import is scan, record, review, enable. Only enabled points are collected. Device profiles are
+  schema-checked text and required for Modbus.
+- Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
+  per-device subscription budget. Never write COV_Increment.
+- MS/TP is reached through routers only in the first release.
+- A replaced device suspends its bindings and automation writes until a person confirms.
+- Beside a Niagara station: talk directly to controllers, use the station only for station-only
+  points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
+  scans, no configuration writes, duplicate sources flagged.
+- The node serves only a minimal BACnet Device object in v1.
+- Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
+- Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
+- Tests use Tokio's paused clock and simulated devices; never a real network.

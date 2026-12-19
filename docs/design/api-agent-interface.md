@@ -1,0 +1,478 @@
+# Design note: API and agent interface (AIO-18)
+
+Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/ASEz9bzefXzFpvofcgh9Cx). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothing here is built or measured. All eight owner decisions at the end were answered on 2026-12-19. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+
+## Summary and recommendation
+
+The node has one API: HTTP with JSON, described by an OpenAPI document, with one event stream beside it. Every operation is defined once in a typed catalog. The HTTP routes, the agent tools, the description of what a caller may do and the generated clients all come from that catalog. An operation therefore has one schema, one permission check and one audit record, whichever door the call came through.
+
+| Question from the issue | Recommendation |
+| --- | --- |
+| Style and transport | Resource-style HTTP and JSON under `/v0`, OpenAPI 3.1 generated from the handlers. No GraphQL and no gRPC. |
+| Streaming | Server-Sent Events on one stream endpoint: a snapshot, then changes, resumable and coalesced. Signed webhooks carry events out to other systems. |
+| Describing the site and the caller’s rights | The site, its vocabulary, its equipment, the operations and the caller’s own grants are ordinary read operations. A caller can ask “may I do this” without trying it. |
+| Agent tools | A Model Context Protocol (MCP) server inside the node at `/mcp`, generated from the same catalog, absent until a site enables AI. About sixteen tools. Every agent write is plan, then commit. |
+| Existing MCP servers | bacnet-mcp stays an engineering tool that runs off the node. The node does not embed it. Its safety ideas are reused. |
+| Agent identity | An agent is either sponsored by a person, and then never holds more than that person holds now, or standalone, created by an administrator with its own grants. Both kinds have their own scope, autonomy level, budgets, expiring credential and off switch. |
+| Where the model runs | Not on the node. The node contains no code that calls a model. An assistant is a separate, optional process that connects as an agent. |
+| Occupant requests | Named request actions (too hot, too cold, after hours) with fixed bounds. A tenant app holds the Invoke right on them. The node keeps no occupant accounts. |
+| Extension model | Four seams: API clients, content packs, drivers and agents. No app code runs inside the node. Commercial products use the public API only. |
+| Haystack as an external interface | An adapter over the same catalog, after the first release, read-only first. |
+
+## Decisions this note respects, and its scope
+
+These are settled. The note builds on them and does not reopen them.
+
+| Decision | Where | Effect on the API |
+| --- | --- | --- |
+| AI is a client, never a component. The node works with AI off. | AI-optional note (AIO-6), repository rule 4 | The agent interface is a layer over the public API. Removing it changes nothing else. |
+| Occupants and tenants reach the platform through the API only. | Owner, 2026-12-18 | Request actions are API operations. There is no occupant app in the node. |
+| The level 3 mechanism is open; optimizers and packaged agents are commercial. | Owner, 2026-12-18 | Agent identity, bounds, plan and commit, and the stop switch are all in the open API. |
+| One write path. Rights are Read, Write and Invoke. Dry run returns a plan token. Two stop switches. Emergency level is on site only and never an agent’s. | Command authority (AIO-15) | The API holds no write logic. It calls command authority and returns its four outcomes. |
+| Agents may propose a deployment. Only a named person promotes it. | Sequence deployment (AIO-31) | Promotion is not offered on the agent interface. |
+| Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accept and publish are not agent operations. |
+| One filter language: the Haystack filter plus a class test. | Site model (AIO-9) | Every list operation takes that filter. |
+| The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | Serving Haystack is later work and is designed here only in outline. |
+| The permission engine is tried with Cedar first. | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
+| No rush to 1.0. Surfaces stay flexible. | Owner, 2026-12-19 | Everything is under `/v0` and may change with a changelog entry. The freeze is 1.0. |
+| Web workspace is React 19 with Vite, served from the node. | Owner, 2026-12-18 | The workspace is an API client like any other and uses no private route. |
+
+Out of scope here: the resource shapes of alarms, histories, schedules and faults (their own notes, AIO-10, 55, 56, 16), configuration files and backup (AIO-17), hardening of sign-in and sessions (platform security, FS-24, which has no note yet), and the workspace screens (FS-15, FS-18). This note fixes the conventions those notes follow.
+
+## One catalog of operations
+
+An operation is declared once, as data and types in `kelva-api`. Nothing reaches a service except through a catalog entry.
+
+| A catalog entry holds | Example |
+| --- | --- |
+| A stable name | `commands.plan` |
+| Input and output types, from which the JSON schemas come | `PlanCommandRequest`, `CommandPlan` |
+| The right it needs and the kind of thing it is checked against | Write, on a point, at a level |
+| Its effect class | read, plan, change, administer |
+| Whether a fresh sign-in is required | yes for grants, the level table and a stop switch reset |
+| Its audit class | recorded always, recorded on refusal, or counted |
+| Whether it is idempotent, and whether it takes an idempotency key | key required |
+| Its agent exposure | none, or the tool it belongs to and the lowest autonomy level |
+| Its error codes | `out-of-bounds`, `not-qualified`, `state-moved` |
+
+From the catalog the build produces:
+
+- the axum routes and the OpenAPI 3.1 document;
+- the MCP tool list, with input and output schemas;
+- the answer to “what may I do here”, filtered to the caller;
+- the TypeScript client the web workspace uses, and later the Python SDK;
+- the published list of error codes.
+
+The HTTP door and the MCP door both call the same application functions. Neither proxies the other. This is the pattern both archived prior projects reached by different routes, and it is the reason an agent can never do something a person’s client cannot be checked for.
+
+The gate holds the catalog still. The OpenAPI document, the tool list and the error code list are checked in, and the gate fails when the build produces something different. A change to the surface is then always a visible diff with a changelog fragment.
+
+`kelva-api` is the only crate that depends on the web framework and the MCP library. The services below it expose plain Rust functions and know nothing about HTTP.
+
+## Style, transport and conventions
+
+Resource-style HTTP with JSON is the recommendation because every client the project names can use it with no special library: a browser, a script, a tenant app, a maintenance system and an agent host.
+
+| Option | For | Against | Verdict |
+| --- | --- | --- | --- |
+| HTTP and JSON with OpenAPI | Universal. Schemas generate clients and agent tools. Easy to read in an audit. | Needs discipline to stay consistent; the catalog supplies it. | Recommended |
+| GraphQL | Flexible queries over a graph. | Cost of a query is hard to bound against a hostile caller. Permissions per field. Poor fit for commands. | Rejected. The graph question is served by the filter and by SPARQL export (AIO-9). |
+| gRPC | Typed, streaming both ways. | Not usable from a browser without a proxy. A second schema language. | Rejected for the public API. |
+| Haystack as the native API | An existing building standard. | No model for plans, grants, drafts, deployments or agents. | Rejected as the native API; kept as an adapter. |
+
+The conventions below apply to every operation. The notes for alarms, histories, schedules and faults follow them.
+
+| Topic | Convention |
+| --- | --- |
+| Prefix and versions | Everything under `/v0`, free to change until 1.0 with a changelog fragment per change. 1.0 freezes `/v1`. |
+| Identity of things | The stable ids from the site model (`pt_`, `eq_`, `sp_` and so on). A name or a path is a label and is never accepted as a target of a change. |
+| Values | A value always travels with its unit and quantity. A sample carries value, quality, source time, age and how it was obtained, as the driver note defines it. |
+| Time | RFC 3339 in UTC. The site’s time zone is read once from the site description. |
+| Lists | Paged with an opaque cursor signed by the node, bound to the caller and to the operation, with an expiry. Page sizes are capped by the node. |
+| Filters | One language everywhere: the Haystack filter plus a class test. |
+| Changes | Every changing call takes an `Idempotency-Key`, kept 24 hours. The same key with the same body returns the first result. The same key with a different body is refused. |
+| Edits to drafts | The caller sends the revision it read (`If-Match`). A stale revision is refused, never merged silently. |
+| Text from devices and people | Returned only in typed fields, cleaned, capped in length and marked untrusted. It is never spliced into a message the node writes. |
+| Limits | Per caller: a request rate, a cap on open streams and a page budget. A refusal for rate says how long to wait. |
+| Listening | Localhost only by default. Any other address requires TLS. Browser origins are checked and cross-origin calls are off unless a site allows an origin. |
+
+### Errors an agent or a script can recover from
+
+An error is a problem document (RFC 9457) with a stable code beside the sentence. Codes are part of the surface: the gate lists them and a code is never reused for another meaning.
+
+```json
+{
+  "type": "https://kelva.example/errors/out-of-bounds",
+  "code": "out-of-bounds",
+  "status": 422,
+  "detail": "62.0 degF is outside the range this grant allows.",
+  "field": "value",
+  "rule": "grant-value-limits",
+  "allowed": { "min": 52.0, "max": 60.0, "unit": "degF" },
+  "sent_to_device": false,
+  "next": ["commands.plan"]
+}
+```
+
+Three cases are always told apart, because a retry is right for one and dangerous for another:
+
+| Case | Meaning | Safe to retry |
+| --- | --- | --- |
+| Refused | The node decided no. Nothing was sent to a device. | After fixing what the code names. |
+| Failed | The node sent it and the device answered with an error. | Only after reading the point again. |
+| Unknown | The node sent it and no answer came. The claim is marked unknown and the node does not resend. | No. Read the point and its claims first. |
+
+The address in `type` is a placeholder. Diagnostics that come from the engine keep the engine’s own stable code names (`DiagCode`), so a load refusal reads the same in the API as in the engine’s reports.
+
+## The event stream and webhooks
+
+Live data is pushed, not polled. One endpoint, `GET /v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
+
+A caller names topics and a selection. Topics are samples, events (alarms and faults), claims, deployments, proposals, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
+
+| Behaviour | Rule |
+| --- | --- |
+| Start | The stream opens with a snapshot of the selection, then sends changes. A client never needs a separate first read. |
+| Order and resume | Every event has a sequence number. A client that reconnects sends the last one it saw and gets what it missed. Events, claims and deployments are replayed from the node’s one journal, which lives in a bottom crate and is written in the same transaction as every change (AIO-79), in its one sequence space. Samples are held only in memory. |
+| Gap | If the journal or the sample buffer no longer holds what was missed, the node sends a `reset` event and a new snapshot. It never pretends continuity. |
+| Coalescing | For samples, only the latest value per point is kept for a slow reader. Events and claims are never coalesced. |
+| Slow reader | A reader that falls behind on events or claims is disconnected with a code. The node never queues without bound. |
+| Rights | Checked when the stream opens and again when a grant, the model section of the site revision or a stop switch changes. |
+| Filters and the model | A filter is resolved against the model section of the published site revision, cited by revision number and section digest. When a revision changes that section the stream says so and re-resolves; a revision that changes only another section does not. |
+| Field traffic | Opening a stream changes nothing on the field network. The node collects enabled points at their own rates (AIO-8) and the stream carries what is collected. |
+| Limits | A cap on points per stream and streams per caller, and a heartbeat every 15 seconds. Candidate caps: 2,000 points and 8 streams. These are guesses. |
+
+Server-Sent Events are recommended over WebSocket because the traffic is one-way, it is plain HTTP, browsers reconnect by themselves, and it passes through proxies and a future site link without special handling. A WebSocket can be added later with the same event shapes. The frame instants a client sees for a sequence are the host’s `t0 + k * period` values until the engine’s frame helpers land.
+
+### Webhooks
+
+A webhook sends events out to a system that cannot hold a stream open, such as a maintenance system (the work handoff decision of 2026-12-18).
+
+- Events only: alarm raised and cleared, fault opened and closed, work item changed, deployment state changed, proposal waiting. Never samples.
+- The body is the same event shape as the stream.
+- Each delivery is signed with a per-endpoint secret over the body and a timestamp, so a receiver can reject forgeries and replays.
+- Delivery is at least once, with backoff, a bounded queue per endpoint and a visible list of failures. A receiver must tolerate duplicates.
+- Registering an endpoint is an administrator action and is audited. The node refuses addresses on its own field networks.
+
+## Describing the site and what the caller may do
+
+A client that has never seen this site can learn it from the API alone. Meaning travels with the data, so no client infers anything from a point name.
+
+| Operation | Returns |
+| --- | --- |
+| `describe.site` | Site name and time zone, node version, engine version, vocabulary pack versions, the published site revision number and the model section’s digest, counts by class, and which features are on, AI included. |
+| `describe.vocabulary` | The classes, quantities, units and point roles this site uses, with their definitions. |
+| `describe.operations` | The catalog, filtered to what this caller may call, with schemas and error codes. |
+| `describe.me` | Who the caller is, its sponsor if it is an agent, its grants in readable form, its autonomy level, what is left of its budgets, when its credential expires, and the state of the stop switches as the command ledger holds it (AIO-183). |
+| `authorize.explain` | For one operation and one target: allowed or refused, and the rule that decided. Nothing is changed and nothing is sent. |
+| `model.equipment`, `model.points` | Equipment and points with class, owner, quantity, unit and role, from accepted facts. Proposed facts are returned only when asked for and are marked proposed. |
+| `points.control` | Why this output has its present value: the claim in control, the claims it shadows, and the audit record behind each (AIO-15). |
+
+Three rules hold for every answer:
+
+1. **Provenance comes back with the data.** An answer names the site revision and model section digest, the sample times and, for a fault, the rule and the inputs behind it. An agent can then cite its evidence to a person.
+2. **Answers are bounded.** Lists page. Histories and large selections offer a summary form (counts by class, statistics per column) so a large site does not flood a model’s context or a script’s memory.
+3. **Rights are readable before they are used.** This is the command authority rule, applied to every operation and not only to writes.
+
+## Changes: plan, commit and propose
+
+The API holds no write logic. Each kind of change has one path, owned by the note that designed it.
+
+| Change | Path | Who may finish it |
+| --- | --- | --- |
+| Command or release a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
+| Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. | Any holder of Invoke on that action. |
+| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts and publishes. |
+| Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
+| Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. |
+
+### Plan and commit
+
+A plan runs the same decision function as the real change and returns what would happen: applied, shadowed by a named level, or refused with a code, with every limit that applied. It also returns a plan token.
+
+- The token is sealed by the node, bound to the caller, usable once, and short-lived (candidate: two minutes).
+- A commit that presents the token is refused with `state-moved` if the claims, the site revision or the device’s state changed since the plan.
+- An agent cannot commit without a token. A person’s client may commit directly; the node runs the same decision either way. The workspace always plans first, because the plan is what it shows as the preview.
+- The result is one of four outcomes: applied, shadowed, refused or failed.
+
+### Proposals
+
+A proposal is how a caller that may not finish a change hands it to a person who may. It wraps a validated plan with a reason.
+
+- The node builds what the approver sees from the plan itself: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words are shown as a marked, untrusted note and nowhere else.
+- At approval the plan is run again, and the approver sees the fresh result. Approval of a plan that would now be refused is refused.
+- No caller approves its own proposal. A proposal expires. Approval performs the act the approver chose, as that person: a node-held setting change, a schedule edit or an override with an end date. It passes the same checks as if the person had made it directly, and its record links the proposal.
+- Proposals queue with AI off and with the agent gone. They are ordinary records.
+
+## Identity, sign-in and agent identity
+
+Every call has a principal, and there are three kinds that call the API. Sequences and schedules are writers inside the node and never callers.
+
+| Principal | What it is | Credential | Rights come from |
+| --- | --- | --- | --- |
+| Person | An operator, integrator, engineer or administrator | Sign-in, then a browser session | Roles and grants |
+| Service | A program: a tenant app, a maintenance system, a script, Kelva Fleet | A token issued by an administrator, with an expiry | Its own grants |
+| Agent | A model-driven client, sponsored by a person or standalone | A short-lived token issued to the agent record | Its grant; for a sponsored agent, capped by its sponsor’s rights at the moment of each call |
+
+### Sign-in
+
+- Local accounts are built in, with passwords hashed by Argon2id. A node on an isolated network needs nothing else.
+- A site with an identity provider can use it through OpenID Connect. The node is a client of that provider and is not itself a provider for others.
+- Tokens are opaque random strings, stored hashed and looked up on every call. Revocation is therefore immediate. One node has no need for self-contained signed tokens.
+- Administrator operations need a fresh sign-in, as the command authority note requires.
+- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.2.
+
+The detail of session lifetime, lockout, password rules and certificate handling belongs to platform security (FS-24), which has no design note yet.
+
+### One decision function
+
+The catalog dispatch calls one function for every operation: principal, operation, target, in; allowed or refused with a rule, out. Whether Cedar or role tables sit behind it is the trial in AIO-59. Every right any note names is listed in one rights register, with its note, its default roles and whether an agent may hold it (AIO-113). The API surface is the same either way, and `authorize.explain` is that same function without the side effect.
+
+### What an agent is
+
+| Property | Rule |
+| --- | --- |
+| Sponsor | Two kinds, by the owner’s decision of 2026-12-19. A sponsored agent has one named person as sponsor; the workspace assistant is always this kind. A standalone agent has no sponsor: an administrator creates it with a fresh sign-in and gives it its own grants. It keeps running when staff change. |
+| Rights | Sponsored: the agent’s grant, cut down to what the sponsor holds now. If the sponsor loses a right or is disabled, the agent loses it on its next call. Standalone: its own grant only, and with the Publish right it publishes only label and additive changes (AIO-17). Every other rule in this table applies to both kinds, and no agent of either kind can hold an administrator operation. |
+| Scope | Equipment classes and point roles from the site model, as in the command authority grant. |
+| Autonomy | A level from 0 to 4 per kind of action, set by an administrator. See the table below. |
+| Budgets | A request rate, and the device write budgets command authority enforces. `describe.me` shows what is left. |
+| Credential | An access token that lasts at most an hour, renewed with a secret held by the agent’s host. The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
+| Off switches | Three: the sponsor (if there is one) or an administrator disables the one agent; anyone with the operator right trips Stop agents for the site; an administrator turns AI off for the site. |
+| Misbehaviour | Repeated refusals in a short window suspend the agent to observe only. A person restores it. |
+| Never | Create an agent, a grant or a token. Raise its own level. Approve its own proposal. Use the Emergency level. Be treated as on site. |
+| Audit | Every record names the agent, its sponsor or the administrator who created it, the interface it came through, and a digest of what it was shown. |
+
+| Level | Name | Catalog operations open to the agent |
+| --- | --- | --- |
+| 0 | Off | None. Calls are refused with `agents-stopped` or `ai-off`. |
+| 1 | Observe | Read operations inside its scope. |
+| 2 | Propose | Also plan, and create proposals. |
+| 3 | Act within bounds | Also commit commands at the Agent level inside its grant’s limits, each with a lease. |
+| 4 | Author | Also write model drafts and submit sequences or rules for verification. Never accept, publish or promote. |
+
+## The agent interface
+
+The agent interface is an MCP server inside the node, served at `/mcp` on the same listener and behind the same sign-in and decision function as the HTTP routes. Its tools are generated from the catalog entries marked for agents. With AI off for the site the route is not mounted at all.
+
+### What the Rust SDK gives us
+
+The official Rust SDK, `rmcp`, was read at release 3.16.0 (2026-12-17). It fits this design closely.
+
+| Fact read in the SDK | Consequence for the node |
+| --- | --- |
+| Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second listener. |
+| It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. A fresh handler is built per request. | The MCP door holds no state of its own. All state is in the node’s services, which is what the catalog already assumes. |
+| A tool can be registered at run time from a schema and a closure (`ToolRoute::new_dyn`), not only by macro. | Tools are built from the catalog at start-up, so the HTTP route and the tool share one schema by construction. |
+| The HTTP request’s parts, including what the node’s own middleware attached, reach the tool handler. | The principal is resolved once, by the same middleware as for HTTP, and handed to the tool call. |
+| Host checking is on by default and allows localhost only. Origin checking is off by default and must be switched on. | The node sets both explicitly and tests them. |
+| Its OAuth support is for the client role. The server examples do bearer checks in their own middleware. | The node checks its own agent tokens. Nothing is needed from the SDK for that. |
+| It supports subscriptions, multi round-trip requests, tasks, elicitation and sampling. | Subscriptions are used for watching points. Sampling is never used. The others are not needed for the first agent milestone. |
+| It follows semantic versioning with a stated policy, needs Rust 1.88 or later, and passes the conformance suites for 2025-11-25 and 2026-07-28. | It can be pinned exactly, as rusty-bacnet does, and it builds on the node’s toolchain (1.99.1). |
+
+rusty-bacnet pins `rmcp` to an exact version and takes a release only after it has aged two weeks, because the SDK had three major versions and two server-side advisories in 2026. The node should adopt the same rule and keep `rmcp` inside `kelva-api`.
+
+### Rules for tools
+
+1. **Few tools that compose.** Tools are named `kelva_*` and are not one per route. A tool groups the operations that answer one kind of question.
+2. **The tool list depends on the site’s configuration and the caller’s grants, never on what is happening at the moment.** The protocol allows a list to vary by authorization. Tripping a stop switch does not change the list; the calls are refused with a code.
+3. **Every result is structured**, with an output schema and a short text rendering of the same data.
+4. **Targets are ids.** A tool that changes something never resolves a name. Names are strings anyone on the field network can set.
+5. **Text from devices and people is data.** It comes back in a marked envelope, cleaned and capped. It never appears in a tool description, a title or anything the node writes as its own words.
+6. **A call that returns untrusted text cannot also write.** Reading and changing are always separate calls, with the plan between them.
+7. **Plan is the only road to a change.** The commit tool takes a plan token and nothing else.
+8. **Limits are in the schema and in the result.** A write tool states its bounds, and each result says what is left of the budget.
+9. **The node never asks the caller’s model to do work for it**, and never treats a confirmation from the agent’s host as a person’s approval. Approval happens in the workspace, by a signed-in person.
+10. **Annotations are hints.** The node enforces policy itself whatever a tool is annotated as.
+
+### First tool set
+
+| Tool | Purpose | Lowest level |
+| --- | --- | --- |
+| `kelva_describe_site` | The site, its vocabulary and what is switched on | 1 |
+| `kelva_my_permissions` | What this agent may do, its budgets and expiry; explain one case | 1 |
+| `kelva_find` | Equipment and points by filter, with meaning; summary form for large answers | 1 |
+| `kelva_read_points` | Latest samples with quality and age | 1 |
+| `kelva_point_control` | Why an output has its present value | 1 |
+| `kelva_history` | Trend rows, or statistics only | 1 |
+| `kelva_alarms` | Alarms and events | 1 |
+| `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
+| `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
+| `kelva_watch` | Changes to a set of points since a cursor, or a subscription where the host supports one | 1 |
+| `kelva_plan` | Dry run of a command or an action | 2 |
+| `kelva_propose` | Hand a plan to a person | 2 |
+| `kelva_commit` | Carry out a plan | 3 |
+| `kelva_release` | Release this agent’s own claims | 3 |
+| `kelva_draft_model` | Propose classes, relations and bindings in a draft | 4 |
+| `kelva_stop_agents` | Trip the Stop agents switch. It cannot reset it. | 1 |
+
+Never offered as a tool: promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, resetting a stop switch, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
+
+### The existing MCP servers
+
+| Server | Relation to the node |
+| --- | --- |
+| bacnet-mcp (rusty-bacnet 0.16.0) | A tool for an engineer’s laptop: discovery, decoding, trend and alarm reads, and guarded writes under its own ledger. It is its own BACnet client. The node does not embed it, because that would be a second way to equipment around command authority. At a Kelva site it should run read-only; a write from it would appear to the node as an outside writer. Reused as ideas: the untrusted envelope, signed cursors, the cost block, layered rate limits, and “refused” kept apart from “sent then failed”. |
+| The MCP server in rusty-haystack’s app shell | Ideas only, by the decision of 2026-12-19. |
+| The MCP server in the archived open-control-runtime | Archived. The one idea kept is that both doors call one application layer. |
+| The engine | Has no MCP server and needs none: it has no listener by rule. Agents reach engine results through the node. |
+
+### Where the model runs
+
+The node contains no code that calls a model. An assistant in the workspace is a separate, optional process that holds the provider interface and connects to `/mcp` as an agent whose sponsor is the signed-in person. An outside agent host, such as Claude Code on an engineer’s machine, connects the same way. Remove the assistant process and nothing else changes, which is the AI-optional rule made physical. Decided by the owner on 2026-12-19 (AIO-161): the assistant ships as its own package, built from the same repository and released with the same version number as the node, so a site with AI off installs nothing that can call a model. It supports two providers in the first release, Claude through the Anthropic API and an OpenAI-compatible endpoint that also covers local models. The provider interface stays provider-neutral, a site picks its provider in configuration, and with no provider configured the assistant is off.
+
+A cloud-hosted connector needs a public HTTPS address. A site node should not have one. Such agents wait for the site link (remote access, FS-29) and are not a first-release target.
+
+## Occupant request actions
+
+An occupant asks for a bounded thing and never commands a point. The site defines request types; each one is an Invoke action from the command authority note.
+
+| A request type fixes | Example |
+| --- | --- |
+| Name and wording | “Too warm” |
+| Where it is offered | Office spaces on floors 2 to 5, by filter |
+| Effect | Lower the zone’s cooling setpoint by 1 °F |
+| Bound | Never more than 2 °F from the scheduled setpoint |
+| Duration | 2 hours, then released |
+| Rate | 2 per space per hour |
+| Hours | Occupied hours only; a separate type covers after-hours air |
+| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19). Whether Stop automation releases request claims, and how two request types on one point combine, are not settled (AIO-159) |
+| How requests combine | The latest request inside the bound wins and restarts its duration; the bound is measured from the value beneath, so requests never stack; an opposite request cancels the first (decided 2026-12-19, AIO-159). Stop automation releases request claims and refuses new ones |
+
+The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
+
+The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant, which the node records in the audit trail as untrusted text. The node keeps no occupant accounts in the first release. A rate applies per space and per occupant reference, so one person cannot starve a floor.
+
+With no tenant app, an operator submits the same request from the workspace on an occupant’s behalf. With AI on, a conversational intake belongs to the tenant app and ends in the same four operations.
+
+## The extension model
+
+The node is extended at four seams. None of them puts another party’s application code inside the node process.
+
+| Seam | What it adds | How | When |
+| --- | --- | --- | --- |
+| API client | Apps, dashboards, tenant apps, analytics, maintenance links, Kelva Fleet | A service principal with grants; HTTP, the stream and webhooks | From v0.2 |
+| Content | Sequences and fault rules from the library, equipment templates, device profiles, request types, report templates | Schema-checked data with a digest, imported through the API | As each service lands |
+| Driver | A new protocol or device family | A compiled-in Rust crate now; a sandboxed component later (AIO-8) | Loader after three drivers exist |
+| Agent | Model-driven work | The agent interface | v0.5 |
+
+A commercial product, Kelva Fleet included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
+
+Not offered: plugins that run inside the node, scripts stored and run by the node, and routes mounted by a third party. Each would widen the safety case of a process that commands equipment. If in-process extensions are wanted later, they follow the driver loader and use the same sandbox.
+
+Clients are generated from the OpenAPI document. The TypeScript client is the one the workspace uses, so it is exercised every day. A Python SDK for notebooks and data work follows at v0.6. A command line client is one more API client.
+
+## Haystack as an external interface
+
+Serving Haystack lets analytics tools that already speak it, such as SkySpark, pull a Kelva site’s data without new code. It is an adapter in `kelva-api` over the same catalog and the same decision function.
+
+- **Read first.** The operations for about, read by filter, navigation, history read and watches. Tags come from the generated Haystack view of the site model (AIO-9). Encoding uses rusty-haystack’s core crate.
+- **Writes later, if at all.** Haystack’s point write has its own priority levels. Mapping them onto the node’s named levels is a design question of its own, and a write would still go through plan and commit.
+- **After the first release.** In the first release the node reads Haystack as a driver and serves only a minimal BACnet device.
+
+Not checked: what rusty-haystack’s core crate offers on the server side, and Haystack’s own sign-in scheme against the node’s tokens.
+
+## AI off, AI on, and the build order
+
+|  | AI off | AI on adds |
+| --- | --- | --- |
+| Surface | The whole HTTP API, the stream, webhooks | The `/mcp` route |
+| Principals | People and services | Agents, sponsored or standalone |
+| Changes | Plan and commit, proposals between people | Agents plan, propose, and at level 3 commit inside bounds |
+| Description | Site, vocabulary, rights, all readable | The same answers, as tools |
+| When the model or its network is lost | Nothing | Leases run out and claims release; proposals stay queued; the route keeps answering |
+
+The catalog, the error shape, the stream and plan and commit are all needed with AI off. The agent work at v0.5 is then mostly exposure.
+
+| Milestone | API work |
+| --- | --- |
+| v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
+| v0.2 Watch | Sign-in, people and services, roles, the describe operations, paging and filters, the generated TypeScript client, the Cedar trial (AIO-59) and the rights register (AIO-113). |
+| v0.3 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
+| v0.4 Sequences | Deployment operations, model drafts through the API. |
+| v0.5 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
+| v0.6 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The Haystack adapter follows the release. |
+
+## What the service notes hand to the API
+
+The service notes define their own resources. Each lands in the catalog as ordinary operations under the conventions above.
+
+| From | What it asks for | How it lands |
+| --- | --- | --- |
+| Alarms and events (AIO-10) | One attention list over alarms and open fault cases; the node-wide journal as the stream’s source; acknowledge, shelve and out of service; agents read, note and propose; signed webhooks with a delivery id | One read operation; the stream resumes from the journal; the actions are Invoke on named actions; matches autonomy levels 1 and 2; same webhook design |
+| Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; optionally a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; the Haystack history read belongs to the Haystack adapter after the first release |
+
+## Options rejected
+
+| Option | Why not |
+| --- | --- |
+| A separate MCP gateway process that calls the HTTP API | Two hops, two places to check rights, and the agent’s identity has to be passed along. The built-in route shares everything. |
+| Embedding bacnet-mcp in the node | A second path to equipment that command authority does not see. |
+| One tool per HTTP route | A long tool list costs every agent context on every call and reads worse than a few tools that compose. |
+| A model client inside the node | Breaks “AI is a client, not a component” and puts a provider’s failure modes inside the process that commands equipment. |
+| Agents as plain service accounts with no sponsor | Not rejected: the owner allowed standalone agents on 2026-12-19. The risk named in the draft, that nobody answers for the agent, is met by recording the administrator who created it, by the expiry on the agent record, and by a list of standalone agents on the administrator’s page. |
+| Accounts for occupants on the node | Thousands of identities and a sign-in surface the node does not need. The tenant app already knows its users. |
+| Approval through the agent host’s own confirmation prompt | The node cannot verify that a person answered it. |
+| Self-contained signed tokens | Revocation is delayed and there is only one node to ask. |
+| WebSocket as the first streaming transport | Two-way framing is not needed, and it is harder through proxies. |
+
+## What this asks of the engine, library and drivers
+
+Nothing new. This note files no issue in OCE, OCL or RB.
+
+It relies on work already asked for:
+
+- OCE #1241: a stability statement for the leverage crates, which the later replay and verify tools would call.
+- OCE #1190 and #1239: the frame helpers, after which stream events for sequences use the engine’s instants.
+- RB-3123: per-slot source and current priority, which `points.control` shows for outside writers.
+- The engine’s diagnostic codes already have stable names (`DiagCode::as_str`), so the API can pass them through as they are.
+
+## Owner decisions needed
+
+All eight were answered by the owner on 2026-12-19, on decision cards.
+
+| # | Question | Recommendation | Status |
+| --- | --- | --- | --- |
+| 1 | What style is the API? | HTTP and JSON with OpenAPI, one Server-Sent Events stream, every operation defined once in a catalog that also generates the agent tools. | Decided by the owner, 2026-12-19, as recommended |
+| 2 | Where does the agent interface live? | An MCP server built into the node on the official Rust SDK, absent until a site turns AI on. | Decided by the owner, 2026-12-19, as recommended |
+| 3 | Where does the model run? | Outside the node, in a separate optional assistant process that connects as an agent. | Decided by the owner, 2026-12-19, as recommended |
+| 4 | Must every agent have a sponsor? | Recommended: yes, sponsor required. | Decided by the owner, 2026-12-19, against the recommendation: standalone agents are allowed. Sponsored agents remain, capped by the sponsor. |
+| 5 | How do occupants reach request actions? | Through a tenant app’s service identity holding Invoke. No occupant accounts on the node. | Decided by the owner, 2026-12-19, as recommended |
+| 6 | May a commercial product use anything the public API does not offer? | No. Public API only, no private routes, and no third-party code inside the node. | Decided by the owner, 2026-12-19, as recommended |
+| 7 | When does the node serve Haystack? | After the first release, read-only first. | Decided by the owner, 2026-12-19, as recommended |
+| 8 | How do people sign in? | Local accounts built in, with a site’s own identity provider as an option. | Decided by the owner, 2026-12-19, as recommended |
+
+## Amendments after the cross-feature reviews
+
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [plan check](https://claude.ai/artifact/MpVamF7BKWDSVHUAdg79jz) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+
+1. Occupant request actions claim at the Request level (13), decided 2026-12-19 (G1; AIO-181). Not settled, and kept open here: whether Stop automation releases request claims, and how two request types on one point combine (AIO-159).
+2. An approved proposal performs the act the approver chose, as that person, and links the proposal (G8).
+3. The stream and describe operations cite the site revision number and the model section’s digest, never a bare model revision (DF3).
+4. The stream resumes from the node’s one journal in a bottom crate (DF17, decided; AIO-79).
+5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114).
+6. One rights register lists every right with its note, default roles and whether an agent may hold it (G4; AIO-113).
+7. The stop switch state the API shows is the state held in the command ledger (plan check; AIO-157, AIO-183).
+8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check).
+9. The assistant’s packaging and providers, loose ends questions 5 and 6, were decided by the owner on 2026-12-19 (AIO-161): its own package at the node’s version, with Claude and an OpenAI-compatible endpoint both in the first release.
+
+## Sources, and what was not checked
+
+Read for this note on 2026-12-19:
+
+- The issue AIO-18 and its carry-over comment from the archived prior work; AIO-72, AIO-47 and AIO-48.
+- The accepted notes: [AI-optional control](ai-optional-control.md), [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [driver binding](driver-binding.md), [site model](site-model.md), and the [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f).
+- rusty-bacnet at f7b6df9: the `bacnet-mcp` crate and its design document `docs/design/mcp.md`.
+- The [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) at release 3.16.0: its README, versioning policy, roadmap, feature list, HTTP server configuration and tool router.
+- The engine at a6f44d6f: the diagnostic vocabulary crate. The kelva repository after its scaffold.
+- Current versions on crates.io: axum 0.8.9, utoipa 6.0.0, rmcp 3.16.0, cedar-policy 4.16.0, openidconnect 4.1.0.
+
+Not checked:
+
+- The MCP specification text itself. Statements about the 2026-07-28 revision come from the SDK’s documentation and rusty-bacnet’s design document.
+- Which agent hosts support which revision today. rusty-bacnet’s document lists Claude Code and Codex; that list was not re-verified.
+- Nothing was built, so the claim that the catalog can generate both the routes and the tools is untested. The thin slice (AIO-72) is the place to prove it with one operation.
+- Stream buffer sizes, caps, token lifetimes and the plan token lifetime are guesses to be set on the bench.
+- The Haystack server side, and the OpenID Connect crate against a real provider.

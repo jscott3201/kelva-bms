@@ -17,7 +17,8 @@ Read in this order, every session, before the first change:
 1. This file.
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
    Linear, team `AIO`.
-3. The design note behind the crate you touch. Each crate's `//!` header names it.
+3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
+   crate's `//!` header names it.
 
 Decisions recorded on an issue or in the decision log are settled. Do not re-litigate one inside
 a pull request: comment on the issue and keep building.
@@ -94,6 +95,15 @@ the workflow only chooses which part a job runs. A failing gate is fixed at its 
 weakening the gate.
 
 It needs rustup, Node 22, Python 3, cargo-nextest and cargo-deny.
+
+## Specialist sessions
+
+Up to three Claude Code sessions build Kelva at once, each as a specialist for one part of the
+stack (`claude --agent kelva-field --worktree field`). The roster, the paths each owns, which run in
+each milestone and the rules for running three at once are in
+[`docs/agents/README.md`](docs/agents/README.md). The kits live in `.claude/`: agent definitions,
+shared skills, and path rules that load for any session touching a crate. A path rule restates its
+design note; where they disagree, the note wins and the rule is corrected.
 
 ## Standing rules
 

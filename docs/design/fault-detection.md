@@ -1,0 +1,506 @@
+# Kelva fault detection service design note (AIO-16)
+
+Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/6pi5CraGvcVFipj2FdL1AN). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built, run or measured. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source.
+
+## Recommendation in brief
+
+The fault service is the crate `kelva-faults`. It turns the library’s 137 fault rules into findings a person can act on, and it adds no rule logic of its own. The recommendation has seven parts.
+
+1. **A rule is deployed per piece of equipment, like a sequence that cannot write.** The service takes rules from the library’s data package at the pinned commit, asks the binder which equipment each rule fits, and keeps a coverage report that says why every other pairing cannot run.
+2. **Every frame gets one of three answers: fault, clear or not evaluated.** Not evaluated is a first-class result with a reason. It is never shown as healthy. The library says this on every card, and the host is the only place it can be enforced.
+3. **The card’s gate becomes a recorded gate.** All 137 cards state a precondition in prose that the host must enforce. A rule goes live only with a gate a person recorded for it, or a named waiver.
+4. **A rule earns the right to open cases.** It runs over recorded history, then silently on live data, and a named person makes it live after reading the trial report.
+5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
+6. **Grouping uses only what the library declares**: clusters, suppression lists and sensor adjudication. The service infers no causes in the first release.
+7. **Impact figures are honest about their basis.** A kilowatt or cost figure appears only where it is computed from measured points. Otherwise the case shows the card’s published range, labelled as a population estimate.
+
+The design asks four things of the library and none that are new of the engine. It also found two mismatches with accepted work, listed under “Running a rule”: 48 rules are verified at a clock the runtime host does not offer, and the Kelva repository pins a newer engine than the one the library is verified on.
+
+## What exists today
+
+The library ships rules and their evidence. Everything that happens after a rule’s output goes true is unbuilt. These facts were read in the repositories on 2026-12-19; the counts were made by script over the card front matter, the vector files and the rule graphs.
+
+| Subject | What the library or engine holds | What it means for the service |
+| --- | --- | --- |
+| Rules | 137 fault bundles in 14 equipment families, all `verified`: 113 rule based, 23 statistical, 1 meta | The catalogue. The service authors none; site-written rules enter as described under “Site-written fault rules”. |
+| What verified means | The graph does what its vectors say on engine 0.12.0, and every listed mutant is caught. The contract says it is not field evidence and does not cover the host | The user interface must not let “verified” read as “proven on buildings” |
+| Host duties named by the contract | Data quality, operating-state gating, suppression, unit conversion and point binding are “the host’s, declared on the card and enforced by no tool” | These are this note’s subject |
+| Preconditions | Every one of the 137 cards has a `preconditions` field in prose. Unmet means the verdict is NO\_EVAL, “not healthy” | No machine-readable gate exists. The largest gap found |
+| Outputs | 53 rules have only `yFault`. The other 84 add outputs such as `yWindowValid`, `yLoadOk` or `yFailToStart` | Some outputs are evaluation gates and some are sub-verdicts. The card says which only in prose |
+| Clock | Each rule is verified at one tick: 60 s for 79 rules, 300 s for 46, and 5, 10, 30, 150 or 180 s for the remaining 12 | A rule runs at its verified tick |
+| Clock condition | 8 rules with sampled counters need a frame at every sample instant, and read NO\_EVAL for a stated time after a skipped one or a restart | Frame times must be nominal: start plus k times period |
+| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan | Hand binding is the common path for now |
+| Severity and category | Severity 2 for 29 rules, 3 for 106, 4 for 2; none is 1. Five categories from critical waste to protective | A base severity per rule exists |
+| Impact method | Direct measurement 18, baseline comparison 8, proxy estimate 63, qualitative only 48 | Only 18 rules could give a measured figure |
+| Impact formula | `energy_impact.runtime_estimation` is a sentence, for example a waste formula in words | Not executable |
+| Relations | 10 clusters cover 41 rules. 6 rules suppress others and 20 are suppressed. 6 sensor-health rules adjudicate points | Grouping data exists and is small |
+| Playbooks | 26 playbooks, named by 133 cards: verify, remote fix, on-site service, confirm resolution, with typical time and cost | The case’s guide. The “confirm resolution” step is prose |
+| Simulation sweeps | 29 cards carry `validation` records from EnergyPlus sweeps | Simulated, on one fleet and one gating set-up |
+| Data package | A Cargo package with each rule’s graph, vectors and card, the point dictionaries and the vocabulary. It holds “no routine bundle, no diagram, no playbook and no cluster” | The node cannot get playbooks or clusters from its pinned dependency today |
+| Replay | `oce-replay` drives an engine from recorded frames with an explicit missing-sample policy and a bit-exact trace | The same program runs live and over history |
+| Commissioning comparison | `oce-verify` compares computed outputs with trended outputs inside a tolerance, with a `maxGap` rule for stale trends | Basis for sequence conformance findings |
+| Structural diff | `oce-diff` compares two revisions of a graph and tells a retune from a logic change | Half of behavioural version control |
+| Kelva | `kelva-faults` is an empty placeholder crate. The thin-slice issue stores one event per change of a rule’s result | Nothing to migrate |
+
+Sources: the library’s `SCHEMA.md` (“The verified bar”, “The card”, “Clusters”, “Playbooks”, “The data package”, “Witnesses”), its design note on event counters, the engine’s `docs/host-responsibilities.md` and the design notes for replay, commissioning, trend gaps and diff.
+
+## Scope and boundaries
+
+The fault service owns the path from a rule’s output to a closed case. It owns no engine instance, no point and no alarm.
+
+| Piece | Owner | The fault service’s part |
+| --- | --- | --- |
+| Rule logic, vectors, cards, playbooks, clusters | Library, at the pinned commit | Reads them. Never edits or forks a rule |
+| Loading and running a rule, input qualification, snapshots, shedding | Runtime host (AIO-7) | Asks for a deployment, receives one output batch per accepted frame and one reason per frame not run |
+| Points, samples, units | Points and drivers (AIO-8, AIO-15) | Reads samples for evidence. Writes nothing to equipment |
+| Equipment, classes, relations, published revisions | Site model (AIO-9) | Reads the applicability table and the relations used for grouping |
+| Recorded history and the frame source for replay | Histories (AIO-55, AIO-62) | Requests replay runs. Stores verdict intervals, not samples |
+| Notification, routing, acknowledgement of alarms | Alarms (AIO-10) | Publishes case events. An alarm rule decides whether a case notifies anyone |
+| Work orders | Outside maintenance systems | Light work items and webhooks, as decided |
+| Sequences, shadow runs, divergence recording | Sequence deployment (AIO-31) | Receives conformance findings and gives them the case lifecycle |
+
+Three limits follow from decisions already made.
+
+- **A fault rule never commands equipment.** A deployment of kind fault rule has no route to the command authority. A response to a fault is a person’s action, an agent’s proposal, or a separate sequence with its own deployment.
+- **The service works with AI off.** Detection, cases, grouping, re-test and reports use no model. Agents read and propose through the API with the same permissions as people.
+- **No second rule engine.** A condition the service needs, such as a gate, is either a recorded comparison on one point or a rule in the library. Free-form expressions written on site are not offered.
+
+## Selecting and binding rules for a site
+
+Selection is a report before it is an action: for every rule and every piece of equipment it could fit, the node says whether the rule can run and, if not, exactly why. Nothing runs until a person enables it.
+
+### The catalogue
+
+The node takes the library as a pinned dependency and reads rules through its data package. A rule is identified by its bundle id and its content id together. The bundle id (`AHU-0016`) is what people say; the content id is what ran. A library update that changes a content id is a new rule revision on the node, not an edit to the old one. On the node every program revision is keyed by the SHA-256 of its CXF source, the program key; the content id and engine version are recorded as attributes of what ran, so an engine update changes neither the key nor the rule’s identity (AIO-17).
+
+### The coverage report
+
+The site model note already keeps an applicability table: the binder run for each program against each fitting unit, refreshed when a site model revision is published. The fault service reads that table and adds what only it knows. Each row is one rule on one piece of equipment, in one of these states.
+
+| State | Meaning | What a person can do |
+| --- | --- | --- |
+| Does not apply | The equipment’s class or configuration is outside the rule’s scope | Nothing; shown only on request |
+| Cannot bind | A required input has no accepted point, or the binder refuses a tentative mapping | Accept a point’s class in the site model, or bind the input by hand |
+| Bound, no gate | Inputs are bound, but the card’s precondition has no recorded gate | Record the gate or a waiver |
+| Ready for trial | Bound and gated | Start the trial |
+| In trial | Running over history or silently on live data | Read the trial report |
+| Live | Opens cases | Pause, retune, retire |
+| Paused or retired | Not running, with a reason and a name | Resume |
+
+The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With 30 of 137 rules fully confirmed today, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
+
+### Binding
+
+Binding follows the accepted decisions without change. The binder decides where it can. A person may bind an input by hand when the binder refuses; the binding is recorded with their name and still checked for kind, unit and range. Bulk binding stays binder-only. A binding is an immutable revision, and a published site model revision that undercuts it leaves the rule running and flagged “needs rebinding”, as decided for fault rules and shadows.
+
+### Site tuning
+
+A card’s parameters carry defaults, and the cards expect retuning: a threshold for a coarsely quantized point, a delay for a slow plant. On the engine, setting a parameter restarts the run and clears state. Tuning a fault rule therefore creates a new deployment revision with its own trial evidence, the same rule as for sequences, and it is made through the control section of the site configuration like any deployment change (AIO-17). The retuned rule keeps its bundle id and gets a tuning record: which card parameter, which value, who and why. A retune can be compared with the default over the same history before it goes live; see “Behavioural version control”.
+
+### Enabling in bulk
+
+An integrator enables rules by family and equipment template, not one row at a time: “all live-ready air handler rules on all air handlers”. The trial and the gate still apply per deployment. An agent may prepare such a set and propose it; a person enables it.
+
+### Site-written fault rules
+
+A fault rule written on site, by a person or drafted by an agent, enters the node the way a site sequence does and then follows every rule of this note (AIO-178; [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL)).
+
+1. **Source.** Written in the engine’s authoring text form; the node emits CXF with the pinned engine and keys it by the program key.
+2. **Shape.** The same outputs as a library rule: the fault output and optionally a window-valid output. It never writes equipment. It declares its inputs and a tick from the periods the host accepts for fault rules.
+3. **Evidence.** Its own vectors, at least one case that must raise the fault and one that must stay clear (decided 2026-12-19). The node replays them at admission and after every engine change. Its evidence level is “site”, shown wherever the rule appears.
+4. **Gate and trial.** Unchanged: a gate or a named waiver, a history replay, the silent run, and a named person makes it live.
+5. **Agents.** An agent at autonomy 4 may draft a rule and its vectors and propose it; only a person makes it live.
+6. **Cases.** The same lifecycle and re-test. The author sets severity 2 to 4; severity 1 needs a person’s named approval.
+7. **Impact.** Shown only when measured, never estimated, since no card range exists.
+8. **Library path.** A site rule may be exported as a contribution to the library, reviewed there under the library’s rules. The node never changes a library rule.
+
+Build milestone: v0.4 Sequences, beside site sequences.
+
+## Running a rule: clock, gates and the verdict
+
+A rule runs as one engine instance per piece of equipment in the runtime host, at the tick its vectors were verified at, and the service reduces each frame to fault, clear or not evaluated.
+
+### The clock
+
+A rule’s evidence holds at one clock step, so the deployment takes its period from the bundle’s vector file and offers no other. Frame times are nominal, start plus k times the period, which is what the eight sampled-counter rules require and what the runtime host note already does.
+
+**Settled with the runtime host. That note offered** periods of 1, 2, 5, 10, 15, 30 and 60 seconds. 46 rules are verified at 300 seconds, one at 150 and one at 180. Running them at 60 seconds would run them outside their evidence, and for the sampled-counter rules among them it changes what a skipped sample means. The recommendation is that the host accepts 150, 180 and 300 seconds for fault rules. This is recorded on AIO-7 as an amendment to the accepted note: the host also accepts 150, 180 and 300 seconds, for fault rules only.
+
+### The engine pin
+
+The engine side’s position is that a host takes its engine commit from the library’s `ENGINE_PIN`, because every rule’s stamp holds for one engine version. The library is verified on engine 0.12.0 at `2fc24871`. The Kelva repository’s `ENGINE_PIN` currently names `a6f44d6f`, the engine’s development tip at 0.13.0. Before the thin slice runs a library rule, the Kelva pin should move to the library’s pin, and the pin check should hold the two equal. AIO-75 tracks the change and blocks the two thin-slice issues that run a rule.
+
+### Three answers per frame
+
+| Answer | When | Shown as |
+| --- | --- | --- |
+| Fault | The frame ran, every gate held, and `yFault` is true | Fault |
+| Clear | The frame ran, every gate held, and `yFault` is false | Clear |
+| Not evaluated | Anything else, with one reason | Not evaluated, with the reason. Never as clear |
+
+The reasons for not evaluated are a closed list, checked in this order. The first that applies is recorded.
+
+1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
+2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range or never read.
+3. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
+4. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
+5. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false.
+6. **Excluded.** A person marked the equipment as under test, in maintenance or being commissioned, with an end date.
+7. **Suppressed.** A rule listed in this rule’s `suppressed_by` is in fault on the related equipment.
+
+The engine still runs the frame in cases 3 to 7, so the rule’s timers and windows keep their state as its vectors assume. Only the answer changes. Whether a rule’s internal state should be held or reset when a gate drops is a property of the rule, and several cards say which; the service follows the card and does not choose.
+
+### The precondition gate
+
+Every card states a precondition the host must enforce, and none of it is machine-readable. Examples from the cards: the supply fan is running; the unit is occupied; the chiller is loaded and settled; the speed feedback is a real drive readback and not the command echoed. Some of these are conditions on a point each frame. Some are facts about the installation that a person confirms once.
+
+The service records both kinds on the deployment.
+
+- **A frame condition** is a comparison on one bound point: a Boolean point is true, an enumerated point is one of a set, a number is above or below a value, optionally for a minimum time. A gate is a short list of these, all of which must hold. That is the whole language.
+- **An installation fact** is a statement a named person confirms at binding, such as “speed feedback is a drive readback”. It is recorded with the name and date and shown on every case.
+
+A rule cannot leave trial without a gate, or without a named person recording that the card’s precondition needs no frame condition on this equipment and why. The service ships a suggested gate per rule where the card’s wording maps onto a point class, so an integrator confirms a gate far more often than writing one.
+
+This is the weakest part of the design, because the suggested gates are this project’s reading of prose. The lasting fix is in the library: a card that declares its gate as data, or a rule that takes an enable input the binder can bind. The library’s own event-counter decision already names an enable input as a follow-up. See “Requests to the library and engine”.
+
+### What is stored
+
+Per frame the service stores nothing. It stores intervals: for each deployment, a run of frames with the same answer and reason becomes one row with a start, an end and a frame count. A rule that is clear for a month is one row. Changes of answer are also published as events, which is the event the thin-slice issue already records.
+
+## Trial before live
+
+A rule opens cases only after it has run on this building’s data without doing so, and a named person has read the result. The trial has two stages and one report.
+
+### Stage one: history replay
+
+Where recorded history exists for the rule’s inputs, the node replays it through the same program, binding, parameters, gate and input policy that will run live. This uses the engine’s replay crate and the frame source the histories note will define (AIO-62). The replay applies the live input rules to recorded samples: a sample that would have been held live is a missing sample in replay, never a filled one.
+
+History is usually the limit. A new node has no history, and a Niagara site’s exported trends are often 15 minute interval data. A rule verified at a 60 second tick cannot be replayed honestly from 15 minute samples, so the replay refuses a source slower than the rule’s tick and says so. It does not interpolate.
+
+### Stage two: silent running
+
+The rule runs live and records its answers, but opens trial cases that notify nobody and appear only in the trial view. Silent running is the stage every rule can do, and on a new site it is the only one.
+
+### The trial report
+
+The report states what happened and does not claim an accuracy.
+
+| Figure | Meaning |
+| --- | --- |
+| Span and frames | How much time the trial covered, and how many frames ran |
+| Evaluated share | The share of frames that gave fault or clear. A rule that is not evaluated 95% of the time is telling the integrator the gate or a binding is wrong |
+| Not evaluated, by reason | Where the rest went |
+| Episodes | How many times the rule would have opened or reopened a case, and for how long |
+| Episodes too short to judge | Runs that ended before the rule’s own delay could expire, counted apart from clears |
+| Conditions seen | Whether the trial included the operating states the rule applies in, for example any cooling season hours for an economizer rule |
+| Labels | For each episode a person looked at: real fault, false alarm, or cannot tell |
+
+**On the phrase “false positive rate”.** A rate needs ground truth, and a live building has none until a person checks. The report therefore gives an episode rate, such as episodes per unit per month, and a false alarm share only over the episodes a person labelled. A rule with no labelled episodes has no false alarm figure, and the report says that instead of showing zero.
+
+### Going live
+
+A named person makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may run trials, read reports, label nothing, and propose a set to go live; it may not make one live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
+
+A rule that is live keeps its trial report, and the same figures keep accumulating as running statistics, so the question “is this rule still worth its noise” has a standing answer.
+
+## Episodes and the fault case
+
+A case is one fault on one piece of equipment, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
+
+### From answers to episodes
+
+An episode is a continuous stretch of fault answers. Two details keep episodes from flapping.
+
+- A stretch of not evaluated inside an episode does not end it. The episode ends only on a clear answer, so a sensor dropout during a fault neither closes the case nor starts a second one.
+- The rules carry their own persistence, typically 15 to 30 minutes, so the service adds no delay before opening. It adds a settle time before treating a fault as gone: a case with no fault answer is “quiet”, not closed.
+
+### One case per rule and equipment
+
+The first episode of a live rule on a piece of equipment opens a case. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
+
+### States
+
+| State | Meaning | Who moves it on |
+| --- | --- | --- |
+| New | Opened by a rule; nobody has looked | Anyone with the right, by acknowledging |
+| Acknowledged | A person owns the next step | The owner of the case |
+| Diagnosed | A cause from the card’s list, or a written one, is recorded | Operator or engineer |
+| In work | A work item exists or a webhook went to the maintenance system | Whoever raised it |
+| Fix claimed | Someone states the repair is done, with a note | Technician, or the maintenance system through the API |
+| Re-test | The rule must now show clear under conditions that exercise it | The service, by itself |
+| Closed, verified | The re-test passed; a receipt is attached | The service |
+| Closed, unverified | A person closed it without a passing re-test, with a reason | A person with the right |
+| Dismissed | Judged a false alarm, a known condition or a duplicate, with a reason | A person with the right |
+| Snoozed | Set aside until a date, with a reason | A person with the right |
+
+A case may skip states: a small site acknowledges and fixes in one step. It may not skip the record of who did what; every move is a case event with a name, a time and a note. A case reopens by itself if the rule faults again during re-test or inside the recurrence window.
+
+### Evidence
+
+When a case opens, the service freezes what a person or a later audit needs to reproduce the finding.
+
+- The rule’s bundle id, program key, content id, engine version, parameter values and tuning record.
+- The binding revision by its bn\_ id, the site revision number with the model section’s digest, and the gate, with its installation facts.
+- The input samples from before the onset, long enough to cover the rule’s longest delay or window, through to the first fault answer, with their quality.
+- The answers and reasons over the same span, and every declared output of the rule.
+
+Because the engine is deterministic and the inputs are stored, the node can replay that span and get the same outputs bit for bit. The evidence is a reproducible run, not a screenshot. Evidence for later episodes is added to the same case, bounded in size per case.
+
+### The playbook and the work item
+
+The case shows the card’s description, its ranked possible diagnoses and the playbooks the card names, with the playbook’s typical time and cost. The playbook’s four steps map onto the states: verify (Acknowledged to Diagnosed), remote fix and on-site service (In work), confirm resolution (Re-test). A work item is the light record already decided: a title, the case link, an assignee or a webhook delivery, and a status the outside system can update.
+
+### Re-test and the receipt
+
+A repair is proven by the rule that found the fault. After “fix claimed”, the case needs a continuous run of clear answers of a set length, during which the rule was actually evaluating, in the operating states the rule applies in. Time spent not evaluated does not count. A rule that only applies in free cooling cannot be re-tested in January, and the case says so: “waiting for conditions”, with the conditions named.
+
+The proposed default length is the larger of 24 hours of evaluated time and three times the rule’s longest delay or window. For a cluster, the library says repair of the shared cause should clear members within 24 to 48 hours, so cluster cases use 48 hours.
+
+The receipt records the span, the evaluated time, the answers, the rule and binding identities, and who claimed the fix. It is the “re-test receipt” the issue asks for, and it is exportable with the case.
+
+## Grouping, suppression and severity
+
+The service groups and silences cases only on relations the library declares and the site model holds. It does not infer that one fault caused another.
+
+### Three declared relations
+
+| Relation | In the library | What the service does |
+| --- | --- | --- |
+| Suppression | 6 rules list others they silence; 20 list rules that silence them. The largest: the mixed air temperature envelope rule `AHU-0028` silences 13 rules that depend on the same readings | While the suppressing rule is in fault on the related equipment, the suppressed rule’s answer is not evaluated, reason “suppressed”. Its open case, if any, is marked and does not escalate |
+| Adjudication | 6 sensor-health rules name the points they judge, with a verdict of `invalid_while_active` or `ambiguous` | `invalid_while_active`: every rule that reads that point on that equipment is not evaluated. `ambiguous`: consumers keep running and their cases carry a warning that a redundant pair disagrees |
+| Cluster | 10 clusters, each with a trigger rule, member rules and one playbook | When the trigger and at least one member have open cases on the same equipment or the equipment it serves, they are shown as one group under the trigger, with the cluster’s playbook. Each case keeps its own evidence and its own re-test |
+
+“Related equipment” needs a rule the library does not state today. Most relations are within one unit. Some cross units, for example a zone rule in a cluster with a system rule, and for those the service follows the site model’s accepted `feeds` relation and no other. A cluster is a way of showing cases together and never closes a case; a trigger alarm alone does not establish the cause, as the library says.
+
+A suppressed or adjudicated answer is recorded as not evaluated, not as clear, so a re-test cannot pass while its inputs are in doubt.
+
+### What is left out on purpose
+
+No ranking of causes by learned statistics, no automatic root cause across unrelated equipment, no merging of cases from different rules into one. These are where a diagnostic agent or a commercial analytics tier can add value through the API, working from the same cases.
+
+### Severity
+
+A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today, which fits a supervisory node: life safety is not its job. Three things may change a case’s severity, each recorded.
+
+- **A site override per rule or per equipment**, set by a person: a severity 3 fault on the operating theatre air handler may be a 2.
+- **Escalation by time**: a case that stays unacknowledged or in fault beyond a site-set time moves up one level, once.
+- **Recurrence**: a case that reopens more than a set number of times in the recurrence window moves up one level, once.
+
+Severity orders the operator’s list and feeds alarm routing. It is separate from impact, which orders the engineer’s list.
+
+### Snooze and dismissal
+
+Both need a reason from a short list plus a note: known condition, seasonal, under construction, equipment retired, false alarm, duplicate. A snooze has an end date, proposed default 30 days and a ceiling of one year, mirroring the rule for operator overrides. A dismissal as false alarm is a label on the rule’s running statistics, so nuisance rules become visible in the coverage report. Snoozes and dismissals are operated fields in the configuration note’s terms (AIO-17): live, journaled, outside the publish cycle.
+
+## Energy and cost impact
+
+A case shows a computed figure only when it is computed from this building’s measurements, and otherwise shows the card’s published range with its basis. The service never multiplies a population percentage by a guess and presents the result as this fault’s cost.
+
+### What the cards allow
+
+| Card’s estimation method | Rules | What a case can show |
+| --- | --- | --- |
+| Direct measurement | 18 | A running figure from bound points, where the formula’s inputs exist on site |
+| Baseline comparison | 8 | A figure against a recorded baseline period, once the site has one |
+| Proxy estimate | 63 | The card’s range, labelled as an estimate from studies of other buildings, plus hours in fault |
+| Qualitative only | 48 | The card’s description of what is at stake, plus hours in fault |
+
+For every case the service can always state two measured facts: hours in fault and number of episodes. These alone rank most work sensibly.
+
+### Why even the 18 need library work
+
+The direct formulas are sentences on the card. `AHU-0016` gives its waste as the heating valve command times heating capacity plus the cooling valve command times cooling capacity. A person can read that; the node cannot run it, and it needs two capacities that are not points. Typing each formula into the node would be a second, unverified copy of library content.
+
+The recommendation is that impact estimates become part of the bundle in executable form: either extra outputs of the rule graph, or a companion graph, with their inputs declared like any other. They then get vectors, a content id and a binding like the rule itself. Until the library ships that, the first release shows hours, episodes and the card’s range. This is the third library request below.
+
+### Capacities and rates
+
+A measured figure needs facts about the equipment, such as coil capacity or motor power. These belong in the site model as equipment attributes with a source: nameplate, schedule, estimate. The case shows which were used.
+
+Cost is energy times a rate. The open core holds one blended rate per energy carrier per site, entered by a person, and says so on the case. Tariff structures, demand charges and bill reconstruction stay out, in line with the decision that billing calculation is commercial. Emissions follow the same pattern with one factor per carrier.
+
+### Wording
+
+Every figure carries its basis in words beside it: “measured from valve commands and nameplate capacity” or “range from a study of 151 buildings; not a prediction for this fault”. The library’s own playbooks already write this way.
+
+## How cases reach alarms, operators, the API and agents
+
+A case is published once, as a stream of case events, and every consumer reads that stream. Notification belongs to the alarm service.
+
+### Alarms
+
+A fault case is not an alarm. An alarm says a value is outside a limit now and wants a response in minutes; a case says something is wrong with how equipment performs and wants a repair in days. Mixing them is how fault detection gets switched off for noise.
+
+The boundary below is agreed with the alarms and events note (AIO-10), which owns the alarm side. The owner decided its core on 2026-12-19, on a card in that note’s thread: one attention list over two kinds of record, and a case raises an alarm only when someone must act within a day.
+
+- A rule’s output never becomes an alarm directly. The fault service makes a case, and one case is one row.
+- The operator sees one attention list over alarms and open cases, built in the API. They stay two kinds of record. Card severity 1 to 4 maps to alarm priority Critical, High, Medium, Low as the starting value.
+- Where a case needs someone within a day, the fault service posts a condition to the alarm service, keyed by the case, to get routing, escalation, notification and acknowledgement. Which cases post is a site setting, by default severity 1 and 2.
+- Acknowledging that alarm means seen. It does not assign or close the case. The alarm clears when the case closes, is dismissed or is snoozed, and is posted again if the case reopens. A case whose rule has stopped evaluating keeps its alarm.
+- A person may attach an active alarm to a case as evidence. Attached alarms fold under the case and stop notifying while it is open, unless Critical. The service attaches nothing by inference.
+- `kelva-faults` and `kelva-alarms` do not depend on each other. The fault service declares the small interface it needs to post a condition, and `kelva-node` wires it. Case events are appended to the node’s one journal, which lives in the bottom crate, in the same transaction as the case change (AIO-79).
+
+### The operator and engineer views
+
+The same cases, ordered two ways. The operator’s list is by severity and age: what needs a person today. The engineer’s list is by impact and recurrence: what is costing the most. From a case, a person reaches the equipment, the trend of the evidence, the playbook and the work item in one step each. The coverage report and the trial reports sit beside the lists, because “no cases” means nothing without “and this is what is being watched”.
+
+### The API
+
+The resources are the rule catalogue, coverage rows, deployments with their gates and trial reports, answer intervals, cases with their events and evidence, work items and re-test receipts. Case events are on the node’s event stream. A maintenance system reads cases and writes work item status through the same API, with a grant. Exports are plain: a case and its evidence as one document.
+
+### Agents
+
+An agent uses the same API under its own grant. The owner decided the limits on 2026-12-19: agents read, annotate and propose, and under a grant they may also triage cases of severity 3 and 4.
+
+| An agent may | An agent may not |
+| --- | --- |
+| Read everything above | Make a rule live, pause or retire one |
+| Add notes, attach analysis, and propose a diagnosis with its reasoning | Record a gate, an installation fact or a waiver |
+| Draft a work item for a person to send, and propose rules to enable, a retune, or a dismissal or snooze of a severity 1 or 2 case | Close a case, or acknowledge, snooze or dismiss one of severity 1 or 2 |
+| Under a grant, acknowledge, snooze and dismiss cases of severity 3 and 4, with a reason and, for a snooze, an end date | Label an episode as a real fault or a false alarm in the field evidence |
+| Run a history replay and read its report | Change severity |
+
+Each proposal is a record a person accepts or rejects in one step, and the acceptance is the person’s act in the audit trail. Triage by an agent is recorded as the agent’s act. An agent’s dismissal as a false alarm is counted apart from people’s labels in a rule’s statistics and is left out of exported field evidence, so a rule’s record on real buildings rests on what people confirmed. A person can reopen any case an agent set aside, and the agent stop switch ends agent triage with everything else agents do. With AI off, nothing in this table is missing from the product; only the proposals are.
+
+One case-driven action stays out of scope here: an agent or a sequence acting on equipment because of a fault. That is a command, and it goes through the command authority under its own rules.
+
+## Three things with no Niagara counterpart
+
+All three reuse the case lifecycle: each produces a finding with frozen, replayable evidence, and a finding becomes a case. The fault service adds a source type; it does not add three more subsystems.
+
+### Commissioning verdicts against the specified sequence
+
+The accepted sequence deployment note defines continuous commissioning: the specified sequence runs in permanent shadow, and the engine’s commissioning verifier compares its computed outputs with the trended outputs of the real controller over a daily rolling window, inside a stated tolerance.
+
+A failed comparison is a **conformance finding**: “the controller’s supply air temperature setpoint left the specified sequence’s envelope for 3 h 20 min on Tuesday”. It opens a case of source type conformance on that equipment, with the comparison receipt as its evidence and the divergent output named. It follows the same states. Its re-test is the next windows passing. Two cautions carry over from the verifier’s design: a stale trend can look like agreement, so the comparison sets a maximum gap and uncovered time prevents a pass; and a finding says the controller differs from the specification, not which of the two is wrong.
+
+### Shadow execution beside an existing controller
+
+A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
+
+Fault rules get the same treatment in reverse. A new revision of a rule, or a retune, runs silently beside the live one. The service reports where their answers differ before the new one replaces the old.
+
+### Behavioural version control
+
+Niagara can say that a program’s wiring changed. It cannot say what the change does to the building. The node can, from three parts that already exist.
+
+1. **Identity.** Every rule and sequence revision has a content id, and every deployment records the binding, parameters, gate and engine version it ran with.
+2. **Structural diff.** The engine’s diff crate compares two revisions and tells a retune from a change of logic.
+3. **Behavioural diff.** The node replays the same recorded history through both revisions and compares answers: episodes added, removed, starting earlier or later, and evaluated share. For a sequence it compares outputs inside a tolerance.
+
+The result is a change record a person can read before accepting a library update, a retune or an engine upgrade: “this revision would have opened 2 fewer cases on these 14 units over the last 90 days, and the same 9 otherwise”. The requalification pass the engine release order calls for at every pin advance is this same replay, run over every live deployment: the rule’s vectors and the last 24 hours of history, with each deployment marked same, changed or cannot load (AIO-64; built in AIO-223). The engine side has said that each of releases 0.13.0 to 0.17.0 changes artefact layouts or behaviour, so the node will run that pass at least five times before engine 1.0, and it is worth building early.
+
+## Field evidence, outages and overload
+
+No rule in the library has been proven on a real building, and the service is designed to produce that evidence without claiming it in advance.
+
+### What the product says until then
+
+Three kinds of evidence exist and the interface keeps them apart on every rule: verified (vectors and mutants on one engine version), simulated (29 cards carry sweep records), and field (none yet). A rule’s page shows which it has. The word “verified” always appears with what it covers.
+
+### Collecting field evidence
+
+Every label a person puts on an episode, and every case outcome, is a field record: the rule and its content id, the equipment class, the climate and season, the gate used, real fault or false alarm, the confirmed cause, and whether the repair cleared it. A site can export these records with identifying detail removed. The library’s card format already has a `validation` list for simulation sweeps; a field kind beside it would let confirmed outcomes flow back to the rules. That is the fourth library request. No pilot building is chosen, so until one is, the evidence comes from the simulation bench: a simulated plant with injected faults behind simulated BACnet controllers, with the caveat that an injected fault is known in advance in a way a real one is not.
+
+### Outages
+
+The runtime host’s accepted rules apply to fault rules unchanged, and the service turns them into answers.
+
+| Event | Host behaviour | What the service shows |
+| --- | --- | --- |
+| Input lost | Frame held | Not evaluated, reason input held; open cases stay open and are marked “not being evaluated” |
+| Node restart inside 60 minutes | Resumes from a snapshot at most 15 minutes old | Not evaluated for the gap; rules with windows report their own invalid period through their gate outputs |
+| Restart after longer | Fresh start, with an event | Not evaluated until each rule’s warm-up passes; for the sampled-counter rules that is up to about two hours, as their cards state |
+| Device replaced | Bindings suspended until a person confirms | Not evaluated, reason not running; re-tests pause |
+| Site model revision undercuts a binding | Rule keeps running, flagged | Cases opened while flagged carry the flag |
+
+An open case never closes because its rule stopped evaluating. Silence is not a repair.
+
+### Overload
+
+Under sustained overload the host sheds shadow instances first, then fault rules, never active sequences. Within fault rules, the service gives the host an order: trial deployments first, then live rules by severity from 4 upward, with rules that have an open case shed last. Every shed rule is reported, and the coverage report shows the building as partly unwatched for as long as it lasts.
+
+### Size
+
+A school with a dozen air handlers and 200 terminal units, with every applicable rule live, is a few thousand deployments. Answers are stored as intervals, so storage follows changes, not frames. Evidence is the larger cost and is bounded per case. None of this is measured.
+
+## Requests to the library and engine
+
+The design asks four things of the library, nothing new of the engine, and nothing of the drivers. The four are filed in the library’s backlog as OCL-272, OCL-273, OCL-274 and OCL-275, in the order of the table.
+
+### Library
+
+| # | Request | Why the node needs it | Until it lands |
+| --- | --- | --- | --- |
+| 1 | The host contract of a fault card as data: the precondition gate as declared conditions or an enable input; which outputs are verdicts and which are evaluation gates; whether rule state is held or reset when the gate drops; and which equipment a suppression or cluster relation reaches | Every card puts these in prose, and the node must enforce them on every frame | Suggested gates kept in the node and confirmed by a person; output roles read from card prose by hand |
+| 2 | Playbooks and clusters in the data package | The package ships neither, so a node pinned to the library cannot show a playbook or group by cluster without a second copy | A build step reads them from the pinned checkout |
+| 3 | Impact estimates in executable form, with declared inputs, vectors and an identity | The 18 direct-measurement formulas are sentences | Cases show hours in fault, episodes and the card’s range |
+| 4 | A field kind in the card’s `validation` list, and the record a host should export for it | Confirmed outcomes from sites have no route back to the rules | Field records stay on the node |
+
+Request 1 is the one that matters most, and it is not small: it touches all 137 cards, and an enable input changes content ids. The library’s event-counter decision already lists an enable input as a follow-up, so the request is to scope that follow-up with a host’s needs in view, not to start something new.
+
+### Engine
+
+Nothing new. The design leans on work already in the engine queue: the nominal frame instants helper and the frame continuity helper (engine #1190, #1239), vectors at irregular recorded times (#1223), published memory figures (#1243), and the binder items already raised. Until the helpers land, the node forms frame time as start plus k times period itself, as the engine side advised.
+
+### Inside Kelva
+
+Follow-up issues to cut once this note is accepted, not before: the suggested gate set for the first rule families; the interface for posting a case’s condition to the alarm service; equipment attributes for capacities in the site model; the history frame source (already AIO-62); the behavioural diff and requalification pass (already AIO-64); and a revision of the thin-slice event (AIO-70) so that it records the three answers and a reason instead of a two-valued result.
+
+## Owner decisions needed
+
+Seven questions, each brought as its own decision card in this order. The table is updated as each is answered.
+
+| # | Question | Recommendation | Status |
+| --- | --- | --- | --- |
+| 1 | Must a fault rule pass a trial and be made live by a named person before it opens cases? | Yes. Silent run of 7 days and 1,000 evaluated frames by default, set per site; history replay where history allows | Decided 2026-12-19, as recommended |
+| 2 | May a rule go live without a recorded gate for its card’s precondition? | No. A gate, or a named person’s waiver with a reason | Decided 2026-12-19, as recommended |
+| 3 | What closes a case? | A passing re-test by the same rule. A person may close without one, with a reason, shown as closed unverified | Decided 2026-12-19, as recommended |
+| 4 | What may agents do with rules and cases? | Read, annotate, analyse and propose. People make rules live, label, dismiss, snooze and close | Decided 2026-12-19, wider than recommended: agents may also acknowledge, snooze and dismiss cases of severity 3 and 4 under a grant |
+| 5 | Does a snooze need an end date? | Yes. Default 30 days, ceiling one year; “until released” is a separate right with a review date | Decided 2026-12-19, as recommended |
+| 6 | What impact figure may a case show? | A computed figure only from this building’s measurements; otherwise the card’s range labelled as a population estimate, with hours in fault | Decided 2026-12-19, as recommended |
+| 7 | How are cases grouped in the first release? | Only by relations the library declares: suppression, adjudication and clusters. No inferred causes | Decided 2026-12-19, as recommended |
+
+## Amendments after the cross-feature reviews
+
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+
+1. Program revisions are keyed by the program key, the SHA-256 of the CXF source; content id and engine version are attributes of what ran (DF1; AIO-17).
+2. Case evidence cites the program key, the binding revision’s bn\_ id, and the site revision number with the model section’s digest (DF2, DF3).
+3. Retunes are deployment changes in the control section of the site configuration; snoozes and dismissals are operated fields (DF14; AIO-17).
+4. Case events go to the node’s one journal in the same transaction as the case change (DF17, decided; AIO-79).
+5. The fault rule periods 150, 180 and 300 s are settled in the runtime host note (AIO-7 amendment).
+6. New subsection: site-written and agent-drafted fault rules (gaps review; AIO-178). Their own vectors as well as the trial were decided on 2026-12-19 (loose ends question 3).
+7. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
+
+**Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:
+
+- priority slot 8 is held by a writer other than the node;
+- another slot that the site declared at commissioning as used for manual overrides is held;
+- the vendor’s operator-override flag is set;
+- the node itself holds an Operator or Emergency claim on the point.
+
+The node’s Demand, Agent, Request, Sequence and Schedule claims never count. Slots 2, 5 and 6 (life safety, critical equipment control, minimum on and off times) are not overrides unless the site declares them. The rule waits for library #309 and fits v0.3 or later. For exchange, the ten case states map onto the shared six (open, acknowledged, re-test, closed, dismissed, snoozed), and verified or unverified is a separate fact on a closed case.
+
+**A change to the manual slot list is a rebinding (2026-12-19, recorded on library #309).** It changes what the input means, so it is never applied to a running instance: each affected point starts a new instance. If an added slot is already occupied, the timer starts at that frame, and earlier time does not count. If a removed slot clears the flag while the override is still there, the open case does not close as verified: it stays open, or a person closes it as unverified with a reason. Where a device supports them, `Value_Source_Array` (per slot) and `Value_Source` (the value in effect) may be shown beside the case as evidence, never used for the flag.
+
+**For every rule, a clear after a binding or commissioning change is not proof of a fix.** Re-test evidence counts only from frames evaluated under the binding and commissioning facts that were in force when the case opened. If those facts change while a case is open, re-test restarts under the new instance, or a person closes the case as unverified with a reason.
+
+## What was and was not verified
+
+Read in the repositories on 2026-12-19, nothing run.
+
+- **Counted by script** from the library at `15707e3`: 137 cards and their front matter fields; clock steps in the 137 vector files; block classes in the rule graphs; the 30 rules whose every input is marked confirmed, which matches the engine side’s figure.
+- **Read**: the library’s bundle contract, its event-counter design note, three cards in full, one playbook, the cluster file; the engine’s host responsibilities page and the design notes for replay, commissioning, trend gaps and diff; the Kelva scaffold and its pin check.
+- **Taken from others, not recounted**: 22 rules with an eligible binder plan and 203 refused input uses (engine side); the accepted notes for the runtime host, driver binding, site model, command authority and sequence deployment, from their summaries and the passages quoted here.
+
+Not checked, and stated as open:
+
+- Whether each of the 84 rules with extra outputs uses them as gates or as sub-verdicts. The split was not counted; the card prose would have to be read rule by rule.
+- Whether a rule verified at 300 seconds behaves the same at a faster tick. The design avoids the question by running each rule at its verified tick.
+- How many of the 137 preconditions reduce to a frame condition on one point, and how many need an installation fact. The gate design assumes most do; that is a judgement from a sample of cards.
+- The size of evidence per case, replay speed on node hardware, and the cost of a few thousand deployments. All unmeasured.
+- The re-test lengths, the 30 day recurrence window and the trial defaults. They are proposals with no data behind them.
+- The alarms note (AIO-10) is being written in parallel. The boundary here is agreed between the two drafts and neither is accepted yet.
