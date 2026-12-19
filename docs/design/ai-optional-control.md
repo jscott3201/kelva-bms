@@ -1,6 +1,6 @@
 # Open Building System: AI-optional control design note
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/JrqdRJcjERiTKx8CyPTw5c). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 as the baseline. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where a later accepted note decided a point differently, the later note wins, and the section “Amendments after the cross-feature reviews” at the end lists each change and its source.
 
@@ -141,7 +141,7 @@ Questions for Justin:
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G) and the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n). No owner decision was changed: this note was accepted first, and the three points below were decided later in other notes, which win.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G) and the gaps review. No owner decision was changed: this note was accepted first, and the three points below were decided later in other notes, which win.
 
 1. One kill switch is now two stop switches, Stop agents and Stop automation, as decided on 2026-12-19 and defined in AIO-15 (C9).
 2. Stop agents also removes the one-off schedule entries agents made (G6, decided; AIO-56).

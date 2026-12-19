@@ -1,6 +1,6 @@
 # Sequence deployment design note (FS-09, AIO-31)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/9NP1bFUeYK5h8qgcGyWgQG). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all seven owner decisions answered that day. Design only; nothing here was built or run. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where this note and a later accepted note differed, the section “Amendments after the cross-feature reviews” lists the change and its source.
 
@@ -346,7 +346,7 @@ All eight are filed as of 2026-12-19. The four platform issues are AIO-61 to AIO
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed. Where this note, the first of the set, differed from a later accepted note, the later note’s decided behaviour now stands here too.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF) and the loose ends doc. No owner decision of this note was changed. Where this note, the first of the set, differed from a later accepted note, the later note’s decided behaviour now stands here too.
 
 1. The header no longer reads “first draft”; the boundary with command authority is settled, and command authority wins where the two differ (DF12, C10).
 2. Program revisions are keyed by the program key, the SHA-256 of the CXF source; content id and engine version are attributes (DF1).
@@ -385,7 +385,7 @@ Read for this note, on 2026-12-19:
 
 - Engine at `a6f44d6f`: [host responsibilities](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md), [compiled-schedule blob](https://github.com/jscott3201/open-control-engine/blob/development/docs/compiled-schedule-blob.md), [state continuation](https://github.com/jscott3201/open-control-engine/blob/development/docs/state-compatibility.md), [status and roadmap](https://github.com/jscott3201/open-control-engine/blob/development/docs/status-and-roadmap.md), the design notes for [Brick binding](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/brick-binding.md), [the registry index](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/registry-index.md), [structural diff](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/diff.md), [commissioning](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (the last two in part), and the READMEs of the leverage crates.
 - Library at `15707e3`: [the bundle contract](https://github.com/jscott3201/open-control-library/blob/development/SCHEMA.md) (identity, the verified bar, binding evidence), [the handoff boundaries](https://github.com/jscott3201/open-control-library/blob/development/Handoff.md), and `registry.json`.
-- Project documents: the [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f), the [archive findings](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT), the [demand response deep dive](https://claude.ai/artifact/3LfpgXZCGV88ozk3kGW1QM), and the Linear decision log.
+- Project documents: the platform outline, the archive findings, the demand response deep dive, and the Linear decision log.
 
 Not checked:
 

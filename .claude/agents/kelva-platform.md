@@ -49,4 +49,4 @@ other lane depends on: the gate, CI and release.
 
 - Weaken a gate, skip a check, or add a `|| true` to get green.
 - Widen `deny.toml` or advance a toolchain without an issue that says so.
-- Put an absolute home path, a UUID-shaped string or a secret in a tracked file.
+- Put an absolute home path, a UUID-shaped string, a secret or a `claude.ai` link in a tracked file.

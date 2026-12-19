@@ -1,6 +1,6 @@
 # Design note: integrator troubleshooting toolbox
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/5ptk4SGU6LUvMVBwJLrZ3b). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 with all three questions answered. Design only; nothing here is built or tested.
 

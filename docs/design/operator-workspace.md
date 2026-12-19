@@ -1,6 +1,6 @@
 # Kelva design note: operator workspace (AIO-175)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/Xk9LoaR1kip8aEWzRTiRLx). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all six owner questions answered as recommended. Design only; nothing is built or measured. The build issues are listed under the follow-up issues.
 

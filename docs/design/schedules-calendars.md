@@ -1,6 +1,6 @@
 # Kelva design note: schedules and calendars (AIO-56)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/87pq5yWgyKXne6fsyVEQru). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 ## Summary
 
@@ -392,7 +392,7 @@ Inside Kelva: a property write entry in the command ledger (`kelva-points`), and
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G) and the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF). No owner decision of this note was changed; item 7 is flagged for the owner.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G) and the data flow review (DF). No owner decision of this note was changed; item 7 is flagged for the owner.
 
 1. Targets are resolved when a site revision changes the model section, cited by revision number and section digest (DF3).
 2. Time to next change and time to next occupied are published as instants, with a “beyond horizon” value at quality ok; the host converts to seconds at frame time, so a sequence does not hold over a long holiday and the point does not change every second (DF8; AIO-91).

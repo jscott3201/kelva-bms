@@ -1,6 +1,6 @@
 # Design note: engineering and commissioning workspace (AIO-176)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/Hc5atZVXK5PRA9u5otm3TX). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all six decisions answered; build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue [AIO-176](https://linear.app/aionforgelabs/issue/AIO-176).
 
@@ -468,7 +468,7 @@ The agent side needs no issue of its own: the proposals ride on AIO-158 and the 
 Read for this note on 2026-12-19:
 
 - **Accepted notes, in full or by section:** [sequence deployment](sequence-deployment.md) (in full), [command authority](command-authority.md) (two gates, fail-safe, decisions), [configuration and identity](configuration-identity.md) (change pipeline, rights, roles, handover), [site model](site-model.md) (classification, templates, revisions, binding), [driver binding](driver-binding.md) (import, binding by hand, test write, replaced devices), [AI-optional control](ai-optional-control.md) (in full).
-- **Reviews:** the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL), in full.
+- **Reviews:** the gaps review and the loose ends, in full.
 - **Linear:** AIO-176, AIO-185, AIO-175, AIO-40 and their comments; the project notes of the alarms, fault service, Niagara, API and release plan notes for their decisions.
 - **Engine at 707105d9 (development):** the design notes for the [commissioning verifier](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) (opening sections), the [authoring layer](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/authoring-layer.md) (scope, text form, validator, CLI) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (frame sources), and the oce-verify README on trend sources.
 
