@@ -1,0 +1,10 @@
+# cargo-nextest runs unit and integration tests; doctests run separately with `cargo test --doc`.
+nextest-version = { required = "0.9.143", recommended = "0.9.143" }
+
+[profile.default]
+fail-fast = true
+
+[profile.ci]
+# The gate is reproducible: no retries, and every failure is reported.
+fail-fast = false
+retries = 0

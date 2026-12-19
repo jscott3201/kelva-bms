@@ -1,0 +1,7 @@
+# One pinned toolchain for the node workspace, in CI and locally. It is the highest channel among
+# the pinned dependencies (engine, rusty-bacnet, rusty-modbus, rusty-haystack), so each of them
+# builds here unchanged.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

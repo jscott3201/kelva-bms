@@ -1,0 +1,123 @@
+# Kelva site node: agent guide
+
+**Kelva** is an open building automation platform for energy, HVAC and smart buildings. This
+repository is the **site node**: one Rust binary, plus a React web workspace, that supervises a
+building's existing field controllers. It is not a replacement for those controllers.
+
+The node commands physical equipment. **A wrong result is a physical hazard**, so thin test
+coverage blocks a merge. The repository is greenfield and pre-1.0: design for best fit, not for
+backwards compatibility. Surfaces stay flexible until 1.0.
+
+`CLAUDE.md` is a symlink to this file.
+
+## Start here
+
+Read in this order, every session, before the first change:
+
+1. This file.
+2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
+   Linear, team `AIO`.
+3. The design note behind the crate you touch. Each crate's `//!` header names it.
+
+Decisions recorded on an issue or in the decision log are settled. Do not re-litigate one inside
+a pull request: comment on the issue and keep building.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
+| `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
+| `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
+| `crates/kelva-runtime` | Hosts engine instances for fault rules and sequences. |
+| `crates/kelva-alarms`, `kelva-history`, `kelva-schedules`, `kelva-faults` | The site services. |
+| `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
+| `crates/kelva-node` | The binary. The only crate that wires the others together. |
+| `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
+| `ENGINE_PIN` | The one engine commit this repository builds against. |
+| `.agents/gate.sh` | The gate. |
+| `changelog.d/` | Changelog fragments. |
+| `docs/design/` | One-page design notes written before a thinly specified work item. |
+
+Dependencies point downward only: `kelva-node` → `kelva-api` → services → core (`kelva-model`,
+`kelva-points`, `kelva-runtime`) → `kelva-drivers`. A crate never depends on one above it.
+
+## Pinned dependencies
+
+The engine, library, ontology and protocol stacks are separate repositories. This repository
+consumes them at a pinned commit and never copies their code.
+
+- **Engine:** `ENGINE_PIN` holds one 40-hex commit. Every engine crate is a git dependency with
+  `rev` equal to that commit, so the engine and its leverage crates are always one set.
+  `scripts/check-pins.sh` enforces it.
+- **Library, ontology and protocol stacks:** a git dependency with an explicit `rev`, or a
+  crates.io version. Never a branch.
+- A pin advances only under an issue that says so.
+- Work the node needs from one of those repositories is an issue there, not a patch or a
+  workaround here.
+
+## Issue → branch → pull request → merge
+
+**Pick up.** Work only from an issue in status **Ready**. It names its entry points, acceptance
+checks and a "do not touch" list: those are the contract. A blocked issue waits. If the issue is
+thin, write a one-page design note in `docs/design/<topic>.md`, open it as a draft pull request
+and wait for a review comment before building.
+
+**Branch.** From `development`: `<area>/<what-it-does>` (`points/latest-value-table`,
+`ci/cache-web-build`). Never an issue number or a milestone as the name.
+
+**Build.** One pull request may close several related issues. Keep the diff to the scope of the
+issues it closes; a fix you notice elsewhere is a new issue, not a drive-by.
+
+**Prove.** Run `bash .agents/gate.sh` first-hand on the final head and paste the tail of the real
+output into the pull request. A summary of a gate is a claim about a gate. A fix round re-runs it.
+
+**Pull request.** Title `type(scope): what it does` in the imperative (`feat(points): …`,
+`fix(drivers): …`, `ci: …`). Body: `Fixes AIO-n` for each issue it closes (`Part of AIO-n` only
+links), what changed and why in two paragraphs, the gate tail, and the fragments and documents
+you updated. Never write a negated closing phrase: it still closes the issue. A fix round pushes
+to the same branch; never a second pull request for the same work.
+
+**Changelog.** Every change to behaviour, a surface or a published claim adds a fragment in
+`changelog.d/` in the same pull request. See [the fragment rules](changelog.d/README.md).
+
+**Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
+nothing is red. Squash-merge into `development` once `CI OK` is green on a branch that is up to
+date with `development`. Releases go from `development` to `main` and are tagged `v0.x`.
+
+## The gate
+
+`bash .agents/gate.sh` is the single source of the build, lint and test commands, and CI calls it
+and nothing else. Do not restate its commands in another document: point at the script. Its parts
+(`hygiene`, `rust`, `web`) can be run alone while you work. Change a gate command in the script;
+the workflow only chooses which part a job runs. A failing gate is fixed at its cause, never by
+weakening the gate.
+
+It needs rustup, Node 22, Python 3, cargo-nextest and cargo-deny.
+
+## Standing rules
+
+1. **Safety first.** Every pull request ships tests for the edge cases of what it adds: bad
+   input, stale or missing values, loss of a device, restart. Test names state the property or
+   scenario, not the function under test.
+2. **Hostile input is the default** for anything that parses or listens: bound memory and time,
+   refuse with a typed error, never panic.
+3. No `unsafe`, no `todo!`, no `unwrap` outside tests. `missing_docs` is deny: every public item
+   says what it is, its units, its invariants and when it fails.
+4. **The node works with AI off.** No behaviour may depend on an agent or a model being present.
+   Agents reach the node only through the API, with the same permission checks as people.
+5. **Nothing writes to equipment except through the command path in `kelva-points`.** A driver
+   never offers a write that goes around it.
+6. **Open core only.** This repository holds the single-site product. Fleet features, predictive
+   optimizers and billing calculation do not belong here.
+7. Sequences, routines and fault rules live in the library; control execution lives in the
+   engine. This repository hosts them and adds none of its own.
+8. Identifiers name the thing, never the change: no issue numbers, milestones, `v2`, `_new`,
+   `util` or `misc` in a file, module, type or test name.
+9. Keep absolute home paths, UUID-shaped strings and secrets out of every tracked file; the
+   tracked-file scan rejects them. Generate identifiers in tests instead of pasting them.
+10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place:
+    no importer, no dual-read path.
+11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
+12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
+    widen `deny.toml` without an issue.

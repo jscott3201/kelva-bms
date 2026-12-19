@@ -1,0 +1,13 @@
+[package]
+name = "kelva-api"
+description = "The one API of the node: HTTP and JSON, the event stream and the agent interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

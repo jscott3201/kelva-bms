@@ -1,0 +1,13 @@
+[package]
+name = "kelva-points"
+description = "Point identity, samples, the latest-value table and the command claim ledger."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
