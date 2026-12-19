@@ -1,6 +1,6 @@
 [package]
 name = "kelva-base"
-description = "The bottom crate of the Kelva site node: entity ids and their prefix register."
+description = "The bottom crate of the Kelva site node: entity ids, their prefix register and the clock port."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,14 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[features]
+# The clock a test or the bench steps. A crate of the node enables it in [dev-dependencies] only.
+simulated-clock = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The monotonic clock that counts while the machine is suspended, which std does not read.
+rustix = { version = "1.1.6", features = ["time"] }
 
 [dev-dependencies]
 # Without the default features: they add process forking, which no test here uses.

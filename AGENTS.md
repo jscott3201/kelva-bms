@@ -27,7 +27,7 @@ a pull request: comment on the issue and keep building.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids and the one register of their prefixes. The clock port and the node journal join it. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes and the clock port. The node journal joins it. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
