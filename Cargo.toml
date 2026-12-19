@@ -25,6 +25,16 @@ publish = false
 [workspace.dependencies]
 open-control-library = { git = "https://github.com/jscott3201/open-control-library", rev = "37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500" }
 
+# The BACnet stack, at one commit of its development branch until its next stable release. The crates
+# are one set: scripts/check-pins.sh holds them to one commit.
+bacnet-client = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-device-core = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-encoding = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-objects = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-server = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-transport = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-types = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"

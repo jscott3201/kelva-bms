@@ -87,8 +87,8 @@ fn sent_from_this_machine(link: Option<DataLink>, source_mac: &[u8]) -> bool {
 }
 
 /// Every method answers for the wrapped transport, as the trait asks of a wrapper, except two
-/// groups that nothing here calls: what a router asks of its ports, and the registration of the
-/// link as a Network Port object. The device is no router and has no such object.
+/// groups that the device has no use for: what a router asks of its ports, and what a Network Port
+/// object asks of its link. It is no router and has no such object.
 impl TransportPort for ScriptedLink {
     async fn start(&mut self) -> Result<mpsc::Receiver<ReceivedNpdu>, Error> {
         let from_transport = self.transport.start().await?;

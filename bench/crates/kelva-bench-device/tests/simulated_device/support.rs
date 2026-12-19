@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bacnet_client::client::{BACnetClient, ClientConfig};
+use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
 use bacnet_encoding::primitives::{decode_application_value, encode_property_value};
 use bacnet_transport::loopback::LoopbackTransport;
 use bacnet_transport::port::TransportPort;
@@ -20,8 +20,9 @@ pub const ONE_SCAN: Duration = Duration::from_millis(150);
 
 pub fn client_config(timeout: Duration) -> ClientConfig {
     ClientConfig {
-        apdu_timeout_ms: timeout.as_millis().try_into().unwrap(),
-        apdu_retries: 0,
+        requests: RequestSettings::new()
+            .with_apdu_timeout(timeout)
+            .with_apdu_retries(0),
         ..ClientConfig::default()
     }
 }

@@ -9,18 +9,17 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# One release of the BACnet stack, pinned exactly: these crates are always taken as one set.
 [dependencies]
-bacnet-device-core = "=0.16.0"
-bacnet-objects = "=0.16.0"
-bacnet-server = "=0.16.0"
-bacnet-transport = "=0.16.0"
-bacnet-types = "=0.16.0"
+bacnet-device-core.workspace = true
+bacnet-objects.workspace = true
+bacnet-server.workspace = true
+bacnet-transport.workspace = true
+bacnet-types.workspace = true
 tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
-bacnet-client = "=0.16.0"
-bacnet-encoding = "=0.16.0"
+bacnet-client.workspace = true
+bacnet-encoding.workspace = true
 bytes = "1.10.1"
 tokio = { version = "1.54.2", features = ["test-util"] }
 
