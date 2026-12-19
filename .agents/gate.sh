@@ -3,8 +3,9 @@
 # nothing else, so a green local run and a green CI run execute the same commands.
 #
 #   bash .agents/gate.sh            every part
-#   bash .agents/gate.sh hygiene    tracked-file scan, dependency pins, changelog fragments, CI lane,
-#                                   CI OK and bench containment rules; needs no toolchain and no network
+#   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, changelog fragments,
+#                                   CI lane, CI OK and bench containment rules; needs no toolchain and
+#                                   no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, fmt, clippy, rustdoc, cargo-deny (check builds only)
@@ -20,6 +21,8 @@ mode=${1:-all}
 
 hygiene() {
   bash scripts/check-tracked-files.sh
+  python3 scripts/check-file-size.py --self-test
+  python3 scripts/check-file-size.py
   bash scripts/check-pins.sh --self-test
   bash scripts/check-pins.sh --manifests
   python3 scripts/changelog.py check

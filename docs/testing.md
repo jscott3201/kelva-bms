@@ -70,6 +70,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
   allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
+- **File size.** [`scripts/check-file-size.py`](../scripts/check-file-size.py) refuses a source file
+  with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
+  what counts.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc,
   cargo-deny) and test (nextest, doctests) run on separate runners with separate caches: check
   builds and test builds do not share artefacts, so one cache would hold both and evict sooner.

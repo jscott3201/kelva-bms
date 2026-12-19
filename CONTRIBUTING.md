@@ -58,10 +58,12 @@ tests are laid out and kept fast.
 2. Keep it to one outcome. Give it a title such as `fix(drivers): report a device that stops
    answering`, and link its issue with `Fixes #123`.
 3. Test the cases that go wrong: bad input, a stale or missing value, a lost device, a restart.
-4. For a change that a user or a caller can see, add a changelog fragment, one short file in
+4. Keep each source file to 700 lines of code, tests included. Comments, documentation and blank lines
+   do not count. The gate refuses a longer file.
+5. For a change that a user or a caller can see, add a changelog fragment, one short file in
    [`changelog.d/`](changelog.d/README.md) that says what changed, and update its page in the
    [guide](guide/README.md).
-5. Run the gate on your last commit, and paste the end of its output into the pull request.
+6. Run the gate on your last commit, and paste the end of its output into the pull request.
 
 A maintainer reviews it and merges it once the check named `CI OK` is green. The first time you
 contribute, the checks may wait until a maintainer starts them.
