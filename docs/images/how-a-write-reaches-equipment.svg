@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 326" role="img" aria-labelledby="title desc">
   <title id="title">How a write reaches equipment</title>
-  <desc id="desc">Four steps. A person, a schedule, a sequence or an agent asks. The node checks the right, the point, the limits and the end time, and refuses with the rule that refused it when a check fails. It records the command before anything is sent. It writes at its own priority and reads back. The result is applied, shadowed by a stronger command, or failed.</desc>
+  <desc id="desc">Four steps. A person, a schedule, a sequence or an agent asks. The node checks the right, the point, the limits and the stop switches, and refuses with the rule that refused it when a check fails. It records the command before anything is sent. It reads the priority first, writes, and reads back. The result is applied, shadowed by a stronger command, refused because another system holds that priority, or failed. Every write has an end time or a rule for renewing it, and ending or stopping one is never held up.</desc>
   <style>
     text { font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #121a23 }
     .page { fill: #f4f6f9; stroke: #cdd5df }
@@ -44,7 +44,7 @@
   <rect class="card" x="268" y="40" width="196" height="96" rx="8"/>
   <text class="title" x="366" y="74.5" text-anchor="middle">2. Check</text>
   <text class="note" x="366" y="96.5" text-anchor="middle">the right, the point,</text>
-  <text class="note" x="366" y="116.5" text-anchor="middle">the limits, the end time</text>
+  <text class="note" x="366" y="116.5" text-anchor="middle">limits, stop switches</text>
   <path class="line" d="M464 88H494" marker-end="url(#head)"/>
   <rect class="card" x="496" y="40" width="196" height="96" rx="8"/>
   <text class="title" x="594" y="74.5" text-anchor="middle">3. Record</text>
@@ -53,8 +53,8 @@
   <path class="write" d="M692 88H722" marker-end="url(#write-head)"/>
   <rect class="command" x="724" y="40" width="196" height="96" rx="8"/>
   <text class="title" x="822" y="74.5" text-anchor="middle">4. Write</text>
-  <text class="note" x="822" y="96.5" text-anchor="middle">at its own priority,</text>
-  <text class="note" x="822" y="116.5" text-anchor="middle">then read back</text>
+  <text class="note" x="822" y="96.5" text-anchor="middle">read the priority first,</text>
+  <text class="note" x="822" y="116.5" text-anchor="middle">write, read back</text>
   <path class="line" d="M366 136V208" marker-end="url(#head)"/>
   <text class="label" x="382" y="178">no</text>
   <rect class="card" x="268" y="210" width="196" height="82" rx="8"/>
@@ -64,8 +64,8 @@
   <path class="line" d="M822 136V208" marker-end="url(#head)"/>
   <text class="label" x="806" y="178" text-anchor="end">result</text>
   <rect class="card" x="496" y="210" width="424" height="82" rx="8"/>
-  <text class="title" x="708" y="237.5" text-anchor="middle">Applied, shadowed or failed</text>
-  <text class="note" x="708" y="259.5" text-anchor="middle">shadowed: written, but a stronger</text>
-  <text class="note" x="708" y="279.5" text-anchor="middle">command is in control</text>
-  <text class="note" x="40" y="246">Every write has</text><text class="note" x="40" y="266">an end time or a rule</text><text class="note" x="40" y="286">for renewing it.</text>
+  <text class="title" x="708" y="237.5" text-anchor="middle">Applied, shadowed, refused or failed</text>
+  <text class="note" x="708" y="259.5" text-anchor="middle">shadowed: a stronger command is in control</text>
+  <text class="note" x="708" y="279.5" text-anchor="middle">refused: another system holds that priority</text>
+  <text class="note" x="40" y="228">Every write has an end time</text><text class="note" x="40" y="248">or a rule for renewing it.</text><text class="note" x="40" y="268">Ending or stopping one is</text><text class="note" x="40" y="288">never held up.</text>
 </svg>

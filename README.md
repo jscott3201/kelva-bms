@@ -2,9 +2,10 @@
 
 **Open building automation that works with the controllers you already have.**
 
-Kelva is a **site node**: one program that runs in your building and supervises the field controllers
-already there. It is being built to read their points, find faults, run supervisory sequences, and
-keep the alarms, history and schedules of the site. The controllers keep running their own loops.
+Kelva is a **site node**: one program, written in Rust, that runs in your building and supervises the
+controllers already on its equipment. It is being built to read their points (a point is one reading
+or one setting), find faults, run supervisory sequences, and keep the alarms, history and schedules of
+the site. The controllers keep running their own loops.
 
 [What it is for](#what-it-is-for) · [How it fits](#how-it-fits-in-a-building) ·
 [Writing to equipment](#how-a-write-reaches-equipment) · [Try it](#try-what-runs-today) ·
@@ -13,19 +14,20 @@ keep the alarms, history and schedules of the site. The controllers keep running
 > [!IMPORTANT]
 > **Kelva is not ready for a building.** There is no release yet. Today the node only reports its
 > version, and the `kelva` tool only prints new ids. The rest of this page describes what is being
-> built, with the version each part is planned for. Nothing is stable before 1.0.
+> built, with the version each part is planned for. Its first run in a real building is planned for
+> v0.6. Nothing is stable before 1.0.
 
 ## What it is for
 
 | If you | Kelva is being built to | Planned for |
 | --- | --- | --- |
-| **Run a building** | Show every point with its unit, its quality and its age, beside the alarms and faults that need someone | v0.2 |
-| **Integrate building systems** | Scan a BACnet network, let you choose the points, and work beside a Niagara station without replacing it | v0.2 |
-| **Look for faults and waste** | Run the open library's HVAC fault rules, and say *not evaluated* when the data is not good enough to judge | v0.2 |
+| **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.2 |
+| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a Niagara station without replacing it | v0.2 |
+| **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.2 |
 | **Write control sequences** | Run a new sequence in shadow beside the control you have, compare the two, then promote it or roll it back | v0.4 |
 | **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
 | **Work with AI agents** | Give an agent its own account, limits and audit trail on that same API, off until you turn it on | v0.5 |
-| **Account for energy** | Keep 15-minute meter intervals with their quality, and report Scope 1 and 2 emissions | v0.6 |
+| **Account for energy** | Keep 15-minute meter readings, and report the emissions of the fuel burned and the energy bought, from public factors | v0.6 |
 
 ## How it fits in a building
 
@@ -35,8 +37,8 @@ The design holds to five rules:
 
 - **Beside your controllers, not instead of them.** Kelva supervises. A valve loop stays in the
   controller that runs it now.
-- **Complete without AI.** A person can do every task in the workspace. No model sits between a
-  sensor and an actuator.
+- **Complete without AI.** A person can do every task in the workspace, and no control loop waits for a
+  model. What an agent may change has limits, and its writes end by themselves.
 - **Complete without the internet.** The node, its web workspace and its help run on site.
 - **Honest about bad data.** A value that is stale, bad or missing says so. It is never shown as live,
   and a fault rule that could not run is never shown as healthy.
@@ -44,17 +46,23 @@ The design holds to five rules:
 
 ## How a write reaches equipment
 
-A wrong write can damage equipment or hurt someone, so there is one way to make one, for people and
-software alike.
+A wrong write can damage equipment or hurt someone. So every write, from a person or from software,
+takes the same path.
 
-![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The result of a write is applied, shadowed or failed.](docs/images/how-a-write-reaches-equipment.svg)
+![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The command is recorded before anything is sent. The node reads the priority first, writes, and reads back. The result is applied, shadowed, refused or failed.](docs/images/how-a-write-reaches-equipment.svg)
 
-- A point cannot be commanded until you put it on the site's allow list.
-- Kelva never takes over a BACnet priority that holds someone else's value.
-- A person can stop all automation, or only the agents, with one switch each.
+- A point cannot be commanded until you put it on the site's allow list. Before a sequence, a schedule
+  or an agent may command it, a person also tests it on site.
+- A BACnet point keeps sixteen priorities, and the strongest one in use wins. Automation and agents
+  never overwrite a value that another system holds there. Only a person with a specific right can, and
+  it is recorded.
+- One switch stops all automation, and another stops only the agents.
 
-One limit to know: BACnet keeps a written value until something releases it. If the node loses power,
-its writes stay in place until it is back, and then it releases the ones that have ended.
+**One limit to know.** BACnet keeps a written value until something releases it. If the node loses
+power or crashes, the values it wrote stay on the controllers until it is back. It then releases every
+write whose time has run out. For that reason Kelva is designed to write settings and modes wherever a
+controller offers them. Automation and agents may drive a valve or a damper directly only where the
+controller can let go on its own, or where you marked the point as safe to hold.
 
 ## Try what runs today
 
@@ -69,8 +77,8 @@ cargo run -p kelva-cli -- id new eq      # a new id for a piece of equipment
 cargo test -p kelva-bench-device         # a simulated BACnet fan controller, and its tests
 ```
 
-The simulated controller is what the node is tested against. It is a real BACnet device in software,
-with a priority array, and a test can make it stop answering or lose its replies.
+The node will be tested against that simulated controller. It speaks real BACnet, has the sixteen
+priorities of a real one, and a test can make it stop answering or lose its replies.
 
 ## Roadmap
 
@@ -92,8 +100,8 @@ Versions v0.1 to v0.5 are proven on a [simulated building](docs/design/simulatio
 | Project | What Kelva uses it for |
 | --- | --- |
 | [Open Control Engine](https://github.com/jscott3201/open-control-engine) | Runs sequences and fault rules. The same inputs always give the same outputs |
-| [Open Control Library](https://github.com/jscott3201/open-control-library) | 137 HVAC fault rules, each tested against its own scenarios. That is not proof in the field |
-| [Open Control Ontology](https://github.com/jscott3201/open-control-ontology) | Names for equipment and points: Brick, with extensions and links to ASHRAE 223P |
+| [Open Control Library](https://github.com/jscott3201/open-control-library) | 137 HVAC fault rules, each tested against its own scenarios, which is not proof in the field. Many still need their points matched by hand |
+| [Open Control Ontology](https://github.com/jscott3201/open-control-ontology) | Names for equipment and points, built on Brick |
 | [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet) | The BACnet stack, for the first field protocol |
 
 ## Find your way around

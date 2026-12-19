@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 650" role="img" aria-labelledby="title desc">
   <title id="title">Where Kelva sits in a building</title>
-  <desc id="desc">The web workspace, your own software and an optional AI agent use one API with the same checks. Behind it, the Kelva site node holds the latest values, the sequences and schedules that ask for changes, the fault rules, alarms and history that never write, and one command path. The node reads from the controllers a building already has, and writes to them only through the command path and only where you allow it. Those controllers keep running their own loops and drive the equipment.</desc>
+  <desc id="desc">The web workspace, your own software and an optional AI agent use one API with the same checks. Behind it, the Kelva site node holds the latest values, the sequences and schedules that ask for changes, the fault rules, alarms and history that never write, and one command path, which people, agents and sequences all use. The node reads from the controllers a building already has, and writes to them only through the command path and only where you allow it. Those controllers keep running their own loops and drive the equipment.</desc>
   <style>
     text { font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #121a23 }
     .page { fill: #f4f6f9; stroke: #cdd5df }
@@ -64,10 +64,11 @@
   <text class="title" x="464" y="318.5" text-anchor="middle">Fault rules, alarms, history</text>
   <text class="note" x="464" y="340.5" text-anchor="middle">find problems and keep the record; never write</text>
   <rect class="command" x="672" y="214" width="224" height="138" rx="8"/>
-  <text class="title" x="784" y="259.5" text-anchor="middle">Command path</text>
-  <text class="note" x="784" y="281.5" text-anchor="middle">the only way to equipment:</text>
-  <text class="note" x="784" y="301.5" text-anchor="middle">checks, records, writes,</text>
-  <text class="note" x="784" y="321.5" text-anchor="middle">reads back</text>
+  <text class="title" x="784" y="248" text-anchor="middle">Command path</text>
+  <text class="note" x="784" y="270" text-anchor="middle">for people, agents and</text>
+  <text class="note" x="784" y="290" text-anchor="middle">sequences alike:</text>
+  <text class="note" x="784" y="310" text-anchor="middle">checks, records, writes,</text>
+  <text class="note" x="784" y="330" text-anchor="middle">reads back</text>
   <path class="line" d="M256 244H286" marker-end="url(#head)"/>
   <path class="line" d="M256 322H286" marker-end="url(#head)"/>
   <path class="write" d="M640 244H670" marker-end="url(#write-head)"/>
