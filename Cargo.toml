@@ -1,9 +1,10 @@
 # Kelva site node: workspace root.
 #
-# One binary (`kelva-node`) built from the crates below, plus the web workspace in `web/`.
-# The intended dependency direction is downward only:
+# The node binary (`kelva-node`) and the command line tool (`kelva`, in `kelva-cli`), built from the
+# crates below, plus the web workspace in `web/`. The dependency direction is downward only:
 #   kelva-node -> kelva-api -> services (alarms, history, schedules, faults)
-#              -> core (model, points, runtime) -> kelva-drivers
+#              -> core (model, points, runtime) -> kelva-drivers -> kelva-base
+#   kelva-cli  -> kelva-base
 # The engine, library, ontology and protocol stacks are separate repositories, pinned by commit.
 
 [workspace]

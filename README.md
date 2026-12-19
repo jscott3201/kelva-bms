@@ -7,13 +7,15 @@ the [Open Control Library](https://github.com/jscott3201/open-control-library) a
 [Open Control Ontology](https://github.com/jscott3201/open-control-ontology), with
 [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet) as its first field protocol.
 
-**Status: scaffold.** The crates are placeholders and the node only reports its version. Nothing
-here is fit to run a building, and no surface is stable before 1.0.
+**Status: scaffold.** Most crates are placeholders, the node only reports its version and the
+`kelva` tool only prints new ids. Nothing here is fit to run a building, and no surface is stable
+before 1.0.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
+| `crates/kelva-base` | The bottom crate: entity ids and the register of their prefixes. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table and the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in field protocol drivers. |
 | `crates/kelva-model` | The site model: typed tables, drafts and published revisions. |
@@ -21,6 +23,7 @@ here is fit to run a building, and no surface is stable before 1.0.
 | `crates/kelva-alarms`, `-history`, `-schedules`, `-faults` | The site services. |
 | `crates/kelva-api` | The one API of the node. |
 | `crates/kelva-node` | The node binary. |
+| `crates/kelva-cli` | The `kelva` command line tool. |
 | `web/` | The web workspace (React and Vite), served by the node binary. |
 | `guide/` | The user guide (Astro Starlight), to be served by the node binary at `/help/`. |
 
