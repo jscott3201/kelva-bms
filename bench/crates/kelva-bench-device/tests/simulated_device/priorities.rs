@@ -1,0 +1,104 @@
+//! The priority arrays, with the node and another system writing to the same point.
+
+use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::primitives::PropertyValue::{self, Null, Real};
+use kelva_bench_device::{ACTIVE, DeviceError, DeviceOptions, INACTIVE, Point};
+
+use crate::support::start;
+
+/// A priority array that is empty but for `held`, pairs of a priority and its value.
+fn array_with(held: &[(usize, PropertyValue)]) -> Vec<PropertyValue> {
+    let mut slots = vec![Null; 16];
+    for (priority, value) in held {
+        slots[priority - 1] = value.clone();
+    }
+    slots
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_array_shows_each_writer_in_its_own_slot() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let point = Point::SupplyFanCommand;
+    let slots = device.priority_array(point).await.unwrap();
+    assert_eq!(slots, array_with(&[]));
+
+    client.write(point, 8, ACTIVE).await.unwrap();
+    device.write_slot(point, 5, INACTIVE).await.unwrap();
+
+    let expected = array_with(&[(5, INACTIVE), (8, ACTIVE)]);
+    let slots = device.priority_array(point).await.unwrap();
+    assert_eq!(slots, expected);
+    let property = PropertyIdentifier::PRIORITY_ARRAY;
+    let read = client.read_all(point.object(), property).await.unwrap();
+    assert_eq!(read, expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_strongest_slot_decides_until_it_is_released() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let point = Point::SupplyAirTemperatureSetpoint;
+    let fallback = client.read(point).await.unwrap();
+
+    client.write(point, 14, Real(15.0)).await.unwrap();
+    device.write_slot(point, 8, Real(18.0)).await.unwrap();
+    assert_eq!(client.read(point).await.unwrap(), Real(18.0));
+    device.write_slot(point, 16, Real(30.0)).await.unwrap();
+    assert_eq!(client.read(point).await.unwrap(), Real(18.0));
+
+    device.write_slot(point, 8, Null).await.unwrap();
+    assert_eq!(client.read(point).await.unwrap(), Real(15.0));
+    client.write(point, 14, Null).await.unwrap();
+    assert_eq!(client.read(point).await.unwrap(), Real(30.0));
+    device.write_slot(point, 16, Null).await.unwrap();
+    assert_eq!(client.read(point).await.unwrap(), fallback);
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_system_can_hold_any_of_the_sixteen_slots() {
+    let (device, _client) = start(DeviceOptions::default()).await;
+    let point = Point::SupplyFanCommand;
+    for priority in 1..=16 {
+        device.write_slot(point, priority, ACTIVE).await.unwrap();
+    }
+    let slots = device.priority_array(point).await.unwrap();
+    assert_eq!(slots, vec![ACTIVE; 16]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slot_write_the_point_cannot_take_is_refused_and_changes_nothing() {
+    let (device, _client) = start(DeviceOptions::default()).await;
+    let (fan, setpoint) = (Point::SupplyFanCommand, Point::SupplyAirTemperatureSetpoint);
+    for (point, priority, value) in [
+        (fan, 0, ACTIVE),
+        (fan, 17, ACTIVE),
+        (fan, 8, PropertyValue::Enumerated(2)),
+        (fan, 8, Real(1.0)),
+        (setpoint, 8, Real(f32::NAN)),
+        (setpoint, 8, ACTIVE),
+    ] {
+        let refused = device.write_slot(point, priority, value.clone()).await;
+        assert!(
+            matches!(refused, Err(DeviceError::Bacnet(_))),
+            "{value:?} at {priority}: {refused:?}"
+        );
+        let slots = device.priority_array(point).await.unwrap();
+        assert_eq!(slots, array_with(&[]));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_input_has_no_slots_to_read_or_write() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    for point in [
+        Point::SupplyFanStatus,
+        Point::SupplyAirTemperature,
+        Point::Freezestat,
+    ] {
+        let before = client.read(point).await.unwrap();
+        let array = device.priority_array(point).await;
+        assert!(matches!(array, Err(DeviceError::Bacnet(_))), "{array:?}");
+        let write = device.write_slot(point, 8, before.clone()).await;
+        assert!(matches!(write, Err(DeviceError::Bacnet(_))), "{write:?}");
+        assert_eq!(client.read(point).await.unwrap(), before);
+    }
+}

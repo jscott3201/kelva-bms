@@ -1,0 +1,105 @@
+//! The scripted fault, proven on the trace of points that a client reads.
+
+use std::time::Duration;
+
+use bacnet_types::primitives::PropertyValue;
+use kelva_bench_device::scenario::{END, START_PROOF_TIME, supply_fan_fails_to_start};
+use kelva_bench_device::{ACTIVE, DeviceOptions, INACTIVE, Point};
+use tokio::time::{Instant, sleep_until};
+
+use crate::support::start;
+
+/// The step that the fault rule AHU-0039 is verified at.
+const STEP: Duration = Duration::from_secs(5);
+
+/// One reading of every point, at a time from the start of the scenario.
+#[derive(Debug, PartialEq)]
+struct Sample {
+    at: Duration,
+    values: [PropertyValue; Point::ALL.len()],
+}
+
+impl Sample {
+    fn value(&self, point: Point) -> &PropertyValue {
+        let index = Point::ALL.iter().position(|each| *each == point).unwrap();
+        &self.values[index]
+    }
+
+    /// Whether the fan is commanded on and does not prove.
+    fn fails_to_start(&self) -> bool {
+        *self.value(Point::SupplyFanCommand) == ACTIVE
+            && *self.value(Point::SupplyFanStatus) == INACTIVE
+    }
+}
+
+/// Plays the scenario on a new device and reads every point over BACnet at each step.
+async fn play() -> Vec<Sample> {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let start = Instant::now();
+    let read_points = async {
+        let mut trace = Vec::new();
+        for step in 0..=(END.as_secs() / STEP.as_secs()) {
+            let at = STEP * u32::try_from(step).unwrap();
+            sleep_until(start + at).await;
+            let mut values = [const { PropertyValue::Null }; Point::ALL.len()];
+            for (value, point) in values.iter_mut().zip(Point::ALL) {
+                *value = client.read(point).await.unwrap();
+            }
+            assert_eq!(start.elapsed(), at, "reading the points moved the clock");
+            trace.push(Sample { at, values });
+        }
+        trace
+    };
+    let (played, trace) = tokio::join!(supply_fan_fails_to_start(&device), read_points);
+    played.unwrap();
+    device.stop().await.unwrap();
+    trace
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_fan_is_commanded_on_and_proves_only_after_the_hold() {
+    let trace = play().await;
+    let fan: Vec<_> = trace
+        .iter()
+        .map(|sample| {
+            let command = sample.value(Point::SupplyFanCommand).clone();
+            let status = sample.value(Point::SupplyFanStatus).clone();
+            (sample.at.as_secs(), command, status)
+        })
+        .collect();
+    let expected = [
+        (0, INACTIVE, INACTIVE),
+        (5, INACTIVE, INACTIVE),
+        (10, ACTIVE, INACTIVE),
+        (15, ACTIVE, INACTIVE),
+        (20, ACTIVE, INACTIVE),
+        (25, ACTIVE, INACTIVE),
+        (30, ACTIVE, INACTIVE),
+        (35, ACTIVE, ACTIVE),
+        (40, ACTIVE, ACTIVE),
+        (45, ACTIVE, ACTIVE),
+        (50, ACTIVE, ACTIVE),
+    ];
+    assert_eq!(fan, expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_failure_outlasts_the_start_proof_time_once_and_then_ends() {
+    let trace = play().await;
+    let runs: Vec<_> = trace
+        .chunk_by(|a, b| a.fails_to_start() == b.fails_to_start())
+        .collect();
+    let [before, failing, after] = runs[..] else {
+        panic!("the fan fails to start once: {trace:#?}");
+    };
+    assert!(failing[0].fails_to_start());
+    // The rule trips at the first step this long after the failure began, and must be seen tripped.
+    let lasted = failing[failing.len() - 1].at - failing[0].at;
+    assert!(lasted > START_PROOF_TIME, "{lasted:?}");
+    assert!(!before.is_empty() && after.len() > 1, "{trace:#?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_runs_give_the_same_trace_of_every_point() {
+    assert_eq!(play().await, play().await);
+}

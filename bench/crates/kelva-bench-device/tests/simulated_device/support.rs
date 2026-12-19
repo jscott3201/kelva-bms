@@ -1,0 +1,107 @@
+//! What the tests share: a BACnet client beside the device, and the values it reads.
+
+use std::time::Duration;
+
+use bacnet_client::client::{BACnetClient, ClientConfig};
+use bacnet_encoding::primitives::{decode_application_value, encode_property_value};
+use bacnet_transport::loopback::LoopbackTransport;
+use bacnet_transport::port::TransportPort;
+use bacnet_types::enums::{AbortReason, ObjectType, PropertyIdentifier};
+use bacnet_types::error::{Error, RemoteError};
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
+use bytes::BytesMut;
+use kelva_bench_device::{DeviceOptions, Point, SimulatedDevice};
+
+/// How long a client waits for an answer. It never asks twice.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Longer than the controller needs to act on a changed command.
+pub const ONE_SCAN: Duration = Duration::from_millis(150);
+
+pub fn client_config(timeout: Duration) -> ClientConfig {
+    ClientConfig {
+        apdu_timeout_ms: timeout.as_millis().try_into().unwrap(),
+        apdu_retries: 0,
+        ..ClientConfig::default()
+    }
+}
+
+/// A client and the address of the one device it talks to.
+pub struct Client<T: TransportPort + 'static> {
+    pub bacnet: BACnetClient<T>,
+    pub device_mac: Vec<u8>,
+}
+
+/// A device on the in-memory link with a client beside it, for tests on the paused clock.
+pub async fn start(options: DeviceOptions) -> (SimulatedDevice, Client<LoopbackTransport>) {
+    let (device, link) = SimulatedDevice::start_in_memory(options).await.unwrap();
+    let config = client_config(REQUEST_TIMEOUT);
+    let client = Client {
+        bacnet: BACnetClient::start(config, link).await.unwrap(),
+        device_mac: device.mac().to_vec(),
+    };
+    (device, client)
+}
+
+impl<T: TransportPort + 'static> Client<T> {
+    /// Every value that the device sends for one property. An array has one for each element.
+    pub async fn read_all(
+        &self,
+        object: ObjectIdentifier,
+        property: PropertyIdentifier,
+    ) -> Result<Vec<PropertyValue>, Error> {
+        let read = self
+            .bacnet
+            .read_property(&self.device_mac, object, property, None);
+        let encoded = read.await?.property_value;
+        let (mut values, mut at) = (Vec::new(), 0);
+        while at < encoded.len() {
+            let (value, next) = decode_application_value(&encoded, at)?;
+            values.push(value);
+            at = next;
+        }
+        Ok(values)
+    }
+
+    /// The present value of a point, as a driver reads it.
+    pub async fn read(&self, point: Point) -> Result<PropertyValue, Error> {
+        let property = PropertyIdentifier::PRESENT_VALUE;
+        let values = self.read_all(point.object(), property).await?;
+        let [value] = <[PropertyValue; 1]>::try_from(values).unwrap();
+        Ok(value)
+    }
+
+    /// Writes one slot of a point's priority array, as the node does. `Null` releases it.
+    pub async fn write(
+        &self,
+        point: Point,
+        priority: u8,
+        value: PropertyValue,
+    ) -> Result<(), Error> {
+        let mut encoded = BytesMut::new();
+        encode_property_value(&mut encoded, &value)?;
+        self.bacnet
+            .write_property(
+                &self.device_mac,
+                point.object(),
+                PropertyIdentifier::PRESENT_VALUE,
+                None,
+                encoded.to_vec(),
+                Some(priority),
+            )
+            .await
+    }
+}
+
+pub fn device_object(options: &DeviceOptions) -> ObjectIdentifier {
+    ObjectIdentifier::new(ObjectType::DEVICE, options.instance).unwrap()
+}
+
+/// Whether a request failed because no answer came.
+pub fn went_unanswered<V>(outcome: &Result<V, Error>) -> bool {
+    matches!(
+        outcome,
+        Err(Error::Remote(RemoteError::Abort { reason, .. }))
+            if *reason == AbortReason::TSM_TIMEOUT
+    )
+}

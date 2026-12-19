@@ -1,0 +1,311 @@
+//! The handle a test holds on the simulated device.
+
+use std::error::Error as StdError;
+use std::fmt;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use bacnet_objects::clock::ClockReader;
+use bacnet_objects::device_identity::{DeviceIdentity, build_database_with_extra};
+use bacnet_server::server::{BACnetServer, ServerConfig};
+use bacnet_transport::any::AnyTransport;
+use bacnet_transport::bip::BipTransport;
+use bacnet_transport::bvll::decode_bip_mac;
+use bacnet_transport::loopback::LoopbackTransport;
+use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::error::Error;
+use bacnet_types::primitives::PropertyValue;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+use crate::controller::{Controller, Reply, Request};
+use crate::link::ScriptedLink;
+use crate::point::Point;
+
+/// The vendor id the device reports. ASHRAE keeps it for itself, so no product has it.
+const VENDOR_ID: u16 = 999;
+
+/// The two ends of the in-memory link.
+const CLIENT_MAC: [u8; 1] = [1];
+const DEVICE_MAC: [u8; 1] = [2];
+
+/// What a test chooses about the device before it starts.
+#[derive(Clone)]
+pub struct DeviceOptions {
+    /// The device instance, 0 to 4,194,302. The start fails on a larger one.
+    pub instance: u32,
+    /// Where the device reads its local date and time. `None` is a controller that keeps no time:
+    /// it has no Local_Date and no Local_Time.
+    ///
+    /// The device never reads the system clock. Its timers run on Tokio's clock.
+    pub clock: Option<Arc<dyn ClockReader>>,
+}
+
+impl Default for DeviceOptions {
+    /// Device 1001, which keeps no time.
+    fn default() -> Self {
+        Self {
+            instance: 1001,
+            clock: None,
+        }
+    }
+}
+
+/// A running simulated controller, and the script's way to steer it.
+///
+/// Each action returns once the device holds the result, and takes no time on a paused clock.
+/// Dropping the handle stops the device too, without waiting for it or reporting a failure.
+pub struct SimulatedDevice {
+    requests: mpsc::Sender<Request>,
+    controller: JoinHandle<Result<(), Error>>,
+    answering: Arc<AtomicBool>,
+    mac: Vec<u8>,
+}
+
+impl SimulatedDevice {
+    /// Starts the device on an in-memory link and returns it with the client's end of that link,
+    /// ready for a BACnet client to start on. Use this one with a paused clock.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the stack refuses `options`.
+    pub async fn start_in_memory(
+        options: DeviceOptions,
+    ) -> Result<(Self, LoopbackTransport), DeviceError> {
+        let (client, device) = LoopbackTransport::pair(&CLIENT_MAC[..], &DEVICE_MAC[..]);
+        Ok((Self::start(options, device).await?, client))
+    }
+
+    /// Starts the device on UDP at 127.0.0.1, on a free port that [`Self::udp_address`] gives.
+    /// Use this one in real time only. It answers this machine and sends nothing beyond it.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the stack refuses `options` or the socket does not bind.
+    pub async fn start_on_loopback_udp(options: DeviceOptions) -> Result<Self, DeviceError> {
+        // Its own address as the broadcast address: a broadcast comes back to the device alone.
+        let loopback = Ipv4Addr::LOCALHOST;
+        Self::start(options, BipTransport::new(loopback, 0, loopback)).await
+    }
+
+    async fn start(
+        options: DeviceOptions,
+        transport: impl Into<AnyTransport>,
+    ) -> Result<Self, DeviceError> {
+        let identity = DeviceIdentity::new(options.instance, VENDOR_ID)?
+            .with_name("Simulated supply fan controller");
+        let objects = Point::ALL.into_iter().map(Point::initial_object);
+        let database = build_database_with_extra(&identity, objects.collect::<Result<_, _>>()?)?;
+        let config = ServerConfig {
+            device: identity,
+            ..ServerConfig::default()
+        };
+        let answering = Arc::new(AtomicBool::new(true));
+        let link = ScriptedLink::new(transport, Arc::clone(&answering));
+        // The server's own clock would be the system's, so it starts without one and takes the
+        // test's. No client knows the device's address yet.
+        let server = BACnetServer::start_clockless(config, database, link)
+            .await
+            .map_err(Error::from)?;
+        server
+            .database()
+            .write()
+            .await
+            .set_clock_reader(options.clock);
+
+        let mac = server.local_mac().to_vec();
+        let (requests, from_script) = mpsc::channel(1);
+        let controller = tokio::spawn(Controller::new(server).run(from_script));
+        Ok(Self {
+            requests,
+            controller,
+            answering,
+            mac,
+        })
+    }
+
+    /// The data link address that a client sends to: one octet in memory, the IPv4 address and
+    /// port on UDP.
+    pub fn mac(&self) -> &[u8] {
+        &self.mac
+    }
+
+    /// Where the device listens on UDP, or `None` on the in-memory link.
+    pub fn udp_address(&self) -> Option<SocketAddrV4> {
+        let (ip, port) = decode_bip_mac(&self.mac).ok()?;
+        Some(SocketAddrV4::new(ip.into(), port))
+    }
+
+    /// Makes the sensor behind an input read `value`.
+    ///
+    /// # Errors
+    ///
+    /// - [`DeviceError::FollowsCommand`] for the fan status: see [`Self::hold_fan_status_off`].
+    /// - [`DeviceError::Bacnet`] for a commandable point, which [`Self::write_slot`] writes, and
+    ///   for a value the point cannot hold: another type, NaN or an infinity.
+    pub async fn set_value(&self, point: Point, value: PropertyValue) -> Result<(), DeviceError> {
+        if point == Point::SupplyFanStatus {
+            return Err(DeviceError::FollowsCommand);
+        }
+        self.ask(|reply| Request::SetValue {
+            point,
+            value,
+            reply,
+        })
+        .await
+    }
+
+    /// Holds the fan status off whatever the command is: the belt is broken, or the starter
+    /// tripped. A fan that runs stops proving at once.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Stopped`] when the device no longer runs.
+    pub async fn hold_fan_status_off(&self) -> Result<(), DeviceError> {
+        self.ask(|reply| Request::HoldFanStatusOff { held: true, reply })
+            .await
+    }
+
+    /// Ends [`Self::hold_fan_status_off`]. The status agrees with the command when this returns,
+    /// and follows it from then on, within a tenth of a second of each change.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Stopped`] when the device no longer runs.
+    pub async fn release_fan_status(&self) -> Result<(), DeviceError> {
+        self.ask(|reply| Request::HoldFanStatusOff { held: false, reply })
+            .await
+    }
+
+    /// Writes `value` into one slot of a point's priority array, as another system on the network
+    /// would, or empties the slot with [`PropertyValue::Null`].
+    ///
+    /// Every priority from 1 to 16 is open here, also the ones the node itself never writes: a
+    /// life safety system at 1 is a case the node must meet.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] for a point with no priority array, a priority outside 1 to 16 and
+    /// a value the point cannot hold. The array keeps what it had.
+    pub async fn write_slot(
+        &self,
+        point: Point,
+        priority: u8,
+        value: PropertyValue,
+    ) -> Result<(), DeviceError> {
+        self.ask(|reply| Request::WriteSlot {
+            point,
+            priority,
+            value,
+            reply,
+        })
+        .await
+    }
+
+    /// The 16 slots of a point's priority array, priority 1 first. An empty slot is
+    /// [`PropertyValue::Null`].
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] for a point with no priority array.
+    pub async fn priority_array(&self, point: Point) -> Result<Vec<PropertyValue>, DeviceError> {
+        let property = PropertyIdentifier::PRIORITY_ARRAY;
+        match self.read(point, property).await? {
+            PropertyValue::List(slots) => Ok(slots),
+            _ => Err(Error::unsupported("the priority array is not a list").into()),
+        }
+    }
+
+    /// The present value the device holds, also while it does not answer.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Stopped`] when the device no longer runs.
+    pub async fn value(&self, point: Point) -> Result<PropertyValue, DeviceError> {
+        self.read(point, PropertyIdentifier::PRESENT_VALUE).await
+    }
+
+    /// Cuts the device off the network. From now on no request reaches it and nothing it sends
+    /// arrives, and it keeps running: it holds its values and slots, and the script still works.
+    pub fn stop_answering(&self) {
+        self.answering.store(false, Ordering::Release);
+    }
+
+    /// Ends [`Self::stop_answering`]. What was sent in between is lost.
+    pub fn resume_answering(&self) {
+        self.answering.store(true, Ordering::Release);
+    }
+
+    /// Stops the device and waits until it has let go of its link.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the device had failed before, or does not stop cleanly.
+    pub async fn stop(self) -> Result<(), DeviceError> {
+        drop(self.requests);
+        match self.controller.await {
+            Ok(outcome) => Ok(outcome?),
+            Err(_) => Err(DeviceError::Stopped),
+        }
+    }
+
+    async fn read(
+        &self,
+        point: Point,
+        property: PropertyIdentifier,
+    ) -> Result<PropertyValue, DeviceError> {
+        self.ask(|reply| Request::Read {
+            point,
+            property,
+            reply,
+        })
+        .await
+    }
+
+    /// Hands the controller a request and waits for its answer.
+    async fn ask<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Result<T, DeviceError> {
+        let (reply, answer) = oneshot::channel();
+        let sent = self.requests.send(request(reply)).await;
+        sent.map_err(|_| DeviceError::Stopped)?;
+        Ok(answer.await.map_err(|_| DeviceError::Stopped)??)
+    }
+}
+
+/// Why the simulated device did not start, or did not do what the script asked.
+#[derive(Debug)]
+pub enum DeviceError {
+    /// The BACnet stack refused. The device holds what it held before.
+    Bacnet(Error),
+    /// The fan status cannot be set: it follows the fan command, or is held off.
+    FollowsCommand,
+    /// The device no longer runs.
+    Stopped,
+}
+
+impl fmt::Display for DeviceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bacnet(error) => write!(f, "the simulated device refused: {error}"),
+            Self::FollowsCommand => {
+                f.write_str("the fan status follows the fan command; hold it off instead")
+            }
+            Self::Stopped => f.write_str("the simulated device no longer runs"),
+        }
+    }
+}
+
+impl StdError for DeviceError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Bacnet(error) => Some(error),
+            Self::FollowsCommand | Self::Stopped => None,
+        }
+    }
+}
+
+impl From<Error> for DeviceError {
+    fn from(error: Error) -> Self {
+        Self::Bacnet(error)
+    }
+}
