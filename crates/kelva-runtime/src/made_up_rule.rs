@@ -1,0 +1,243 @@
+//! A rule that is in no library, for what no library rule that this host runs can show: an input with
+//! a unit and a range, a frame that the engine refuses, and the time that a program is told.
+//!
+//! Its one input is the number `x`, read at a step of 5 s. It gives `yRatio = 1 / x`, `yFault` once
+//! that has been above 0.1 for 15 s, and `yTime`, the time in seconds that the program was told. With
+//! `x = 0` the engine refuses the frame.
+
+#![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use kelva_base::clock::{Moment, SimulatedClock};
+use kelva_base::id::PointId;
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
+use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
+use kelva_points::table::{Intake, LatestValues};
+use kelva_points::text::FieldText;
+use serde_json::{Value as Json, json};
+
+use crate::binding::{BoundRule, InputBinding};
+use crate::rule::{FaultRule, RuleError};
+
+pub const VECTORS: &str = r#"{"clock": {"step_s": 5}}"#;
+
+pub const CARD: &str = "---
+severity: 3
+params:
+  proof_time:
+    default: 15.0
+    unit: s
+    cxf: held.delayTime
+  limit:
+    default: 0.1
+    unit: null
+    cxf: high.t
+---
+";
+
+pub const DESCRIPTIONS: &[&str] = &["yRatio", "yTime"];
+
+pub const TEMPERATURE: PointUnit = PointUnit {
+    unit: Unit::DegreesCelsius,
+    scale: Scale::Absolute,
+};
+
+pub fn rule() -> FaultRule {
+    load(&graph(), VECTORS, CARD, DESCRIPTIONS).unwrap()
+}
+
+pub fn load(
+    graph: &Json,
+    vectors: &str,
+    card: &str,
+    descriptions: &[&str],
+) -> Result<FaultRule, RuleError> {
+    FaultRule::from_parts(
+        "MADE-UP",
+        graph.to_string().as_bytes(),
+        vectors.as_bytes(),
+        card,
+        descriptions,
+    )
+}
+
+/// The rule's program.
+pub fn graph() -> Json {
+    program(
+        &[
+            ("one", "Reals.Sources.Constant", &[("k", 1.0)]),
+            ("ratio", "Reals.Divide", &[]),
+            ("high", "Reals.GreaterThreshold", &[("t", 0.1)]),
+            ("held", "Logical.TrueDelay", &[("delayTime", 15.0)]),
+            ("clock", "Reals.Sources.CivilTime", &[]),
+        ],
+        &[
+            ("one.y", "ratio.u1"),
+            ("x", "ratio.u2"),
+            ("ratio.y", "high.u"),
+            ("high.y", "held.u"),
+            ("held.y", "yFault"),
+            ("ratio.y", "yRatio"),
+            ("clock.y", "yTime"),
+        ],
+    )
+}
+
+/// A block of a program: its name, its class and its parameters.
+pub type Block<'a> = (&'a str, &'a str, &'a [(&'a str, f64)]);
+
+/// The CXF of a program with the one input `x`, a number. A wire leads from an output to an input, and
+/// the targets that are no block's are the outputs of the program.
+pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
+    let mut ports = vec![("x".to_owned(), "RealInput")];
+    let mut nodes = Vec::new();
+    for (name, class, parameters) in blocks {
+        let full = |own: &str| format!("{name}.{own}");
+        let (inputs, output) = ports_of(class);
+        let mut own_inputs = Vec::new();
+        for (own, port_type) in inputs {
+            own_inputs.push(full(own));
+            ports.push((full(own), *port_type));
+        }
+        ports.push((full("y"), output));
+        let own_parameters = parameters.iter().map(|(own, _)| full(own));
+        nodes.push(json!({
+            "@id": id(name),
+            "@type": format!("http://example.org#Buildings.Controls.OBC.CDL.{class}"),
+            "S231:hasParameter": ids(own_parameters),
+            "S231:hasInput": ids(own_inputs),
+            "S231:hasOutput": ids([full("y")]),
+        }));
+        nodes.extend(parameters.iter().map(|(own, value)| {
+            json!({
+                "@id": id(&full(own)),
+                "@type": "S231:Parameter",
+                "S231:isOfDataType": {"@id": "S231:Real"},
+                "S231:value": value,
+            })
+        }));
+    }
+    let outputs = wires.iter().filter(|(_, to)| !to.contains('.'));
+    for (from, to) in outputs.clone() {
+        let (_, port_type) = ports.iter().find(|(name, _)| name == from).unwrap();
+        ports.push(((*to).to_owned(), port_type));
+    }
+    nodes.extend(ports.iter().map(|(name, port_type)| {
+        let data_type = if port_type.starts_with("Real") {
+            "S231:Real"
+        } else {
+            "S231:Boolean"
+        };
+        let targets = wires.iter().filter(|(from, _)| from == name);
+        json!({
+            "@id": id(name),
+            "@type": format!("S231:{port_type}"),
+            "S231:isOfDataType": {"@id": data_type},
+            "S231:isConnectedTo": ids(targets.map(|(_, to)| to)),
+        })
+    }));
+    nodes.push(json!({
+        "@id": "urn:made-up",
+        "@type": "S231:Block",
+        "S231:hasInput": ids(["x"]),
+        "S231:hasOutput": ids(outputs.map(|(_, to)| to)),
+        "S231:containsBlock": ids(blocks.iter().map(|(name, ..)| name)),
+    }));
+    json!({"@context": {"S231": "http://data.ashrae.org/S231#"}, "@graph": nodes})
+}
+
+type PortType = &'static str;
+
+/// The inputs of a class, and the type of its one output `y`.
+fn ports_of(class: &str) -> (&'static [(&'static str, PortType)], PortType) {
+    match class {
+        "Reals.Sources.Constant" | "Reals.Sources.CivilTime" => (&[], "RealOutput"),
+        "Reals.Divide" => (&[("u1", "RealInput"), ("u2", "RealInput")], "RealOutput"),
+        "Reals.MovingAverage" | "Discrete.Sampler" => (&[("u", "RealInput")], "RealOutput"),
+        "Reals.GreaterThreshold" => (&[("u", "RealInput")], "BooleanOutput"),
+        "Logical.TrueDelay" | "Logical.Pre" => (&[("u", "BooleanInput")], "BooleanOutput"),
+        "Logical.And" | "Logical.Or" => (
+            &[("u1", "BooleanInput"), ("u2", "BooleanInput")],
+            "BooleanOutput",
+        ),
+        other => panic!("give the ports of {other} here"),
+    }
+}
+
+fn id(name: &str) -> String {
+    format!("urn:made-up.{name}")
+}
+
+fn ids(names: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<Json> {
+    let names = names.into_iter();
+    names
+        .map(|name| json!({"@id": id(name.as_ref())}))
+        .collect()
+}
+
+/// A table with the one point that feeds `x`, a temperature between 0 and 100 that goes stale after
+/// 15 s, and the clock it runs on.
+pub struct Table {
+    pub clock: SimulatedClock,
+    pub intake: Intake,
+    pub latest: LatestValues,
+}
+
+impl Table {
+    pub fn new() -> Self {
+        let clock = SimulatedClock::starting_at(start());
+        let point = Point {
+            id: point(),
+            name: FieldText::new("Supply air temperature"),
+            accepts: Accepts::Number {
+                unit: Some(TEMPERATURE),
+                range: Some(0.0..=100.0),
+            },
+            stale_after: Duration::from_secs(15),
+            enabled: true,
+        };
+        let intake = Intake::new([point], clock.clock(), 1).unwrap();
+        let latest = intake.latest_values();
+        Self {
+            clock,
+            intake,
+            latest,
+        }
+    }
+
+    pub fn now(&self) -> Moment {
+        self.clock.clock().now()
+    }
+
+    pub fn take(&self, x: f64, flags: Option<DeviceFlags>) {
+        let observation = Observation {
+            value: Ok(Value::Number(x)),
+            flags,
+            via: Via::Poll,
+            arrived: self.now(),
+        };
+        self.intake.take(point(), observation).unwrap();
+    }
+
+    /// The made-up rule on this table.
+    pub fn bound(&self) -> BoundRule {
+        rule().bind([binding()], &self.latest).unwrap()
+    }
+}
+
+pub fn start() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+}
+
+pub fn point() -> PointId {
+    PointId::mint(UNIX_EPOCH, [1; 10]).unwrap()
+}
+
+/// `x`, bound as its point is.
+pub fn binding() -> InputBinding {
+    InputBinding {
+        unit: Some(TEMPERATURE),
+        ..InputBinding::new("x", point())
+    }
+}
