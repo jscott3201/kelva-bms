@@ -29,8 +29,10 @@ later decision, the note wins: tell the lead so this file is corrected.
 - States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
   required input has been good once.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
-  and 300 s. Frame time is start plus k periods on the boot clock that the clock port gives; a missed
-  frame is skipped, never replayed; frame continuity is a host-supplied input.
+  and 300 s. Each instance has its own engine time: zero at a cold load or fresh start, the snapshot's
+  last frame time plus one period after a restore, counted in whole periods on the boot clock and
+  never moved while it runs. Wall time is recorded beside it, never turned into it. A missed frame is
+  skipped, never replayed; frame continuity is a host-supplied input.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it. Out of service
   passes with a mark unless the binding holds it; overridden and in alarm pass and are recorded. No
@@ -38,14 +40,20 @@ later decision, the note wins: tell the lead so this file is corrected.
   binding names it and a person approved it. The host never invents a value or a safe output.
 - Outputs go per accepted frame to command authority, the divergence recorder or the fault service.
   A frame is never re-run to retry delivery. The runtime never calls a driver.
-- After a gap, continue inside a per-deployment limit (5 min sequences, 60 min fault rules), else a
-  fresh start with an event. A panic rebuilds once from the snapshot; a second parks.
-- Snapshots go to memory on a timer, and to flash at an orderly stop and at the shortest interval
-  that stays inside the daily write budget. They are compressed and restore to exactly the engine's
-  bytes.
-- When wall time jumps forward and the boot clock did not see it, time was lost, as after a
-  hypervisor pause: the frame tracker starts again, the next frame is not continuous, and a
-  last good value from before the loss ends.
+- Restart, hold, suspend and panic follow one path. A sequence continues inside its limit (5 min by
+  default) with its timers stood still, else it starts fresh with an event. A fault rule continues
+  only when no reading was missed; while it runs, a frame that is not continuous starts it fresh, at
+  the first frame in which every input is current. The two daily rules run every slot instead, and the
+  eight counter rules never continue. A second panic within an hour parks.
+- A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the longest sum of
+  delays, windows and sample periods along one path to the fault output, from the bound parameters.
+- Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules.
+- Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold begins;
+  active sequences also to memory on a timer and to flash inside their share of the daily write budget.
+  They are compressed and restore to exactly the engine's bytes.
+- When wall time jumps forward and the boot clock did not see it, time may have been lost, as
+  after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
+  good value from before the loss ends. Engine time does not jump.
 - Shedding order under load: shadows, then fault rules, never an active sequence; report what was
   shed.
 

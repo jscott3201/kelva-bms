@@ -103,7 +103,7 @@ The queue never blocks the driver. If it fills, the recorder drops the oldest wa
 
 ### Clocks
 
-Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the boot counter and a sequence number. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is recorded as a clock event with the time lost (AIO-405). A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
+Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the boot counter and a sequence number. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is recorded as a clock event, with the time lost once the loss is confirmed (AIO-405). A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
 
 ## The store
 
@@ -362,7 +362,7 @@ The engine side is fixed and not touched: `oce-replay` takes frames as rows by i
 3. **Which value.** For each input at each frame, the latest sample at or before the frame time. This is what the live host sees when it samples the latest-value table at frame start.
 4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, the device fault flag holds the input unless the binding passes it, out of service holds it only where the binding says so, and other flags never do, as in the live gate; the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
 5. **Missing inputs.** A missing input is handed to replay as missing, never as an invented value. Replay’s policy is set from the binding’s reaction: hold refuses the frame, last-good or fallback substitute only where the binding names them. Every refusal and substitution lands in the replay trace, which the engine already writes.
-6. **Frame continuity.** A gap in the frames themselves (node down) is passed as the host-supplied continuity input, as in live operation.
+6. **Frame continuity.** Replay computes the continuity input with the same trackers as the live node, one for each input, fed by the recorded rows and the gap marks, so a replayed flag matches the live one. Gap marks stay as they are and are never turned into substituted rows, which would hide the gap (decided by the owner, 2026-12-19; engine #1272).
 
 ### What replay cannot reproduce exactly
 
@@ -469,7 +469,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
 1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
-2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118).
+2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
 5. A series is the point id plus its epoch number, with no prefix (DF4; AIO-109).

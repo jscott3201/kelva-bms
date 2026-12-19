@@ -14,9 +14,9 @@ The recommended design, in eight points:
 2. **A few scan threads, not one thread per instance.** Instances run on a small fixed set of plain operating system threads that never wait on a network or a disk. Each instance belongs to one thread for its whole life. A site with two thousand fault rule instances needs one or two such threads, not two thousand. This departs from the wording of the platform outline; the owner decided it on 2026-12-19.
 3. **The host pulls, nothing is pushed in.** At the start of each frame the host copies its bound inputs from the point table, checks their quality and age, converts units, and only then calls the engine. It never calls a driver.
 4. **Hold is the only reaction the host chooses by itself.** If an input is not good enough and the binding does not name a substitute, the host does not run the frame. It never invents a value. A held sequence stops renewing its claims, and command authority’s per-point setting decides what the equipment does.
-5. **Time is counted, not read.** Each frame gets the time `start + k × period`, driven by the monotonic clock. Wall clock steps cannot reach a program. Missed frames are never replayed.
+5. **Time is counted, not read.** Each instance has its own time, which starts at zero and is counted in whole periods on the monotonic clock. Neither a step of the wall clock nor an outage reaches a program as elapsed time. Missed frames are never replayed.
 6. **Outputs leave as data.** After an accepted frame the outputs go to command authority as lease renewals (active sequence), to the divergence recorder (shadow) or to the fault service (fault rule). A frame is never run twice to retry a delivery.
-7. **State is saved on a timer and trusted only when fresh.** Engine snapshots are written with a signed envelope, to memory on a timer and to flash no more often than a daily write budget allows. After a restart an instance continues from its snapshot only if the gap is short; otherwise it starts fresh and says so.
+7. **State is saved and trusted only when fresh.** Engine snapshots are written with a signed envelope: an active sequence’s to memory on a timer and to flash no more often than a daily write budget allows, a fault rule’s only at an orderly stop. After a restart an instance continues from its snapshot only if the gap is short, and its timers stand still over the gap. Otherwise it starts fresh and says so.
 8. **A fault stays inside its instance.** A refused frame, a numeric fault or a panic parks one instance. Only a hung scan thread takes the process down, and the supervisor restarts it.
 
 The engine already offers almost everything this needs. The note asks it for four small things, listed near the end, two of which are already open issues.
@@ -138,38 +138,50 @@ The host uses the engine’s position-indexed entry, which takes inputs as a pla
 
 The engine never reads a clock. The host gives each frame a time in seconds, and the engine’s documentation is specific about what that time must look like: it must never go backwards, and each instant must be the nearest representable value to `start + k × period`. A clock made by adding the period each frame drifts enough to make a pulse or a long delay fire a frame late, and a clock taken from real time with a millisecond of jitter makes sampled blocks merge or skip samples.
 
-So the host counts frames:
+So the host counts frames, and each instance has its own time (amended 2026-12-19, evening):
 
-- Each run of an instance has a start, recorded once in its run record as a UTC instant and a model time.
-- “Monotonic clock” in this note means the boot clock (`CLOCK_BOOTTIME` on Linux), which the clock port gives. Nobody sets it and it runs through a suspend. Frames are stamped from it, with its offset to UTC fixed once per process.
-- Frame `k` is due when the monotonic clock reads `start + k × period`, and the program is told exactly that time, whatever the scan thread’s lateness was.
-- The wall clock is used only to label results for history and audit. A step in the wall clock, from a time sync or a person, changes labels and nothing else, with one exception: a forward jump that the monotonic clock did not see is treated as lost time (see below). A frame record carries both its nominal instant and its wall label, so history and replay can align on the instant the program saw.
+- **Where it starts.** Engine time is zero at the first frame of a cold load and of a fresh start. After a restore the first frame is at `L + T`: the time of the last frame in the snapshot plus one period. An outage therefore never counts as elapsed time. The engine’s own documentation warns about this: a restored engine continues its own time, so if the next frame carried wall time, a 15-minute delay that had run for one minute before a 2-hour outage would complete at the first frame after it.
+- **How it runs.** “Monotonic clock” in this note means the boot clock (`CLOCK_BOOTTIME` on Linux), which the clock port gives. Nobody sets it and it runs through a suspend. Each instance has an origin on that clock, chosen so that its first frame lands on the time above. A frame’s engine time is the instant it was due minus the origin, always a whole number of periods, found by multiplication and never by adding the period. The program is told exactly that time, whatever the scan thread’s lateness was. The origin of a running engine never moves.
+- **Wall time stands beside it.** Wall time is recorded with a frame and never turned into engine time. Each frame record carries the engine time, the frame number, the boot-clock reading and the UTC reading of the clock port. History, the journal, results and the API use the UTC reading, and replay uses the engine time, the instant the program saw. A step in the wall clock, from a time sync or a person, changes the UTC reading and nothing else, with one exception: a forward jump that the monotonic clock did not see is treated as lost time (see below).
 
-Whether model time starts at zero or follows the calendar is a property of the program revision. Most programs only measure durations and run from zero. A program that uses a calendar-dependent class needs calendar time, and the note lists that as a point to check with the engine before the first such program is deployed.
+No program works out its own date. Admission refuses the two classes that read a date from engine time, `CalendarTime` and `CivilTime` (AIO-198). The one exception is eight library rules that count events with `CivilTime`: AHU-0004, CHW-0009, FCU-0001, HP-0002, HW-0001, PMP-0004, RTU-0001 and TOWER-0003, called the eight counter rules below. They are admitted until the library replaces them (library #285). Dates, occupancy and modes reach a program as inputs. A program with another source that counts from a start time (a time table, a pulse, a sample trigger or a ramp) is flagged at admission, and a named person confirms that its start does not matter. No library rule or routine has one today.
 
 ### Late and missed frames
 
 | What happened | What the host does |
 | --- | --- |
-| The frame ran late, but before the next one was due | Runs it with its nominal time. The program cannot tell |
-| One or more frames were missed (the gate held, the thread was busy, the node was suspended) | Skips them. The next frame runs with its own nominal time, so the program sees one longer step. The frame-continuity input is false for that frame |
-| The gap is longer than the instance’s continuation limit | The instance starts fresh: a new engine from the seed, back to Warming. See the restart section |
+| The frame ran late, but before the next one was due | Runs it with its due time. More than a quarter of a period late, the frame is not continuous |
+| A frame was missed, or the engine refused one: fault rule | Skips it. The next frame is not continuous, and a fresh instance takes over from it. The daily rules differ: see “Continue or start fresh” |
+| A frame was missed because the scan thread was busy: sequence | Skips it. The next frame runs with its own due time, so the program sees one longer step, and the frame is not continuous |
+| The gate held the instance, or the node was suspended | An outage of that instance: see “Continue or start fresh” |
 
-Missed frames are never replayed. The engine’s documentation says the same in its own words: supply the next real observation on the same time base and do not insert catch-up frames. The cost is that a timer or an integrator takes the whole gap in one step, which is why there is a limit beyond which state is dropped instead.
+Missed frames are never replayed. The engine’s documentation says the same in its own words: supply the next real observation on the same time base and do not insert catch-up frames. Nor is an outage stepped over, because a timer or an integrator would take the whole gap in one step. A sequence’s timers stand still over it, and a fault rule starts fresh.
 
-Frame continuity is an ordinary Boolean input, true when no scheduled frame was missed since the previous one. The engine’s owner has already decided that a host supplies it (engine issue #1239). Programs that care, such as a fault rule counting over a window, declare the input; programs that do not are unaffected.
+**Frame continuity** is an ordinary Boolean input, true when no scheduled frame was missed since the previous one. The engine’s owner has already decided that a host supplies it (engine issue #1239). Programs that care, such as a fault rule counting over a window, declare the input; programs that do not are unaffected. The host computes it for every instance, because the rules above need it too (AIO-195):
 
-Gaps are measured on the boot clock, which nobody sets and which keeps counting while the operating system is suspended. A suspended machine is seen as a gap and not as an instant.
+- Each instance has one cadence tracker, with a quarter of the period as its tolerance. It is new in every process and after every restore or fresh start, and it is never saved.
+- An input that arrives on change of value, or that is polled more slowly than the frames, has a maximum-gap check of its own. The gap is the binding’s stale-after time. A sighting is an accepted sample with a value, stamped with the time of the first frame that reads it. A frame is continuous only when the tracker and every such check say so. A new check is seeded at once with the read time of the input’s last good sample, as a time of the new instance and so usually negative; only for a sample of the same boot that is not stale. Without the seed, a rule with two or more such inputs would never recover: their samples never arrive in one frame, so each fresh start would cause the next.
+- The host reports to the trackers what they cannot see: a clock step when time was lost, a missed poll before every frame that runs on an approved substitute, and a lapsed subscription when the driver’s health says so.
+- A held frame is not run, so the next verdict finds the empty place by itself.
 
-**Lost time.** A hypervisor can pause a virtual machine, and then no clock inside it counts: after an hour’s pause every age would read a few seconds. The node finds such a pause when the wall clock is corrected. The clock port compares how far the two clocks moved, and when wall time went forward by more than a limit that the boot clock did not see, it reports *time lost*, with the amount. The limit is a site setting, 2 seconds by default. A person who sets the clock forward triggers it too, which errs on the safe side. A step back is not lost time; the existing clock event covers it. Lost time is a gap everywhere (decided 2026-12-19, AIO-361; built in AIO-405):
+Until the library’s engine pin reaches 0.13.0, the host carries this rule itself, behind a trait with the names of the engine’s crate. The crate takes its place with the pin advance (AIO-283).
 
-- Every latest value is stale until it is read again, which means read after the loss was reported. A sample that was read before the loss and arrives after it does not count, however young its age looks on the boot clock. The age of a value from before the loss is unknown, so the value is not usable, and a last good value that a binding put in its place ends as well.
-- The frame tracker starts again and the next frame reads not continuous. An instance starts fresh when the loss is longer than its continuation limit.
-- Every lease and timed override also carries a wall-clock end, and ends at whichever comes first. From the moment the wall clock is corrected, no lease is longer than it was granted. Between the end of the pause and that correction nothing inside the machine can tell, which is why the correction has to come fast (next paragraph).
-- Alarm delays start again from the next read.
-- The journal records a clock event with the amount.
+**Gaps** are measured from the last accepted frame. Within one boot the boot clock measures them, which nobody sets and which keeps counting while the operating system is suspended; a suspended machine is seen as a gap and not as an instant. Across a reboot UTC measures them, and only if the clock was trusted at both ends. Otherwise the gap is unknown, and the instance starts fresh.
 
-**A virtual machine must be able to tell.** A pause is found only if something corrects the guest’s wall clock afterwards. On a virtual machine the install profile adds a time reference from the host (the KVM clock `ptp_kvm` as a chrony `refclock`, or the hypervisor’s guest time service) and lets chrony step the clock at any time (`makestep 1 -1`; AIO-406). The node checks for that profile when it starts on a virtual machine. Without it the node refuses automation writes, raises a High node alarm, and shows the clock as unproven. Automation here is every level except a person’s: Demand, Agent, Request, Sequence and Schedule. New claims and renewals are refused; a release or an expiry always goes ahead. Reading goes on, and so do a person’s writes. “Unproven” stands beside the clock trust state and does not change it: a clock can be trusted, because it is synchronised, and still be unproven. A site setting lifts the refusal only with a named approver, and that is journaled (decided 2026-12-19, owner).
+**Lost time.** A hypervisor can pause a virtual machine, and then no clock inside it counts: after an hour’s pause every age would read a few seconds. The node finds such a pause when the wall clock is corrected. The clock port compares how far the two clocks moved. When wall time went forward by more than a limit that the boot clock did not see, time may have been lost. The limit is a site setting, 2 seconds by default. A person who sets the clock forward triggers it too, which errs on the safe side. A step back is not lost time; the existing clock event covers it (decided 2026-12-19, AIO-361; built in AIO-405). There are two degrees:
+
+| Degree | When | What follows |
+| --- | --- | --- |
+| Possible | Every such step, whether the clock is trusted or not | Every latest value is stale until it is read again. A clock step is reported to every frame tracker, so the next frame is not continuous. No lease is shortened |
+| Confirmed | The step lies between two readings of both clocks in the same boot, both taken while the clock was trusted | The same, and also: every lease and timed override loses that amount of the time it has left, down to zero; alarm delays start again from the next read; the journal records a clock event with the amount. A sequence starts fresh when the loss is longer than its continuation limit |
+
+- **The trusted pair.** The clock trust gate (AIO-83) keeps the newest pair of readings that it trusted, and drops it at boot. When trust comes back, the new pair is compared with the kept one. A pause that is found only after trust was lost is so still confirmed.
+- **A cold boot without a battery-backed clock** has no trusted pair yet. Its first time sync jumps forward by months or years and is possible lost time only: no lease and no override ends. The journal records “clock set at first sync”.
+- **Read again** means read after the loss was reported. A sample that was read before the loss and arrives after it does not count, however young its age looks on the boot clock. The age of a value from before the loss is unknown, so the value is not usable, and a last good value that a binding put in its place ends as well.
+- **Engine time does not jump,** because the boot clock did not count the pause.
+- **Until the correction** nothing inside the machine can tell that time was lost, and values can look fresher than they are. That window is the risk that remains, so the correction has to come fast (next paragraph). From the moment a loss is confirmed, no lease runs longer than it was granted.
+
+**A virtual machine must be able to tell.** A pause is found only if something corrects the guest’s wall clock afterwards. On a virtual machine the install profile adds a time reference from the host (the KVM clock `ptp_kvm` as a chrony `refclock`, or the hypervisor’s guest time service) and lets chrony step the clock at any time (`makestep 1 -1`; AIO-406). The node checks for that profile when it starts on a virtual machine, every 60 s while it runs, and at once after any lost time, because a virtual machine can move to another host and someone can change the time service. The check is local: the time service reports the host’s reference as selected and synchronised. After a failed check the profile counts as proven again only after 10 minutes of passing checks, so that a reference that comes and goes does not switch writes on and off. The wall clock should be corrected within 30 seconds of the resume. That figure is proposed and is the bound AIO-406 tests against; how chrony behaves after a resume has not been measured. Without a proven profile the node refuses automation writes, raises a High node alarm, and shows the clock as unproven. Automation here is every level except a person’s: Demand, Agent, Request, Sequence and Schedule. New claims and renewals are refused; a release or an expiry always goes ahead. Reading goes on, and so do a person’s writes. “Unproven” stands beside the clock trust state and does not change it: a clock can be trusted, because it is synchronised, and still be unproven. A site setting lifts the refusal only with a named approver, and that is journaled (decided 2026-12-19, owner).
 
 ## How the host consumes driver values
 
@@ -233,7 +245,7 @@ The engine has no write-back and no delivery step. An accepted frame returns its
 
 The boundary with command authority was agreed in the accepted notes (AIO-15, AIO-31) and is not changed here. The host’s side of it:
 
-- After each accepted frame the host sends one batch per instance: the deployment, the program key, the binding revision, the frame’s nominal instant, the frame number and each output’s value.
+- After each accepted frame the host sends one batch per instance: the deployment, the program key, the binding revision, the frame’s engine time, number and UTC reading, and each output’s value.
 - The batch is what renews the deployment’s leases. Command authority writes to a device only when a value has changed past the point’s deadband and minimum interval.
 - The lease is proposed as three periods, and never less than ten seconds, so one late frame does not drop a claim and three missed frames do. This is an unmeasured proposal: the accepted command authority note asks only for a short lease and fixes no length, and the figure is set when both sides are built.
 - If the host holds, parks or stops an instance, it sends nothing. The leases run out and each point follows its behaviour on loss, set in command authority. The host does not choose a safe value.
@@ -266,8 +278,8 @@ Snapshots are kept in two tiers, both written by the state writer thread (decide
 
 | Tier | Where | Written | Survives |
 | --- | --- | --- | --- |
-| Memory | A file system in memory, under `/run/kelva` | On the timer below | A restart of the process, not of the machine |
-| Flash | The node store, the one SQLite file the node’s crates share | At every orderly stop, and between stops as often as the daily write budget allows | A power cut |
+| Memory | A file system in memory, in a directory under `/run/kelva` that only the node can read | For sequences only, as the table below says | A restart of the process, not of the machine |
+| Flash | The node store, the one SQLite file the node’s crates share | At every orderly stop, and for active sequences between stops as often as the daily write budget allows | A power cut |
 
 Both tiers hold the same record:
 
@@ -275,7 +287,7 @@ Both tiers hold the same record:
 | --- | --- |
 | Deployment, program key (SHA-256 of the CXF source), binding revision (bn\_ id); the engine content id beside them as an attribute | The snapshot belongs to exactly this instance |
 | Engine version (three numbers) and node build | Tells before decoding which snapshots this build will refuse |
-| Frame number, model time, UTC at capture, the run’s start | Places the snapshot on the run’s time base and gives its age |
+| Frame number and engine time of the last accepted frame; the boot id, the boot-clock reading and the UTC reading of that frame, and whether the clock was trusted; whether an orderly stop made the capture | The engine time is the `L` that a restore continues from. The rest measures the gap |
 | A generation counter per deployment | Only the newest is ever restored |
 | The engine’s bytes, compressed with zstd at level 3 | Never edited or migrated: they restore to exactly the bytes the engine gave. The decompressed size is capped at 64 MiB, the engine’s own limit. The cap is checked while decompressing, and a larger one is refused with a typed error |
 | A keyed hash over all of the above | Detects a mixed-up or altered row |
@@ -286,15 +298,15 @@ The scan thread takes the snapshot between two frames and passes the bytes to th
 
 ### How often
 
-The timer writes the memory tier. The last column names what also writes the flash tier.
-
-| Instance | Interval in memory | Also, to flash |
+| Instance | To memory | To flash |
 | --- | --- | --- |
-| Active sequence | 60 s | Before promotion, rollback and planned shutdown |
-| Shadow sequence | 60 s | Before promotion and planned shutdown |
-| Fault rule | 15 min | Before planned shutdown |
+| Active sequence | Every 60 s, and when a hold begins | At an orderly stop, and between stops on the cadence below |
+| Shadow sequence | When a hold begins | At an orderly stop |
+| Fault rule | Never | At an orderly stop, after its last frame |
 
-Between orderly stops the flash tier is written at the shortest interval that keeps the node’s writes inside its daily budget. The node works that interval out from its own load and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
+A fault rule continues only when no reading was missed (see “Continue or start fresh”). A snapshot taken on a timer would be older than the last frame and could never be restored, so none is taken.
+
+The flash cadence of the active sequences is worked out from a share of the daily write budget, and is never shorter than 60 s. The proposed share is 0.5 GB of the 1 GB, a setting. At the design load, ten air handlers at about 91 KB and 190 other sequences at 3.9 KB, one round is about 1.65 MB and the cadence is near five minutes. The node works the cadence out from its own load and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
 
 Sizes, as the engine measured them at its commit `377524cf`, which is newer than the one this node pins:
 
@@ -305,37 +317,60 @@ Sizes, as the engine measured them at its commit `377524cf`, which is newer than
 | Guideline 36 programs, as captured | 19.7 KB | 51.6 KB | 483 KB |
 | Guideline 36 programs, compressed | 1.7 KB | 3.9 KB | 39 KB |
 
-Five fault rules stay large when compressed, at 53 to 106 KB, and get a longer interval in both tiers: HW-0011, VFD-0004, AHU-0022, VAV-0005 and SYS-0006. There is no figure for an air handler controller yet. The sizes at the pinned library, on 64-bit ARM, are AIO-398.
+Five fault rules stay large when compressed, at 53 to 106 KB: HW-0011, VFD-0004, AHU-0022, VAV-0005 and SYS-0006. They are written once, at an orderly stop, like the others. The relief fan part of an air handler controller is about 91 KB compressed. While a capture is made it needs up to 2.7 MB of memory for a fault rule and about 6 MB for that part. The sizes at the pinned library, on 64-bit ARM, and the time a capture takes, the air handler parts included, are AIO-398.
 
 ### Start-up
 
 The order follows the restore procedure in the engine’s host documentation.
 
 1. Nothing is written to equipment. Command authority holds sequence claims in its start-up grace period and has not yet renewed anything.
-2. For each deployment the loader reads the newest snapshot of the two tiers and verifies its hash, deployment, revisions, engine version and age before decoding anything.
+2. For each deployment the loader reads the newest snapshot of the two tiers and verifies its hash, deployment, revisions, engine version and gap before decoding anything.
 3. It builds a fresh engine from the exact program revision and restores the state before any frame runs.
 4. The instance enters Warming and waits for real inputs. Stored input values are not trusted; the drivers must deliver fresh samples.
-5. The first frame’s time is the snapshot’s model time plus the real time that has passed, placed on the run’s frame grid. The frame-continuity input is false.
+5. The first frame’s time is `L + T`: the snapshot’s last frame time plus one period, whatever time has passed. The instance gets a new origin to match and a new frame tracker, and the first frame is not continuous.
 6. The first accepted frame renews the deployment’s leases, and writes resume.
+
+A seed belongs to a program key together with a digest of the bound parameter values, because a restore compares the parameters exactly. A tuning change makes a new seed, and the old snapshot is not offered to it.
 
 If the engine refuses a snapshot for any reason, the host does not patch or retry it. The instance starts fresh and the refusal is recorded with its cause.
 
 ### Continue or start fresh
 
-State that is too old is worse than no state: a controller would resume with an integrator wound for conditions from an hour ago. Each deployment has a continuation limit, proposed as 5 minutes for sequences and 60 minutes for fault rules. The same limit applies to a restart and to a long hold while running.
+State that is too old is worse than no state: a controller would resume with an integrator wound for conditions from an hour ago. So each kind of instance has a limit, and the same rules apply to a restart, to a hold, to a suspend and to a rebuild after a panic. A hold is an outage of one instance.
 
-| Situation | What the instance does |
-| --- | --- |
-| Snapshot age plus downtime is inside the limit | Restores and continues, with one long step and continuity false |
-| Outside the limit, or no valid snapshot | Starts fresh. After a power cut only the flash tier is left, so this is the usual case when its interval is longer than the limit |
-| The wall clock cannot be trusted after the restart, so the downtime is unknown | Starts fresh. One clock trust gate (AIO-83) decides whether the clock is trusted. Command authority releases leased claims in the same case, except Schedule claims, which hold 60 minutes (AIO-56) |
-| The engine version changed in a node update | Starts fresh. Every snapshot is refused by version; this is the requalification pass of the deployment note. Instances restart in order: active sequences, then fault rules, then shadows, each keeping its time anchor. Decided 2026-12-19 (AIO-64): a requalified active sequence whose vectors and last-day replay give the same outputs returns to active once warmed, with the named person’s update confirmation as the act; any changed output sends it to shadow |
+| Kind | Continues from its saved state when | Otherwise |
+| --- | --- | --- |
+| Sequence | The gap is at most its continuation limit, set per deployment, 5 minutes by default. A fresh engine is restored from the last capture: after a restart or a panic the newest snapshot, after a hold the one made as the hold began, after a suspend the state of the last accepted frame. The first frame is at `L + T`, its timers stood still over the gap, and it warms before it renews a claim | Starts fresh, with an event |
+| Fault rule | The gap is at most one period and a quarter, and an orderly stop made the snapshot: no reading was missed. Its first frame answers “not evaluated: restarted” | Starts fresh |
+| The eight counter rules | Never, after any restart | Starts fresh |
+
+Every fault rule has a restart class. Admission refuses a rule without one, so a new library rule is classed from its card before it runs (AIO-196, AIO-198):
+
+| Class | Rules | After a missed reading | After a restart |
+| --- | --- | --- | --- |
+| Delay and window | 127 | Starts fresh | Restored inside the limit above, otherwise fresh |
+| Daily | AHU-0023 and AHU-0024 | Runs every slot, with its input `sample_ok` false for a slot without a good reading. Never starts fresh for it | Restored inside the limit above, otherwise fresh, and the close of that day answers “not evaluated: restarted” |
+| Counter | The eight counter rules | Starts fresh | Always starts fresh |
+
+The daily rules judge a whole local day from 300 s slots. The engine lead ran a day whose setpoint moved normally until 18:00. A fresh instance after one missed reading at 20:00, or after a restart, gave a false fault at midnight, with `yDayOk` true.
+
+More cases follow from the same rules:
+
+- **A fault rule that runs,** unless it is a daily rule, starts fresh at any frame that is not continuous, except the first frame after its own restore. The fresh instance comes from the program’s seed.
+- **A fresh instance starts at the first frame in which every input is current.** On a substitute or a stale value it would read not continuous at once, and start again.
+- **A fault rule that was held** starts fresh when the gate lets it go. It answers “not evaluated: input held” during the hold. A timer that had run before the hold would otherwise count the whole hold: with AHU-0039 a fault could be raised at the first frame after it, from two readings.
+- **After a fresh start a fault rule does not judge yet.** It answers “not evaluated: restarted” for its warm-up span: the longest sum of delays, averaging windows and sample periods along any one path to the fault output, from the bound parameters. The longest single delay is not enough, because in 34 rules they follow one another: AHU-0018 needs 45 minutes, not 30. Admission works the span out and refuses a rule whose own vectors show a fault earlier than that. A rule with a validity output of its own (`yWindowValid`, `yDayOk`) uses that output for this. AHU-0039 has two delays of 15 s side by side and needs 15 s, which is three frames.
+- **No valid snapshot.** The instance starts fresh. After a power cut only the flash tier is left, so for a sequence this is the usual case when the flash cadence is near the limit or above it.
+- **The gap is unknown,** because the clock was not trusted at both ends of a reboot. Every instance starts fresh. One clock trust gate (AIO-83) decides whether the clock is trusted. Command authority releases leased claims in the same case, except Schedule claims, which hold 60 minutes (AIO-56).
+- **The engine version changed in a node update.** Every instance starts fresh. Every snapshot is refused by version, before it is decoded, with one summary in the journal; this is the requalification pass of the deployment note. Instances restart in order: active sequences, then fault rules, then shadows. Decided 2026-12-19 (AIO-64): a requalified active sequence whose vectors and last-day replay give the same outputs returns to active once warmed, with the named person’s update confirmation as the act; any changed output sends it to shadow.
+
+**Minimum on and off times.** A sequence’s own anti-short-cycle timer also stands still over a gap, so after a restart it can be wrong about how long a machine has been off. Decided by the owner on 2026-12-19: timers stand still inside the 5-minute limit, and a sequence that starts compressors or burners may command equipment only after a person confirms that the field device enforces its own minimum on and off times (AIO-257; the deployment note has the rule).
 
 A fresh start of an active sequence is recorded and raised as an event, because the equipment may see a step. A deployment may set a settling time during which its outputs are withheld after a fresh start; the default is none. This is the one warm-up field: the sequence deployment note’s warm-up refers to it, and command authority’s start-up grace lasts until the instance leaves Warming, bounded by the warming limit.
 
 ### Planned shutdown
 
-Scheduling stops, every instance is snapshotted, the writer flushes them to the flash tier, and command authority releases automation claims at its own pace, as its note describes.
+Scheduling stops. Each instance is captured after its last frame, one at a time, on its own scan thread. The writer packs the captures into one write and flushes it to the flash tier. Only then does command authority release automation claims, at its own pace, as its note describes. When the next start runs a different engine version the captures are skipped, because that engine would refuse them.
 
 ## Resource limits on ARM
 
@@ -379,15 +414,15 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 | The engine refuses the frame (type, domain, time) | No state changed. Holding; retried at the next period with new inputs | Same |
 | A numeric fault inside the frame | Checked mode discards the frame and keeps the previous state. Holding; the fault names the block | Same |
 | The same refusal persists | After a set number of consecutive refusals or a set time, the instance is Parked and an alarm is raised | Same, until a person acts |
-| A panic inside a frame | Caught at the instance boundary. The engine marks itself unusable, so the host drops it, records the inputs of that frame, and rebuilds once from the last snapshot. A second panic within an hour parks the instance | Same |
+| A panic inside a frame | Caught at the instance boundary. The engine marks itself unusable, so the host drops it, records the inputs of that frame, and rebuilds it once: a sequence from its last snapshot inside the continuation limit, a fault rule fresh. A second panic within an hour parks the instance | Same |
 | A frame takes longer than its period | Counted as an overrun; later frames are skipped, not queued. Sustained overrun triggers shedding | Nothing, unless three frames in a row are lost |
 | A scan thread stops making progress | The watchdog stops reporting to the service manager. The process is killed and restarted | Leases lapse during the restart; the start-up sweep and grace period apply |
 | The output queue is full | The batch is dropped and counted. The frame is not run again | A missed renewal |
 | Command authority refuses a claim for bounds | Shown as a deployment fault. Repeated refusals park the instance | The refused value is never written |
 | Storage for snapshots fails, in either tier | An alarm is raised, and snapshots go on in the tier that works. Frames continue from memory | Nothing now. A restart uses the newest snapshot that is left, inside the continuation limit, and otherwise starts fresh |
-| The wall clock steps, back or within the lost time limit | Nothing. Scheduling and model time use the monotonic clock | Nothing |
-| The machine is suspended and resumes | Seen as a gap. Short: continue with continuity false. Long: start fresh | Leases will have lapsed |
-| The hypervisor pauses the machine and resumes it | Not seen until the wall clock is corrected; then it is lost time. Values are stale until read again and the frame is not continuous. A loss longer than the continuation limit: start fresh | Leases end at the wall-clock end they carry. On a virtual machine without the clock profile, automation writes are refused from the start |
+| The wall clock steps, back or within the lost time limit | Nothing. Scheduling and engine time use the monotonic clock | Nothing |
+| The machine is suspended and resumes | An outage of every instance. A sequence inside its limit continues with its timers stood still; a longer gap, and every fault rule that missed a frame: start fresh | Leases will have lapsed |
+| The hypervisor pauses the machine and resumes it | Not seen until the wall clock is corrected; then it is lost time. Values are stale until read again and the next frame is not continuous, so a fault rule starts fresh. A confirmed loss longer than a sequence’s continuation limit: start fresh | A confirmed loss takes its length off what every lease has left. On a virtual machine without the clock profile, automation writes are refused from the start |
 | Memory runs out | Admission refuses before this point. If it happens anyway the process aborts and is restarted | As for a restart |
 | The node loses power | Nothing can be done until it is back. Command authority’s note covers this as the hard stop | Values stay in their priority slots until restart |
 
@@ -395,7 +430,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 
 For each instance: its state and the reason for the last change, frames accepted, held and skipped, substitutions by input, frame time mean and maximum, the last refusal, the age of the last snapshot. These are points and API fields, so the workspace, an alarm rule and an agent all read the same facts.
 
-When a frame panics or is refused for a numeric fault, the host keeps the inputs of that frame. Together with the last snapshot they reproduce the fault on a desk, and they are what an engine bug report needs.
+When a frame panics or is refused for a numeric fault, the host keeps the inputs of that frame. Together with the last snapshot, or for a fault rule the inputs in history since it started, they reproduce the fault on a desk, and they are what an engine bug report needs.
 
 ### What the host does not promise
 
@@ -457,7 +492,7 @@ Brought one at a time as decision cards, in this order. The status column shows 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
 | 1 | Do engine instances share a few scan threads, or does each get its own thread? | A few shared scan threads, each instance pinned to one | Decided 2026-12-19, as recommended |
-| 2 | After a restart or a long hold, when does an instance continue from saved state and when does it start fresh? | Continue inside a limit set per deployment (default 5 minutes for sequences, 60 for fault rules); otherwise start fresh and raise an event | Decided 2026-12-19, as recommended |
+| 2 | After a restart or a long hold, when does an instance continue from saved state and when does it start fresh? | Continue inside a limit set per deployment (default 5 minutes for sequences, 60 for fault rules); otherwise start fresh and raise an event | Decided 2026-12-19, as recommended. The design lead changed the default for fault rules the same evening to “no reading was missed”, which their cards ask for. The owner decided then that a sequence’s timers stand still inside its limit (AIO-196, AIO-257) |
 | 3 | May an input of an active sequence be substituted (last good value or a fallback) when it goes bad, or must the sequence always hold? | Allowed only where the binding names the substitute and a person approved it with the binding; hold is the default | Decided 2026-12-19, as recommended |
 | 4 | When the node is overloaded, what is shed first? | Shadow sequences, then fault rules, never an active sequence; every shed instance is reported | Decided 2026-12-19, as recommended |
 | 5 | May the two new engine items be filed as public issues in OCE? | Yes, technical text only, as with the earlier follow-ups | Decided 2026-12-19: file both. Filed as OCE-1223 and OCE-1224 |
@@ -483,14 +518,11 @@ The engine side reviewed both new issues (OCE-1223 is GitHub #1243, OCE-1224 is 
 
 | Kind | Classes (unverified) | What the host does |
 | --- | --- | --- |
-| Calendar origin | CalendarTime, CivilTime | Needs a calendar-anchored time base. Wrong on a clock that starts at zero |
-| Parameter-anchored | Sources.Pulse, SampleTrigger, TimeTable, Sources.Ramp, Sources.Sin and the sampled Discrete classes | Either clock works, but moving the origin changes the meaning. Treated as calendar-anchored |
+| Calendar origin | CalendarTime, CivilTime | Refuses them at admission, except in the eight counter rules |
+| Parameter-anchored | Sources.Pulse, SampleTrigger, TimeTable, Sources.Ramp, Sources.Sin and the sampled Discrete classes | Runs them once a named person has confirmed that the start does not matter. They count from the start of the instance, so none of them knows the time of day |
 | Differences only | The timers and dwell classes | A clock from zero is fine |
 
-Until the field lands, the rule is: a program that contains any class of the first two kinds runs on a stable, calendar-anchored time base, and a live time base is never re-based. Two consequences for the design above:
-
-- The time base kind is decided per program revision at admission from its class list. If the host cannot tell, it uses the calendar-anchored base.
-- A fresh start of such a program keeps the same calendar anchor; only state is dropped. A restore continues on the snapshot’s own time base and never shifts it. Instants are still formed as `anchor + k × period`, never by adding the period.
+Until the field lands, admission reads the kind from the class names above. This section first gave programs of the first two kinds a calendar-anchored time base. That was withdrawn on the evening of 2026-12-19: every instance counts its own time from zero (see “The time a program sees”).
 
 ## Amendments after the cross-feature reviews
 
@@ -507,7 +539,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 9. A refused or failed write is a recorded outcome; repeated refusals park; holding a deployment is a person’s or the host’s act (C1; AIO-199).
 10. Untrusted clock: one clock trust gate; sequences start fresh, Schedule claims hold 60 minutes (C2; AIO-83).
 11. Settling time is the one warm-up field; command authority’s grace lasts until Warming ends (C8).
-12. Requalification restart order and kept time anchor; a requalified active sequence with the same outputs writes again once warmed, on the update confirmation, and a changed one goes to shadow (decided 2026-12-19, loose ends question 4; AIO-64, built in AIO-223).
+12. Requalification restart order (the time anchor it kept was withdrawn later, see the last section of amendments); a requalified active sequence with the same outputs writes again once warmed, on the update confirmation, and a changed one goes to shadow (decided 2026-12-19, loose ends question 4; AIO-64, built in AIO-223).
 13. Fault rule deployments may also run at 150, 180 or 300 s (amendment agreed with AIO-16 and recorded on AIO-7; it had not been written into this note).
 14. Snapshots live in the one node store SQLite file (loose ends; AIO-79). Since the afternoon of 2026-12-19 that is the flash tier; see the last section of amendments.
 
@@ -532,8 +564,20 @@ Made on 2026-12-19 by decision of the design lead (AIO-7, AIO-69): the input gat
 Made on 2026-12-19 in the text above, from the accepted notes on units, locale and time and on the performance budget (AIO-393), and from the engine lead’s reply of the same day. Owner decisions are marked where they stand.
 
 - **A hypervisor pause** is found by the wall clock and is lost time. The note said before that a paused virtual machine is seen as a gap; that holds only when the operating system itself suspends (AIO-361, AIO-405, AIO-406).
-- **The frame clock.** Frames are stamped from the boot clock, with its offset to UTC fixed once per process, so a settable clock never reaches a frame’s time. Reading the time again after a loss is not enough: the engine lead’s simulation showed that a continuous frame can still be reported after a lost one. Every restart and every loss starts a new frame tracker (AIO-195).
+- **The frame clock.** Frames are timed on the boot clock, so a settable clock never reaches a frame’s time. Reading the time again after a loss is not enough: the engine lead’s simulation showed that a continuous frame can still be reported after a lost one. So the loss is reported to every frame tracker, and every restart of an instance starts a new one (AIO-195).
 - **Two snapshot tiers and compression** replace one tier on the timer, and measured sizes replace the assumed 4 KB. That guess was far below the size of a snapshot as captured, and happens to be near the mean of a compressed one. The 381,071 B controller in the section above is a cooling-only terminal unit. Engine #1261 and #1262 are planned for engine 0.14.0 without a date, and nothing here waits for them (AIO-196).
+
+### Amendments on engine time, restarts and holds
+
+Made on the evening of 2026-12-19 in the text above, from the design lead’s note on engine time and outages and its two addenda; the engine lead checked the restart rules against the library’s rules. The owner’s decision is marked where it stands.
+
+- **Each instance has its own time, from zero.** This replaces the offset between the boot clock and UTC, fixed once per process, which is right for logs and wrong for engine time: a restored engine would have counted the outage as elapsed time (AIO-195).
+- **No calendar classes in programs,** except in the eight counter rules. The calendar-anchored time base and the time anchor that survived a fresh start are withdrawn (AIO-196, AIO-198).
+- **Fault rules continue only when no reading was missed.** The limit was 60 minutes. While they run, a frame that is not continuous starts them fresh. A fresh rule says “not evaluated: restarted” for its warm-up span, the longest sum along a path to the fault output (AIO-70). Each rule has a restart class, and the two daily rules run every slot instead of starting fresh (AIO-196, AIO-198).
+- **A hold is an outage of one instance.** Restart, hold, suspend and the rebuild after a panic follow one path.
+- **Snapshots by kind.** Fault rules are captured only at an orderly stop, shadow sequences at an orderly stop and when a hold begins, active sequences also on a timer and on a flash cadence from their share of the write budget (AIO-196, AIO-398).
+- **Two degrees of lost time.** Only a confirmed loss shortens a lease or an override (AIO-83, AIO-405). The clock profile of a virtual machine is checked while the node runs, not only at start.
+- **The move to engine 0.13.0** is a planned cold start of every instance (AIO-283). Of the library’s 135 rules with a delay or window, 98 need 30 minutes or less to judge again, 24 need an hour, and 13 need longer, up to 7 days. Eight rules change identity: each becomes a new program revision under the same rule id.
 
 ## Sources, and what was not checked
 

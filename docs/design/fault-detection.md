@@ -144,13 +144,14 @@ The reasons for not evaluated are a closed list, checked in this order. The firs
 
 1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
 2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, or reported faulty by its device. Where the binding says so, out of service counts too.
-3. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
-4. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
-5. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false.
-6. **Excluded.** A person marked the equipment as under test, in maintenance or being commissioned, with an end date.
-7. **Suppressed.** A rule listed in this rule’s `suppressed_by` is in fault on the related equipment.
+3. **Restarted.** The rule started fresh, after a restart, a hold or a missed reading, and has not yet run for its warm-up span (runtime host note, “Continue or start fresh”). The first frame after a restore counts too.
+4. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
+5. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
+6. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false.
+7. **Excluded.** A person marked the equipment as under test, in maintenance or being commissioned, with an end date.
+8. **Suppressed.** A rule listed in this rule’s `suppressed_by` is in fault on the related equipment.
 
-The engine still runs the frame in cases 3 to 7, so the rule’s timers and windows keep their state as its vectors assume. Only the answer changes. Whether a rule’s internal state should be held or reset when a gate drops is a property of the rule, and several cards say which; the service follows the card and does not choose.
+The engine still runs the frame in cases 3 to 8, so the rule’s timers and windows keep their state as its vectors assume. Only the answer changes. Whether a rule’s internal state should be held or reset when a gate drops is a property of the rule, and several cards say which; the service follows the card and does not choose.
 
 ### The precondition gate
 
@@ -192,6 +193,7 @@ The report states what happened and does not claim an accuracy.
 | Span and frames | How much time the trial covered, and how many frames ran |
 | Evaluated share | The share of frames that gave fault or clear. A rule that is not evaluated 95% of the time is telling the integrator the gate or a binding is wrong |
 | Not evaluated, by reason | Where the rest went |
+| Last fully evaluated | When the rule last finished its warm-up span without a break, for this rule on this equipment |
 | Episodes | How many times the rule would have opened or reopened a case, and for how long |
 | Episodes too short to judge | Runs that ended before the rule’s own delay could expire, counted apart from clears |
 | Conditions seen | Whether the trial included the operating states the rule applies in, for example any cooling season hours for an economizer rule |
@@ -243,7 +245,7 @@ When a case opens, the service freezes what a person or a later audit needs to r
 
 - The rule’s bundle id, program key, content id, engine version, parameter values and tuning record.
 - The binding revision by its bn\_ id, the site revision number with the model section’s digest, and the gate, with its installation facts.
-- The input samples from before the onset, long enough to cover the rule’s longest delay or window, through to the first fault answer, with their quality.
+- The input samples from before the onset, long enough to cover the rule’s warm-up span, through to the first fault answer, with their quality.
 - The answers and reasons over the same span, and every declared output of the rule.
 
 Because the engine is deterministic and the inputs are stored, the node can replay that span and get the same outputs bit for bit. The evidence is a reproducible run, not a screenshot. Evidence for later episodes is added to the same case, bounded in size per case.
@@ -411,12 +413,15 @@ The runtime host’s accepted rules apply to fault rules unchanged, and the serv
 | Event | Host behaviour | What the service shows |
 | --- | --- | --- |
 | Input lost | Frame held | Not evaluated, reason input held; open cases stay open and are marked “not being evaluated” |
-| Node restart inside 60 minutes | Resumes from a snapshot at most 15 minutes old. After a power cut only the snapshot in flash is left, which may be older; past the limit the rule starts fresh | Not evaluated for the gap; rules with windows report their own invalid period through their gate outputs |
-| Restart after longer | Fresh start, with an event | Not evaluated until each rule’s warm-up passes; for the sampled-counter rules that is up to about two hours, as their cards state |
+| Node restart, no reading missed | Continues from the snapshot of the orderly stop. The eight counter rules start fresh | Not evaluated for the first frame, reason restarted |
+| Node restart, a reading missed | Fresh start, with an event | Not evaluated, reason restarted, until the rule’s warm-up span has run; for the sampled-counter rules that is up to about two hours, as their cards state |
+| One reading missed while running | Fresh start. The two daily rules run the slot as masked and go on | As above; for a daily rule, nothing changes |
 | Device replaced | Bindings suspended until a person confirms | Not evaluated, reason not running; re-tests pause |
 | Site model revision undercuts a binding | Rule keeps running, flagged | Cases opened while flagged carry the flag |
 
 An open case never closes because its rule stopped evaluating. Silence is not a repair.
+
+A rule with a long span may seldom finish one. CHW-0002 and HW-0008 need 8 unbroken days, CHW-0003 and HW-0006 need 4. At one missed reading in a thousand, 8 unbroken days at 300 s frames happen only about one time in ten. So the rule’s page and the coverage report show, for each rule and equipment, when the rule was last fully evaluated. Without that date a rule that never finishes looks like one that found nothing.
 
 ### Overload
 
@@ -474,7 +479,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 5. The fault rule periods 150, 180 and 300 s are settled in the runtime host note (AIO-7 amendment).
 6. New subsection: site-written and agent-drafted fault rules (gaps review; AIO-178). Their own vectors as well as the trial were decided on 2026-12-19 (loose ends question 3).
 7. A fault answer keeps the marks of its frame: substituted input, not continuous, out of service input. An input that its device reports faulty is held (design lead, 2026-12-19; AIO-7, AIO-70).
-8. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
+8. New reason for not evaluated: restarted. A fresh rule does not judge until its warm-up span has run, and each rule shows when it was last fully evaluated (design lead, 2026-12-19; AIO-70, AIO-196).
+9. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
 
 **Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:
 
