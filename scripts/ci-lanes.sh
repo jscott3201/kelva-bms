@@ -92,8 +92,62 @@ self_test() {
   check 'rust=true web=true' .gitignore
   check 'rust=true web=true' a-new-top-level-file
   check 'rust=true web=true' ''
+  check 'rust=true web=false' rust-toolchain.toml rustfmt.toml clippy.toml .cargo/config.toml
+  check 'rust=true web=true' crates/kelva-api/src/lib.rs web/src/main.tsx
+  check 'rust=true web=true' '"web/\303\251.ts"'
+  event_cases
   [[ $failed == 0 ]] || exit 1
   echo 'CI lane rules hold.'
+}
+
+# from_event against real histories in a scratch repository: which commit a change is diffed
+# against, and that every history it cannot read runs every lane.
+event_cases() {
+  local tmp main
+  tmp=$(mktemp -d)
+  (
+    cd "$tmp"
+    g() { git -c user.name=gate -c user.email=gate@invalid -c init.defaultBranch=development "$@"; }
+    g init -q repo && cd repo
+    mkdir -p docs crates/a && echo a > docs/a.md && echo a > crates/a/lib.rs
+    g add -A && g commit -qm base
+    g checkout -qb docs-change && echo b >> docs/a.md && g commit -qam docs
+    g checkout -qb two-commits && echo c >> docs/a.md && g commit -qam docs-again
+    g checkout -qb rust-change development && echo b >> crates/a/lib.rs && g commit -qam rust
+    g checkout -q --detach development && g merge -q --no-ff docs-change -m merge-docs
+    g tag merge-docs
+    g checkout -q --detach development && g merge -q --no-ff rust-change -m merge-rust
+    g tag merge-rust
+  )
+  local repo=$tmp/repo
+  main=$(git -C "$repo" rev-parse development)
+  event() { # event <want> <name> <checkout> EVENT_NAME BEFORE
+    local want=$1 name=$2 got
+    git -C "$repo" checkout -q --detach "$3"
+    got=$(cd "$repo" && EVENT_NAME=$4 BEFORE=$5 from_event 2>/dev/null | tr '\n' ' ')
+    if [[ $got != "$want " ]]; then
+      echo "FAIL: ci-lanes event $name: got '$got', want '$want'" >&2
+      failed=1
+    fi
+  }
+  event 'rust=false web=false' a_docs_pull_request_diffs_against_its_base merge-docs pull_request ''
+  event 'rust=true web=false' a_rust_pull_request_diffs_against_its_base merge-rust pull_request ''
+  event 'rust=true web=true' a_pull_request_checkout_with_no_second_parent docs-change pull_request ''
+  event 'rust=false web=false' a_squash_push_diffs_against_its_parent docs-change push "$main"
+  event 'rust=true web=true' a_push_of_several_commits two-commits push "$main"
+  event 'rust=true web=true' a_push_that_creates_a_branch docs-change push \
+    0000000000000000000000000000000000000000
+  event 'rust=true web=true' a_scheduled_run docs-change schedule ''
+  event 'rust=true web=true' a_dispatched_run docs-change workflow_dispatch ''
+  # A clone too shallow to hold the parent cannot be diffed.
+  git clone -q --depth 1 "file://$repo" "$tmp/shallow" 2>/dev/null
+  local got
+  got=$(cd "$tmp/shallow" && EVENT_NAME=push BEFORE=$main from_event 2>/dev/null | tr '\n' ' ')
+  if [[ $got != 'rust=true web=true ' ]]; then
+    echo "FAIL: ci-lanes event a_clone_without_the_parent: got '$got'" >&2
+    failed=1
+  fi
+  rm -rf "$tmp"
 }
 
 case "${1:-}:$#" in

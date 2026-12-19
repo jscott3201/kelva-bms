@@ -3,7 +3,7 @@
 # nothing else, so a green local run and a green CI run execute the same commands.
 #
 #   bash .agents/gate.sh            every part
-#   bash .agents/gate.sh hygiene    tracked-file scan, pins, changelog fragments, CI lane rules
+#   bash .agents/gate.sh hygiene    tracked-file scan, pins, changelog fragments, CI lane and CI OK rules
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       fmt, clippy, rustdoc, cargo-deny (check builds only)
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
@@ -20,6 +20,8 @@ hygiene() {
   bash scripts/check-pins.sh
   python3 scripts/changelog.py check
   bash scripts/ci-lanes.sh --self-test
+  bash scripts/ci-ok.sh --self-test
+  python3 scripts/check-lane-inputs.py
 }
 
 rust_lint() {

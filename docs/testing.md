@@ -10,8 +10,8 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 - **cargo-nextest** runs every unit and integration test. Each test runs in its own process, so a
   panic, a leaked thread or a global set by one test cannot leak into another. Its configuration
   is [`.config/nextest.toml`](../.config/nextest.toml).
-- **Doctests** run with `cargo test --doc`, because nextest cannot run them. Edition 2024 compiles
-  a crate's doctests together, so they stay cheap.
+- **Doctests** run under cargo's own test runner, because nextest cannot run them. Edition 2024
+  compiles a crate's doctests together, so they stay cheap.
 - **Vitest** runs the web workspace's tests.
 
 ## nextest profiles
@@ -49,14 +49,17 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Lanes.** [`scripts/ci-lanes.sh`](../scripts/ci-lanes.sh) reads which paths a change touches
   and turns the Rust lane, the web lane or both on. A change confined to `docs/`, `changelog.d/`,
   `.claude/`, the licences and root Markdown runs hygiene only. The script fails closed: a path
-  no rule names runs every lane. `CI OK` accepts a skipped job only when its lane was off. When you
-  add a top-level path, add a rule and a self-test case for it.
+  no rule names runs every lane. `CI OK` accepts a skipped job only when its lane was off
+  ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
+  part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
+  web module that reads a file outside its own directory, which would let a prose-only change skip
+  the lane that reads it. When you add a top-level path, add a rule and a self-test case for it.
 - **Parallel Rust jobs.** Lint (format, Clippy, rustdoc, cargo-deny) and test (nextest, doctests)
   run on separate runners with separate caches: check builds and test builds do not share
   artefacts, so one cache would hold both and evict sooner.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
-  save caches (each merge and the daily run). A pull request restores `development`'s cache and
+  save caches (each merge, in its own run, and the daily run). A pull request restores `development`'s cache and
   saves nothing, so new branches start warm and pull requests cannot evict `development`'s entries
   from the repository's 10 GB, seven-day cache. The web job caches npm's download cache.
 - **Tools.** nextest and cargo-deny are installed as pinned prebuilt binaries, not compiled.
