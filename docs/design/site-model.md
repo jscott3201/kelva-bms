@@ -495,7 +495,7 @@ Read in code and documents on 2026-12-19; nothing was compiled or run.
 - **open-control-engine** at `a6f44d6f`: the `oce-bind` README, `docs/design/brick-binding.md` and `docs/design/semantic-records.md`. Verified: the binder’s three inputs, its limits, its host lifecycle, the exported index digest, and that the index bytes sit under `tests/`.
 - **open-control-library** at `15707e3`: `docs/design/binding-exchange.md`, the point dictionaries and the data package section of `SCHEMA.md`. Verified: the request’s fields and host fact tables; 164 determinate and 203 insufficient decisions over 367 fault input uses; 22 eligible fault plans; 15 dictionary files with 185 point rows, 51 of them `oco:` classes; the data package ships the dictionaries and the extension bytes.
 - **open-building-model** at `a2070e3`: the README, the `obm-profile` README and the evidence specification’s headings and identity section.
-- **Linear:** AIO-9 with its three comments, AIO-61, and the agent guide.
+- **Linear:** AIO-9 with its three comments, and AIO-61.
 - Taken from project notes, not re-read: the Oxigraph load measurement; what the driver binding, runtime host, sequence deployment and command authority notes say.
 
 Not checked:

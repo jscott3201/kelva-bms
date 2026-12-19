@@ -1,4 +1,4 @@
-# Open Building System: AI-optional control design note
+# Design note: AI-optional control
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 

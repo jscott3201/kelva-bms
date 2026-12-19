@@ -23,7 +23,7 @@ The owner answered the note’s six questions on 2026-12-19, each as recommended
 
 ## Decisions this note respects, and its scope
 
-These are settled in the decision log and are not reopened here.
+These are settled and are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
@@ -228,7 +228,7 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
 | `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
-| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold, last good with a limit, or fallback value) and who approved it, how the binding was made, by whom |
+| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold, last good with a limit, or fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it), what out of service does (pass by default, or hold), how the binding was made, by whom |
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
@@ -260,7 +260,7 @@ For every enabled point the point table holds the latest sample:
 | via | First read, notification, poll or check read |
 | reason | Why the quality is not ok, in the driver’s words |
 
-Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both. The runtime’s input gate reads the device’s fault flag and holds the input by default (AIO-7); the point’s quality is unchanged by it.
+Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both. The runtime’s input gate reads the device’s fault flag and holds the input by default (AIO-7); the point’s quality is unchanged by it. A BACnet object whose reliability is not good is reported the same way, through its fault flag.
 
 A value that fails its kind check, falls outside the range the point declares, or decodes to a value that is not a number is given the quality bad, with its cause, and is not handed on as a value. The last good value stays beside it, marked as such and with its own age, for a person to see. Only a point whose quality is ok holds a value to act on. A Modbus point read with the wrong word order usually lands far outside its declared range, which is how the node catches it; a register map entry without a declared range is flagged at import for that reason.
 
@@ -332,7 +332,7 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | The host never calls or subscribes to a driver | It samples the latest-value table at the start of each frame. There is no queue from a driver to the engine thread |
 | What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, boot counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
 | Who decides what | This layer decides when a point is stale and reports it. The host decides what a sequence or rule sees for an input that is not ok. The driver layer never substitutes a value |
-| What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
+| What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. The binding also carries the two settings for device flags (fault: hold by default; out of service: pass by default). The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
 | Maximum age | A binding may tighten the point’s limit and never loosen it. A freshness no class can meet is refused when the binding is made |
 | Refresh | The host registers interest (point, needed refresh) when a deployment is admitted and withdraws it at retirement. The poll plan belongs to this layer |
 | Coherence | There is no atomic read across points. Coherent means every input is within its maximum age at frame start |
@@ -554,6 +554,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. Bindings cite the program key (SHA-256 of the CXF source); a binding revision is a minted, immutable bn\_ id; suspension and rebinding are runtime state (DF1, DF2; AIO-203).
 9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
 10. Fault rule frame periods also include 150, 180 and 300 s (AIO-7 amendment).
+11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69).
 
 ### Amendments after the engine team’s review
 

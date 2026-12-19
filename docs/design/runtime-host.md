@@ -195,9 +195,10 @@ The engine requires every input on every frame and fills no gaps: no hold-last, 
 
 For each input, in order:
 
-1. Quality is ok, the age is inside the limit, and the device does not report a fault for the point, unless the binding passes the device fault flag for this input.
-2. The value converts to the input’s type and unit.
-3. The value is finite and inside the binding’s plausible range. The binding range may narrow the point’s range and never widen it.
+1. Quality is ok and the age is inside the limit.
+2. The device does not report a fault for the point. A binding may pass this one flag for this one input (below). Where the binding says so, the device also does not report the point out of service.
+3. The value converts to the input’s type and unit.
+4. The value is finite and inside the binding’s plausible range. The binding range may narrow the point’s range and never widen it.
 
 An input that fails gets the reaction its binding names:
 
@@ -207,7 +208,12 @@ An input that fails gets the reaction its binding names:
 | Last good value | The last value that passed the gate, for a stated longer limit, after which it becomes Hold | Slow signals, such as outdoor air temperature from a weather point |
 | Fallback value | A value set in the binding and approved with it | Inputs with a safe conservative reading, such as occupancy treated as occupied |
 
-Device flags other than fault do not fail the gate. Out of service may be made to hold by the binding. Every flag on an input is recorded with the frame, and a frame that ran with an out of service input carries that mark to the fault service with the substitution and continuity marks. The two settings sit on each input: `device_fault = pass`, with a reason, is meant for a rule whose job is to judge that sensor, and `out_of_service = hold` is for an input that must not be forced. An input held for its device’s fault flag gives the frame the reason “input held” and the cause “device reports fault”. The flag never changes the point’s quality: quality is the node’s judgement, the flag is the device’s statement, and the gate is what reads it.
+By default only the device’s fault flag fails the gate. Out of service, overridden and in alarm pass. Every flag on an input is recorded with the frame, and a frame that ran with an out of service input carries that mark to the fault service with the substitution and continuity marks. Two settings on each input change the default:
+
+- `device_fault = pass`, with a reason and the person who approved it, as for a fallback value. It is meant for a fault rule whose job is to judge that sensor. A sequence has no such job, so a sequence’s binding cannot set it (proposed).
+- `out_of_service = hold`, for an input that must not be forced.
+
+An input held for a flag gives the frame the reason “input held” and the cause “device reports fault” or “device reports out of service”. When both flags are set, the fault flag decides. A flag never changes the point’s quality: quality is the node’s judgement, the flag is the device’s statement, and the gate is what reads it.
 
 Every substitution is counted, recorded with the frame, and shown on the instance. Where the program declares a quality input for a signal, the host sets it, so the program itself can react. A plausible value that the sensor never reported is exactly what the engine’s refusal exists to prevent, so the host never substitutes a range limit or a type default. This is the one input gate: no other note adds checks of its own. Rate and skew checks are optional binding policy where a routine needs them. History stores quality and device flags as separate fields, and replay, requalification and the shadow divergence report use this gate byte for byte (AIO-55, AIO-62).
 
@@ -240,7 +246,7 @@ The same batch goes to the divergence recorder instead. Each deployment output, 
 
 ### Fault rules
 
-Outputs go to the fault service with the frame time and the substitution and continuity flags, so a fault raised on substituted data can be told from one raised on measured data. Fault outputs never reach command authority.
+Outputs go to the fault service with the frame time and three marks: substituted input, not continuous, out of service input. A fault raised on substituted or forced data can so be told from one raised on measured data. Fault outputs never reach command authority.
 
 ### Under the stop switches
 
@@ -369,7 +375,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 
 | What fails | What the host does | What the equipment sees |
 | --- | --- | --- |
-| An input is stale, down, out of range or not finite | Applies the binding’s reaction. With Hold, the frame is not run and the instance is Holding | Leases lapse after three periods; each point follows its behaviour on loss |
+| An input is stale, down, out of range or not finite, or its device reports a fault | Applies the binding’s reaction. With Hold, the frame is not run and the instance is Holding | Leases lapse after three periods; each point follows its behaviour on loss |
 | The engine refuses the frame (type, domain, time) | No state changed. Holding; retried at the next period with new inputs | Same |
 | A numeric fault inside the frame | Checked mode discards the frame and keeps the previous state. Holding; the fault names the block | Same |
 | The same refusal persists | After a set number of consecutive refusals or a set time, the instance is Parked and an alarm is raised | Same, until a person acts |
@@ -441,7 +447,7 @@ What this asks of other platform notes:
 - **AIO-8, driver binding:** the nine-point boundary above.
 - **AIO-15, command authority:** nothing changes in the accepted note. The lease length (three periods, at least ten seconds) and the shape of the output batch stay proposals until implementation.
 - **AIO-31, sequence deployment:** carry the period, the continuation limit, the settling time and the “always starts fresh” mark on the deployment record.
-- **AIO-16, fault detection:** accept substitution and continuity flags with each fault output.
+- **AIO-16, fault detection:** accept the substitution, continuity and out of service marks with each fault output.
 - **AIO-21, hardware:** storage must tolerate the daily write budget of its class, 1 GB of logical writes a day on the smallest (AIO-393).
 
 ## Owner decisions needed
@@ -519,7 +525,7 @@ Made on 2026-12-19 from the engine lead’s review, checked against engine `7071
 
 ### Amendment on device flags
 
-Made on 2026-12-19 by decision of the design lead (AIO-7, AIO-69): the input gate reads the device’s fault flag and holds the input by default; out of service passes with a mark; overridden and in alarm pass and are recorded. Live, replay, requalification and the shadow report change together, because they use one gate.
+Made on 2026-12-19 by decision of the design lead (AIO-7, AIO-69): the input gate reads the device’s fault flag and holds the input by default; out of service passes with a mark; overridden and in alarm pass and are recorded. A binding may pass the fault flag for one input, with a reason and an approver, or hold on out of service. Live, replay, requalification and the shadow report change together, because they use one gate.
 
 ### Amendments on lost time and snapshot tiers
 

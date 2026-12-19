@@ -20,7 +20,7 @@ This note designs inside decisions the owner has already made. It does not reope
 
 | Settled | Where | What it means for history |
 | --- | --- | --- |
-| All on-site history is open, with no retention cap and open export. Hosted long retention is commercial. | Decision log, 2026-12-18 | The node never deletes history by default, and the stored files are themselves an open format. |
+| All on-site history is open, with no retention cap and open export. Hosted long retention is commercial. | Owner, 2026-12-18 | The node never deletes history by default, and the stored files are themselves an open format. |
 | The node is one Rust binary with no server dependency, and must later fit ARM hardware. | Platform outline; site node decision | No external database. The store is embedded and its writes are gentle on flash. |
 | A point is a stable id (`pt_` plus a ULID). Its protocol address lives in a separate table. | Driver binding note (AIO-8), site model note (AIO-9) | A history is keyed by point id, so a rename or a new address does not start a new history. |
 | Drivers push samples to the latest-value table. Each sample has a value, a quality, a source time and an age. History reads the sample stream directly. | AIO-8 and runtime host note (AIO-7) | History is a consumer of the stream. It never calls a driver for live values. |
@@ -28,7 +28,7 @@ This note designs inside decisions the owner has already made. It does not reope
 | Units are converted at the binding, never in the driver. | AIO-8 | History stores values in the point’s own unit and records which unit that was; display units convert only at the API and the workspace. |
 | Site model changes take effect as published revisions. | AIO-9 decision | A history records which site revision, by number and model section digest, each stretch was collected under. |
 | A sequence commands equipment only after a shadow run with a divergence report. Replay over past data is part of verification. | Sequence deployment note (AIO-31), AIO-62 | History must turn stored samples into replay frames with the same input checks the live host applies. |
-| Regulated compliance (21 CFR Part 11) is designed for now and certified later. | Decision log, 2026-12-18 | Sealed history is immutable and carries digests. Nothing is edited in place. |
+| Regulated compliance (21 CFR Part 11) is designed for now and certified later. | Owner, 2026-12-18 | Sealed history is immutable and carries digests. Nothing is edited in place. |
 | Under overload the host sheds shadow instances, then fault rules, never active sequences. | AIO-7 decision | History must never slow a driver or a scan thread. When it falls behind it records a gap, it does not block. |
 
 Metering and energy views (FS-21) and reports (FS-16) are out of scope here. This note stores counter values as collected and leaves consumption arithmetic to FS-21.
@@ -195,18 +195,18 @@ Two things follow. Most questions on a node are about recent data on a handful o
 
 ## Rust data tooling: Arrow, Polars and a time series database
 
-The node’s read path is built on Arrow from the start, Polars and DataFusion are tried on the bench before either goes into the node, and a time series database is a question for the hosted offering.
+The node’s read path is built on Arrow from the start, Polars and DataFusion are tried on the bench before either goes into the node, and a time series database is a question for a service off the node.
 
 | Tool | What it is | Where it fits | Position |
 | --- | --- | --- | --- |
 | Arrow (`arrow` 60.2.0, Apache-2.0) | The standard in-memory columnar format, with compute kernels for filtering, sorting and aggregating | The `parquet` crate already reads into Arrow record batches. The read path passes record batches end to end, and the API can stream them as Arrow IPC so Python, Polars and DuckDB clients parse nothing. | Adopt. It arrives with Parquet. |
 | Polars (`polars` 0.55.2, MIT) | A dataframe engine with lazy queries over Parquet, time-window grouping and as-of joins | As-of joins are exactly the aligned read, and time-window grouping is the rollup. It is also the natural tool for specialists working on exported files. | Trial on the bench for the node. Recommend it to users off the node now. |
 | DataFusion (`datafusion` 56.0.0) | A SQL query engine over Arrow and Parquet | Free-form SQL on the node, if that becomes a real need | Same trial |
-| A time series database | A server built for ingest, retention and query at scale | Many sites, many years, many concurrent readers: the hosted service, not the node | Evaluate when the hosted offering is designed |
+| A time series database | A server built for ingest, retention and query at scale | Many sites, many years, many concurrent readers: a service off the node | Not for the node |
 
 The bench trial writes the aligned and rollup reads three ways (Arrow kernels by hand, Polars lazy, DataFusion) against one recorded data set and reports binary size, build time, peak memory and read time on x86 and ARM. The node takes the smallest tool that meets the read targets. A second engine can be added later without touching stored data, because all three read the same files.
 
-For the hosted side, candidates worth evaluating include TimescaleDB, InfluxDB 3, QuestDB and GreptimeDB. None was evaluated for this note. What this design guarantees them is a clean feed: immutable Parquet segments with digests, a catalog and a manifest, which any of them can ingest.
+No time series database was evaluated for this note. What this design guarantees any of them is a clean feed: immutable Parquet segments with digests, a catalog and a manifest, which any of them can ingest.
 
 ## Reading
 
@@ -320,7 +320,7 @@ Sealed files and the manifest are the whole interface. Anything that holds histo
 - **Open, on site.** The node can copy sealed files to an archive target the site owns: a mounted path or an S3-compatible bucket. The copy is verified against the digest. A site rule may then drop the local copy after N years, and the catalog keeps listing the archived span and where it went.
 - **Commercial, hosted.** A hosted retention service pulls through the same two calls. It gets no private hook and no format of its own. What is paid for is the storage, the long horizon and whatever is built on many sites’ data.
 
-The self-managed archive target is in open core (owner decision, question 8). It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. RustFS, an S3-compatible object store written in Rust that the owner named, is the first candidate for a site or for Aionforge to host buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
+The self-managed archive target is in open core (owner decision, question 8). It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. RustFS, an S3-compatible object store written in Rust, is the first candidate for a site to keep buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
 
 ## Export, and the open and commercial boundary
 
@@ -487,7 +487,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 - rusty-haystack at `bda6630` (local): `haystack-client` has a buffered and a streamed bounded history read, and the workspace pins `parquet` and `arrow` 59.3.2.
 - Engine at `a6f44d6f` (0.13.0 development): `oce-replay` frame sources, missing-sample policy and trace; `oce-verify` commissioning entry takes CSV and table bytes. The library’s `ENGINE_PIN` names `2fc24871`, engine 0.12.0.
 - crates.io: `parquet` 60.2.0 (Apache-2.0), `rusqlite` 0.44.0 (MIT), `datafusion` 56.0.0, `duckdb` 1.20001.0 (MIT), `redb` 5.0.1, `tsink` 0.10.2.
-- The accepted notes for the runtime host, driver binding, site model and command authority, the Linear decision log conventions, and the engine side’s review positions of 2026-12-19.
+- The accepted notes for the runtime host, driver binding, site model and command authority, and the engine side’s review positions of 2026-12-19.
 
 **Not checked.**
 

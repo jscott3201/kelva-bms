@@ -616,7 +616,7 @@ The engine team’s positions of 2026-12-19 are folded in: the engine pin comes 
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17, in the decision log and in this table.
+Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |

@@ -440,7 +440,7 @@ Six questions, each brought to the owner as its own decision card, in this order
 | 5 | Does the handover package carry a printable report, or JSON and CSV only until PDF reports arrive? | A self-contained printable HTML report beside the JSON and CSV | Owners file a document. HTML needs no PDF engine on the node and keeps FS-16 in Next | Decided 2026-12-19: printable HTML beside JSON and CSV (as recommended) |
 | 6 | Does a balancing workflow belong in the first release? | No. The node attaches the contractor’s report to the package and takes design airflows through a draft | Balancing contractors bring their own tools; the gaps review proposed the same | Decided 2026-12-19: no, attach the balancing report (as recommended) |
 
-After each answer: a “Decision (owner, date)” comment on AIO-176, a row in the Linear decision log, and the Status cell here.
+After each answer: a “Decision (owner, date)” comment on AIO-176, and the Status cell here.
 
 ## Follow-up build issues
 

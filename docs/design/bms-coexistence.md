@@ -25,8 +25,8 @@ This note adds to the accepted notes and does not reopen them.
 
 | Decision | Where |
 | --- | --- |
-| The first release is a site node above existing controllers that coexists with the BMS a site already has | Decision log, 2026-12-18 |
-| BACnet first, then Haystack. oBIX is not supported | Decision log, 2026-12-18 |
+| The first release is a site node above existing controllers that coexists with the BMS a site already has | Owner, 2026-12-18 |
+| BACnet first, then Haystack. oBIX is not supported | Owner, 2026-12-18 |
 | At a site with a BMS the node talks to controllers directly; the BMS is used only for what the node cannot reach directly | [Driver binding](driver-binding.md) (AIO-8) |
 | MS/TP is reached only through BACnet routers; the node does not join trunks | Driver binding |
 | The node collects only enabled points, and serves only a minimal BACnet Device object | Driver binding |
@@ -37,7 +37,7 @@ This note adds to the accepted notes and does not reopen them.
 | Automation commands a valve or damper directly only where it has a fallback or is flagged | Command authority |
 | A sequence commands equipment only after a shadow run with a divergence report and promotion by a named person | [Sequence deployment](sequence-deployment.md) (AIO-31) |
 | Site model facts are proposed, then accepted by people; changes go through drafts and published revisions | [Site model](site-model.md) (AIO-9) |
-| The Haystack driver uses rusty-haystack core and client | Decision log, 2026-12-19 |
+| The Haystack driver uses rusty-haystack core and client | Owner, 2026-12-19 |
 | The pilot building is needed only for the final run; earlier milestones run on simulators and bench gear | First release (AIO-20) |
 
 ## How the two systems connect

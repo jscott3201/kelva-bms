@@ -28,7 +28,7 @@ These are settled and are not reopened here.
 | --- | --- | --- |
 | One shape: network, device, point; read half and write half; write half held only by command authority | [Driver binding (AIO-8)](driver-binding.md) | The model widens this contract; it does not replace it |
 | Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow, loader after three drivers | AIO-8, owner decision 6 | Every rule here must hold for a plugin too |
-| BACnet first, Haystack in the first release, Modbus after its stack refresh, oBIX dropped | Decision log | Modbus is the second implementation, not a v1 driver |
+| BACnet first, Haystack in the first release, Modbus after its stack refresh, oBIX dropped | Owner | Modbus is the second implementation, not a v1 driver |
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
@@ -94,7 +94,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 2 | Features beyond points are added to the BACnet driver one issue at a time: schedules (AIO-84), controller alarms (AIO-92), trend logs (AIO-133), device actions (AIO-192), Load Control (AIO-173) | A Haystack history pull or an OPC UA alarm source each need new service code | Typed capabilities declared by a driver; services find a capability, never a protocol |
 | 3 | Diagnostics are only health counters | The toolbox would reach around the contract or run a second stack on the box | A diagnose half, an exchange log and a frame tap, agreed with the toolbox thread |
 | 4 | Nothing describes a driver to the rest of the node. Addresses live in per-protocol typed tables known only to code | Every protocol needs its own import screen, profile reader, CSV columns and API shapes | A driver manifest, generated from Rust types for compiled-in drivers |
-| 5 | Status mapping is implicit: BACnet reliability, Haystack curStatus, Modbus exception codes and OPC UA status codes each have to land in one quality set | Two drivers can call the same situation by different qualities | The manifest carries a mapping table; the conformance kit holds a golden per protocol |
+| 5 | Status mapping is implicit: BACnet reliability, Haystack curStatus, Modbus exception codes and OPC UA status codes each have to land in one quality set, or in a device flag | Two drivers can call the same situation by different qualities | The manifest carries a mapping table; the conformance kit holds a golden per protocol |
 | 6 | Write semantics assume a priority array or a restorable register | KNX group writes and plain MQTT command topics have no read back and no slots | Three write models; a point with no read back is never commanded by automation or agents |
 | 7 | No push of samples out. Webhooks carry events only, and four features design their own durable delivery: webhooks, alarm routes, the archive, OpenADR reports | Sending data to a cloud store or broker needs a custom client; four outboxes to build and test | One egress model and one outbox |
 | 8 | No rule for writes that arrive through a serving surface. Load Control requests are designed; Haystack pointWrite and writes to a future BACnet mirror are not | A later serving protocol could create a second write path | Every write arriving through a serving surface becomes a claim by that surface’s principal at a named level, or is refused |
@@ -365,7 +365,7 @@ Three questions go to the owner as decision cards, one at a time, each with a re
 
 ## Proposed Linear changes
 
-Only the coordinator writes Linear. These lines are in the project handoff file `handoffs/driver-model-linear-lines.md`; rows marked with a question wait for that answer.
+These lines were proposed to the design lead; rows marked with a question wait for that answer.
 
 | Change | Project, milestone | Gaps |
 | --- | --- | --- |

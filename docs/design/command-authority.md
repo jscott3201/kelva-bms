@@ -502,7 +502,7 @@ Bounds that depend on live values (cases 8 and 12) may sit better outside the po
 
 ## Owner decisions needed
 
-Eight questions, all answered by the owner on 2026-12-19. Each answer is recorded on AIO-15 and in the decision log, and this note is then updated.
+Eight questions, all answered by the owner on 2026-12-19. Each answer is recorded on AIO-15, and this note is then updated.
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
@@ -555,7 +555,7 @@ Decided by the owner on 2026-12-19 (card): the shipped default for Emergency is 
 
 Read for this note on 2026-12-19:
 
-- [Open Building System: AI-optional control design note](ai-optional-control.md), in full.
+- [AI-optional control](ai-optional-control.md), in full.
 - Ideas worth carrying over from an earlier private prototype: writes and safety.
 - The command arbiter design of an earlier private prototype, in part. It is the main source for claims, release without stomping, budgets, the stop switch and the restart rules. Its other sections were not reread.
 - VOLTTRON design lessons for the site node, Demand response and optimization deep dive and Kelva platform outline and technology survey, the passages on writes, priorities and command authority only.
