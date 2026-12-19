@@ -91,6 +91,7 @@ the crates it touches.
    | `deny.toml`, `rust-toolchain.toml`, `.github/`, `.agents/`, `scripts/` | `kelva-platform` only, under an issue that says so. |
    | `ENGINE_PIN` | `kelva-control` only, under an issue that says so. |
    | `guide/src/content/docs/` | Any slot, for the pages of the feature its pull request delivers (the Guide rule in `AGENTS.md`). The guide's build, theme and config: `kelva-web`. |
+   | The prefix register in `crates/kelva-base` | The slot whose issue introduces an entity kind adds that kind's row. The rest of the crate: `kelva-platform`, or the lane whose issue names it. |
    | A type in another lane's crate | That lane. Stop and tell the lead, unless the issue names the change. |
    | `docs/design/` | The specialist writing a design note for its own issue. |
 
@@ -113,12 +114,12 @@ Two roles share the lead, and Justin carries messages between them:
   writer of Linear: it shapes issues to Ready, moves them and records decisions.
 - **The implementation lead** (a Claude Code session in the main checkout) runs the build. It picks
   the next Ready issue for a free slot, writes the brief (the issue text, its blockers, the design
-  note to read and anything decided since), prepares upstream asks, and keeps merges one at a time.
-  It reads Linear and never writes it: status, questions and needed issue changes go in a short note
-  for Justin to pass on.
+  note to read and anything decided since), prepares upstream asks, and says whose turn it is to
+  merge; the specialist does the merge. It brings decisions to Justin one at a time, each with a
+  recommendation. It reads Linear and never writes it: status, questions and needed issue changes
+  go in a short note for Justin to pass on.
 
-Specialists may read Linear and never write it. Decisions go to Justin one at a time, each with a
-recommendation.
+Specialists may read Linear and never write it.
 
 ## Review and merge
 

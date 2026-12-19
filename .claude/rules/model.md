@@ -11,7 +11,8 @@ decisions recorded on them. If a rule here disagrees with a note or a later deci
 wins: tell the lead so this file is corrected.
 
 - Ids are a type prefix plus a ULID (`st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`, and the AIO-17
-  register for the rest), never derived from a name and never reused. IRIs are
+  register for the rest), never derived from a name and never reused. The id type and the register
+  live in `kelva-base`; this crate uses them. IRIs are
   `urn:kelva:<site>:<id>`. Display paths are labels only.
 - Typed SQLite tables are the working store. The Brick graph is generated from them on each publish,
   loaded into Oxigraph with no reasoner, inverse edges written, and never edited directly.

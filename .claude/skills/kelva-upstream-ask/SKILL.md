@@ -20,9 +20,10 @@ offer:
    - **Evidence**: the pinned commit you read, the file and line, what you tried.
    - **Meanwhile**: whether your issue can land without it (and how), or is blocked.
 4. **Keep it public-safe.** Those repositories and their trackers are public: technical content
-   only, no absolute paths, no private product or business detail. Cite a private issue only as a
-   bare id in backticks.
+   only. The text that goes out names neither Kelva nor an `AIO-n`, and carries no private link, no
+   absolute path and no product or business detail. Say "a host" where you mean the node.
 
-The lead files the ask and sets the "blocked by" relation. An engine or library change reaches
-Kelva only through a pin advance, which is its own issue. The protocol stacks belong to Justin:
-work in them happens under an issue there, by that repository's own process.
+The implementation lead turns the hand-back into the public ask. The "blocked by" relation goes in
+the lead's note to Justin, and the design project records it in Linear. An engine or library
+change reaches Kelva only through a pin advance, which is its own issue. The protocol stacks belong
+to Justin: work in them happens under an issue there, by that repository's own process.

@@ -17,7 +17,7 @@ out. Where two notes disagree, the later accepted one and the Linear decision lo
 | [Alarms and events](alarms-events.md) | AIO-10 | `kelva-alarms` (`kelva-services`) |
 | [Command authority](command-authority.md) | AIO-15 | `kelva-points` (`kelva-command`) |
 | [Fault detection](fault-detection.md) | AIO-16 | `kelva-faults` (`kelva-control`) |
-| [Configuration and identity](configuration-identity.md) | AIO-17 | `kelva-node`, ids everywhere (`kelva-platform`) |
+| [Configuration and identity](configuration-identity.md) | AIO-17 | `kelva-base` (ids), `kelva-node` (`kelva-platform`) |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | `kelva-api` (`kelva-api`) |
 | [Running beside a Niagara station](niagara-coexistence.md) | AIO-19 | drivers, command authority, runtime |
 | [Sequence deployment](sequence-deployment.md) | AIO-31 | `kelva-runtime` (`kelva-control`) |
