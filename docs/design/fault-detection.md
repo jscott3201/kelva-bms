@@ -31,7 +31,7 @@ The library ships rules and their evidence. Everything that happens after a rule
 | Outputs | 53 rules have only `yFault`. The other 84 add outputs such as `yWindowValid`, `yLoadOk` or `yFailToStart` | Some outputs are evaluation gates and some are sub-verdicts. The card says which only in prose |
 | Clock | Each rule is verified at one tick: 60 s for 79 rules, 300 s for 46, and 5, 10, 30, 150 or 180 s for the remaining 12 | A rule runs at its verified tick |
 | Clock condition | 8 rules with sampled counters need a frame at every sample instant, and read NO\_EVAL for a stated time after a skipped one or a restart | Frame times must be nominal: start plus k times period |
-| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan | Hand binding is the common path for now |
+| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan at the library's pinned commit (41 on its development branch, 19 December) | Hand binding is the common path for now |
 | Severity and category | Severity 2 for 29 rules, 3 for 106, 4 for 2; none is 1. Five categories from critical waste to protective | A base severity per rule exists |
 | Impact method | Direct measurement 18, baseline comparison 8, proxy estimate 63, qualitative only 48 | Only 18 rules could give a measured figure |
 | Impact formula | `energy_impact.runtime_estimation` is a sentence, for example a waste formula in words | Not executable |
@@ -89,7 +89,7 @@ The site model note already keeps an applicability table: the binder run for eac
 | Live | Opens cases | Pause, retune, retire |
 | Paused or retired | Not running, with a reason and a name | Resume |
 
-The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With 30 of 137 rules fully confirmed today, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
+The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With 30 of 137 rules fully confirmed at the library's pinned commit, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
 
 ### Binding
 
@@ -207,7 +207,7 @@ A rule that is live keeps its trial report, and the same figures keep accumulati
 
 ## Episodes and the fault case
 
-A case is one fault on one piece of equipment, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
+A case is one rule's finding on one piece of equipment, or on one point for a rule that runs per point, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
 
 ### From answers to episodes
 
@@ -231,7 +231,7 @@ The first episode of a live rule on a piece of equipment opens a case. Later epi
 | Fix claimed | Someone states the repair is done, with a note | Technician, or the maintenance system through the API |
 | Re-test | The rule must now show clear under conditions that exercise it | The service, by itself |
 | Closed, verified | The re-test passed; a receipt is attached | The service |
-| Closed, unverified | A person closed it without a passing re-test, with a reason | A person with the right |
+| Closed, unverified | A person closed it without a passing re-test, with a reason; “rule replaced” is one (see the amendment after library #209) | A person with the right |
 | Dismissed | Judged a false alarm, a known condition or a duplicate, with a reason | A person with the right |
 | Snoozed | Set aside until a date, with a reason | A person with the right |
 
@@ -282,7 +282,7 @@ No ranking of causes by learned statistics, no automatic root cause across unrel
 
 ### Severity
 
-A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today, which fits a supervisory node: life safety is not its job. Three things may change a case’s severity, each recorded.
+A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today. Library #209 adds the first, the fail-to-start rules for fans. Severity 1 here means critical equipment, as in the alarms note; life safety is still not a supervisory node's job. Three things may change a case’s severity, each recorded.
 
 - **A site override per rule or per equipment**, set by a person: a severity 3 fault on the operating theatre air handler may be a 2.
 - **Escalation by time**: a case that stays unacknowledged or in fault beyond a site-set time moves up one level, once.
@@ -487,6 +487,20 @@ The node’s Demand, Agent, Request, Sequence and Schedule claims never count. S
 **A change to the manual slot list is a rebinding (2026-12-19, recorded on library #309).** It changes what the input means, so it is never applied to a running instance: each affected point starts a new instance. If an added slot is already occupied, the timer starts at that frame, and earlier time does not count. If a removed slot clears the flag while the override is still there, the open case does not close as verified: it stays open, or a person closes it as unverified with a reason. Where a device supports them, `Value_Source_Array` (per slot) and `Value_Source` (the value in effect) may be shown beside the case as evidence, never used for the flag.
 
 **For every rule, a clear after a binding or commissioning change is not proof of a fix.** Re-test evidence counts only from frames evaluated under the binding and commissioning facts that were in force when the case opened. If those facts change while a case is open, re-test restarts under the new instance, or a person closes the case as unverified with a reason.
+
+**A case belongs to a rule as the library publishes it, not to a physical fault (2026-12-19, after library #209).** Today AHU-0039 covers both directions of supply fan proof (fails to start, runs unbidden) at 15 s each way with one severity, and FPB-0001 and FCU-0006 do the same for their fans at 60 s each way. Library #209 will split all three into a fail-to-start rule (15 s, severity 1) and a fail-to-stop rule (60 s, severity 3). It will publish an old-to-new map that names each replaced rule's successors and what of the old rule each one covers. So:
+
+- **Key.** A case is keyed by the rule's bundle id and the instance's subject: the equipment, or the point for a rule that runs one instance per point, such as AHU-0027. The node never keys a case on a direction or a sub-fault from a rule's diagnostic outputs (`yFailToStart`, `yUnexpectedRun`). It keeps them as evidence. Until the split, one AHU-0039 case on a fan covers both directions, and its evidence shows which flag was true.
+- **Severity and timers.** A case's starting severity, its timers and its playbook are read from the card of the program revision that ran. The card is stored with the revision. A site's severity override is a site setting stored against the bundle id (or the equipment), as above.
+- **The old rule stays on the node.** A library advance adds revisions. It never removes or stops an admitted revision or a running deployment (sequence deployment note, "Admit" and the record table). Each revision keeps its source, CXF, card, vectors and receipts, so a replaced rule can keep running and be requalified. If an engine advance marks it changed, it goes to trial like any changed fault rule. If it cannot load, it stops. Either way it opens and extends no cases until a person makes it live again, its open cases stay open and say why, and the coverage report shows what it watched as not watched.
+- **Nothing it watched goes unwatched by default.** A replaced rule keeps running on that equipment until its live successors there cover everything it watched, by the library's map, or a person records that a part is left unwatched, with a reason. Then it stops there. If the map does not say what a successor covers, the node assumes that no single successor covers everything. While only the fail-to-start successor is live on a fan, the old rule still watches for a fan that runs unbidden. The coverage report shows each part as watched by a successor, watched by the replaced rule, or not watched by a person's choice. For that time one fan can have two open cases, the old rule's and a successor's. That is the price of never leaving a direction unwatched.
+- **A successor that keeps the bundle id** is a new revision of the same rule (see "The catalogue"). Its open cases carry on, and a re-test in progress restarts under the new revision, as for a binding change. If the map says the revision no longer covers part of what the old revision watched, the old revision keeps running beside it for that part, as above. A case whose evidence shows a condition the new revision does not cover cannot close as verified under it. A person closes it, unverified, with a reason.
+- **A successor with a new bundle id** is a new rule on that equipment. It needs its own binding, gate or waiver, trial and named person before it opens cases (owner decisions 1 and 2).
+- **What is offered to a successor.** When a person prepares a successor for a piece of equipment, the node offers what the replaced rule had there. The binding is offered as a hand binding for each input whose name and meaning the map carries over, and the binder's own plan is shown beside it. A binding is never swapped silently. The gate or waiver is offered, because the card's precondition may have changed. Retuned parameters are offered where the map says the parameter carries over (the AHU-0039 card tells belt-drive sites to raise `start_proof_time`). A per-rule severity override is offered for each successor. Nothing is copied without that person accepting it. The trial runs as for any new rule, using history replay where history allows.
+- **Closing the replaced rule's cases.** Only a person closes them, under owner decision 3, and they stay open by default. When a step makes the replaced rule stop on a piece of equipment, the node lists that rule's open cases there. The person taking the step picks any to close, each as closed unverified, with that person as the actor and "rule replaced" as the reason. Enabling rules in bulk never closes a case. A case left open stays on the list, marked "rule replaced", until a person closes it. An open case never closes because its rule was replaced, just as it never closes because its rule stopped evaluating. The old case's history stays on it and is linked from the successors' cases, never merged into them. A successor opens its own case on its own first episode.
+- **Alarms.** After the split the library has its first severity 1 rules (fail to start). The fail-to-stop rules move to severity 3, so a fail-to-stop case no longer posts an alarm under the default site setting (severity 1 and 2). AHU-0039's unexpected-run direction posts one today at severity 2. A site that wants it posted sets that per rule.
+
+The thin slice drives the fail-to-start direction, whose 15 s does not change with the split. Its tests assert on the frame answer, not on severity or the stop timer, and its event stores `yFailToStart` and `yUnexpectedRun` as values (AIO-70).
 
 ## What was and was not verified
 
