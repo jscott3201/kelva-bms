@@ -58,7 +58,7 @@ An alarm holds three independent facts. Keeping them apart is what lets a shelve
 | Acknowledgement of the open or last occurrence | not required, unacknowledged, acknowledged (who, when, note) |
 | Presentation | shown, shelved (until a time), suppressed (by a named cause), out of service (by a person, with a review date) |
 
-`unknown` is the state while the input is not trustworthy: the sample is stale, the device is down, or nothing was read since boot. Entering or leaving `unknown` is not an occurrence and notifies no one. This maps to the BACnet event state FAULT, which the standard also keeps apart from OFFNORMAL.
+`unknown` is the state while the input is not trustworthy: the sample is stale, the device is down, the device reports the point faulty, or nothing was read since boot. An alarm binding may let the device’s fault flag pass, with a reason and an approver, for an alarm whose job is to watch that sensor. Entering or leaving `unknown` is not an occurrence and notifies no one. This maps to the BACnet event state FAULT, which the standard also keeps apart from OFFNORMAL.
 
 The list an operator works is: active and unacknowledged, then active and acknowledged, then cleared but still unacknowledged where the class requires it. Shelved, suppressed and out of service alarms sit in their own views with a count that is always visible. Nothing is ever hidden without a count.
 
@@ -244,7 +244,7 @@ Suppression is automatic and always has a named cause that shows on the alarm.
 | Cause | Effect |
 | --- | --- |
 | Enable condition false, or inside its settle time | The rule is not evaluated; the alarm is normal with the cause shown |
-| Sample not good | The condition holds its last state, marked unknown; no transition |
+| Sample not good, or the device reports the point faulty | The condition holds its last state, marked unknown; no transition |
 | Device or network offline | One alarm on the device. Its points’ alarms go unknown and are counted under it |
 | A named upstream condition | A rule may name one condition on the same unit or on equipment that feeds it. While that is active, this alarm is suppressed |
 | Unit marked under maintenance | A person sets it on the equipment with an end time; its Medium and Low alarms are suppressed |
@@ -390,7 +390,7 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | --- | --- |
 | Value sits exactly on a limit, or moves inside the deadband | No transition |
 | Value crosses and returns inside the on delay | No occurrence |
-| Sample quality turns stale or down while active | Stays active, marked unknown; no clear, no new notification |
+| Sample quality turns stale or down, or the device reports the point faulty, while active | Stays active, marked unknown; no clear, no new notification |
 | Device goes offline with 200 points in alarm | One device alarm; point alarms counted under it; no flood |
 | Device returns with the same conditions | Same occurrences continue; no re-notification |
 | Node restarts while alarms are active | Same occurrences; nothing resent; delays restart from zero |
@@ -495,6 +495,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 9. New posted conditions: BMS override state unreadable for two BMS read periods (G15; AIO-147), claim parked after repeated refusals (C1), history recording stopped for want of disk (DF16), either of the two stop switches engaged.
 10. The alarm list belongs to the operator workspace, AIO-175 (gaps review; AIO-95 folded in).
 11. The boundary with the fault detection note records that both notes were accepted.
+12. A device’s fault flag makes a condition unknown, as stale and down do (design lead, 2026-12-19).
 
 ## What was checked and what was not
 

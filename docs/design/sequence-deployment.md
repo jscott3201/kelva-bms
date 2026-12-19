@@ -91,7 +91,7 @@ For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
 ### 6. Promote to active
 
-Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The person who promotes says whether the sequence does; a marker that the node can check itself is open. The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
+Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The node works out from the site model which sequences these are (decided by the owner, 2026-12-19): one with an output bound to a point on equipment whose class is in a list that the vocabulary pack keeps as data, which covers chillers, heat pumps, direct expansion units, compressors, boilers, furnaces and burners. A person may add the marker and can never remove one that the node worked out. Where an output’s equipment has no class yet, the person who promotes must answer yes or no, recorded with their name. The confirmation is stored for the piece of equipment in the site model, with name and date, so it outlives program revisions, and the promotion check refuses a marked deployment without it. The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
 
 The revision that was active drops to shadow and keeps running for a soak period.
 
@@ -172,7 +172,7 @@ This is the runtime host’s one input gate (AIO-7), and replay runs the same ga
 | Check | Fails when | Set by |
 | --- | --- | --- |
 | Status | The point’s quality is not ok: bad, stale, down, disabled or never read | Driver |
-| Device fault | The device reports a fault for the point | Device. A fault rule’s binding may pass it for one input |
+| Device fault | The device reports a fault for the point | Device. A binding may pass it for one input, with a reason and an approver |
 | Out of service | The device reports the point out of service, and the binding says that this holds. By default it passes with a mark | Binding |
 | Age | The sample is older than the input’s limit | Binding, with a default per point kind |
 | Range | The value is outside the point’s range, which the binding may narrow and never widen | Site model |
@@ -366,7 +366,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 **Device flags at the input gate (2026-12-19, design lead).** The input table gained the device fault and out of service rows. The runtime host note has the rule.
 
-**Engine time and restarts (2026-12-19, design lead and owner).** Each instance counts its own time from zero, and an outage is not elapsed time. The time anchor that survived a fresh start is withdrawn. Promotion of a sequence that starts compressors or burners needs the confirmation in step 6.
+**Engine time and restarts (2026-12-19, design lead and owner).** Each instance counts its own time from zero, and an outage is not elapsed time. The time anchor that survived a fresh start is withdrawn. Promotion of a sequence that starts compressors or burners needs the confirmation in step 6; the node works out which ones these are from the site model (owner). Optimal start uses a variant of the published block whose daily sample is triggered by an input, the local day change from the schedule service, because engine time cannot tell it when midnight is (design lead; AIO-198).
 
 ### Amendments after the engine team’s review
 
