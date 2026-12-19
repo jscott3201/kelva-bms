@@ -100,7 +100,7 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 
 Niagara identifies a point by its slot path, so a rename can break a link. Here the path is a label and the id is the reference.
 
-A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
+A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), proposed facts (`pf_`, a fact in a draft waiting for a person to accept it; an accepted fact keeps its `pf_` id as provenance) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
 
 ## Classifying imported points
 
