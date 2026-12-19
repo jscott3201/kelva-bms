@@ -27,12 +27,12 @@ These are settled and are not reopened here.
 | Decision | What it means for this note |
 | --- | --- |
 | Backup bundle encrypted to a recovery key the building owner holds; restore kinds replace and copy; a restored node starts with automation stopped (AIO-17) | The update path takes a configuration bundle first and reuses the restore preflight. Going back after the health window is a restore |
-| First boot opens a 60-minute setup window with a code printed on the console and journal; local accounts and OpenID Connect; no default password, no shared account, no hidden administrator (AIO-17) | The listener certificate fingerprint is shown beside the setup code. The fallback when the identity provider is down uses local accounts only |
+| First boot opens a 60-minute setup window, from the moment HTTPS first opens on a management interface, with a code printed on the console and journal; local accounts and OpenID Connect; no default password, no shared account, no hidden administrator (AIO-17) | The listener certificate fingerprint is shown beside the setup code. The fallback when the identity provider is down uses local accounts only |
 | Session origin comes from the listener a request arrived on, never a header; Emergency only on the site network or the console (AIO-15, AIO-17) | Listeners are bound per interface role, so origin stays meaningful |
 | Store conversions begin with the first build at a real site; no downgrade path, only restore of an earlier bundle (AIO-17) | The health-window return uses the untouched pre-update store copy, which is not a downgrade |
 | One preflight for update and restore; an update stops and lists deployments that fail requalification; a person may continue (AIO-17, AIO-31) | Taken as given; the update path adds the health window and the agent wait |
 | Planned restarts keep claims and check each against the device at start-up; orphan slots are listed, never released; stop switches survive a restart (AIO-15) | Reused unchanged. This note adds the start-up grace for warming instances |
-| systemd watchdog restarts a hung node; snapshots are refused across engine versions; a fresh start keeps the time anchor (AIO-7) | The service unit is Type=notify with a watchdog. Every update with an engine change starts instances fresh |
+| systemd watchdog restarts a hung node; snapshots are refused across engine versions; after an engine change every instance starts fresh, from time zero (AIO-7) | The service unit is Type=notify with a watchdog. Every update with an engine change starts instances fresh |
 | Schedules hold up to 60 minutes, then release, when the clock is untrusted; device time sync only for opted-in devices (AIO-56) | The node reads clock trust from the operating system’s sync state |
 | MCP lives inside the node and is not mounted with AI off; any model runs outside the node (AIO-18) | With AI off, the exposure statement has no model provider and no MCP route |
 | History on site has no retention cap and an open export (AIO-55) | The audit trail follows the same rule |
@@ -78,10 +78,17 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/var/lib/kelva/keys/` | Wrapped data key, listener and BACnet/SC private keys, encrypted; mode 0700 | Wrapped to the recovery key only |
 | `/var/lib/kelva/updates/` | Staged releases and their signed metadata; the pre-update store copy during the health window | No |
 | `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
-| `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box; origin “console” | No |
-| `/run/kelva/`, a file system in memory | The memory tier of the instance snapshots (AIO-196) | No |
+| `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
+| `/run/kelva/`, a file system in memory | Made at boot by `tmpfiles.d`; owner `kelva`, group `kelva-admin`, mode `0750`. The memory tier of the instance snapshots (AIO-196) is a subdirectory with mode `0700` | No |
 
 Logs go to the system journal only. The node writes no log files of its own.
+
+**The console socket and its group** are made by the package and systemd, never by the node (decided 2026-12-19, design lead; AIO-263):
+
+- A `sysusers.d` file in the package creates the system user and group `kelva` and the group `kelva-admin`. That group starts empty. The install guide tells the installer to add the people who may use the console. Root can always connect.
+- A `tmpfiles.d` entry creates `/run/kelva` at boot. The service does not use `RuntimeDirectory=`: systemd removes such a directory when the service stops, and the snapshots in it have to survive a restart of the service. The console group cannot read the snapshots, because their subdirectory belongs to `kelva` alone.
+- A socket unit, `kelva-node-console.socket`, listens on `/run/kelva/console.sock` and hands the open socket to `kelva-node.service`. The node never creates the socket file and needs no extra rights for it.
+- The node reads the connecting process’s user from the socket (`SO_PEERCRED`) and records it in the audit beside the origin “console”. Membership of `kelva-admin`, or being root, is the proof of presence that the configuration and identity note relies on.
 
 ## Listeners and the network exposure statement
 
@@ -98,7 +105,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
 | HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always, once a box with more than one interface has its roles |
-| Console socket | Unix socket, mode `0660`, owner `root`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
+| Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
 
@@ -283,7 +290,7 @@ An administrator can make a support bundle from the workspace or the `kelva` too
 
 The operating system keeps the clock; the node reads how well it is kept. The install guide configures chrony, with NTS (authenticated time) where the site’s source offers it, and the site’s own time servers otherwise. The node never sets the system clock itself.
 
-The node reads the kernel’s sync state and error estimate into clock trust (AIO-83): trusted when synchronised within a bound, untrusted otherwise. Boards with no battery-backed clock start untrusted until the first sync, so schedules hold and then release as decided (AIO-56), and the BACnet/SC network waits before it dials. Frames run on the monotonic clock regardless (AIO-7). A step of the clock or a change of time source is an audit record (AIO-17). On a virtual machine the install profile also gives chrony a time reference from the host, and without it the node refuses automation writes: the runtime host note, “Late and missed frames”, has the rule (AIO-405, AIO-406). Serving time to field devices stays opt-in per device (decided).
+The node reads the kernel’s sync state and error estimate into clock trust (AIO-83): trusted when synchronised within a bound, untrusted otherwise. The gate keeps the newest reading of both clocks that it trusted, so that a loss of time can be confirmed when trust comes back. Boards with no battery-backed clock start untrusted until the first sync, so schedules hold and then release as decided (AIO-56), and the BACnet/SC network waits before it dials. Frames run on the monotonic clock regardless (AIO-7). A step of the clock or a change of time source is an audit record (AIO-17). On a virtual machine the install profile also gives chrony a time reference from the host, and without it the node refuses automation writes: the runtime host note, “Late and missed frames”, has the rule (AIO-405, AIO-406). Serving time to field devices stays opt-in per device (decided).
 
 ## Sign-in when the identity provider is down
 

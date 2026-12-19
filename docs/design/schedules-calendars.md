@@ -172,7 +172,7 @@ Three things stop a node schedule from evaluating: the evaluator has failed, the
 
 Decided by the owner on 2026-12-19, following the decision already made for a failed active sequence: hold the last commanded values for a per-schedule limit (proposed default 60 minutes), raise an alarm at once, then release. The schedule releases by letting its leases lapse, so each point follows its one behaviour-on-loss field (AIO-15); for the usual setting, release, the point falls to whatever the controller does without the node. A person can release sooner or extend the hold. The schedule points go to quality `bad` at once, not after the limit.
 
-The case that cannot be held is a restart with an untrusted clock: the node does not know whether the values in the slots are right. It keeps what is in the devices for the same limit, then releases. Schedule claims are therefore exempt from command authority’s boot release of leased claims; sequences start fresh, and demand response treats the untrusted clock as cannot tell (AIO-83).
+The case that cannot be held is a restart with an untrusted clock: the node does not know whether the values in the slots are right. It keeps what is in the devices for the same limit, then releases. Schedule claims are therefore exempt from command authority’s release of leased claims after a reboot; a sequence whose gap spans the reboot starts fresh, and demand response treats the untrusted clock as cannot tell (AIO-83).
 
 A hard stop of the node leaves schedule values in BACnet slots, as command authority already records as its residual risk. The node schedule is still the usual choice (owner, 2026-12-19), so the measures command authority lists for a hard stop carry this risk: fast restart with the boot sweep, and a controller-side fallback where the controller offers one.
 
@@ -249,7 +249,7 @@ The engine owner decided each block class will carry one of three kinds of time 
 
 Proposed node rules:
 
-- When the catalog field exists, the node reads it at deployment. A deployment containing a calendar-origin class is labelled “derives the date from model time”, and its record states the anchor (UNIX seconds, as the runtime host note already requires for such programs).
+- The node refuses a program that contains a calendar-origin class, at admission. The one exception is eight library rules that count events with `CivilTime` and take no date from it; the runtime host note lists them (amended 2026-12-19, AIO-198). When the catalog field exists, the node reads the kind from it.
 - Until the field exists, the node matches the class names above, and treats the list as incomplete.
 - Kelva asks the library to keep date logic out of routines and fault rules: take occupancy, mode and time to next occupied as connectors. The two G36 routines and AHU-0018 already do.
 
@@ -405,6 +405,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 9. Field schedule writes and time synchronisation are device actions in the command ledger: off by default, sent only by command authority, off at a site with a BMS unless enabled per device (C3; AIO-15).
 10. The level list gains Request (13), which also outranks a schedule (G1; AIO-181).
 
+**Calendar-origin classes (2026-12-19, design lead).** The node refuses them at admission, where this note first proposed a label. Every engine instance counts its own time from zero, so such a class would give a wrong date.
+
 ### Amendments after the engine team’s review
 
 Made on 2026-12-19 from the engine lead’s review of fifteen OCE, OCL and ontology issues, checked against the three repositories.
@@ -432,6 +434,6 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.3 |
 | 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.3 |
 | 13 | iCalendar import into a calendar | Site services | v0.3 |
-| 14 | Deployment label for programs with calendar-origin classes | Runtime and sequences | v0.4 |
+| 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.4 |
 | 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.5 |
 | 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.2 |

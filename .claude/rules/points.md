@@ -41,7 +41,12 @@ wins: tell the lead so this file is corrected.
 
 ## Ending a write
 
-- Each lease and timed override has a monotonic end and a wall-clock end, and ends at the first.
+- A lease or timed override runs on the boot clock alone. A confirmed loss of time takes its length off
+  what is left; a possible one takes nothing. The claim also stores the boot id and, if the clock was
+  trusted when it was made, a wall-clock end, which only decides after a reboot.
+- At start-up: same boot, the boot deadline decides. New boot, the wall-clock end decides if the claim
+  has one and the clock is trusted; otherwise release, but a Schedule claim holds 60 minutes first. An
+  operator's end date becomes a boot deadline, or a duration when the clock is untrusted.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. Modbus
