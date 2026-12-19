@@ -1,0 +1,143 @@
+//! What somebody does to the file while the node runs, or before it starts.
+
+use std::fs::{self, OpenOptions, Permissions};
+use std::os::unix::fs::PermissionsExt;
+
+use super::*;
+
+/// Takes the right to write to the file away. False for a user who may write to anything all the same.
+fn forbid_to_write(folder: &Folder) -> bool {
+    fs::set_permissions(folder.file(), Permissions::from_mode(0o444)).unwrap();
+    OpenOptions::new().write(true).open(folder.file()).is_err()
+}
+
+fn open(folder: &Folder) -> Result<(), StoreError> {
+    Recorder::open(&folder.file(), &rule(), equipment(1)).map(drop)
+}
+
+#[test]
+fn a_file_that_may_not_be_written_to_is_refused_at_open() {
+    let folder = Folder::new();
+    assert_eq!(open(&folder), Ok(()));
+    if !forbid_to_write(&folder) {
+        return;
+    }
+    let before = fs::read(folder.file()).unwrap();
+    assert_eq!(open(&folder), Err(StoreError::ReadOnly));
+    assert_eq!(fs::read(folder.file()).unwrap(), before);
+    // What is in it can still be read.
+    assert_eq!(stored(&folder), []);
+
+    fs::set_permissions(folder.file(), Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(open(&folder), Ok(()));
+}
+
+#[test]
+fn an_empty_file_that_may_not_be_written_to_is_refused_as_well() {
+    let folder = Folder::new();
+    fs::write(folder.file(), "").unwrap();
+    if forbid_to_write(&folder) {
+        assert_eq!(open(&folder), Err(StoreError::ReadOnly));
+        assert_eq!(fs::read(folder.file()).unwrap(), b"");
+    }
+}
+
+#[test]
+fn a_recorder_that_has_the_file_open_goes_on_when_the_right_to_write_is_taken_away() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, stop) = worker(recorder(&folder), ROOM, fan.clock());
+    forbid_to_write(&folder);
+    deliver(&mut queue, fan.until_clear());
+    catch_up(&mut worker);
+    assert_eq!(stored(&folder).len(), 3);
+    drop((queue, stop));
+    assert_eq!(worker.run(), Stopped::default());
+}
+
+#[test]
+fn events_do_not_count_as_stored_when_the_file_is_deleted() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.live.monitor();
+    deliver(&mut queue, fan.until_clear());
+    catch_up(&mut worker);
+    assert!(!monitor.status().file_is_gone);
+
+    fs::remove_file(folder.file()).unwrap();
+    // It is known before there is an event to lose.
+    assert!(worker.goes_on());
+    let status = monitor.status();
+    assert!(status.file_is_gone);
+    assert_eq!((status.events_waiting, status.last_error), (0, None));
+
+    deliver(&mut queue, fan.frames(4, true, false));
+    assert!(worker.goes_on());
+    let status = monitor.status();
+    assert_eq!(status.events_waiting, 1);
+    assert_eq!(status.last_error.unwrap().error, StoreError::Gone);
+    assert!(matches!(status.now, Now::Says { answer, .. } if answer == Answer::Fault));
+    // It makes no new file either: that would have no events and look as if there were none.
+    assert!(!folder.file().exists());
+    drop((queue, stop));
+    assert_eq!(worker.run().unstored, 1);
+}
+
+#[test]
+fn a_file_that_comes_back_has_every_event_once() {
+    let folder = Folder::new();
+    let away = folder.path().join("away.db");
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.live.monitor();
+    deliver(&mut queue, each_an_event(&mut fan, 2));
+    catch_up(&mut worker);
+    fs::rename(folder.file(), &away).unwrap();
+    deliver(&mut queue, each_an_event(&mut fan, 3));
+    assert!(worker.goes_on());
+    assert_eq!(monitor.status().events_waiting, 3);
+
+    // Another file at the path is not the one that it knows, and nothing is written into it.
+    fs::write(folder.file(), "").unwrap();
+    assert!(worker.goes_on());
+    assert!(monitor.status().file_is_gone);
+    assert_eq!(fs::read(folder.file()).unwrap(), b"");
+
+    fs::rename(&away, folder.file()).unwrap();
+    catch_up(&mut worker);
+    assert!(!monitor.status().file_is_gone);
+    drop((queue, stop));
+    assert_eq!(worker.run(), Stopped::default());
+    assert_eq!(runs(&stored(&folder)).len(), 5);
+}
+
+#[test]
+fn what_the_rule_says_now_has_the_mark_of_an_out_of_service_value() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.live.monitor();
+    let mark = || match monitor.status().now {
+        Now::Says {
+            answer: Answer::Clear,
+            out_of_service_input,
+            ..
+        } => out_of_service_input,
+        other => panic!("{other:?}"),
+    };
+    deliver(&mut queue, fan.until_clear());
+    catch_up(&mut worker);
+    assert!(!mark());
+    let flags = DeviceFlags {
+        out_of_service: true,
+        ..DeviceFlags::default()
+    };
+    fan.take(STATUS, false, Some(flags));
+    queue.deliver(fan.frame_with_status_as_is(false));
+    catch_up(&mut worker);
+    assert!(mark());
+    queue.deliver(fan.frame(false, false));
+    catch_up(&mut worker);
+    assert!(!mark());
+}

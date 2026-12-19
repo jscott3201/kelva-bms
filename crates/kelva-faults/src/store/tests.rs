@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::num::NonZeroUsize;
+use std::sync::Barrier;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kelva_points::sample::{DeviceFlags, Value};
@@ -540,6 +541,87 @@ fn a_refused_file_keeps_its_write_ahead_log() {
     assert_refused_and_unchanged(&left, "with a log");
 }
 
+/// The first start of a node: every crate that stores something opens the same new file.
+#[test]
+fn connections_that_open_a_new_file_together_all_get_it() {
+    for _ in 0..12 {
+        let folder = Folder::new();
+        let together = Barrier::new(16);
+        let opened: Vec<_> = thread::scope(|scope| {
+            let openers: Vec<_> = (0..16)
+                .map(|_| {
+                    scope.spawn(|| {
+                        together.wait();
+                        open_to_record(&folder.file()).map(drop)
+                    })
+                })
+                .collect();
+            let opened = openers.into_iter().map(|opener| opener.join().unwrap());
+            opened.collect()
+        });
+        assert!(opened.iter().all(|opened| *opened == Ok(())), "{opened:?}");
+        assert_eq!(read_all(&folder.file()), Ok(vec![]));
+    }
+}
+
+#[test]
+fn a_new_file_that_another_crate_is_writing_to_is_waited_for() {
+    let folder = Folder::new();
+    let other = Connection::open(folder.file()).unwrap();
+    // Not yet with a write-ahead log, so that this one has to switch to it.
+    other
+        .execute_batch("BEGIN IMMEDIATE; CREATE TABLE points_claim (x)")
+        .unwrap();
+    thread::scope(|scope| {
+        let opener = scope.spawn(|| open_to_record(&folder.file()).map(drop));
+        // Without the waiting it is over long before this.
+        thread::sleep(PAUSE * 5);
+        assert!(!opener.is_finished());
+        other.execute_batch("COMMIT").unwrap();
+        assert_eq!(opener.join().unwrap(), Ok(()));
+    });
+}
+
+#[test]
+fn a_table_that_another_connection_made_in_the_meantime_is_taken() {
+    let folder = Folder::new();
+    let mut late = connect(&folder.file(), OpenFlags::SQLITE_OPEN_CREATE).unwrap();
+    assert_eq!(has_table(&late), Ok(false));
+    let first = open_to_record(&folder.file()).unwrap();
+    insert(&first, &event(Answer::Clear)).unwrap();
+    assert_eq!(make_table(&mut late), Ok(()));
+    insert(&late, &event(Answer::Fault)).unwrap();
+    assert_eq!(read_all(&folder.file()).unwrap().len(), 2);
+}
+
+#[test]
+fn two_rules_on_one_piece_of_equipment_have_a_latest_event_each() {
+    let folder = Folder::new();
+    let connection = open_to_record(&folder.file()).unwrap();
+    let by = |rule: &str, answer| {
+        let mut event = event(answer);
+        event.subject.rule = rule.to_owned();
+        event
+    };
+    for event in [
+        by("B", Answer::Fault),
+        by("A", Answer::Fault),
+        by("A", Answer::Clear),
+    ] {
+        insert(&connection, &event).unwrap();
+    }
+    let reader = EventReader::open(&folder.file()).unwrap();
+    let latest = reader.latest().unwrap().into_iter();
+    let latest: Vec<_> = latest
+        .map(|stored| (stored.event.subject.rule, stored.event.answer))
+        .collect();
+    let expected = [("A", Answer::Clear), ("B", Answer::Fault)];
+    assert_eq!(
+        latest,
+        expected.map(|(rule, answer)| (rule.to_owned(), answer))
+    );
+}
+
 #[test]
 fn the_tables_of_the_other_crates_are_left_alone() {
     let folder = Folder::new();
@@ -585,6 +667,7 @@ fn an_error_says_what_is_wrong_in_words() {
         StoreError::Busy,
         StoreError::Full,
         StoreError::ReadOnly,
+        StoreError::Gone,
         StoreError::OtherShape,
         StoreError::NoTable,
         StoreError::Setting("synchronous"),

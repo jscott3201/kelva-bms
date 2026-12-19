@@ -12,17 +12,24 @@ mod row;
 
 use std::error::Error;
 use std::fmt;
-use std::path::Path;
+use std::fs;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use kelva_points::text::FieldText;
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, MAIN_DB, OpenFlags, OptionalExtension, TransactionBehavior};
 
 pub(crate) use self::row::{COLUMNS, insert, read, time_from_micros, to_the_microsecond};
 
 /// How long a statement waits for another connection that is writing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long the switch to the write-ahead log waits before it is tried again.
+const PAUSE: Duration = Duration::from_millis(10);
 
 /// The table, as SQLite keeps its text. At open the two are compared, so every column and every check
 /// counts.
@@ -73,18 +80,27 @@ CREATE INDEX faults_event_by_subject ON faults_event (rule, equipment)";
 /// Opens the file for the recorder, and makes the file and the table when they are not there.
 pub(crate) fn open_to_record(path: &Path) -> Result<Connection, StoreError> {
     let mut connection = connect(path, OpenFlags::SQLITE_OPEN_CREATE)?;
+    // SQLite opens a file that it may not write to as well, and says so at the first event.
+    if connection.is_readonly(MAIN_DB)? {
+        return Err(StoreError::ReadOnly);
+    }
     let has_table = has_table(&connection)?;
     settle(&connection)?;
     if !has_table {
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Another connection may have made it since.
-        if !self::has_table(&transaction)? {
-            transaction.execute_batch(TABLE)?;
-            transaction.execute_batch(INDEX)?;
-        }
-        transaction.commit()?;
+        make_table(&mut connection)?;
     }
     Ok(connection)
+}
+
+/// Makes the table, unless another connection has made it since this one looked.
+fn make_table(connection: &mut Connection) -> Result<(), StoreError> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !has_table(&transaction)? {
+        transaction.execute_batch(TABLE)?;
+        transaction.execute_batch(INDEX)?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 /// Opens the file for a reader. It makes nothing and can change nothing.
@@ -101,12 +117,42 @@ pub(crate) fn open_to_read(path: &Path) -> Result<Connection, StoreError> {
 fn connect(path: &Path, also: OpenFlags) -> Result<Connection, StoreError> {
     // SQLite reads a name that begins with `file:` as a URL with settings in it. An absolute path never
     // does.
-    let path = std::path::absolute(path)
-        .map_err(|error| StoreError::Sqlite(bounded(&error.to_string())))?;
+    let path = std::path::absolute(path)?;
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | also;
     let connection = Connection::open_with_flags(path, flags)?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
     Ok(connection)
+}
+
+/// Which file was at a path when a connection opened it.
+///
+/// A connection goes on writing to its file when that was deleted or another was put in its place, and
+/// SQLite says that all is well. Nobody finds those events again.
+#[derive(Debug)]
+pub(crate) struct Place {
+    path: PathBuf,
+    /// The numbers of the device and of the file on it.
+    file: (u64, u64),
+}
+
+impl Place {
+    /// Call this right after the connection was opened.
+    pub(crate) fn of(path: &Path) -> Result<Self, StoreError> {
+        let path = std::path::absolute(path)?;
+        let file = file_at(&path)?;
+        Ok(Self { path, file })
+    }
+
+    /// Whether the file is still at its path. It asks the operating system once, which takes a
+    /// microsecond. A path that cannot be looked at counts as one without the file.
+    pub(crate) fn has_its_file(&self) -> bool {
+        file_at(&self.path).is_ok_and(|file| file == self.file)
+    }
+}
+
+fn file_at(path: &Path) -> io::Result<(u64, u64)> {
+    let found = fs::metadata(path)?;
+    Ok((found.dev(), found.ino()))
 }
 
 /// Whether the table is there. One of another shape is refused, before anything is written.
@@ -134,8 +180,7 @@ fn has_table(connection: &Connection) -> Result<bool, StoreError> {
 /// Makes the settings that every connection of the node to this file has, and checks that they took
 /// effect: SQLite does not say so when it cannot follow one.
 fn settle(connection: &Connection) -> Result<(), StoreError> {
-    let mode: String = connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
-    if mode != "wal" {
+    if use_write_ahead_log(connection)? != "wal" {
         return Err(StoreError::Setting("journal_mode"));
     }
     // 2 is FULL.
@@ -143,6 +188,28 @@ fn settle(connection: &Connection) -> Result<(), StoreError> {
     set(connection, "foreign_keys", "ON", 1)?;
     let timeout = i64::try_from(BUSY_TIMEOUT.as_millis()).unwrap_or(i64::MAX);
     check(connection, "busy_timeout", timeout)
+}
+
+/// Switches the file to the write-ahead log, and gives the mode that it has then.
+///
+/// For this one statement SQLite does not wait for another connection that is writing: it answers "busy"
+/// at once. On the first start several crates open the same new file together, so the waiting is done
+/// here, for as long as any other statement waits.
+fn use_write_ahead_log(connection: &Connection) -> Result<String, StoreError> {
+    let switch = || connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0));
+    connection.busy_timeout(Duration::ZERO)?;
+    let mut tries = BUSY_TIMEOUT.as_millis() / PAUSE.as_millis();
+    let mode = loop {
+        match switch().map_err(StoreError::from) {
+            Err(StoreError::Busy) if tries > 0 => {
+                tries -= 1;
+                thread::sleep(PAUSE);
+            }
+            mode => break mode,
+        }
+    };
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    mode
 }
 
 fn set(
@@ -178,8 +245,11 @@ pub enum StoreError {
     Busy,
     /// The disk is full. It passes when there is room again.
     Full,
-    /// The file cannot be written to.
+    /// The file may not be written to.
     ReadOnly,
+    /// The file is no longer at its path: it was deleted, moved or replaced while it was open. Nothing is
+    /// stored until it is back. A node that starts again takes what is at the path then.
+    Gone,
     /// The file has a table or an index of this name with another shape. Nothing was changed. The file
     /// is from another version of the node, or it is not the node's.
     OtherShape,
@@ -199,6 +269,12 @@ pub enum StoreError {
     Sqlite(String),
 }
 
+impl From<io::Error> for StoreError {
+    fn from(error: io::Error) -> Self {
+        Self::Sqlite(bounded(&error.to_string()))
+    }
+}
+
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
         match error.sqlite_error_code() {
@@ -215,7 +291,8 @@ impl fmt::Display for StoreError {
         match self {
             Self::Busy => f.write_str("another connection keeps the file of the events busy"),
             Self::Full => f.write_str("the disk with the events is full"),
-            Self::ReadOnly => f.write_str("the file of the events cannot be written to"),
+            Self::ReadOnly => f.write_str("the file of the events may not be written to"),
+            Self::Gone => f.write_str("the file of the events is no longer at its path"),
             Self::OtherShape => {
                 f.write_str("the table of the events has another shape than this node's")
             }

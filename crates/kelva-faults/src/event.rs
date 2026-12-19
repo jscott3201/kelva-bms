@@ -16,15 +16,19 @@ pub struct StoredEvent {
     pub event: AnswerEvent,
 }
 
-/// One frame of a rule that said something else than the frame before it.
+/// One frame of a rule that said something else than the frame before it, or before which frames are lost.
 ///
-/// There is one for each change of the answer, of its reason and of the cause in it, for each new run of the
-/// program, and for the first frame after the recorder started. Every frame that was recorded between it and
-/// the next event of the same rule and equipment said the same.
+/// There is one for each change of the answer, of its reason, of the cause in it and of the
+/// [mark](Self::out_of_service_input) on it, for each new run of the program, and for the first frame after
+/// the recorder started. There is also one for the first frame after a gap, with what is
+/// [`lost`](Self::lost), when it says the same as the one before the gap: a fault can have come and gone
+/// there. While such an event waits for the disk the next one takes its count over, so a disk that stalls
+/// again and again leaves one of them each time that it recovers.
 ///
-/// That is not to say that it held until then. When the next event is of another [`session`](Self::session)
-/// the node was down between the two, and nobody knows from when on. When it says that something is
-/// [`lost`](Self::lost) before it, nobody knows what the rule said in that.
+/// Every frame that was recorded between an event and the next one of the same rule and equipment said the
+/// same. That is not to say that it held until then. When the next event is of another
+/// [`session`](Self::session) the node was down between the two, and nobody knows from when on. When the next
+/// event says that something is lost before it, nobody knows what the rule said in that.
 ///
 /// A run in which the engine took no frame is no event by itself. A rule that the engine refuses begins a
 /// new run in every frame, and would fill the disk: [`refused`](Self::refused) counts those frames.
@@ -56,7 +60,7 @@ pub struct AnswerEvent {
     /// Whether the program ran and nothing was lost since the frame before it in the same run.
     pub continuous: bool,
     /// Whether the program ran on a value that the device says is out of service, and that may have been
-    /// set by hand.
+    /// set by hand. An answer with this mark is not one that was measured: show it with the mark.
     pub out_of_service_input: bool,
     /// Every input as the frame saw it. A text that was [cut](kelva_points::text::FieldText::is_cut) comes
     /// back from the file without that mark.
@@ -66,7 +70,8 @@ pub struct AnswerEvent {
     /// When the rule last gave an answer, with this frame counted.
     pub evaluated: Evaluated,
     /// How many frames the engine refused since the event before, with this one counted. The engine refuses
-    /// no frame that the gate let through as it should, so one is a defect to look into.
+    /// no frame that the gate let through as it should, so one is a defect to look into. Those after the last
+    /// event are only in the [`Status`](crate::recorder::Status::frames_refused).
     pub refused: u64,
     /// What is missing before this event.
     pub lost: Lost,
@@ -101,8 +106,10 @@ pub struct RunRecord {
 pub struct Evaluated {
     /// The last frame known to have had an answer. `None` when none is known.
     ///
-    /// After a restart it comes from the last event, so it can be older than the truth and never newer: a
-    /// rule that was clear for a month and then lost power shows the day on which it became clear.
+    /// After a restart it comes from the last event, so it can be older than the truth: a rule that was
+    /// clear for a month and then lost power shows the day on which it became clear. It is never newer,
+    /// but for one case. When the civil clock was set back since that frame, the time here is what the
+    /// clock said then, which can be later than any time that it has said since.
     pub last: Option<SystemTime>,
     /// The first frame after it known to have had none. `None` when none is known, which does not say
     /// that the rule gives answers now.
@@ -117,8 +124,9 @@ pub struct Lost {
     /// How many frames came due since the event before and reached no record, because the queue was full.
     /// A frame that was missed, and that only a lost record told of, counts too.
     ///
-    /// When it is not zero, a fault that came and went in those frames is not recorded. That the rule could
-    /// not judge for a time cannot hide between two answers: a new run follows it, and that is an event.
+    /// When it is not zero, a fault may have come and gone in those frames, and this number is all that is
+    /// left of it. Frames that were lost after the last one that was recorded are in no event:
+    /// [`Stopped`](crate::recorder::Stopped::frames_lost) has them.
     pub frames: u64,
     /// How many events could not be stored and were given up, because the storage failed for too long.
     /// They were between the event before and this one.

@@ -18,6 +18,7 @@ fn a_full_queue_drops_the_new_record_and_counts_it_and_nobody_waits() {
     }
     assert_eq!((frames.dropped(), status.dropped()), (3, 3));
     assert_eq!(frames.status().dropped(), 3);
+    assert_eq!(status.dropped_at_end(), 3);
     assert!(!status.receiver_is_gone());
     for number in [0, 1] {
         assert_eq!(frames.try_recv().unwrap().number, number);
@@ -29,7 +30,8 @@ fn a_full_queue_drops_the_new_record_and_counts_it_and_nobody_waits() {
     assert_eq!((next.number, next.skipped), (5, 0));
     queue.deliver(next.clone());
     assert_eq!(frames.recv(), Ok(next));
-    assert_eq!(frames.dropped(), 3);
+    // The record that got in tells of those before it.
+    assert_eq!((frames.dropped(), status.dropped_at_end()), (3, 0));
 }
 
 #[test]

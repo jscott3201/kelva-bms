@@ -6,15 +6,19 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod file;
+mod gaps;
+
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
+use kelva_points::sample::DeviceFlags;
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
 use super::*;
 use crate::event::{Lost, StoredEvent};
-use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, equipment, rule};
+use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule};
 use crate::reader::EventReader;
 
 const SHORT: Duration = Duration::from_millis(1);
@@ -25,11 +29,15 @@ fn recorder(folder: &Folder) -> Recorder {
     recorder
 }
 
-/// As [`Recorder::start`], but it tries again after a millisecond and not after a second.
-fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recording) {
+/// The worker as [`Recorder::start`] makes it, but it tries again after a millisecond and not after a
+/// second. It is told to stop when the sender is dropped.
+fn worker(
+    recorder: Recorder,
+    room: NonZeroUsize,
+    clock: Clock,
+) -> (FrameQueue, Worker, Sender<()>) {
     let (queue, frames) = frame_queue(room);
     let live = Live::new(&recorder.changes, frames.status(), clock);
-    let monitor = live.monitor();
     let (stop, stopped) = channel();
     let worker = Worker {
         recorder,
@@ -39,6 +47,12 @@ fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, R
         storage_fails: false,
         longest_wait: SHORT,
     };
+    (queue, worker, stop)
+}
+
+fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recording) {
+    let (queue, worker, stop) = worker(recorder, room, clock);
+    let monitor = worker.live.monitor();
     let thread = thread::spawn(move || worker.run());
     let recording = Recording {
         stop,
@@ -77,6 +91,16 @@ fn stored(folder: &Folder) -> Vec<StoredEvent> {
         let first = page.events.first().unwrap();
         assert!(first.sequence > last, "the reader does not get on");
         events.extend(page.events);
+    }
+}
+
+/// Goes on until everything in the queue is recorded and stored.
+fn catch_up(worker: &mut Worker) {
+    loop {
+        assert!(worker.goes_on());
+        if worker.recorder.waiting.is_empty() {
+            return;
+        }
     }
 }
 
@@ -148,7 +172,7 @@ fn a_full_disk_stops_nothing_and_recording_goes_on_by_itself_when_there_is_room(
     // It is remembered that the storage failed.
     assert!(monitor.status().last_error.is_some());
     drop(queue);
-    assert_eq!(recording.stop(), Ok(Stopped { unstored: 0 }));
+    assert_eq!(recording.stop(), Ok(Stopped::default()));
     let events = stored(&folder);
     assert_eq!(runs(&events), expected);
     assert!(
@@ -183,7 +207,7 @@ fn while_the_file_is_locked_the_oldest_events_are_given_up_and_the_next_one_says
     wait_until(|| monitor.status().events_waiting == 0);
     deliver(&mut queue, each_an_event(&mut fan, 1));
     drop(queue);
-    assert_eq!(recording.stop(), Ok(Stopped { unstored: 0 }));
+    assert_eq!(recording.stop(), Ok(Stopped::default()));
 
     let events = stored(&folder);
     assert_eq!(runs(&events)[..MOST_WAITING], expected[250..]);
@@ -207,7 +231,7 @@ fn a_queue_that_is_longer_than_what_may_wait_loses_nothing_while_the_storage_wor
     drop(queue);
     // All of them are there before it starts, and it is told to stop at once.
     let recording = recorder(&folder).start(frames, fan.clock()).unwrap();
-    assert_eq!(recording.stop(), Ok(Stopped { unstored: 0 }));
+    assert_eq!(recording.stop(), Ok(Stopped::default()));
     let events = stored(&folder);
     assert_eq!(events.len(), count);
     assert!(
@@ -229,8 +253,11 @@ fn a_stop_while_the_storage_fails_ends_and_says_how_many_events_are_lost() {
     let count = MOST_WAITING + 40;
     deliver(&mut queue, each_an_event(&mut fan, count));
     let monitor = recording.monitor();
-    let unstored = count as u64;
-    assert_eq!(recording.stop(), Ok(Stopped { unstored }));
+    let lost = Stopped {
+        unstored: count as u64,
+        frames_lost: 0,
+    };
+    assert_eq!(recording.stop(), Ok(lost));
     assert_eq!(monitor.status().now, Now::Unknown(Unknown::Ended));
     lock.execute_batch("ROLLBACK").unwrap();
     assert_eq!(stored(&folder), []);
@@ -263,17 +290,17 @@ fn events_that_wait_are_stored_although_no_frame_comes_any_more() {
     assert_eq!(monitor.status().events_waiting, 3);
     lock.execute_batch("ROLLBACK").unwrap();
     wait_until(|| stored(&folder).len() == 3);
-    assert_eq!(recording.stop(), Ok(Stopped { unstored: 0 }));
+    assert_eq!(recording.stop(), Ok(Stopped::default()));
 }
 
 #[test]
-fn a_file_that_can_no_longer_be_written_to_is_named() {
+fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
     let folder = Folder::new();
     let mut fan = Fan::new();
     let mut recorder = recorder(&folder);
     assert_eq!(recorder.store_next(), None);
-    let event = recorder.changes.take(fan.frame_as_is()).unwrap();
-    recorder.keep(event);
+    let change = recorder.changes.take(fan.frame_as_is()).unwrap();
+    recorder.keep(change);
     let query_only = |recorder: &Recorder, on| {
         recorder
             .connection
@@ -332,7 +359,7 @@ fn the_scan_thread_goes_on_while_the_storage_hangs_and_each_dropped_frame_is_cou
         thread::sleep(SHORT);
     }
     drop(queue);
-    assert_eq!(recording.stop(), Ok(Stopped { unstored: 0 }));
+    assert_eq!(recording.stop(), Ok(Stopped::default()));
     let events = stored(&folder);
     let told: u64 = events.iter().map(|stored| stored.event.lost.frames).sum();
     assert_eq!(told, status.dropped() + missed);
@@ -347,6 +374,7 @@ fn a_run_that_began_behind_dropped_frames_is_an_event_although_the_answer_is_the
         let frames = frames.into_iter();
         frames
             .filter_map(|frame| recorder.changes.take(frame))
+            .map(|change| change.event)
             .collect()
     };
     let first = events(&mut recorder, fan.until_clear());
@@ -398,7 +426,9 @@ fn a_rule_that_the_engine_refuses_for_a_day_is_one_event_and_every_frame_is_coun
     let mut frames = fan.until_clear();
     let clear = frames.pop().unwrap();
     let mut events = Vec::new();
-    let mut take = |recorder: &mut Recorder, frame| events.extend(recorder.changes.take(frame));
+    let mut take = |recorder: &mut Recorder, frame| {
+        events.extend(recorder.changes.take(frame).map(|change| change.event));
+    };
     for frame in frames {
         take(&mut recorder, frame);
     }
@@ -461,19 +491,19 @@ fn what_an_event_that_is_given_up_tells_is_in_the_next_one() {
         .into_iter()
         .enumerate()
     {
-        let mut event = recorder.changes.take(frame).unwrap();
-        event.lost.frames = number as u64;
-        event.refused = 1;
-        recorder.keep(event);
+        let mut change = recorder.changes.take(frame).unwrap();
+        change.event.lost.frames = number as u64;
+        change.event.refused = 1;
+        recorder.keep(change);
     }
-    let oldest = &recorder.waiting[0];
+    let oldest = &recorder.waiting[0].event;
     let lost = Lost {
         // Its own and those of the three before it.
         frames: 1 + 2 + 3,
         events: 3,
     };
     assert_eq!((oldest.lost, oldest.refused), (lost, 4));
-    assert_eq!(recorder.waiting[1].lost.events, 0);
+    assert_eq!(recorder.waiting[1].event.lost.events, 0);
     assert_eq!(
         (recorder.waiting.len(), recorder.given_up),
         (MOST_WAITING, 3)
@@ -489,7 +519,7 @@ fn text_from_outside_is_cut_before_it_is_kept() {
     let reason = NotEvaluated::EngineRefused(long.clone());
     let mut frame = refused(&fan.frame(false, false), 1, reason);
     frame.inputs[0].name = long.as_str().into();
-    let event = recorder.changes.take(frame).unwrap();
+    let event = recorder.changes.take(frame).unwrap().event;
     let Answer::NotEvaluated(NotEvaluated::EngineRefused(message)) = &event.answer else {
         panic!("{:?}", event.answer);
     };
@@ -511,6 +541,7 @@ fn when_no_frame_comes_any_more_the_rule_says_nothing() {
     deliver(&mut queue, frames);
     let clear = Now::Says {
         answer: Answer::Clear,
+        out_of_service_input: false,
         read_at,
     };
     wait_until(|| monitor.status().now == clear);

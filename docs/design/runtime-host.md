@@ -445,7 +445,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 
 ### What the host records
 
-For each instance: its state and the reason for the last change, frames accepted, held and skipped, substitutions by input, frame time mean and maximum, the number of frames the engine refused and the last refusal, the age of the last snapshot. Each refusal by the engine is journaled with its typed error, because it is a sign of a defect. These are points and API fields, so the workspace, an alarm rule and an agent all read the same facts.
+For each instance: its state and the reason for the last change, frames accepted, held and skipped, substitutions by input, frame time mean and maximum, the number of frames the engine refused and the last refusal, the age of the last snapshot. The first refusal of a series is an event with the engine’s typed error, because it is a sign of a defect, and so is the first one with another error. Every refusal is counted. A rule that is refused in every frame would otherwise write an event every few seconds without end (build lead, 2026-12-19, to be confirmed by the design lead). These are points and API fields, so the workspace, an alarm rule and an agent all read the same facts.
 
 When a frame panics or is refused for a numeric fault, the host keeps the inputs of that frame. Together with the last snapshot, or for a fault rule the inputs in history since it started, they reproduce the fault on a desk, and they are what an engine bug report needs.
 
@@ -610,7 +610,7 @@ Made on 2026-12-19 in the text above, from the design lead’s answers to the bu
 - **One more capture to memory** at promotion and at rollback.
 - **A sequence’s binding may pass the device’s fault flag,** with a reason and an approver. The note had proposed to refuse that.
 - **Flags the node does not know** pass, are recorded, and are journaled at first sight.
-- **A refused frame is a sign of a defect.** Each refusal is journaled with the engine’s typed error and counted for its instance in node health (AIO-70).
+- **A refused frame is a sign of a defect.** The first one of a series is an event with the engine’s typed error, and every one is counted for its instance in node health (AIO-70; build lead, 2026-12-19, to be confirmed by the design lead).
 - **Daily rules:** what `sample_ok` needs, which points their binding names, and what the placeholder is when there is no good value yet.
 
 ## Sources, and what was not checked

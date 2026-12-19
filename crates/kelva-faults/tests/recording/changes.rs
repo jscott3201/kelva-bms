@@ -214,6 +214,34 @@ fn a_fault_found_on_a_value_that_is_out_of_service_keeps_the_mark() {
     assert!(!events[2].out_of_service_input);
 }
 
+/// A value that was set by hand can make a fault go away, or hold it.
+#[test]
+fn an_answer_that_begins_or_ends_to_rest_on_an_out_of_service_value_is_an_event() {
+    let mut fan = Fan::new();
+    let mut frames = fan.until_clear();
+    for _ in 0..3 {
+        fan.take(STATUS, false, Some(OUT_OF_SERVICE));
+        frames.push(fan.frame_with_status_as_is(false));
+    }
+    frames.extend(fan.frames(3, false, false));
+    let events = events_of(&frames, fan.clock());
+    let told: Vec<_> = events[2..]
+        .iter()
+        .map(|event| {
+            let mark = event.out_of_service_input;
+            (event.answer.clone(), mark, event.run.number, event.frame)
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (Answer::Clear, false, 2, 3),
+            (Answer::Clear, true, 2, 4),
+            (Answer::Clear, false, 2, 7),
+        ]
+    );
+}
+
 #[test]
 fn setting_the_clock_back_moves_the_label_and_not_the_order() {
     let mut fan = Fan::new();
@@ -281,7 +309,7 @@ fn a_fault_is_stored_as_this_row() {
     let rule = rule();
     let program = rule.identity();
     let expected = format!(
-        r#"sequence: 4
+        r#"sequence: 5
 session: 1
 rule: AHU-0039
 equipment: {}

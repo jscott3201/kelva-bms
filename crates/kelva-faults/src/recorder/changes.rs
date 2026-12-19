@@ -11,22 +11,37 @@ use kelva_runtime::frame::{
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, Subject};
 use crate::store::{bounded, to_the_microsecond};
 
+/// An event, and why it is one.
+#[derive(Debug)]
+pub(super) struct Change {
+    pub(super) event: AnswerEvent,
+    /// Whether the frame said the same as the one before it, and is an event only for the frames that are
+    /// lost between them.
+    pub(super) is_only_a_gap: bool,
+}
+
+/// What makes a frame an event when it is another than in the frame before.
+#[derive(Clone, Debug, PartialEq)]
+struct Says {
+    answer: Answer,
+    /// The number of its run, unless the engine took no frame in it.
+    run: Option<u64>,
+    out_of_service_input: bool,
+}
+
 /// What is known of the frames of one session so far.
 #[derive(Debug)]
 pub(super) struct Changes {
     subject: Subject,
     session: u64,
     period: Duration,
-    /// What the last frame said, and the number of its run unless the engine took no frame in it. `None`
-    /// until the first frame, which is an event whatever it says.
-    last: Option<(Answer, Option<u64>)>,
+    /// What the last frame said. `None` until the first one, which is an event whatever it says.
+    last: Option<Says>,
     evaluated: Evaluated,
     /// The time from which the session counts.
     zero: Option<MonotonicTime>,
     /// When the last frame was due.
     last_due: Option<MonotonicTime>,
-    /// The frames that are missing since the last event.
-    frames_lost: u64,
     /// The frames that the engine refused since the last event.
     refused: u64,
     /// The frames that the engine refused in this session.
@@ -48,7 +63,6 @@ impl Changes {
             evaluated,
             zero: None,
             last_due: None,
-            frames_lost: 0,
             refused: 0,
             all_refused: 0,
         }
@@ -70,11 +84,12 @@ impl Changes {
         self.all_refused
     }
 
-    /// The event that the frame is, when it says something else than the one before it.
+    /// The event that the frame is, when it says something else than the one before it or when frames are
+    /// lost between the two.
     ///
     /// The frames are those of one instance, in their order.
-    pub(super) fn take(&mut self, frame: Frame) -> Option<AnswerEvent> {
-        self.frames_lost += self.missing_before(&frame);
+    pub(super) fn take(&mut self, frame: Frame) -> Option<Change> {
+        let frames_lost = self.missing_before(&frame);
         self.last_due = Some(frame.due);
         let zero = *self.zero.get_or_insert(frame.run.origin);
 
@@ -110,16 +125,20 @@ impl Changes {
             ) => None,
             _ => Some(number),
         };
-        let says = (answer, run);
-        if self.last.as_ref() == Some(&says) {
+        let says = Says {
+            answer: answer.clone(),
+            run,
+            out_of_service_input: frame.out_of_service_input,
+        };
+        let is_the_same = self.last.as_ref() == Some(&says);
+        if is_the_same && frames_lost == 0 {
             return None;
         }
-        let answer = says.0.clone();
         self.last = Some(says);
 
         // No frame and no run is from before the first run that was seen.
         let since_zero = |time: MonotonicTime| time.checked_duration_since(zero);
-        Some(AnswerEvent {
+        let event = AnswerEvent {
             subject: self.subject.clone(),
             session: self.session,
             answer,
@@ -139,10 +158,14 @@ impl Changes {
             evaluated: self.evaluated,
             refused: std::mem::take(&mut self.refused),
             lost: Lost {
-                frames: std::mem::take(&mut self.frames_lost),
+                frames: frames_lost,
                 // Nothing is given up before it has waited.
                 events: 0,
             },
+        };
+        Some(Change {
+            event,
+            is_only_a_gap: is_the_same,
         })
     }
 

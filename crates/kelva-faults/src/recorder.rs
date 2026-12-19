@@ -12,15 +12,23 @@
 //!
 //! # When the storage fails
 //!
-//! The disk can be full, the file locked or no longer writable. The thread then goes on emptying the queue
-//! and finding the changes, and keeps the events in their order. About once a second it tries to store the
-//! oldest again, so recording resumes by itself. It keeps [`MOST_WAITING`] events at most: past that it
-//! gives up the oldest, because the newest say how things stand, and the next event that is stored says
-//! how many are missing [before it](crate::event::Lost::events). While the storage works, however slowly,
-//! it gives up none and leaves in the queue what it cannot keep.
+//! The disk can be full or fail, and another connection can keep the file locked. The thread then goes on
+//! emptying the queue and finding the changes, and keeps the events in their order. About once a second it
+//! tries to store the oldest again, so recording resumes by itself. It keeps [`MOST_WAITING`] events at
+//! most: past that it gives up the oldest, because the newest say how things stand, and the next event that
+//! is stored says how many are missing [before it](crate::event::Lost::events). While the storage works,
+//! however slowly, it gives up none and leaves in the queue what it cannot keep.
 //!
 //! One try can take five seconds when the file is locked, and longer when the disk hangs. Frames wait in
-//! the queue for that time, so give it room for at least ten.
+//! the queue for that time, so give it room for at least ten. What it has no room for leaves a gap, and the
+//! first frame after a gap is an event that [says how long it was](crate::event::Lost::frames).
+//!
+//! A file that may not be written to is refused by [`Recorder::open`]. Taking that right away later does not
+//! stop a recorder that has the file open; the next one is refused.
+//!
+//! A file that is deleted, moved or replaced under the recorder is [gone](Status::file_is_gone): its events
+//! wait as for a full disk, and are stored when the very same file is back at its path. The recorder takes no
+//! other file that it finds there. Start the node again for that.
 
 mod changes;
 mod monitor;
@@ -41,11 +49,11 @@ use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::FrameReceiver;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use self::changes::Changes;
+use self::changes::{Change, Changes};
 use self::monitor::Live;
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Evaluated, Subject};
-use crate::store::{self, StoreError};
+use crate::store::{self, Place, StoreError};
 
 /// How many events wait at most while the storage fails.
 pub const MOST_WAITING: usize = 1000;
@@ -58,9 +66,12 @@ const LONGEST_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub struct Recorder {
     connection: Connection,
+    place: Place,
+    /// What the last look at the place found.
+    file_is_gone: bool,
     changes: Changes,
-    /// The events that are not stored yet, oldest first.
-    waiting: VecDeque<AnswerEvent>,
+    /// The events that are not stored yet, oldest first. One that is only a gap can only be the last.
+    waiting: VecDeque<Change>,
     /// How many events were given up in this session.
     given_up: u64,
 }
@@ -74,10 +85,11 @@ impl Recorder {
     ///
     /// # Errors
     ///
-    /// [`StoreError`], such as [`StoreError::OtherShape`] when the table is not this node's. The file is
-    /// then as it was.
+    /// [`StoreError`], such as [`StoreError::OtherShape`] when the table is not this node's, and
+    /// [`StoreError::ReadOnly`] when the file may not be written to. The file is then as it was.
     pub fn open(path: &Path, rule: &FaultRule, equipment: EquipmentId) -> Result<Self, StoreError> {
         let connection = store::open_to_record(path)?;
+        let place = Place::of(path)?;
         let subject = Subject {
             rule: store::bounded(rule.id()),
             program: rule.identity().clone(),
@@ -88,6 +100,8 @@ impl Recorder {
         Ok(Self {
             changes: Changes::new(subject, before.session + 1, before.evaluated, period),
             connection,
+            place,
+            file_is_gone: false,
             waiting: VecDeque::new(),
             given_up: 0,
         })
@@ -124,27 +138,45 @@ impl Recorder {
     }
 
     /// Keeps the event, and gives up the oldest one when too many wait.
-    fn keep(&mut self, event: AnswerEvent) {
-        self.waiting.push_back(event);
+    fn keep(&mut self, mut change: Change) {
+        // This one tells of the gap as well, and every frame between the two said the same. So there is
+        // one at most however often the disk stalled.
+        if let Some(gap) = self.waiting.pop_back_if(|last| last.is_only_a_gap) {
+            tell_also(&mut change.event, &gap.event);
+        }
+        self.waiting.push_back(change);
         if self.waiting.len() > MOST_WAITING
             && let Some(oldest) = self.waiting.pop_front()
             && let Some(next) = self.waiting.front_mut()
         {
             self.given_up += 1;
-            next.refused += oldest.refused;
-            next.lost.events += oldest.lost.events + 1;
-            next.lost.frames += oldest.lost.frames;
+            tell_also(&mut next.event, &oldest.event);
+            next.event.lost.events += 1;
         }
     }
 
     /// Tries to store the oldest event that waits. `None` when none does.
     fn store_next(&mut self) -> Option<Result<(), StoreError>> {
-        let stored = store::insert(&self.connection, self.waiting.front()?);
+        // Before the event and not after it: one that went into a file that is away, and is then stored
+        // once more, would be there twice when the file comes back.
+        self.file_is_gone = !self.place.has_its_file();
+        let next = self.waiting.front()?;
+        if self.file_is_gone {
+            return Some(Err(StoreError::Gone));
+        }
+        let stored = store::insert(&self.connection, &next.event);
         if stored.is_ok() {
             self.waiting.pop_front();
         }
         Some(stored)
     }
+}
+
+/// Makes `event` tell what one before it, which is not going to be stored, told of.
+fn tell_also(event: &mut AnswerEvent, before: &AnswerEvent) {
+    event.refused += before.refused;
+    event.lost.frames += before.lost.frames;
+    event.lost.events += before.lost.events;
 }
 
 /// What the sessions before this one leave to know.
@@ -186,7 +218,7 @@ fn last_session(connection: &Connection, subject: &Subject) -> Result<Before, St
 pub struct Recording {
     /// Nothing is ever sent. The thread stops when this is dropped.
     stop: Sender<()>,
-    thread: JoinHandle<u64>,
+    thread: JoinHandle<Stopped>,
     monitor: Monitor,
 }
 
@@ -203,25 +235,29 @@ impl Recording {
     /// Stop the scan thread before this, so that its last frame is in the queue. While it runs, this can
     /// take a second longer.
     ///
-    /// When the storage fails it tries once more and gives up: see [`Stopped::unstored`].
+    /// When the storage fails it tries once more and gives up. [`Stopped`] says what is lost then.
     ///
     /// # Errors
     ///
     /// [`RecorderDied`] when the thread had died of a panic.
     pub fn stop(self) -> Result<Stopped, RecorderDied> {
         drop(self.stop);
-        let unstored = self.thread.join().map_err(|_| RecorderDied)?;
-        Ok(Stopped { unstored })
+        self.thread.join().map_err(|_| RecorderDied)
     }
 }
 
-/// How a recording ended.
+/// How a recording ended, and what is lost that no event in the file tells of.
+///
+/// The next session does not know of it, so this is the only place that says so. It is all zero when the
+/// file tells everything.
 #[must_use]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stopped {
-    /// How many events are lost that no event in the file tells of: those that could not be stored at the
-    /// end, and those that had been given up before them. The next session does not know of them.
+    /// How many events could not be stored at the end, with those that had been given up before them.
     pub unstored: u64,
+    /// How many frames reached no record, because the queue was full: those after the last frame that was
+    /// recorded, and those that only an unstored event tells of. A fault may have come and gone in them.
+    pub frames_lost: u64,
 }
 
 /// The recording thread died of a panic, and what it had not stored is lost.
@@ -259,46 +295,58 @@ enum Queue {
 }
 
 impl Worker {
-    /// Records until it is told to stop, or until the scan thread is gone and everything is stored. Gives
-    /// how many events it could not store.
-    fn run(mut self) -> u64 {
-        loop {
-            // First this and then the queue, so that nothing from before the stop is left in it.
-            let is_stopping = self.stopped.try_recv() == Err(TryRecvError::Disconnected);
-            let queue = self.empty_the_queue();
-            let is_closed = queue == Queue::Closed;
-            // Before the disk, which can take its time.
-            self.live.show(&self.recorder, is_closed);
-            match self.recorder.store_next() {
-                Some(Ok(())) => {
-                    self.storage_fails = false;
-                    self.live.show(&self.recorder, is_closed);
-                    // The next one, after a look at the queue.
-                    continue;
-                }
-                Some(Err(error)) => {
-                    self.live.failed(error);
-                    self.storage_fails = true;
-                    if queue == Queue::HasMore {
-                        // It is emptied from now on, and the oldest events are given up for it.
-                        continue;
-                    }
-                    if is_stopping {
-                        break;
-                    }
-                }
-                None if is_stopping || is_closed => break,
-                None => {}
-            }
-            if is_closed {
-                // No frame comes any more. Only the storage is waited for.
-                let _ = self.stopped.recv_timeout(self.longest_wait);
-            } else if let Ok(frame) = self.frames.recv_timeout(self.longest_wait) {
-                self.take(frame);
-            }
+    /// Records until it is told to stop, or until the scan thread is gone and everything is stored.
+    fn run(mut self) -> Stopped {
+        while self.goes_on() {}
+        let mut stopped = Stopped {
+            unstored: 0,
+            frames_lost: self.frames.status().dropped_at_end(),
+        };
+        for Change { event, .. } in &self.recorder.waiting {
+            stopped.unstored += event.lost.events + 1;
+            stopped.frames_lost += event.lost.frames;
         }
-        let waiting = &self.recorder.waiting;
-        waiting.iter().map(|event| event.lost.events + 1).sum()
+        stopped
+    }
+
+    /// Looks at the queue once and tries once to store an event. When there is nothing to do it waits for
+    /// a frame. False when the recording is over.
+    fn goes_on(&mut self) -> bool {
+        // First this and then the queue, so that nothing from before the stop is left in it.
+        let is_stopping = self.stopped.try_recv() == Err(TryRecvError::Disconnected);
+        let queue = self.empty_the_queue();
+        let is_closed = queue == Queue::Closed;
+        // Before the disk, which can take its time.
+        self.live.show(&self.recorder, is_closed);
+        let stored = self.recorder.store_next();
+        self.live.show(&self.recorder, is_closed);
+        match stored {
+            Some(Ok(())) => {
+                self.storage_fails = false;
+                // The next one, after a look at the queue.
+                return true;
+            }
+            Some(Err(error)) => {
+                self.live.failed(error);
+                self.storage_fails = true;
+                if queue == Queue::HasMore {
+                    // It is emptied from now on, and the oldest events are given up for it.
+                    return true;
+                }
+                if is_stopping {
+                    return false;
+                }
+            }
+            None if is_stopping || is_closed => return false,
+            None => {}
+        }
+        if is_closed {
+            // No frame comes any more. Only the storage is waited for.
+            let _ = self.stopped.recv_timeout(self.longest_wait);
+        } else if let Ok(frame) = self.frames.recv_timeout(self.longest_wait) {
+            self.take(frame);
+        }
+        true
     }
 
     /// Takes the frames that are there. Only when the storage fails does it take more than it can keep.
@@ -315,8 +363,8 @@ impl Worker {
 
     fn take(&mut self, frame: Frame) {
         self.live.saw(&frame);
-        if let Some(event) = self.recorder.changes.take(frame) {
-            self.recorder.keep(event);
+        if let Some(change) = self.recorder.changes.take(frame) {
+            self.recorder.keep(change);
         }
     }
 }

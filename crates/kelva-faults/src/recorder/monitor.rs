@@ -31,13 +31,22 @@ struct Shared {
 
 #[derive(Clone, Debug)]
 struct State {
-    last: Option<(Answer, Moment)>,
+    last: Option<Last>,
     evaluated: Evaluated,
     frames_refused: u64,
     events_waiting: usize,
     events_lost: u64,
     last_error: Option<WriteError>,
+    file_is_gone: bool,
     has_ended: bool,
+}
+
+/// What the last frame said.
+#[derive(Clone, Debug)]
+struct Last {
+    answer: Answer,
+    out_of_service_input: bool,
+    read_at: Moment,
 }
 
 /// How a rule and its recording stand at one moment.
@@ -61,6 +70,10 @@ pub struct Status {
     pub events_lost: u64,
     /// The last time that an event could not be stored. It stays when the storage works again.
     pub last_error: Option<WriteError>,
+    /// Whether the file is no longer at its path, because it was deleted, moved or replaced. It is looked
+    /// at with every frame and before every event. While this is true nothing is stored, and what was
+    /// stored is where the file went.
+    pub file_is_gone: bool,
 }
 
 /// What a rule says now.
@@ -70,6 +83,9 @@ pub enum Now {
     Says {
         /// The answer, which can be that there is none.
         answer: Answer,
+        /// Whether it rests on a value that the device says is out of service, and that may have been set
+        /// by hand. Show it with the answer: a "clear" like this was not measured.
+        out_of_service_input: bool,
         /// The civil time of that frame.
         read_at: SystemTime,
     },
@@ -118,13 +134,14 @@ impl Monitor {
         let now = match state.last {
             _ if state.has_ended => Now::Unknown(Unknown::Ended),
             None => Now::Unknown(Unknown::NoFrameYet),
-            Some((answer, read)) => match now.checked_duration_since(read.monotonic()) {
+            Some(last) => match now.checked_duration_since(last.read_at.monotonic()) {
                 Some(age) if age < *silent_after => Now::Says {
-                    answer,
-                    read_at: read.civil(),
+                    answer: last.answer,
+                    out_of_service_input: last.out_of_service_input,
+                    read_at: last.read_at.civil(),
                 },
                 _ => Now::Unknown(Unknown::Silent {
-                    since: read.civil(),
+                    since: last.read_at.civil(),
                 }),
             },
         };
@@ -137,6 +154,7 @@ impl Monitor {
             events_waiting: state.events_waiting,
             events_lost: state.events_lost,
             last_error: state.last_error,
+            file_is_gone: state.file_is_gone,
         }
     }
 }
@@ -162,6 +180,7 @@ impl Live {
                 events_waiting: 0,
                 events_lost: 0,
                 last_error: None,
+                file_is_gone: false,
                 has_ended: false,
             }),
             queue,
@@ -177,7 +196,11 @@ impl Live {
 
     /// Notes what the frame says. The rest follows with [`show`](Self::show).
     pub(super) fn saw(&self, frame: &Frame) {
-        self.0.lock().last = Some((frame.answer.clone(), frame.read_at));
+        self.0.lock().last = Some(Last {
+            answer: frame.answer.clone(),
+            out_of_service_input: frame.out_of_service_input,
+            read_at: frame.read_at,
+        });
     }
 
     pub(super) fn show(&self, recorder: &Recorder, is_closed: bool) {
@@ -186,6 +209,7 @@ impl Live {
         state.frames_refused = recorder.changes.all_refused();
         state.events_waiting = recorder.waiting.len();
         state.events_lost = recorder.given_up;
+        state.file_is_gone = recorder.file_is_gone;
         state.has_ended = is_closed;
     }
 
