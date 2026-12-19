@@ -1,0 +1,23 @@
+---
+paths:
+  - "web/**"
+---
+
+# web: the operator and integrator workspace
+
+Source: the accepted operator workspace note (AIO-175), the engineering and commissioning note
+(AIO-176) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins: tell the lead so this file is corrected.
+
+- React 19, Vite and TypeScript, built into the node binary. The workspace talks to the node only
+  through the generated API client.
+- Organised by place (site, building, space, equipment, point) with a Now home page; services are
+  lists scoped to the place.
+- One point display everywhere: value, unit, quality, age, and who is in control (the level name).
+- "Not live": after two missed heartbeats a red band shows and values grey out with their age.
+- Writes show the plan first and wait for the node; no optimistic updates.
+- Phones use the same responsive workspace, installable, with no offline data.
+- Units: a site default with a per-person override. English only, through message catalogues.
+- WCAG 2.2 AA for every v1 screen.
+- The workspace works with AI off; an AI brief is a labelled paragraph, never the only way to see
+  something.

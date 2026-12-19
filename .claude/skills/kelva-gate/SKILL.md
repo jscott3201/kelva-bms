@@ -1,0 +1,30 @@
+---
+name: kelva-gate
+description: "Run the Kelva gate the right way for the change at hand and capture its real output for the pull request. Use before opening or updating a pull request, and when CI is red."
+---
+
+# Running the gate
+
+`.agents/gate.sh` is the single source of the build, lint and test commands. CI calls it and
+nothing else. Never copy its commands into a document or a pull request as a list: run it and paste
+what it printed.
+
+## Which part
+
+| You changed | Run before the pull request |
+| --- | --- |
+| Rust crates | `bash .agents/gate.sh` (every part; the web part is quick when `web/` is untouched) |
+| Only `web/` | `bash .agents/gate.sh` too: the hygiene part checks the fragments |
+| Only docs, `.claude/` or `changelog.d/` | `bash .agents/gate.sh hygiene` |
+
+Parts can be run alone while you work: `hygiene`, `rust`, `web`.
+
+## Rules
+
+- Run it first-hand on the final head of the branch. A fix round runs it again.
+- Paste the **tail of the real output** in the pull request: the last lines of each part and the
+  closing `Gate OK (...)` line. A summary of a gate is a claim about a gate.
+- A red gate is fixed at its cause. Never add `|| true`, skip a test, mark one ignored, loosen a
+  lint or widen `deny.toml` to get green.
+- A green local run is not a green CI: the merge still waits for `CI OK` to report on the head.
+- Three slots share one machine. Run the whole gate once, at the end, not after every edit.

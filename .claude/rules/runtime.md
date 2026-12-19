@@ -1,0 +1,52 @@
+---
+paths:
+  - "crates/kelva-runtime/**"
+  - "crates/kelva-faults/**"
+  - "ENGINE_PIN"
+---
+
+# kelva-runtime and kelva-faults: hosting the engine
+
+Source: the accepted runtime host note (AIO-7), fault detection note (AIO-16), sequence deployment
+note (AIO-31) and the engine facts recorded on them. If a rule here disagrees with a note or a
+later decision, the note wins: tell the lead so this file is corrected.
+
+## The engine and its pin
+
+- The engine is a library. Its crates are git dependencies at exactly `ENGINE_PIN`, and
+  `ENGINE_PIN` equals the library's engine pin, not the engine tip (AIO-75).
+- Each pin advance is its own issue and re-runs the requalification pass. Engine content ids
+  change across engine versions: never treat a stored id as permanent.
+- Call the public facade (`oce-api`). Leverage crates sit outside the engine's 1.0 freeze; pin them
+  as one set with the engine.
+
+## Running programs
+
+- One engine instance per deployment (active sequence, shadow sequence, fault rule); a few shared
+  scan threads, each instance pinned to one; scan threads never block.
+- States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
+  required input has been good once.
+- Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
+  and 300 s. Frame time is start plus k periods on the monotonic clock; a missed frame is skipped,
+  never replayed; frame continuity is a host-supplied input.
+- The input gate checks quality, age, unit and range. Bad input holds by default; last good or a
+  fallback only where the binding names it and a person approved it. The host never invents a
+  value or a safe output.
+- Outputs go per accepted frame to command authority, the divergence recorder or the fault service.
+  A frame is never re-run to retry delivery. The runtime never calls a driver.
+- After a gap, continue inside a per-deployment limit (5 min sequences, 60 min fault rules), else a
+  fresh start with an event. A panic rebuilds once from the snapshot; a second parks.
+- Shedding order under load: shadows, then fault rules, never an active sequence; report what was
+  shed.
+
+## Fault rules and cases
+
+- A fault rule never writes. Each frame answers fault, clear or not evaluated, with one reason from
+  a closed ordered list, stored as intervals.
+- A rule opens cases only after a trial (default 7 days silent, 1,000 evaluated frames), with a
+  gate or a named waiver, made live by a named person.
+- One case per rule and equipment, with frozen, replayable evidence. It closes on a passing
+  re-test, or unverified with a person's reason.
+- Grouping only by relations the library declares. Impact figures only from measurements, else
+  the card's range, labelled.
+- Rule logic, thresholds and vectors are library content: Kelva never edits them.

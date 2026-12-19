@@ -1,0 +1,46 @@
+---
+paths:
+  - "crates/kelva-alarms/**"
+  - "crates/kelva-history/**"
+  - "crates/kelva-schedules/**"
+---
+
+# kelva-alarms, kelva-history, kelva-schedules: site services
+
+Source: the accepted alarms and events note (AIO-10), histories note (AIO-55), schedules note
+(AIO-56) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins: tell the lead so this file is corrected.
+
+## Alarms and the journal
+
+- One alarm record per subject and condition, with occurrences. Condition, acknowledgement and
+  presentation (shown, shelved, suppressed, out of service) are separate facts.
+- Point alarms use the closed set of five algorithms in the node: out of range, deviation, state,
+  command mismatch, no data.
+- Controller alarms are polled; notifications are only a hint. Acknowledging on a controller is off
+  by default. Recipient lists on controllers are never edited in v1.
+- Alarms never command equipment. Agents may not acknowledge or shelve alarms.
+- Shelving needs a reason and an end time (default 8 hours, ceiling 7 days).
+- The node journal is append-only and hash-chained, and lives in `kelva-alarms`. Other crates'
+  records are referenced by cursor, not copied.
+- Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
+
+## Histories
+
+- Every enabled point is recorded by default; inputs of deployed programs with zero dead-band.
+- Nothing is interpolated in storage. Gaps are written down (status marks, heartbeat, node start
+  and overflow marks).
+- A SQLite hot store, then daily sealed Parquet files with a digest manifest.
+- No edits or deletes: corrections are mark-invalid annotations. At the disk reserve, recording
+  stops and an alarm is raised; nothing is deleted to make room.
+- Backfill and file import fill gaps only.
+
+## Schedules
+
+- A schedule is a state, evaluated by a pure function of revision, calendars, site zone and instant,
+  giving value, layer and next change. No one-shot actions, no replay of missed transitions.
+- The model follows the BACnet Schedule object; calendars are dates only.
+- A node schedule writes through command authority at the Schedule level, on change only. Field
+  schedule drift is reported, never fought.
+- When a schedule cannot be evaluated (evaluator failed, clock untrusted), hold up to 60 minutes,
+  then release.

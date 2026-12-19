@@ -1,0 +1,27 @@
+---
+paths:
+  - "crates/kelva-model/**"
+---
+
+# kelva-model: the site model
+
+Source: the accepted site model note (AIO-9), the configuration and identity note (AIO-17) and the
+owner decisions recorded on them. If a rule here disagrees with a note or a later decision, the note
+wins: tell the lead so this file is corrected.
+
+- Ids are a type prefix plus a ULID (`st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`, and the AIO-17
+  register for the rest), never derived from a name and never reused. IRIs are
+  `urn:kelva:<site>:<id>`. Display paths are labels only.
+- Typed SQLite tables are the working store. The Brick graph is generated from them on each publish,
+  loaded into Oxigraph with no reasoner, inverse edges written, and never edited directly.
+- Every class, owner and relation row is proposed or accepted, with its source and basis in words
+  and no confidence score. Only people accept (in bulk by template). Only accepted facts reach the
+  binder, the graph or automation.
+- Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
+  and never touches a running instance. A binding that a publish undercuts is marked as needing
+  rebinding.
+- Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
+  pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
+  key and value pairs that never drive binding.
+- Haystack tags are evidence in and a generated view out.
+- Generated output is deterministic: the same revision gives the same bytes and digest.

@@ -95,6 +95,15 @@ weakening the gate.
 
 It needs rustup, Node 22, Python 3, cargo-nextest and cargo-deny.
 
+## Specialist sessions
+
+Up to three Claude Code sessions build Kelva at once, each as a specialist for one part of the
+stack (`claude --agent kelva-field --worktree field`). The roster, the paths each owns, which run in
+each milestone and the rules for running three at once are in
+[`docs/agents/README.md`](docs/agents/README.md). The kits live in `.claude/`: agent definitions,
+shared skills, and path rules that load for any session touching a crate. A path rule restates its
+design note; where they disagree, the note wins and the rule is corrected.
+
 ## Standing rules
 
 1. **Safety first.** Every pull request ships tests for the edge cases of what it adds: bad

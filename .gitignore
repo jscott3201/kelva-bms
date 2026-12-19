@@ -18,6 +18,11 @@ _*/
 **/_*/
 *-id.json
 
+# Claude Code: worktrees of the specialist slots and personal settings stay local
+.claude/worktrees/
+.claude/settings.local.json
+.claude/agent-memory-local/
+
 # Editors and OS
 .DS_Store
 *.swp
