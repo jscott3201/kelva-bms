@@ -1,6 +1,6 @@
 # Kelva histories and trends design note (AIO-55)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/6h5SN43un9K8YS6po5MQoZ). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Accepted 2026-12-19. Design only: nothing here is built or measured, and every size and time figure is an estimate until the bench measures it.
 
@@ -466,7 +466,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), its boundary items agreed with the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC), and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
 1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay (DF6, DF9; AIO-118, AIO-62).
 2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118).

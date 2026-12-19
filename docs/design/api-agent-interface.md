@@ -1,6 +1,6 @@
 # Design note: API and agent interface (AIO-18)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/ASEz9bzefXzFpvofcgh9Cx). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothing here is built or measured. All eight owner decisions at the end were answered on 2026-12-19. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -446,7 +446,7 @@ All eight were answered by the owner on 2026-12-19, on decision cards.
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [plan check](https://claude.ai/artifact/MpVamF7BKWDSVHUAdg79jz) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), the plan check and the loose ends doc. No owner decision of this note was changed.
 
 1. Occupant request actions claim at the Request level (13), decided 2026-12-19 (G1; AIO-181). Not settled, and kept open here: whether Stop automation releases request claims, and how two request types on one point combine (AIO-159).
 2. An approved proposal performs the act the approver chose, as that person, and links the proposal (G8).
@@ -463,7 +463,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 Read for this note on 2026-12-19:
 
 - The issue AIO-18 and its carry-over comment from the archived prior work; AIO-72, AIO-47 and AIO-48.
-- The accepted notes: [AI-optional control](ai-optional-control.md), [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [driver binding](driver-binding.md), [site model](site-model.md), and the [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f).
+- The accepted notes: [AI-optional control](ai-optional-control.md), [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [driver binding](driver-binding.md), [site model](site-model.md), and the platform outline.
 - rusty-bacnet at f7b6df9: the `bacnet-mcp` crate and its design document `docs/design/mcp.md`.
 - The [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) at release 3.16.0: its README, versioning policy, roadmap, feature list, HTTP server configuration and tool router.
 - The engine at a6f44d6f: the diagnostic vocabulary crate. The kelva repository after its scaffold.

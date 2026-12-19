@@ -53,12 +53,14 @@ at the top beside `kelva-node` and depends on `kelva-base` only; neither depends
 The engine, library, ontology and protocol stacks are separate repositories. This repository
 consumes them at a pinned commit and never copies their code.
 
-- **Engine:** `ENGINE_PIN` holds one 40-hex commit. Every engine crate is a git dependency with
-  `rev` equal to that commit, so the engine and its leverage crates are always one set.
-  `scripts/check-pins.sh` enforces it.
+- **Engine:** `ENGINE_PIN` holds one 40-hex commit. It follows the library: it equals the library's
+  own `ENGINE_PIN` at the library commit the root `Cargo.toml` names, never the engine's tip. Every
+  engine crate is a git dependency with `rev` equal to that commit, never a `tag` or `branch`, so
+  the engine and its leverage crates are always one set. `scripts/check-pins.sh` enforces both.
 - **Library, ontology and protocol stacks:** a git dependency with an explicit `rev`, or a
   crates.io version. Never a branch.
-- A pin advances only under an issue that says so.
+- A pin advances only under an issue that says so. Advancing the library or the engine is a
+  requalification pass: stamps, content ids and snapshots hold for one engine version.
 - Work the node needs from one of those repositories is an issue there, not a patch or a
   workaround here.
 
@@ -105,8 +107,9 @@ Change a gate command in the script; the workflow only chooses which part a job 
 `scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
 weakening the gate.
 
-It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
-fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.md).
+It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3.11 or later, cargo-nextest and
+cargo-deny. How tests are laid out and kept fast, and how CI uses lanes and caches, is in
+[`docs/testing.md`](docs/testing.md).
 
 ## The lead and its specialists
 
@@ -142,8 +145,10 @@ design note; where they disagree, the note wins and the rule is corrected.
    engine. This repository hosts them and adds none of its own.
 8. Identifiers name the thing, never the change: no issue numbers, milestones, `v2`, `_new`,
    `util` or `misc` in a file, module, type or test name.
-9. Keep absolute home paths, UUID-shaped strings and secrets out of every tracked file; the
-   tracked-file scan rejects them. Generate identifiers in tests instead of pasting them.
+9. Keep absolute home paths, UUID-shaped strings, secrets and `claude.ai` links (projects, chats,
+   sessions, artifacts) out of every tracked file; the tracked-file scan rejects them. Commit
+   messages, pull requests and comments carry no such link either: name the document instead.
+   Generate identifiers in tests instead of pasting them.
 10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place:
     no importer, no dual-read path.
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.

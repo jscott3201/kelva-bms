@@ -1,6 +1,6 @@
 # Kelva design note: demand response and the demand state (AIO-58)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/9CMRhFmy4UrUF5Cv8spKcT). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -405,7 +405,7 @@ Each step is proven on the simulation bench first: a simulated building with a m
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), their agreed boundary items, and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), their agreed boundary items, and the loose ends doc. No owner decision of this note was changed.
 
 1. A tuning input returns to the next live claim or the point’s default, not to an operator value beneath, which the level order does not allow (C7; AIO-165).
 2. An untrusted clock is a case where the node cannot tell, so the decided rule applies: release and alarm, with no stored event started. Stored events still run to their end when only the VTN is lost (C2; AIO-83, AIO-169).
@@ -442,7 +442,7 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 - [OpenADR 3 certification page](https://www.openadr.org/openadr-3-0): certification profiles for a baseline VEN and a continuous pricing VEN.
 - [CAISO baseline accuracy work group proposal, 2017](https://www.caiso.com/Documents/2017BaselineAccuracyWorkGroupFinalProposalNexant.pdf) and [ACEEE, an evaluation of demand response baseline performance](https://www.aceee.org/wp-content/uploads/2026/10/an-evaluation-of-demand-response-baseline-performance.pdf): the 10 of 10 definition, the adjustment window and the 0.8 to 1.2 cap.
 - [Johnson Controls, Metasys demand limiting technical bulletin](https://docs.johnsoncontrols.com/bas/r/Metasys/en-US/DLLR-Technical-Bulletin/6/Concepts/DLLR-Equations/Fixed-Window-Algorithm): fixed and sliding window methods and the end of interval pulse.
-- The [deep dive](https://claude.ai/artifact/3LfpgXZCGV88ozk3kGW1QM) carries the sources for programs, Title 24 and Guideline 36 behaviour.
+- The deep dive carries the sources for programs, Title 24 and Guideline 36 behaviour.
 
 **Not checked:**
 

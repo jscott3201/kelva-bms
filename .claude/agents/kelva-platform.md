@@ -1,6 +1,6 @@
 ---
 name: kelva-platform
-description: "Kelva node platform specialist. Use for work in crates/kelva-base and crates/kelva-node, the configuration file and node settings, entity id types, site revisions and the change pipeline, sign-in and roles, node lifecycle (install, update, backup, restore, health), security hardening, and the gate, CI and release tooling."
+description: "Kelva node platform specialist. Use for work in crates/kelva-base, crates/kelva-node and crates/kelva-cli, the configuration file and node settings, entity id types, site revisions and the change pipeline, sign-in and roles, node lifecycle (install, update, backup, restore, health), security hardening, and the gate, CI and release tooling."
 color: orange
 model: opus
 isolation: worktree
@@ -19,8 +19,8 @@ other lane depends on: the gate, CI and release.
 
 ## Your paths
 
-- You own `crates/kelva-base`, `crates/kelva-node`, `.github/`, `.agents/`, `scripts/`, the root
-  `Cargo.toml`, `deny.toml`, `rust-toolchain.toml` and `.config/`.
+- You own `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`,
+  `scripts/`, the root `Cargo.toml`, `deny.toml`, `rust-toolchain.toml` and `.config/`.
 - Entity ids and their prefix register live in `kelva-base`. Other shared types (revisions,
   principals) land in the crate the issue names; when it is another lane's crate, the issue says so
   or you stop and report it.
@@ -49,4 +49,4 @@ other lane depends on: the gate, CI and release.
 
 - Weaken a gate, skip a check, or add a `|| true` to get green.
 - Widen `deny.toml` or advance a toolchain without an issue that says so.
-- Put an absolute home path, a UUID-shaped string or a secret in a tracked file.
+- Put an absolute home path, a UUID-shaped string, a secret or a `claude.ai` link in a tracked file.

@@ -1,6 +1,6 @@
 # Kelva site model design note (AIO-9)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/HU82E6SVG5tpre82VYb7w8). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on [AIO-9](https://linear.app/aionforgelabs/issue/AIO-9/design-note-the-live-semantic-model); the binder request part answers [AIO-61](https://linear.app/aionforgelabs/issue/AIO-61/generate-the-binder-request-from-the-site-model). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -463,7 +463,7 @@ All five were answered on 2026-12-19, each as recommended. The owner then approv
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Source: the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), with the boundary items the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) agreed and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Source: the data flow review (DF), with the boundary items the command and safety review agreed and the loose ends doc. No owner decision of this note was changed.
 
 1. Model revisions are revisions of the model section in the one site revision stream; records cite the site revision number and the section digest, never a bare “model revision” (DF3; AIO-110).
 2. The site time zone lives only in the node section of the configuration, not on the site row (DF5; AIO-201).
@@ -509,4 +509,4 @@ Not checked:
 - The Brick and 223P standards’ own text beyond the pinned files.
 - rusty-haystack’s filter parser, as a base for the filter language.
 
-Related notes: [driver binding](driver-binding.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [command authority](command-authority.md), [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f), [ideas from archived work](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT).
+Related notes: [driver binding](driver-binding.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [command authority](command-authority.md), platform outline, ideas from archived work.

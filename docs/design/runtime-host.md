@@ -1,6 +1,6 @@
 # Kelva site node: runtime host design note
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/VbBNhDPeAwfrg9SRezVzMH). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Design note for AIO-7. Accepted by the owner on 2026-12-19 as the baseline for the control runtime. Design only: nothing was built, compiled or measured for it. Engine facts were read in `open-control-engine` at commit `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -454,7 +454,7 @@ Until the field lands, the rule is: a program that contains any class of the fir
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C), the data flow review (DF) and the loose ends doc. No owner decision of this note was changed.
 
 1. Program key: instances, snapshots, run records and output batches cite the SHA-256 of the CXF source (AIO-17); content id and engine version are attributes only (DF1; AIO-196, AIO-198).
 2. A binding revision is a minted bn\_ id, immutable, holding the whole input map (DF2).
