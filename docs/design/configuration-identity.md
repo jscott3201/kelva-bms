@@ -380,11 +380,11 @@ Local accounts are a product requirement here, not a fallback. Building control 
 
 ### First boot
 
-A new node has no accounts. It opens a setup window for 60 minutes and prints a single-use setup code where only someone at the box can read it: the console and the system journal. The local page asks for the code, then creates the first administrator, the site id, the recovery key and the level table confirmation reminder. There is no trust on first use: without the code the page does nothing.
+A new node has no accounts. It opens a setup window for 60 minutes, measured on the boot clock from the moment the HTTPS listener first opens on a management interface, not from boot: on a box with more than one interface the listener opens on none until the roles are set. When the window opens, the node prints a single-use setup code where only someone at the box can read it: the console and the system journal. The local page asks for the code, then creates the first administrator, the site id, the recovery key and the level table confirmation reminder. There is no trust on first use: without the code the page does nothing.
 
 On a box with a screen or a serial line, `kelva setup` does the network part of first setup over the console socket: it sets the role of each network interface and shows the address of the setup page, the setup code, the fingerprint of the node’s authority and a QR code for a phone. Then it hands over. The first administrator, the site id and the recovery sheet stay on the web page. The operating system’s right to open the console socket is the proof of presence, the same proof as reading the journal (decided 2026-12-19, owner; AIO-390).
 
-When the window closes unused, the node keeps running with no accounts, reads nothing and commands nothing. `kelva-node recover` opens a new window.
+When the window closes unused, the node keeps running with no accounts, reads nothing and commands nothing. `kelva-node recover` opens a new window. A start with no administrator opens a new window with a new code, too, and the earlier code is void (decided 2026-12-19, design lead): a restart of the box needs the same presence as reading the code.
 
 ### Sessions
 

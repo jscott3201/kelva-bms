@@ -24,7 +24,8 @@ not apply.
   schedules in flight; a snapshot older than its limit.
 - **Time.** Tokio's paused clock, never a real sleep. Monotonic time for ages and periods, UTC for
   records; daylight saving transitions, leap days and a clock that jumps. From AIO-405 on, also lost
-  time: the wall clock goes forward an hour and the monotonic clock does not.
+  time: the wall clock goes forward an hour and the monotonic clock does not, once with a trusted clock on
+  both sides (leases get shorter) and once without (they do not).
 - **Concurrency.** No lock held across an await; cancellation of a task midway; two writers to the
   same point.
 - **Limits.** The first value past every cap and page size; a full disk or queue.

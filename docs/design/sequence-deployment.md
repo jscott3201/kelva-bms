@@ -91,7 +91,7 @@ For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
 ### 6. Promote to active
 
-Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
+Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The person who promotes says whether the sequence does; a marker that the node can check itself is open. The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
 
 The revision that was active drops to shadow and keeps running for a soak period.
 
@@ -149,7 +149,7 @@ Site evidence is recorded separately per deployment: replay runs, commissioning 
 
 ### Engine upgrades
 
-A node update that changes the engine version invalidates every stamp, state snapshot and possibly every content id. The update therefore runs a requalification pass before the new binary takes over: each deployed revision is re-emitted from its authoring source, loaded, re-identified and re-verified on the new engine. The program key does not change; the new content id and engine version are recorded as attributes, the revision’s vectors are replayed, and deployments with recorded outputs replay the last 24 hours of history. Each deployment is marked same, changed or cannot load, and the new record links to the old one. Every instance then starts fresh, keeping its time anchor, in the order active sequences, fault rules, shadows. A deployment marked same returns to its mode once warmed, with the named person’s update confirmation as the recorded act (decided 2026-12-19); changed goes to shadow; cannot load stays parked. The update waits at most one agent lease, 60 minutes, then trips the agent stop for the update and says so (AIO-64; built in AIO-223).
+A node update that changes the engine version invalidates every stamp, state snapshot and possibly every content id. The update therefore runs a requalification pass before the new binary takes over: each deployed revision is re-emitted from its authoring source, loaded, re-identified and re-verified on the new engine. The program key does not change; the new content id and engine version are recorded as attributes, the revision’s vectors are replayed, and deployments with recorded outputs replay the last 24 hours of history. Each deployment is marked same, changed or cannot load, and the new record links to the old one. Every instance then starts fresh, in the order active sequences, fault rules, shadows. A deployment marked same returns to its mode once warmed, with the named person’s update confirmation as the recorded act (decided 2026-12-19); changed goes to shadow; cannot load stays parked. The update waits at most one agent lease, 60 minutes, then trips the agent stop for the update and says so (AIO-64; built in AIO-223).
 
 ## How a deployment runs
 
@@ -161,7 +161,7 @@ Each deployment is one engine instance with its own state. Deployments of the sa
 2. **Qualify.** Check every input against its plan. The result is a complete frame or a typed hold. There is no partial frame and no silent substitution.
 3. **Execute.** Submit the frame through the binding’s live plan. The engine returns one completed frame or a typed refusal, and a refusal changes no state.
 4. **Hand over.** Active: send each output to command authority as a leased claim. Shadow: send the same requests as a dry run.
-5. **Record.** There is no per-frame receipt. Inputs are already in history; each output is a published point (AIO-194) whose id survives revisions of the same deployment, so its history is one series; command authority’s answers are in the ledger and the journal; a full frame, with its nominal instant and wall label, is kept only on capture.
+5. **Record.** There is no per-frame receipt. Inputs are already in history; each output is a published point (AIO-194) whose id survives revisions of the same deployment, so its history is one series; command authority’s answers are in the ledger and the journal; a full frame, with its engine time and its UTC reading, is kept only on capture.
 
 The engine is never run twice at one instant to retry a delivery. A failed write is a command authority outcome on a frame that already happened.
 
@@ -187,12 +187,12 @@ Unit conversion happens here, outside the engine, from the point’s native unit
 
 ### State, restarts and gaps
 
-The runtime takes a state snapshot of each deployment on a period and at clean shutdown. It keeps them in two tiers, in memory and in the node store, as the runtime host note sets out. After a node restart:
+The runtime takes a state snapshot of an active sequence on a period, and of every deployment at an orderly stop. It keeps them in two tiers, in memory and in the node store, as the runtime host note sets out. After a node restart:
 
-- If a snapshot exists, matches the revision and is younger than the deployment’s gap limit, restore it and continue. The engine then treats the outage as elapsed time, which is what a timer or a moving average should see.
+- If a snapshot exists, matches the revision and the gap is inside the deployment’s limit, restore it and continue one period after the snapshot’s last frame. The outage does not count as elapsed time: timers and averages stand still over it (decided by the owner, 2026-12-19).
 - Otherwise it starts fresh and keeps its mode, as decided on AIO-7. Its instance is Warming, and an active deployment’s outputs are withheld only for its settling time, the one warm-up field, default none. Command authority’s start-up grace lasts until Warming ends.
 
-The gap limit and settling time are per deployment, with defaults by program kind. Model time is seconds from a fixed origin per deployment, computed as origin plus tick count times period, because the engine’s dwell and pulse rules need a clock that does not drift.
+The gap limit and settling time are per deployment, with defaults by program kind: 5 minutes for a sequence, and for a fault rule no missed reading. Each instance has its own engine time in seconds, which starts at zero and is counted in whole periods, because the engine’s dwell and pulse rules need a clock that does not drift. The runtime host note has the rules.
 
 ### Explaining an output
 
@@ -365,6 +365,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 13. The records live in the node store, the one SQLite file (loose ends; AIO-180).
 
 **Device flags at the input gate (2026-12-19, design lead).** The input table gained the device fault and out of service rows. The runtime host note has the rule.
+
+**Engine time and restarts (2026-12-19, design lead and owner).** Each instance counts its own time from zero, and an outage is not elapsed time. The time anchor that survived a fresh start is withdrawn. Promotion of a sequence that starts compressors or burners needs the confirmation in step 6.
 
 ### Amendments after the engine team’s review
 
