@@ -1,45 +1,123 @@
 # Kelva
 
-Kelva is an open building automation platform for energy, HVAC and smart buildings. This
-repository is the **site node**: one binary that supervises a building's existing field
-controllers, built on the [Open Control Engine](https://github.com/jscott3201/open-control-engine),
-the [Open Control Library](https://github.com/jscott3201/open-control-library) and the
-[Open Control Ontology](https://github.com/jscott3201/open-control-ontology), with
-[rusty-bacnet](https://github.com/jscott3201/rusty-bacnet) as its first field protocol.
+**Open building automation that works with the controllers you already have.**
 
-**Status: scaffold.** Most crates are placeholders, the node only reports its version and the
-`kelva` tool only prints new ids. Nothing here is fit to run a building, and no surface is stable
-before 1.0.
+Kelva is a **site node**: one program that runs in your building and supervises the field controllers
+already there. It is being built to read their points, find faults, run supervisory sequences, and
+keep the alarms, history and schedules of the site. The controllers keep running their own loops.
 
-## Layout
+[What it is for](#what-it-is-for) · [How it fits](#how-it-fits-in-a-building) ·
+[Writing to equipment](#how-a-write-reaches-equipment) · [Try it](#try-what-runs-today) ·
+[Roadmap](#roadmap) · [Contributing](#contributing)
 
-| Path | Purpose |
-| --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the register of their prefixes and the clock port. |
-| `crates/kelva-points` | Point identity, samples, the latest-value table and the command claim ledger. |
-| `crates/kelva-drivers` | The driver contract and the compiled-in field protocol drivers. |
-| `crates/kelva-model` | The site model: typed tables, drafts and published revisions. |
-| `crates/kelva-runtime` | The control runtime that hosts engine instances. |
-| `crates/kelva-alarms`, `-history`, `-schedules`, `-faults` | The site services. |
-| `crates/kelva-api` | The one API of the node. |
-| `crates/kelva-node` | The node binary. |
-| `crates/kelva-cli` | The `kelva` command line tool. |
-| `bench/crates/` | The simulation bench: simulated devices that only tests use. |
-| `web/` | The web workspace (React and Vite), served by the node binary. |
-| `guide/` | The user guide (Astro Starlight), to be served by the node binary at `/help/`. |
+> [!IMPORTANT]
+> **Kelva is not ready for a building.** There is no release yet. Today the node only reports its
+> version, and the `kelva` tool only prints new ids. The rest of this page describes what is being
+> built, with the version each part is planned for. Nothing is stable before 1.0.
 
-## Build and check
+## What it is for
 
-You need rustup (the toolchain is pinned in `rust-toolchain.toml`), Node 22 (22.23.4 or later),
-Python 3.11 or later, [cargo-nextest](https://nexte.st) and
-[cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
+| If you | Kelva is being built to | Planned for |
+| --- | --- | --- |
+| **Run a building** | Show every point with its unit, its quality and its age, beside the alarms and faults that need someone | v0.2 |
+| **Integrate building systems** | Scan a BACnet network, let you choose the points, and work beside a Niagara station without replacing it | v0.2 |
+| **Look for faults and waste** | Run the open library's HVAC fault rules, and say *not evaluated* when the data is not good enough to judge | v0.2 |
+| **Write control sequences** | Run a new sequence in shadow beside the control you have, compare the two, then promote it or roll it back | v0.4 |
+| **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
+| **Work with AI agents** | Give an agent its own account, limits and audit trail on that same API, off until you turn it on | v0.5 |
+| **Account for energy** | Keep 15-minute meter intervals with their quality, and report Scope 1 and 2 emissions | v0.6 |
+
+## How it fits in a building
+
+![The web workspace, your own software and an optional AI agent use one API. The Kelva site node reads the controllers a building already has, and writes to them only through one command path.](docs/images/where-kelva-sits.svg)
+
+The design holds to five rules:
+
+- **Beside your controllers, not instead of them.** Kelva supervises. A valve loop stays in the
+  controller that runs it now.
+- **Complete without AI.** A person can do every task in the workspace. No model sits between a
+  sensor and an actuator.
+- **Complete without the internet.** The node, its web workspace and its help run on site.
+- **Honest about bad data.** A value that is stale, bad or missing says so. It is never shown as live,
+  and a fault rule that could not run is never shown as healthy.
+- **One node, one site.** This repository holds the whole single-site product, under an open licence.
+
+## How a write reaches equipment
+
+A wrong write can damage equipment or hurt someone, so there is one way to make one, for people and
+software alike.
+
+![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The result of a write is applied, shadowed or failed.](docs/images/how-a-write-reaches-equipment.svg)
+
+- A point cannot be commanded until you put it on the site's allow list.
+- Kelva never takes over a BACnet priority that holds someone else's value.
+- A person can stop all automation, or only the agents, with one switch each.
+
+One limit to know: BACnet keeps a written value until something releases it. If the node loses power,
+its writes stay in place until it is back, and then it releases the ones that have ended.
+
+## Try what runs today
+
+You need [rustup](https://rustup.rs), which installs the pinned toolchain. None of this touches a
+building.
 
 ```bash
-bash .agents/gate.sh   # everything CI runs
-cargo run -p kelva-node -- --version
+git clone https://github.com/jscott3201/kelva.git
+cd kelva
+cargo run -p kelva-node -- --version     # the node reports its version
+cargo run -p kelva-cli -- id new eq      # a new id for a piece of equipment
+cargo test -p kelva-bench-device         # a simulated BACnet fan controller, and its tests
 ```
 
-Contributors and coding agents start with [`AGENTS.md`](AGENTS.md).
+The simulated controller is what the node is tested against. It is a real BACnet device in software,
+with a priority array, and a test can make it stop answering or lose its replies.
+
+## Roadmap
+
+Versions have no dates. Each ships when its work is proven.
+
+| Version | What it adds |
+| --- | --- |
+| v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
+| v0.2 Watch | BACnet discovery, the site model, fault cases, alarms, history, sign-in and the first web pages |
+| v0.3 Command | The full write path: overrides, schedules, the switch that stops automation, and the audit trail |
+| v0.4 Sequences | Control sequences in shadow, then active, with rollback |
+| v0.5 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
+| v0.6 First release | Project Haystack reads, BACnet/SC, energy reports, backup and updates, and the first run in a real building |
+
+Versions v0.1 to v0.5 are proven on a [simulated building](docs/design/simulation-bench.md) only.
+
+## Built on open projects
+
+| Project | What Kelva uses it for |
+| --- | --- |
+| [Open Control Engine](https://github.com/jscott3201/open-control-engine) | Runs sequences and fault rules. The same inputs always give the same outputs |
+| [Open Control Library](https://github.com/jscott3201/open-control-library) | 137 HVAC fault rules, each tested against its own scenarios. That is not proof in the field |
+| [Open Control Ontology](https://github.com/jscott3201/open-control-ontology) | Names for equipment and points: Brick, with extensions and links to ASHRAE 223P |
+| [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet) | The BACnet stack, for the first field protocol |
+
+## Find your way around
+
+| Path | What is there |
+| --- | --- |
+| [`crates/`](crates/) | The node, the `kelva` tool and the parts they are made of, in Rust |
+| [`bench/`](bench/) | The simulated controllers, for tests only |
+| [`web/`](web/) | The web workspace, in React and TypeScript |
+| [`guide/`](guide/) | The user guide. Each page arrives with the feature it describes |
+| [`docs/design/`](docs/design/README.md) | The design notes: what was decided, and why |
+
+## Contributing
+
+Start with [`AGENTS.md`](AGENTS.md), for people and coding agents alike. It has the layout crate by
+crate, the rules for a change and how one is merged. Then run the check that CI runs:
+
+```bash
+bash .agents/gate.sh
+```
+
+It also needs Node 22 (22.23.4 or later), Python 3.11 or later, [cargo-nextest](https://nexte.st) and
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
+[Build from source](guide/src/content/docs/develop/build-from-source.md) has the steps.
 
 ## Licence
 
