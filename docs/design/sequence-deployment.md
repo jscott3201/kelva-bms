@@ -9,7 +9,7 @@ Status: accepted by the owner on 2026-12-19, with all seven owner decisions answ
 A Kelva site node treats every control sequence and every fault rule as a **program**: a CDL graph admitted as an immutable revision, bound to site points by a separate immutable binding, and run as a **deployment** that is either in shadow or active. Seven rules carry the design:
 
 1. **Admitting is not activating.** A revision is verified and stored before anything runs. A deployment starts in shadow and reaches equipment only through a recorded promotion.
-2. **The artefact is the CXF document and its content id.** The compiled blob (OCEB) is not used on the node in version one. It is kept for later controller hardware.
+2. **The artefact is the CXF document, keyed by the SHA-256 of its source.** The engine’s content id is recorded beside it as an attribute. The compiled blob (OCEB) is not used on the node in version one. It is kept for later controller hardware.
 3. **One revision serves many pieces of equipment.** Values that differ per unit are inputs fed from the site model. Tuning that changes a parameter makes a new revision.
 4. **Binding is evidence, not a name match.** The engine’s binder decides each required input from the site model, and a refusal blocks the deployment until a person resolves it.
 5. **Shadow is the warm-up, the test and the rollback store.** The instance that ran in shadow is the one promoted, with its timers and integrators already settled. The revision it replaced keeps running in shadow for a soak period.

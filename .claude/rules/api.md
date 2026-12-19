@@ -11,7 +11,7 @@ Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-inter
 recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
-- HTTP and JSON under `/v0`, OpenAPI 3.1, one event stream (snapshot then changes, resume by
+- HTTP and JSON under `/api/v0`, OpenAPI 3.1, one event stream (snapshot then changes, resume by
   sequence, reset on a gap), signed webhooks.
 - One typed operation catalog generates routes, MCP tools, the rights description, the TypeScript
   client and the error code list. The gate checks the generated files are current.

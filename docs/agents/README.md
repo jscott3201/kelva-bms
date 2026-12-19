@@ -110,8 +110,9 @@ the crates it touches.
 
 Two roles share the lead, and Justin carries messages between them:
 
-- **The design project** (the Kelva project in Claude) owns design and planning, and is the only
-  writer of Linear: it shapes issues to Ready, moves them and records decisions.
+- **The design project** (the Kelva project in Claude) owns design and planning. It keeps the design
+  notes and is the only writer of Linear: it shapes issues to Ready, moves them and records
+  decisions.
 - **The implementation lead** (a Claude Code session in the main checkout) runs the build. It picks
   the next Ready issue for a free slot, writes the brief (the issue text, its blockers, the design
   note to read and anything decided since), prepares upstream asks, and says whose turn it is to

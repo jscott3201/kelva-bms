@@ -10,7 +10,7 @@ The node has one API: HTTP with JSON, described by an OpenAPI document, with one
 
 | Question from the issue | Recommendation |
 | --- | --- |
-| Style and transport | Resource-style HTTP and JSON under `/v0`, OpenAPI 3.1 generated from the handlers. No GraphQL and no gRPC. |
+| Style and transport | Resource-style HTTP and JSON under `/api/v0`, OpenAPI 3.1 generated from the handlers. No GraphQL and no gRPC. |
 | Streaming | Server-Sent Events on one stream endpoint: a snapshot, then changes, resumable and coalesced. Signed webhooks carry events out to other systems. |
 | Describing the site and the caller’s rights | The site, its vocabulary, its equipment, the operations and the caller’s own grants are ordinary read operations. A caller can ask “may I do this” without trying it. |
 | Agent tools | A Model Context Protocol (MCP) server inside the node at `/mcp`, generated from the same catalog, absent until a site enables AI. About sixteen tools. Every agent write is plan, then commit. |
@@ -36,7 +36,7 @@ These are settled. The note builds on them and does not reopen them.
 | One filter language: the Haystack filter plus a class test. | Site model (AIO-9) | Every list operation takes that filter. |
 | The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | Serving Haystack is later work and is designed here only in outline. |
 | The permission engine is tried with Cedar first. | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
-| No rush to 1.0. Surfaces stay flexible. | Owner, 2026-12-19 | Everything is under `/v0` and may change with a changelog entry. The freeze is 1.0. |
+| No rush to 1.0. Surfaces stay flexible. | Owner, 2026-12-19 | Everything is under `/api/v0` and may change with a changelog entry. The freeze is 1.0. |
 | Web workspace is React 19 with Vite, served from the node. | Owner, 2026-12-18 | The workspace is an API client like any other and uses no private route. |
 
 Out of scope here: the resource shapes of alarms, histories, schedules and faults (their own notes, AIO-10, 55, 56, 16), configuration files and backup (AIO-17), hardening of sign-in and sessions (platform security, FS-24, which has no note yet), and the workspace screens (FS-15, FS-18). This note fixes the conventions those notes follow.
@@ -86,7 +86,7 @@ The conventions below apply to every operation. The notes for alarms, histories,
 
 | Topic | Convention |
 | --- | --- |
-| Prefix and versions | Everything under `/v0`, free to change until 1.0 with a changelog fragment per change. 1.0 freezes `/v1`. |
+| Prefix and versions | Everything under `/api/v0`, free to change until 1.0 with a changelog fragment per change. 1.0 freezes `/api/v1`. The same listener serves the workspace at `/`, the guide at `/help/` and, with AI on, `/mcp`. |
 | Identity of things | The stable ids from the site model (`pt_`, `eq_`, `sp_` and so on). A name or a path is a label and is never accepted as a target of a change. |
 | Values | A value always travels with its unit and quantity. A sample carries value, quality, source time, age and how it was obtained, as the driver note defines it. |
 | Time | RFC 3339 in UTC. The site’s time zone is read once from the site description. |
@@ -128,7 +128,7 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 ## The event stream and webhooks
 
-Live data is pushed, not polled. One endpoint, `GET /v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
+Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
 A caller names topics and a selection. Topics are samples, events (alarms and faults), claims, deployments, proposals, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
 
