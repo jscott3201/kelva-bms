@@ -118,19 +118,22 @@ async fn no_other_call_is_cut_off_when_the_link_is_opened_again() {
     let (bench, device) = Bench::with_limits(limits).await;
     let _updates = bench.watch(&READ);
     device.stop_answering();
-    let looks = async {
-        loop {
-            for cause in [person(), Cause::CommandAuthority] {
-                let scope = ScanScope::BacnetInstances(INSTANCE..=INSTANCE);
-                assert_eq!(bench.read.scan(scope, cause).await, Ok(vec![]));
-                // It waits for the device until the timeout and never meets a closed link.
-                let inventory = bench.read.inventory(device_id(), cause).await;
+    // Something is under way at every moment. It waits for the device until its timeout and never
+    // meets a closed link.
+    let looks = |cause| {
+        let read = &bench.read;
+        async move {
+            loop {
+                let inventory = read.inventory(device_id(), cause).await;
                 assert_eq!(inventory, Err(CallError::NoAnswer));
+                let scope = ScanScope::BacnetInstances(INSTANCE..=INSTANCE);
+                assert_eq!(read.scan(scope, cause).await, Ok(vec![]));
             }
         }
     };
     tokio::select! {
-        () = looks => {}
+        () = looks(person()) => {}
+        () = looks(Cause::CommandAuthority) => {}
         () = bench.pass(300 * SECOND) => {}
     }
     let reopened = bench.read.health().reopened;
