@@ -39,10 +39,11 @@ and hand their outputs to command authority or the fault service.
 
 - Call the engine through its public facade. Never reach into a core engine crate, and never fork
   engine behaviour here: what the host needs from the engine is an upstream ask.
-- Frames are deterministic: frame time is the start plus a whole number of periods; a missed frame
-  is skipped, never replayed; a frame is never re-run to retry delivery.
-- The host never invents a value or a safe output. Bad input holds by default; last good or a
-  fallback only where the binding names it with an approver.
+- Frames are deterministic: each instance has its own engine time, whole periods from its own start for
+  every frame that runs on time; a missed frame is skipped, never replayed; a frame is never re-run to retry delivery.
+- The host never invents a value or a safe output. Bad input holds by default, and so does an input
+  whose device reports a fault; last good or a fallback only where the binding names it with an
+  approver.
 - An `ENGINE_PIN` advance is its own issue: it takes the library's pin, re-runs the requalification
   pass and says what changed (content ids, snapshots, numerics) in the pull request.
 - Fault rules stay library content: Kelva runs them and records their results, it does not edit

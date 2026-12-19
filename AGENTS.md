@@ -120,7 +120,7 @@ cargo-deny. How tests are laid out and kept fast, and how CI uses lanes and cach
 ## The lead and its specialists
 
 One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
-briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to Justin. It
+briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to the owner. It
 does not build issues itself and writes no product code; documents and the `.claude/` kits it may
 change directly, through the same gate, review and pull request. Up to three **specialists** build
 at once, each for one part of the stack, and always as the lead's subagents: the Agent tool with a
@@ -160,3 +160,11 @@ design note; where they disagree, the note wins and the rule is corrected.
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
 12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
     widen `deny.toml` without an issue.
+13. Do not name another company's product, hardware or tool where a general term is true. Write
+    "building management system (BMS)", with "BACnet or Haystack compatible" where that matters, then
+    "the BMS". Do not turn a fact about one product into a fact about every BMS: say "the studied
+    BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
+14. Never paste text, tables or figures from a licensed standard: ASHRAE standards and guidelines
+    (BACnet, Guideline 36, Standard 231, 223P), IEC and ISO standards. Cite the clause and write the
+    requirement in your own words. Names that a protocol defines, such as object types, properties
+    and enumerations, are fine in code and text.

@@ -22,17 +22,17 @@ The node is one Linux service that opens one HTTPS listener and the BACnet port,
 
 ## Decisions this note respects, and its scope
 
-These are settled in the decision log and are not reopened here.
+These are settled and are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
 | Backup bundle encrypted to a recovery key the building owner holds; restore kinds replace and copy; a restored node starts with automation stopped (AIO-17) | The update path takes a configuration bundle first and reuses the restore preflight. Going back after the health window is a restore |
-| First boot opens a 60-minute setup window with a code printed on the console and journal; local accounts and OpenID Connect; no default password, no shared account, no hidden administrator (AIO-17) | The listener certificate fingerprint is shown beside the setup code. The fallback when the identity provider is down uses local accounts only |
+| First boot opens a 60-minute setup window, from the moment HTTPS first opens on a management interface, with a code printed on the console and journal; local accounts and OpenID Connect; no default password, no shared account, no hidden administrator (AIO-17) | The listener certificate fingerprint is shown beside the setup code. The fallback when the identity provider is down uses local accounts only |
 | Session origin comes from the listener a request arrived on, never a header; Emergency only on the site network or the console (AIO-15, AIO-17) | Listeners are bound per interface role, so origin stays meaningful |
 | Store conversions begin with the first build at a real site; no downgrade path, only restore of an earlier bundle (AIO-17) | The health-window return uses the untouched pre-update store copy, which is not a downgrade |
 | One preflight for update and restore; an update stops and lists deployments that fail requalification; a person may continue (AIO-17, AIO-31) | Taken as given; the update path adds the health window and the agent wait |
 | Planned restarts keep claims and check each against the device at start-up; orphan slots are listed, never released; stop switches survive a restart (AIO-15) | Reused unchanged. This note adds the start-up grace for warming instances |
-| systemd watchdog restarts a hung node; snapshots are refused across engine versions; a fresh start keeps the time anchor (AIO-7) | The service unit is Type=notify with a watchdog. Every update with an engine change starts instances fresh |
+| systemd watchdog restarts a hung node; snapshots are refused across engine versions; after an engine change every instance starts fresh, from time zero (AIO-7) | The service unit is Type=notify with a watchdog. Every update with an engine change starts instances fresh |
 | Schedules hold up to 60 minutes, then release, when the clock is untrusted; device time sync only for opted-in devices (AIO-56) | The node reads clock trust from the operating system’s sync state |
 | MCP lives inside the node and is not mounted with AI off; any model runs outside the node (AIO-18) | With AI off, the exposure statement has no model provider and no MCP route |
 | History on site has no retention cap and an open export (AIO-55) | The audit trail follows the same rule |
@@ -78,10 +78,17 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/var/lib/kelva/keys/` | Wrapped data key, listener and BACnet/SC private keys, encrypted; mode 0700 | Wrapped to the recovery key only |
 | `/var/lib/kelva/updates/` | Staged releases and their signed metadata; the pre-update store copy during the health window | No |
 | `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
-| `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box; origin “console” | No |
-| `/run/kelva/`, a file system in memory | The memory tier of the instance snapshots (AIO-196) | No |
+| `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
+| `/run/kelva/`, a file system in memory | Made at boot by `tmpfiles.d`; owner `kelva`, group `kelva-admin`, mode `0750`. The memory tier of the instance snapshots (AIO-196) is a subdirectory with mode `0700` | No |
 
 Logs go to the system journal only. The node writes no log files of its own.
+
+**The console socket and its group** are made by the package and systemd, never by the node (decided 2026-12-19, design lead; AIO-263):
+
+- A `sysusers.d` file in the package creates the system user and group `kelva` and the group `kelva-admin`. That group starts empty. The install guide tells the installer to add the people who may use the console. Root can always connect.
+- A `tmpfiles.d` entry creates `/run/kelva` at boot. The service does not use `RuntimeDirectory=`: systemd removes such a directory when the service stops, and the snapshots in it have to survive a restart of the service. The console group cannot read the snapshots, because their subdirectory belongs to `kelva` alone.
+- A socket unit, `kelva-node-console.socket`, listens on `/run/kelva/console.sock` and hands the open socket to `kelva-node.service`. The node never creates the socket file and needs no extra rights for it.
+- The node reads the connecting process’s user from the socket (`SO_PEERCRED`) and records it in the audit beside the origin “console”. Membership of `kelva-admin`, or being root, is the proof of presence that the configuration and identity note relies on.
 
 ## Listeners and the network exposure statement
 
@@ -98,7 +105,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
 | HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always, once a box with more than one interface has its roles |
-| Console socket | Unix socket, mode `0660`, owner `root`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
+| Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
 
@@ -127,7 +134,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | Time servers | UDP 123, TCP 4460 for NTS | Set in the operating system, not the node |
 | Out | Update server | TCP 443 | A person turned update checks on (owner question 8) |
 | Out | Webhook and mail destinations | As configured | An alarm route or integration names them |
-| Out | Haystack servers, a Niagara station | TCP 443 or as configured | A Haystack source is configured |
+| Out | Haystack servers, an existing building management system (BMS) | TCP 443 or as configured | A Haystack source is configured |
 | Out | Model provider | TCP 443 | The assistant package is installed and configured (AI on) |
 | Out | DNS | UDP and TCP 53 | Any named destination above |
 
@@ -172,14 +179,14 @@ rusty-bacnet builds its BACnet/SC configuration from certificate and key bytes i
 
 Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.6, with the node as an SC node that joins a hub the site already runs, primary and failover. The node runs no hub and opens no direct-connect listener until after the first release.
 
-**Why in.** The stack already does the hard part. rusty-bacnet 0.16.0 implements SC nodes, direct connections and a hub over TLS 1.3, with hybrid post-quantum key exchange preferred by default and the standard’s required P-256 profile kept (checked in its README and transport crate). Niagara has supported SC as hub or node since 4.11 ([Tridium data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/2022-0005-BACnetSC-Data-Sheet.pdf)), so a Niagara site can already have a hub for the node to join. Most of the node’s own work is certificate handling, which the listener certificate needs anyway.
+**Why in.** The stack already does the hard part. rusty-bacnet 0.16.0 implements SC nodes, direct connections and a hub over TLS 1.3, with hybrid post-quantum key exchange preferred by default and the standard’s required P-256 profile kept (checked in its README and transport crate). At least one BMS product supports SC as hub or node ([vendor data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/2022-0005-BACnetSC-Data-Sheet.pdf)), so a site with a BMS can already have a hub for the node to join. Most of the node’s own work is certificate handling, which the listener certificate needs anyway.
 
 **Why a node only.** A hub makes the node part of the site’s network infrastructure: every other SC device depends on it, it needs a listener on the field side, and failover between two hubs becomes the node’s problem. That is the standby-pair question in another form, and it waits with it.
 
 **How it works.**
 
 1. An administrator adds an SC network: the hub’s address and its failover, the site authority’s certificate, and the key exchange policy (default `prefer-hybrid`, as the stack recommends; `classical-only` only for a hub confirmed to mishandle the larger first message).
-2. The node makes an SC key and a signing request. A person takes it to the site’s SC authority (for example a Niagara station’s certificate tool or the site’s own authority) and uploads the issued certificate.
+2. The node makes an SC key and a signing request. A person takes it to the site’s SC authority (for example the certificate tool of its BMS or the site’s own authority) and uploads the issued certificate.
 3. The node dials the hub. The session report (key exchange group, TLS version, peer certificate) is shown on the network’s page and kept as a device fact.
 4. Before expiry the node raises an alarm and offers a new signing request. A new certificate builds a new configuration and the network reconnects; the binding layer treats the short gap like any link loss (hold, per AIO-7).
 5. The SC network waits for a trusted clock before it dials, because certificate checks depend on it.
@@ -221,9 +228,9 @@ With keyless signing the release workflow is the root of trust, so the design pr
 
 | Concern | How it is met |
 | --- | --- |
-| A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs Justin’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
+| A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs the owner’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
 | Sigstore rotates its own roots | Each Kelva release ships the current trusted root. A node that missed a rotation says so by name, and a person installs the trusted root from a newer package by hand |
-| The transparency log is public | Each signature names the repository and workflow in a public log. Kelva is private today, so signed releases begin when the repository goes public, or the log will show its name |
+| The transparency log is public | Each signature names the repository and workflow in a public log. Signed releases begin once the repository is public, because the log shows its name |
 | Replayed old releases, frozen mirrors | The node refuses a version older than its own; the update check compares with the newest release the server lists |
 | A site that wants the last word | A site approval key is not in the first release. It can be added later without changing how releases are signed |
 
@@ -283,7 +290,7 @@ An administrator can make a support bundle from the workspace or the `kelva` too
 
 The operating system keeps the clock; the node reads how well it is kept. The install guide configures chrony, with NTS (authenticated time) where the site’s source offers it, and the site’s own time servers otherwise. The node never sets the system clock itself.
 
-The node reads the kernel’s sync state and error estimate into clock trust (AIO-83): trusted when synchronised within a bound, untrusted otherwise. Boards with no battery-backed clock start untrusted until the first sync, so schedules hold and then release as decided (AIO-56), and the BACnet/SC network waits before it dials. Frames run on the monotonic clock regardless (AIO-7). A step of the clock or a change of time source is an audit record (AIO-17). On a virtual machine the install profile also gives chrony a time reference from the host, and without it the node refuses automation writes: the runtime host note, “Late and missed frames”, has the rule (AIO-405, AIO-406). Serving time to field devices stays opt-in per device (decided).
+The node reads the kernel’s sync state and error estimate into clock trust (AIO-83): trusted when synchronised within a bound, untrusted otherwise. The gate keeps the newest reading of both clocks that it trusted, so that a loss of time can be confirmed when trust comes back. Boards with no battery-backed clock start untrusted until the first sync, so schedules hold and then release as decided (AIO-56), and the BACnet/SC network waits before it dials. Frames run on the monotonic clock regardless (AIO-7). A step of the clock or a change of time source is an audit record (AIO-17). On a virtual machine the install profile also gives chrony a time reference from the host, and without it the node refuses automation writes: the runtime host note, “Late and missed frames”, has the rule (AIO-405, AIO-406). Serving time to field devices stays opt-in per device (decided).
 
 ## Sign-in when the identity provider is down
 
@@ -309,7 +316,7 @@ The node holds as little personal data as it can. Occupants have no accounts (de
 
 ### Design target
 
-The node is designed against IEC 62443-4-2 at security level 2 for a software component and host device: protection against intentional attack with simple means and generic skills. The development practices of IEC 62443-4-1 map onto what the repository already does (a design note before build, a gate, dependency policy, tests for hostile input) plus a vulnerability policy and a security review before each release (AIO-155). No certification is claimed. The 21 CFR Part 11 hooks are the audit trail, fresh sign-in with a stated reason on promote and publish, and room for record signing (all from AIO-17); nothing more is built for it now.
+The node is designed against IEC 62443-4-2 at security level 2 for a software component and host device: the level meant for an attacker who acts on purpose but has no special tools or knowledge of the system. The development practices of IEC 62443-4-1 map onto what the repository already does (a design note before build, a gate, dependency policy, tests for hostile input) plus a vulnerability policy and a security review before each release (AIO-155). No certification is claimed. The 21 CFR Part 11 hooks are the audit trail, fresh sign-in with a stated reason on promote and publish, and room for record signing (all from AIO-17); nothing more is built for it now.
 
 | Threat | Main controls |
 | --- | --- |
@@ -330,7 +337,7 @@ Each release ships one CycloneDX bill of materials covering the Rust crates (fro
 - Dependencies are locked, checked by cargo-deny and advisories in the gate, and new versions wait an ageing period before adoption, as rusty-bacnet already does.
 - A vulnerability is reported through a security policy file in the repository and published as a GitHub security advisory with the affected versions.
 - Until 1.0 only the latest release is supported. A security fix is a patch release of it, delivered through the same signed path.
-- The EU Cyber Resilience Act’s reporting obligations have applied since 11 September 2026 and its main obligations apply from 11 December 2027 ([Commission page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation)). Free software not monetised is outside it, but paid services around a product may change that ([open-source page](https://digital-strategy.ec.europa.eu/en/policies/cra-open-source)). Whether Aionforge Labs is a manufacturer or a steward is a business question, noted in Linear only; the policy above is built so either role can be met.
+- The EU Cyber Resilience Act’s reporting obligations have applied since 11 September 2026 and its main obligations apply from 11 December 2027 ([Commission page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation)). Free software not monetised is outside it, but paid services around a product may change that ([open-source page](https://digital-strategy.ec.europa.eu/en/policies/cra-open-source)). The policy above is built to meet the Act’s duties for handling vulnerabilities, whatever role applies.
 
 ## Decommissioning and the standby pair
 
@@ -378,14 +385,14 @@ Nothing new needs filing now.
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.3 people-writes depend on them. Each answer is recorded on AIO-177, in the decision log and in this table.
+Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.3 people-writes depend on them. Each answer is recorded on AIO-177 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Where does the HTTPS listener open on a box with a management and a field interface? | Management only; BACnet only on field; one interface takes both roles | Decided 2026-12-19, as recommended |
 | 2 | How does the listener get its certificate? | Issued at first boot by a name-constrained authority the node makes for itself, fingerprint beside the setup code, trusted on a phone once by QR code; the site’s own authority may replace it; ACME later | Decided 2026-12-19, as recommended |
 | 3 | Is BACnet/SC in the first release? | Yes, at v0.6, as a node joining the site’s hub; no hub or direct listener in v1 | Decided 2026-12-19, as recommended |
-| 4 | Who holds the update signing keys? | Aionforge Labs, TUF root offline on two hardware keys; an optional site approval key | Decided 2026-12-19: keyless signing in CI with Sigstore. Not as recommended |
+| 4 | Who holds the update signing keys? | The maintainers, TUF root offline on two hardware keys; an optional site approval key | Decided 2026-12-19: keyless signing in CI with Sigstore. Not as recommended |
 | 5 | Does a failed update return to the previous build by itself? | Yes, only inside the 15-minute health window, to the untouched pre-update store; after that, a person restores | Decided 2026-12-19, as recommended |
 | 6 | What protects the key of the secrets table? | Sealed to the TPM where present, else a root-only key file; no boot passphrase | Decided 2026-12-19, as recommended |
 | 7 | Who can sign in when the identity provider is down? | Open sessions continue; people with a linked local credential; at least one local administrator always | Decided 2026-12-19, as recommended |
@@ -402,7 +409,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 | Trust on first use for the setup page | The setup code and the printed fingerprint already prove presence at the box |
 | The node as a certificate authority for other devices | Puts the authority on the box an attacker targets first; sites with security reviews already run one. Its own name-constrained authority signs only its listener certificate |
 | The node as a BACnet/SC hub in v1 | Makes the node network infrastructure, with failover, before the standby question is settled |
-| A TUF repository with offline root keys held by Aionforge Labs | The owner chose keyless signing (question 4): no keys to guard or lose. TUF metadata can be added later if mirrors are needed |
+| A TUF repository with offline root keys held by the maintainers | The owner chose keyless signing (question 4): no keys to guard or lose. TUF metadata can be added later if mirrors are needed |
 | Automatic return to the previous build at any time | After the window, real configuration and operating changes would be lost silently; a restore is a person’s act |
 | Silent updates with no preflight | Contradicts the decided requalification stop |
 | Tripping the agent stop switch for every update | It needs an administrator reset after each update, which makes routine updates a two-step chore |
@@ -411,14 +418,13 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 ## Follow-up work
 
-Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.3), AIO-271 (v0.4), AIO-272 (v0.5, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.6), AIO-277 (BACnet/SC, in Kelva drivers) and AIO-279 (business). By milestone:
+Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.3), AIO-271 (v0.4), AIO-272 (v0.5, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.6), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
 
 - **v0.2 Watch:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
 - **v0.3 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
 - **v0.4 Sequences:** the update path with preflight, start-up grace and health window, cut with the AIO-64 build issue after the loose ends card on shadow periods.
 - **v0.5 Agents:** the agent drain on update, with AIO-157.
 - **v0.6 First release:** keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
-- **Business, Low, unassigned:** whether Aionforge Labs is a manufacturer or a steward under the EU Cyber Resilience Act.
 
 Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed once this note is accepted.
 

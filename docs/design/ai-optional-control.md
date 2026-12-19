@@ -1,4 +1,4 @@
-# Open Building System: AI-optional control design note
+# Design note: AI-optional control
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
@@ -131,7 +131,7 @@ Guesses made in this draft:
 - The agent surface is a Model Context Protocol server over the public API.
 - The model sits behind a provider interface; nothing else in this note depends on which model is used.
 
-Questions for Justin:
+Questions for the owner:
 
 - [ ] Decided 2026-12-18: the open core ships the level 3 mechanism (bounded writes, limits, expiry, rollback, kill switch). The agents and optimizers that use it are commercial. Later decisions replaced the kill switch with two stop switches and the rollback with release on expiry and a person’s rollback; the mechanism stays open core.
 - [ ] Decided 2026-12-18: an agent may command outputs directly, within bounds, at level 3.

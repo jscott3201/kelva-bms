@@ -16,13 +16,16 @@ not apply.
   and time.
 - **Stale and missing values.** Never read, stale after its limit, bad, down, disabled. The
   quality must travel with the value; nothing substitutes a value unless a binding names it.
+- **Device flags.** Fault holds an input by default, out of service passes with a mark, overridden
+  and in alarm pass and are recorded. No flag changes the quality. Try every combination.
 - **Loss of a device.** Timeout, refusal, slow responses, a device that goes and comes back, a
   device replaced by another with the same address.
 - **Restart.** A crash between recording an intent and acting on it; boot with claims, cases or
   schedules in flight; a snapshot older than its limit.
 - **Time.** Tokio's paused clock, never a real sleep. Monotonic time for ages and periods, UTC for
   records; daylight saving transitions, leap days and a clock that jumps. From AIO-405 on, also lost
-  time: the wall clock goes forward an hour and the monotonic clock does not.
+  time: the wall clock goes forward an hour and the monotonic clock does not, once with a trusted clock on
+  both sides (leases get shorter) and once without (they do not).
 - **Concurrency.** No lock held across an await; cancellation of a task midway; two writers to the
   same point.
 - **Limits.** The first value past every cap and page size; a full disk or queue.

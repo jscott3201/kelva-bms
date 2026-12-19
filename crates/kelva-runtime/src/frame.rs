@@ -1,0 +1,261 @@
+//! What one frame of an instance gives.
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_points::sample::{DeviceFlags, Value};
+use kelva_points::table::Quality;
+
+use crate::continuity::Reason;
+
+/// The record of one frame: its answer, when it was, and what it ran on.
+///
+/// There is one for each frame that came due and was looked at, whether the program ran or not. A
+/// frame that was missed has none: the next record counts it in [`skipped`](Self::skipped).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    /// The run of the program that the frame belongs to.
+    pub run: Run,
+    /// The place of the frame in its run. The first is 0.
+    ///
+    /// While an input is held there is no new run yet, and the frames count on in the old one. Those of
+    /// an instance that has not run yet count from its start.
+    pub number: u64,
+    /// The time that the program was told, or would have been if it had run. It counts from
+    /// [`Run::origin`] and says nothing about the time of day.
+    ///
+    /// For a frame that is no more than a quarter of the period late it is exactly `number` periods. A
+    /// later one is no observation of its instant, and it is told when it really ran: `number` periods
+    /// and [`late_by`](Self::late_by). In a held frame it counts on in the old run, as `number` does,
+    /// and no program was told it.
+    pub engine_time: Duration,
+    /// When the frame was due, on the monotonic clock.
+    pub due: MonotonicTime,
+    /// The reading of the clock right after the inputs were copied: they show nothing later. Its
+    /// monotonic time is at or after [`due`](Self::due), and its civil time is the label for a record
+    /// that a person reads. A person or a time sync can set the civil clock, so no other time here
+    /// follows from it.
+    pub read_at: Moment,
+    /// How many frames came due and were missed since the last that was looked at. They are never made
+    /// up for.
+    pub skipped: u64,
+    /// The answer.
+    pub answer: Answer,
+    /// Whether the program ran and nothing was lost since the frame before it in the same run. It is the
+    /// [verdict](crate::continuity::Verdict) that the frame ran under. The first frame of a run has none
+    /// before it, so it is continuous when it is on time; [`Run::cause`] says what ended the run before.
+    pub continuous: bool,
+    /// Whether the program ran on a value that the device says is out of service, and that may have
+    /// been set by hand. False when the program did not run.
+    pub out_of_service_input: bool,
+    /// Every input as the frame saw it, in the order of the program.
+    pub inputs: Vec<InputRecord>,
+    /// Every output the program gave, `yFault` among them. Empty when the program did not run.
+    pub outputs: Vec<Output>,
+}
+
+impl Frame {
+    /// How long after the frame was due its inputs had been copied. It can be more than a period, when
+    /// the thread was held up while it copied them.
+    #[must_use]
+    pub fn late_by(&self) -> Duration {
+        let read_at = self.read_at.monotonic();
+        read_at.checked_duration_since(self.due).unwrap_or_default()
+    }
+
+    /// The value of the output with this name. `None` when the program did not run, or has no such
+    /// output.
+    #[must_use]
+    pub fn output(&self, name: &str) -> Option<&Value> {
+        self.outputs
+            .iter()
+            .find(|output| &*output.name == name)
+            .map(|output| &output.value)
+    }
+}
+
+/// One run of a program, from a fresh state on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The first run of an instance is 1. A number higher than in the record before means that the
+    /// program started fresh.
+    pub number: u64,
+    /// Why the run began.
+    pub cause: RunStart,
+    /// When its first frame was due. The time of the program counts from here.
+    pub origin: MonotonicTime,
+    /// The reading of the clock at which it began.
+    pub began: Moment,
+}
+
+/// Why a program began in a fresh state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunStart {
+    /// The instance started.
+    Load,
+    /// The inputs passed the gate again after they had not, or for the first time.
+    InputsBack,
+    /// The frame did not follow the one before it, for this reason. A loss that the host reported is
+    /// given here also when an input was held since.
+    NotContinuous(Reason),
+}
+
+/// What a fault rule says in one frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The program ran, for long enough to be sure, and `yFault` is on.
+    Fault,
+    /// The program ran, for long enough to be sure, and `yFault` is off.
+    Clear,
+    /// Nobody knows. It is never to be shown or counted as clear.
+    NotEvaluated(NotEvaluated),
+}
+
+/// Why a frame has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotEvaluated {
+    /// The instance is not running yet.
+    NotRunning(NotRunning),
+    /// An input did not pass the gate. The instance is holding, and tries again at the next frame. What
+    /// the program remembered is gone: it starts fresh once the inputs are back.
+    InputHeld(HeldInput),
+    /// The program ran, and since it started fresh it has not run for as long as its delays can take
+    /// [together](crate::rule::FaultRule::settling). It may hold back a fault that is there. A frame that
+    /// was too late to count for its instant says this too. The record has the outputs.
+    Restarted,
+    /// The engine refused the frame and changed nothing. The instance is holding, and starts fresh at the
+    /// next frame that has its inputs. The text is the engine's.
+    EngineRefused(String),
+}
+
+/// Why an instance does not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotRunning {
+    /// There is no engine: it could not be built. It is tried again at the next frame. The text is the
+    /// engine's.
+    Loading(String),
+    /// Not every input has passed the gate once since the instance started.
+    Warming {
+        /// The first input that has not.
+        waiting_for: HeldInput,
+        /// Whether it has taken five minutes or more, and is to be reported as unable to start. It keeps
+        /// trying.
+        overdue: bool,
+    },
+}
+
+/// The input that held a frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldInput {
+    /// Its name in the rule's program. When several inputs are held it is the first of them.
+    pub input: Arc<str>,
+    /// Why it did not pass.
+    pub cause: HoldCause,
+}
+
+/// Why an input did not pass the gate. The first that applies is given, in the order here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HoldCause {
+    /// The table has no such point.
+    NoSuchPoint,
+    /// The point is disabled.
+    Disabled,
+    /// The point's device does not answer.
+    Down,
+    /// No sample has come yet.
+    NeverRead,
+    /// The point's last sample is older than the point allows.
+    Stale,
+    /// The point's last sample was refused when it came in.
+    Bad,
+    /// The value is ok for the point, and older than this input allows.
+    TooOld,
+    /// The device reports a fault of the point.
+    DeviceFault,
+    /// The device says that the point is out of service, and this input does not take such a value.
+    OutOfService,
+    /// The value is not of the kind that the program takes.
+    WrongKind,
+    /// The point's numbers are no longer in the unit that the input was bound with.
+    WrongUnit,
+    /// The number is infinite or not a number.
+    NotFinite,
+    /// The number is outside the input's range.
+    OutOfRange,
+}
+
+/// One input as a frame saw it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputRecord {
+    /// The name of the input in the rule's program.
+    pub name: Arc<str>,
+    /// The point's value, in the point's unit. `None` when its quality was not ok: an older value is
+    /// not put in its place. It may still have held the frame, which the answer says.
+    pub value: Option<Value>,
+    /// The point's quality. `None` when the table has no such point.
+    pub quality: Option<Quality>,
+    /// What the device said about the point with its last sample. `None` when it said nothing, which is
+    /// not a fault, or when there is no sample.
+    pub flags: Option<DeviceFlags>,
+}
+
+/// One output of the program.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Output {
+    /// Its name in the rule's program.
+    pub name: Arc<str>,
+    /// What the program gave.
+    pub value: Value,
+}
+
+impl fmt::Display for NotEvaluated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotRunning(NotRunning::Loading(error)) => {
+                write!(f, "not running: the engine could not be built: {error}")
+            }
+            Self::NotRunning(NotRunning::Warming {
+                waiting_for,
+                overdue,
+            }) => {
+                let state = if *overdue {
+                    "unable to start"
+                } else {
+                    "warming"
+                };
+                write!(f, "not running: {state}, waiting for {waiting_for}")
+            }
+            Self::InputHeld(held) => write!(f, "input held: {held}"),
+            Self::Restarted => write!(f, "restarted"),
+            Self::EngineRefused(error) => write!(f, "the engine refused the frame: {error}"),
+        }
+    }
+}
+
+impl fmt::Display for HeldInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.input, self.cause)
+    }
+}
+
+impl fmt::Display for HoldCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoSuchPoint => "no such point",
+            Self::Disabled => "disabled",
+            Self::Down => "down",
+            Self::NeverRead => "never read",
+            Self::Stale => "stale",
+            Self::Bad => "bad",
+            Self::TooOld => "older than the input allows",
+            Self::DeviceFault => "device reports fault",
+            Self::OutOfService => "out of service",
+            Self::WrongKind => "wrong kind of value",
+            Self::WrongUnit => "wrong unit",
+            Self::NotFinite => "not a finite number",
+            Self::OutOfRange => "out of range",
+        })
+    }
+}

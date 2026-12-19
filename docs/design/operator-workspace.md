@@ -23,7 +23,7 @@ The workspace is an API client with no private route (AIO-18). Every page reads 
 
 This note covers feature set FS-15 (AIO-37): what the operator, the technician and the owner look at every day. It ties together about twenty screens that nine accepted notes already named, and settles the parts nobody owned: navigation and search, generated pages, the point display, the “why” panel, the Now page, the owner’s site summary and audit reader, the phone layout, the report view, display of units, language and time, and accessibility. It also carries the short alarm list design that AIO-95 asked for.
 
-Out of scope, with the owner: import beyond scan, review and enable, binding, deployment, point checkout, bulk edit and the sequence editor (AIO-176); first boot, sign-in hardening, certificates and the update screens (AIO-177); portfolio views and cross-site scorecards (reserved fleet tier); PDF and scheduled reports (FS-16, Next).
+Out of scope, with the owner: import beyond scan, review and enable, binding, deployment, point checkout, bulk edit and the sequence editor (AIO-176); first boot, sign-in hardening, certificates and the update screens (AIO-177); portfolio views and cross-site scorecards (reserved for a portfolio service); PDF and scheduled reports (FS-16, Next).
 
 | Settled elsewhere | What it means here |
 | --- | --- |
@@ -45,7 +45,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 
 ## How the workspace is organised
 
-The workspace is organised by place, with services as lists that follow the place (decided by the owner on 2026-12-19, question 1). An operator thinks “the third floor is warm” before “I have an alarm”; a technician stands at a unit. Niagara’s device and component tree is the engineer’s view and belongs in the engineering workspace.
+The workspace is organised by place, with services as lists that follow the place (decided by the owner on 2026-12-19, question 1). An operator thinks “the third floor is warm” before “I have an alarm”; a technician stands at a unit. The device and component tree of a building management system is the engineer’s view and belongs in the engineering workspace.
 
 ### The shell
 
@@ -390,7 +390,7 @@ A screen that misleads an operator is a hazard as real as a wrong write. Each ca
 
 Everything in this note is open core, under the decision that every single-site service is open: the shell, the generated pages and templates, floor plans, the point display and “why” panel, the attention list, case and override screens, trends and saved views, the report view and its exports, the Now page and summary, the owner’s site summary, the audit reader, the phone layout, the proposals inbox and the assistant panel’s frame.
 
-Reserved for the fleet tier, and not built in the open repository: a portfolio console across sites, cross-site scorecards and rankings, organisation-wide audit, and a hosted remote workspace relay (the self-hosted relay stays open, as decided for FS-29). The drawn graphics editor that follows the first release is open, like the rest of FS-15. Commercial products reach the workspace’s data through the public API only, as decided in AIO-18.
+Reserved for a paid portfolio service, and not built in the open repository: a portfolio console across sites, cross-site scorecards and rankings, organisation-wide audit, and a hosted remote workspace relay (the self-hosted relay stays open, as decided for FS-29). The drawn graphics editor that follows the first release is open, like the rest of FS-15. Commercial products reach the workspace’s data through the public API only, as decided in AIO-18.
 
 ## What this asks of the engine, library, drivers and other notes
 

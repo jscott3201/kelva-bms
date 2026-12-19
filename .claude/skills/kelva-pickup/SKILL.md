@@ -12,7 +12,7 @@ You work in two stages and **stop with a report after each one**: build (steps 1
 open (step 5). The lead has the branch reviewed in between, and merges at the end. Do not start
 other agents, do not review your own branch as a substitute, and never merge.
 
-You cannot ask Justin anything. When something below says stop, end your turn with a report that
+You cannot ask the owner anything. When something below says stop, end your turn with a report that
 says what you found and what you need; the lead answers and continues you. A tool call that is
 denied is also a reason to stop: do not get the same thing done another way.
 

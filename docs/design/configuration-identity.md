@@ -2,13 +2,13 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on [AIO-17](https://linear.app/aionforgelabs/issue/AIO-17/design-note-configuration-entity-identity-and-versioning). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on AIO-17. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
 A Kelva site is described by one revisioned site configuration held in the node’s own store, with every entity named by an id that never changes. Text files, the backup bundle and the running node are three views of that one thing, and each can be checked against the others by digest.
 
-Niagara keeps a station in one opaque file, uses the slot path as identity, and has broken sites on upgrade. The recommendation answers each of those:
+Some building management systems (BMS) keep a whole site in one opaque file, use a point’s path as its identity, and can break a site on upgrade. The recommendation answers each of those:
 
 1. **Ids, not names.** Every entity carries a type prefix and a ULID, minted once and never reused. Names and paths are labels. This extends the site model’s rule to devices, bindings, deployments, people, agents, grants and tokens.
 2. **Four kinds of data, kept apart.** Node settings (one small file per box), site configuration (revisioned, portable), secrets (encrypted, never exported as text) and operating state (claims, history, audit). Only the second is “configuration” in the sense of this note.
@@ -29,7 +29,7 @@ The site directory carries site configuration only. The bundle carries all three
 
 ## Decisions this note respects, and its scope
 
-These are settled in the [decision log](https://linear.app/aionforgelabs/document/decision-log-f1aeee65c44f) and are not reopened here.
+The owner has settled these, and they are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
@@ -41,9 +41,9 @@ These are settled in the [decision log](https://linear.app/aionforgelabs/documen
 | The Emergency level works only for a signed-in person on the site network or at the console | Every session records how it reached the node |
 | A reboot never re-enables writes; stop switches survive a restart | A restore is treated like the hardest restart |
 | A node update stops and lists deployed revisions that fail requalification | Update and restore share one preflight |
-| The permission engine is chosen after a Cedar trial ([AIO-59](https://linear.app/aionforgelabs/issue/AIO-59/trial-cedar-as-the-nodes-permission-engine)) | This note states the identity model and adds trial cases. It does not pick the engine |
+| The permission engine is chosen after a Cedar trial (AIO-59) | This note states the identity model and adds trial cases. It does not pick the engine |
 | The platform works fully with AI off; agents reach the node only through the API | No configuration or sign-in path depends on an agent |
-| Everything for one site is open; fleet rollout and organisation-wide audit are reserved | Nothing here assumes a hub. Digests and ids are shaped so a fleet tier could collect them later |
+| Everything for one site is open; fleet rollout and organisation-wide audit are reserved | Nothing here assumes a hub. Digests and ids are shaped so a portfolio service could collect them later |
 | Regulated compliance is designed for and certified later | The audit chain and signing leave room; no claim is made |
 | There is no rush to 1.0; surfaces stay flexible | Compatibility promises start small and are stated per format |
 
@@ -85,7 +85,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `pr_` | Proposal: a validated plan that expires and is approved by someone other than its author | API and agents (AIO-18) |
 | `de_` | Demand event | Demand response (AIO-58) |
 
-A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched station records always point at an id.
+A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched BMS records always point at an id.
 
 ### Rules
 
@@ -116,7 +116,7 @@ A program revision is named on the node by the SHA-256 of its CXF source bytes. 
 
 ## What counts as configuration
 
-The node holds four kinds of data, and each has its own home, its own change path and its own place in a backup. Mixing them is how a station file becomes opaque.
+The node holds four kinds of data, and each has its own home, its own change path and its own place in a backup. Mixing them is how a site’s file becomes opaque.
 
 | Kind | What it is | Where it lives | How it changes | In the text export | In the bundle |
 | --- | --- | --- | --- | --- | --- |
@@ -313,7 +313,7 @@ At first setup the node makes a **site recovery key** and shows it once, as a pr
 | What if the sheet is lost while the node runs | An administrator makes a new key. Later bundles use it. Earlier bundles stay sealed to the old key |
 | What if the sheet and the node are both lost | The bundles cannot be opened. The setup page says this plainly, and the health page shows when the sheet was last confirmed to exist |
 
-This is the opposite of a station passphrase known only to whoever commissioned the site.
+This is the opposite of a passphrase known only to whoever commissioned the site.
 
 ### Losing the way in
 
@@ -380,11 +380,11 @@ Local accounts are a product requirement here, not a fallback. Building control 
 
 ### First boot
 
-A new node has no accounts. It opens a setup window for 60 minutes and prints a single-use setup code where only someone at the box can read it: the console and the system journal. The local page asks for the code, then creates the first administrator, the site id, the recovery key and the level table confirmation reminder. There is no trust on first use: without the code the page does nothing.
+A new node has no accounts. It opens a setup window for 60 minutes, measured on the boot clock from the moment the HTTPS listener first opens on a management interface, not from boot: on a box with more than one interface the listener opens on none until the roles are set. When the window opens, the node prints a single-use setup code where only someone at the box can read it: the console and the system journal. The local page asks for the code, then creates the first administrator, the site id, the recovery key and the level table confirmation reminder. There is no trust on first use: without the code the page does nothing.
 
 On a box with a screen or a serial line, `kelva setup` does the network part of first setup over the console socket: it sets the role of each network interface and shows the address of the setup page, the setup code, the fingerprint of the node’s authority and a QR code for a phone. Then it hands over. The first administrator, the site id and the recovery sheet stay on the web page. The operating system’s right to open the console socket is the proof of presence, the same proof as reading the journal (decided 2026-12-19, owner; AIO-390).
 
-When the window closes unused, the node keeps running with no accounts, reads nothing and commands nothing. `kelva-node recover` opens a new window.
+When the window closes unused, the node keeps running with no accounts, reads nothing and commands nothing. `kelva-node recover` opens a new window. A start with no administrator opens a new window with a new code, too, and the earlier code is void (decided 2026-12-19, design lead): a restart of the box needs the same presence as reading the code.
 
 ### Sessions
 
@@ -461,7 +461,7 @@ Any principal can ask what it may do. “What can I do here” and “why was th
 
 ### What the Cedar trial needs from this note
 
-The trial ([AIO-59](https://linear.app/aionforgelabs/issue/AIO-59/trial-cedar-as-the-nodes-permission-engine)) asks whether Cedar can express role and scope rules for identity without a second mechanism. The entity model it should test:
+The trial (AIO-59) asks whether Cedar can express role and scope rules for identity without a second mechanism. The entity model it should test:
 
 - **Principals:** Person, Agent, Application, Service. Roles are groups a principal belongs to.
 - **Resources:** a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle and AuditTrail.
@@ -542,7 +542,7 @@ A node build fixes one set of dependencies, and every revision, bundle and updat
 
 | Pin | Source | Fixes |
 | --- | --- | --- |
-| Engine commit | `ENGINE_PIN`, taken from the library’s own `ENGINE_PIN` and held equal to it ([AIO-75](https://linear.app/aionforgelabs/issue/AIO-75)) | The engine version, the leverage crates as one set, the binder’s equipment index |
+| Engine commit | `ENGINE_PIN`, taken from the library’s own `ENGINE_PIN` and held equal to it (AIO-75) | The engine version, the leverage crates as one set, the binder’s equipment index |
 | Library commit | A git dependency with an explicit revision | The fault rules and routines, their verification stamps, the point dictionaries |
 | Vocabulary pack | Follows from the engine and library pins (AIO-9) | Brick, the extension, units |
 | Protocol stacks | A revision or a published version each | Driver behaviour |
@@ -616,7 +616,7 @@ The engine team’s positions of 2026-12-19 are folded in: the engine pin comes 
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17, in the decision log and in this table.
+Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
@@ -634,7 +634,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 
 | Option | Why not |
 | --- | --- |
-| Names or paths as identity | A rename splits history and breaks links. This is the Niagara problem the issue starts from |
+| Names or paths as identity | A rename splits history and breaks links. This is the problem the issue starts from |
 | Ids derived from a hash of the address or name | A re-addressed controller or a renamed point would change id |
 | A repository as the authority, with the node following it | See “Why the store and not the files is the authority” |
 | YAML for the site directory | Scalars that read two ways, and several ways to write the same document, which defeats a deterministic export |
@@ -644,7 +644,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 | A bundle the node can decrypt by itself | Convenient for restore tests, and it puts the key beside the data it protects |
 | A vendor recovery account or master code | It is a back door, and it fails the security administrator’s first question |
 | Keeping every older store layout readable | A dual-read path in a node that commands equipment doubles what must be tested. One forward conversion at update is narrower |
-| A signing hub and signed configuration chains | Belongs to the reserved fleet tier, as the review of earlier work already concluded |
+| A signing hub and signed configuration chains | Belongs to the reserved portfolio services, as the review of earlier work already concluded |
 
 ## Follow-up work
 
@@ -689,5 +689,5 @@ Not checked:
 - How large a site directory and a bundle are for a real site, and how long an export, a plan and a store copy take on the target hardware.
 - Whether SQLite’s online backup holds up under the node’s write load.
 - How the protocol stacks take certificates and keys.
-- Niagara’s own backup and passphrase behaviour is described from the owner’s issue text and general knowledge, not from a source read for this note.
+- How existing BMS products handle backups and passphrases is described from the owner’s issue text and general knowledge, not from a source read for this note.
 - The Cedar trial has not run. The roles and cases here are inputs to it.

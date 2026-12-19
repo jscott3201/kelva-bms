@@ -6,13 +6,13 @@ Status: accepted by the owner on 2026-12-19 with all three questions answered. D
 
 ## Summary and recommendation
 
-Build the troubleshooting toolbox into the node, on the drivers it already runs, rather than asking integrators to run a second BACnet tool beside it. The node owns the BACnet port on its field interface, so a second stack on the same box either fails to bind or loses replies, and it would bypass the request limits that keep the node polite beside a Niagara station. rusty-bacnet already has almost every tool an integrator needs (scoped discovery, router and BBMD surveys, inventory, the watch hub’s per-point “why”, priority arrays, a frame tap with a decoder, pcap export, an SC connection doctor). The node exposes them through the common driver model’s diagnose half, charged to the same request budget as collection.
+Build the troubleshooting toolbox into the node, on the drivers it already runs, rather than asking integrators to run a second BACnet tool beside it. The node owns the BACnet port on its field interface, so a second stack on the same box either fails to bind or loses replies, and it would bypass the request limits that keep the node polite beside an existing building management system (BMS). rusty-bacnet already has almost every tool an integrator needs (scoped discovery, router and BBMD surveys, inventory, the watch hub’s per-point “why”, priority arrays, a frame tap with a decoder, pcap export, an SC connection doctor). The node exposes them through the common driver model’s diagnose half, charged to the same request budget as collection.
 
 The toolbox has four layers, cheapest first:
 
 1. **Always-on evidence.** Health and counters per network, device and point; a bounded exchange log of every request and its outcome; passive evidence such as I-Am arrivals, duplicate instances and routers heard. Costs no traffic.
 2. **The point trace.** One deterministic answer to “why is this value stale, bad or missing”: it walks point, binding, collection, device, path and network, and stops at the first broken link with its evidence and the next tool to try. The same answer in the workspace, the API, the `kelva` tool and MCP.
-3. **Tools on demand.** Typed, protocol-specific operations in four classes (passive, probe, survey, device management), each paced, journaled and refused by rule where it would disturb a station. No tool writes a device; writes stay with command authority.
+3. **Tools on demand.** Typed, protocol-specific operations in four classes (passive, probe, survey, device management), each paced, journaled and refused by rule where it would disturb a BMS. No tool writes a device; writes stay with command authority.
 4. **Traffic capture.** The node’s own traffic from the driver’s frame tap, bounded in time and size, started by a person, decoded in the browser by bacnet-ops-core compiled to WebAssembly, and exported as pcap.
 
 The bacnet CLI, its terminal UI and bacnet-mcp stay what they are: laptop tools for the integrator. The node exports a ready profile for them and opens pcap files they take, so the laptop and the node tell one story.
@@ -25,10 +25,10 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 
 | Source | What it fixes for the toolbox |
 | --- | --- |
-| Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes, no communication control; device actions off at station sites unless enabled per device; routers only for MS/TP in the first release |
+| Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes, no communication control; device actions off at sites with a BMS unless enabled per device; routers only for MS/TP in the first release |
 | Engineering and commissioning (AIO-176) | The engineering workspace is where integrators work; the `kelva` tool is a client of the API; test writes go through checkout and command authority, with a witness on site for remote writes |
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
-| Running beside Niagara (AIO-19) | The station is a second source; no recipient-list edits; paced priority array survey; a table that shares a slot with another writer is refused |
+| Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits; paced priority array survey; a table that shares a slot with another writer is refused |
 | Operator workspace (AIO-175) | The “why” panel on every point, place-organised pages, the report view, WCAG 2.2 AA |
 | Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the journal only; a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
 | Data flow review | One audit journal at the bottom of the crate order; quality kept apart from device flags |
@@ -82,9 +82,9 @@ Every toolbox request leaves through the driver that already collects the site, 
 The diagnose half sits beside collection and command authority on the same request limits and the same stack; the laptop reaches the field from its own address and never shares the node’s port.
 
 - **The port is taken.** The node binds UDP 47808 on its field interface (AIO-177). The bacnet tool on the same host either fails to bind or, with `--share-port`, shares the port so that each unicast reply reaches only one of the two programs and replies go astray.
-- **The budget is shared.** A field controller often handles one transaction at a time, and at a station site the station is already its client. bacnet-ops keeps one confirmed request outstanding per device across every caller of one client. A second stack would double that without either side knowing.
+- **The budget is shared.** A field controller often handles one transaction at a time, and at a site with a BMS the BMS is already its client. bacnet-ops keeps one confirmed request outstanding per device across every caller of one client. A second stack would double that without either side knowing.
 - **The record is whole.** A request sent by the toolbox shows in the same exchange log, the same counters and the same capture as collection and commands, so the point trace can see that a diagnostic read, not the device, took the slot.
-- **The rules hold.** Station-site defaults (no global Who-Is without a deliberate choice, no communication control, its own subscriber process identifiers) are enforced in one place.
+- **The rules hold.** The defaults at a site with a BMS (no global Who-Is without a deliberate choice, no communication control, its own subscriber process identifiers) are enforced in one place.
 
 What goes through the node is a request on the integrator’s behalf, charged to their own account (bacnet-ops `Account` under `charged`), so their share is visible on the request meter beside collection’s. The diagnose share of a network’s rate is capped, as a default a quarter of the network’s rate, so no toolbox user can starve collection; collection never borrows from it.
 
@@ -191,9 +191,9 @@ The node has no serial port in v1, so it judges a trunk from the IP side and han
 
 ## Tools on demand, by protocol and class
 
-Each tool is a typed operation that a driver declares, sorted into one of four classes by what it does to the network. The class, not the tool, decides who may run it, how often, and whether it runs at a station site.
+Each tool is a typed operation that a driver declares, sorted into one of four classes by what it does to the network. The class, not the tool, decides who may run it, how often, and whether it runs at a site with a BMS.
 
-| Class | What it does | Pacing | At a station site | Suggested right |
+| Class | What it does | Pacing | At a site with a BMS | Suggested right |
 | --- | --- | --- | --- | --- |
 | Passive | Sends nothing: reads node evidence, decodes octets, opens a capture | None | Yes | Anyone who can see the point or device |
 | Probe | Unicast reads of one device, at most about 20 requests | The person’s account inside the diagnose share | Yes | Operator and above |
@@ -312,7 +312,7 @@ The toolbox can look at anything and change nothing. That rule is in the driver 
 
 - **Writes stay with command authority.** A person who wants to prove an output moves goes to checkout (AIO-176), with its claim, its witness rule and its record. The point trace links to the command trace; it does not offer a write.
 - **Collection comes first.** The diagnose share is capped per network (a quarter of the rate as a starting guess). When a network is already short of budget, a survey waits or is refused with the numbers, and a probe takes its turn behind collection.
-- **Station-site defaults.** Probes run as anywhere. Surveys ask for confirmation and start at the narrowest scope; a global Who-Is is a deliberate choice; BBMD and router reads use only the read forms (Read-BDT, Read-FDT, Initialize-Routing-Table with zero ports). No tool subscribes: watching an object that is not enabled polls it at most every 5 seconds for at most 15 minutes, under the person’s account, and stops by itself.
+- **Defaults at a site with a BMS.** Probes run as anywhere. Surveys ask for confirmation and start at the narrowest scope; a global Who-Is is a deliberate choice; BBMD and router reads use only the read forms (Read-BDT, Read-FDT, Initialize-Routing-Table with zero ports). No tool subscribes: watching an object that is not enabled polls it at most every 5 seconds for at most 15 minutes, under the person’s account, and stops by itself.
 - **Hostile input.** Device text comes back in the untrusted envelope; frames are decoded by a decoder that reports malformed octets and never panics; an imported pcap is capped at 100 MB and parsed in the browser; survey results are bounded (at most 4,096 devices kept a survey) so a flood of answers cannot grow memory.
 - **Rights.** Four rights in AIO-15’s role tables, suggested defaults in brackets: view evidence and traces (anyone who can see the thing), probe (Operator), survey (Engineer), capture (Engineer). Each probe, survey and capture is journaled with the principal, scope and cost; passive views are not.
 - **Remote work.** Every tool is read-only, so remote sessions may use all of them; the witness rule of AIO-176 applies to writes, which the toolbox does not make.
@@ -341,7 +341,7 @@ The contract gives every driver, besides its read and write halves:
 3. **An exchange log**: one record per request and response, in a bounded ring per network, always on, carrying the protocol’s transaction id, a closed per-protocol error code and, during a capture, the frame number.
 4. **A cause on every request**: collection, command authority, or diagnose with the principal, each charged to its own account, with the diagnose share capped.
 5. **A frame tap**, where the protocol and stack offer one: off by default, bounded, started by a person, decoded by the protocol’s own decoder, exportable as pcap where the medium allows.
-6. **A diagnose half** beside read and write: typed tools in the four classes, each declaring its inputs, what it sends, its expected cost and whether it runs at a station site by default. Held by the API only; never writes a device.
+6. **A diagnose half** beside read and write: typed tools in the four classes, each declaring its inputs, what it sends, its expected cost and whether it runs at a site with a BMS by default. Held by the API only; never writes a device.
 7. **Passive evidence as health**: arrivals, duplicate instances, foreign-device registration, routers and networks heard.
 8. **Jobs** for long tools, with progress, cancel and time and size bounds.
 9. **Redaction** in the driver: credentials never reach a capture or the exchange log.
@@ -409,7 +409,7 @@ Three questions change what the node is allowed to do on a site; everything else
 | --- | --- | --- | --- | --- |
 | 1 | Should the node capture the wire (every host’s BACnet/IP traffic through libpcap), or only its own traffic? | Own traffic only in v1, plus opening laptop pcaps. Wire capture needs raw socket rights that AIO-177’s sandboxed unit does not grant, and a laptop on the same switch does it today | Decided as recommended | Own traffic only, plus opening laptop pcaps (owner, 2026-12-19, decision card) |
 | 2 | Which tool classes may an agent run without a person? | Passive tools, the point trace and probes, under the agent’s own account inside the diagnose share; surveys and captures only by a person or a person’s approval of the agent’s plan | Decided as recommended | Passive tools, the point trace and probes on their own; surveys and captures need a person (owner, 2026-12-19, decision card) |
-| 3 | Do device management actions (reinitialize, communication control, time sync) belong in the toolbox? | Not as toolbox tools. Offer them as command authority actions (the Invoke right, a reason, a record), off by default and enabled per device by an engineer, refused at station sites unless enabled there per device as AIO-8 says; built after the v0.3 write lane | Decided as recommended | Command authority actions, off by default, enabled per device (owner, 2026-12-19, decision card) |
+| 3 | Do device management actions (reinitialize, communication control, time sync) belong in the toolbox? | Not as toolbox tools. Offer them as command authority actions (the Invoke right, a reason, a record), off by default and enabled per device by an engineer, refused at sites with a BMS unless enabled there per device as AIO-8 says; built after the v0.3 write lane | Decided as recommended | Command authority actions, off by default, enabled per device (owner, 2026-12-19, decision card) |
 
 ## Sources, and what was not checked
 
@@ -417,8 +417,8 @@ Read first-hand on 2026-12-19:
 
 - rusty-bacnet `dev` at f7b6df9 (0.16.0): crate headers of `bacnet-ops`, `bacnet-ops-core`, `bacnet-tool`, `bacnet-mcp`, `bacnet-transport` (`tap.rs`), `bacnet-network` (`totals.rs`); the watch hub’s `State`, `Why`, `Update`, `Sample` and `CovSupport`; `limits` and `Account`; `docs/CLI.md` (terminal UI, capture screen, network and routing, BBMD, packet capture), `docs/mcp.md` (tools, BBMD tables), `docs/design/tui.md` (workflows W1 to W13, screens).
 - rusty-modbus `dev` at 70c8e50: CLI commands and `discover.rs`, client methods (`device_id.rs`), codec diagnostics, pool metrics.
-- rusty-haystack `dev` at bda6630 on the owner’s machine: client operations; no `tracing` calls in `haystack-client/src`.
-- Accepted Kelva notes: driver binding (AIO-8), commissioning (AIO-176), API and agents (AIO-18), Niagara (AIO-19), operator workspace (AIO-175), lifecycle and security (AIO-177), the data flow review; the AIO issues of the Kelva drivers project.
+- rusty-haystack `dev` at bda6630: client operations; no `tracing` calls in `haystack-client/src`.
+- Accepted Kelva notes: driver binding (AIO-8), commissioning (AIO-176), API and agents (AIO-18), BMS coexistence (AIO-19), operator workspace (AIO-175), lifecycle and security (AIO-177), the data flow review; the AIO issues of the Kelva drivers project.
 
 Not checked, and worth checking before build:
 

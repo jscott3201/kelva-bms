@@ -101,6 +101,6 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   commit. A run that silently leaves tests out on ARM is green too; only the count shows it. If
   `rust-test` was skipped or never ran on that commit, start the Gate workflow by hand on the same
   branch or tag: a manual run takes every lane.
-- **Runners.** The repository is private, so standard runners have two vCPUs and their minutes
+- **Runners.** While the repository is private, standard runners have two vCPUs and their minutes
   count against the account's allowance. Lanes and caches exist to spend those minutes only where a
   change needs them.
