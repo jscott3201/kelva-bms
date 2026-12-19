@@ -1,0 +1,17 @@
+[package]
+name = "kelva-base"
+description = "The bottom crate of the Kelva site node: entity ids and their prefix register."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+# Without the default features: they add process forking, which no test here uses.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

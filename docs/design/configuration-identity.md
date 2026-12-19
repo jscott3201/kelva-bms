@@ -76,8 +76,15 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `us_` `ag_` `sv_` `ap_` | Person, agent, node service, outside application | This note |
 | `gt_` `tk_` `se_` | Grant, token, secret | This note |
 | `dr_` | Draft | This note |
+| `pg_` | Program record | Sequence deployment (AIO-31) |
+| `sc_` `ca_` | Schedule, calendar | Schedules and calendars (AIO-56) |
+| `cl_` | Claim | Command authority (AIO-15) |
+| `al_` `ar_` `ac_` | Alarm, alarm rule, alarm class | Alarms and events (AIO-10) |
+| `fc_` `wi_` | Fault case, work item | Fault detection (AIO-16) |
+| `pr_` | Proposal | Site model (AIO-9) |
+| `de_` | Demand event | Demand response (AIO-58) |
 
-Schedules, alarm classes and other service entities take a prefix from their own notes and register it here. Kinds still to register before v0.2: claim, alarm, alarm rule, alarm class, fault case, work item, proposal and demand event. A series takes no prefix: it is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched station records always point at an id.
+A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched station records always point at an id.
 
 ### Rules
 
