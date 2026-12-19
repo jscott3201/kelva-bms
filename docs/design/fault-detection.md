@@ -12,7 +12,7 @@ The fault service is the crate `kelva-faults`. It turns the library’s 137 faul
 2. **Every frame gets one of three answers: fault, clear or not evaluated.** Not evaluated is a first-class result with a reason. It is never shown as healthy. The library says this on every card, and the host is the only place it can be enforced.
 3. **The card’s gate becomes a recorded gate.** All 137 cards state a precondition in prose that the host must enforce. A rule goes live only with a gate a person recorded for it, or a named waiver.
 4. **A rule earns the right to open cases.** It runs over recorded history, then silently on live data, and a named person makes it live after reading the trial report.
-5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
+5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, or per point for a rule that runs per point, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
 6. **Grouping uses only what the library declares**: clusters, suppression lists and sensor adjudication. The service infers no causes in the first release.
 7. **Impact figures are honest about their basis.** A kilowatt or cost figure appears only where it is computed from measured points. Otherwise the case shows the card’s published range, labelled as a population estimate.
 
@@ -218,7 +218,7 @@ An episode is a continuous stretch of fault answers. Two details keep episodes f
 
 ### One case per rule and equipment
 
-The first episode of a live rule on a piece of equipment opens a case. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
+The first episode of a live rule on a piece of equipment opens a case. For a rule that runs per point, the point takes the place of the equipment here. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
 
 ### States
 

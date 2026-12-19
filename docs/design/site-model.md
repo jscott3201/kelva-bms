@@ -325,7 +325,7 @@ The request bytes are built in a fixed order from one site revision’s model se
 
 Only accepted facts from a published revision go into a request. A proposed class or edge is left out entirely, so the binder sees a gap and refuses, which is the right answer.
 
-The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. At library `15707e3`, which this note read, that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan; the later commit `37b6f1f4` gives 41. So for a while, binding by hand is the common path.
+The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. At library `15707e3`, which this note read, that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan; the later commit `37b6f1f4` refuses 173 uses and gives 41 rules a complete plan. So for a while, binding by hand is the common path.
 
 ### Binding by hand
 
