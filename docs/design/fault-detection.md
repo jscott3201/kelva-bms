@@ -488,6 +488,15 @@ The node’s Demand, Agent, Request, Sequence and Schedule claims never count. S
 
 **For every rule, a clear after a binding or commissioning change is not proof of a fix.** Re-test evidence counts only from frames evaluated under the binding and commissioning facts that were in force when the case opened. If those facts change while a case is open, re-test restarts under the new instance, or a person closes the case as unverified with a reason.
 
+**A case belongs to a rule as the library publishes it, not to a physical fault (2026-12-19, after library #209).** AHU-0039 covers both directions of supply fan proof today, fails to start and runs unbidden, at 15 s with one severity. Library #209 will split it, and FPB-0001 and FCU-0006, into a fail-to-start rule (15 s, severity 1) and a fail-to-stop rule (60 s, severity 3), and will publish an old-to-new id map. So:
+
+- A case is keyed by the rule’s bundle id and the equipment, as above. The node never derives a direction or a sub-fault from a rule’s diagnostic outputs (`yFailToStart`, `yUnexpectedRun`). It shows them as evidence only.
+- Severity, timers and the playbook are read from the card of the program revision that ran, never stored against a bundle id.
+- When a library advance replaces a rule by others, the node reads the library’s map. Each open case of the replaced rule closes with the outcome “rule replaced” and names the successor rules on that equipment. A case in Fix claimed or Re-test closes unverified for the same reason, because its re-test can no longer run. The old case’s history stays on it and is linked from the successors’ cases, never merged into them. A successor opens its own case on its own first episode.
+- Until the split, one AHU-0039 case on a fan covers both directions, and its evidence shows which flag was true.
+
+The thin slice drives the fail-to-start direction, whose 15 s does not change with the split. Its tests assert on the frame answer, not on severity or the stop timer.
+
 ## What was and was not verified
 
 Read in the repositories on 2026-12-19, nothing run.
