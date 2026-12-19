@@ -70,6 +70,7 @@ register! {
     "eq" Equipment EquipmentId "equipment";
     "gr" EquipmentGroup EquipmentGroupId "equipment group";
     "pt" Point PointId "point";
+    "pf" ProposedFact ProposedFactId "proposed fact";
     // One installed box (AIO-17). A replaced box gets a new node id; the site keeps its own.
     "nd" Node NodeId "node";
     // Driver binding (AIO-8).
@@ -97,6 +98,7 @@ register! {
     "ac" AlarmClass AlarmClassId "alarm class";
     "fc" FaultCase FaultCaseId "fault case";
     "wi" WorkItem WorkItemId "work item";
+    // A validated plan that waits for approval (AIO-18), not a fact proposed for the site model.
     "pr" Proposal ProposalId "proposal";
     "de" DemandEvent DemandEventId "demand event";
 }

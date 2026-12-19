@@ -70,6 +70,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | Prefix | Entity | Set by |
 | --- | --- | --- |
 | `st_` `bd_` `sp_` `eq_` `gr_` `pt_` | Site, building, space, equipment, equipment group, point | Site model (AIO-9) |
+| `pf_` | A proposed fact in a site model draft. An accepted fact keeps it as provenance | Site model (AIO-9) |
 | `nd_` | A node: one installed box | This note |
 | `nw_` `dv_` | Driver network, field device | This note, for the driver binding tables (AIO-8) |
 | `bn_` `dp_` | Binding, deployment | This note, for sequence deployment (AIO-31) |
@@ -81,7 +82,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `cl_` | Claim | Command authority (AIO-15) |
 | `al_` `ar_` `ac_` | Alarm, alarm rule, alarm class | Alarms and events (AIO-10) |
 | `fc_` `wi_` | Fault case, work item | Fault detection (AIO-16) |
-| `pr_` | Proposal | Site model (AIO-9) |
+| `pr_` | Proposal: a validated plan that expires and is approved by someone other than its author | API and agents (AIO-18) |
 | `de_` | Demand event | Demand response (AIO-58) |
 
 A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched station records always point at an id.
@@ -667,6 +668,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. The one audit trail is the one journal in a bottom crate, written in the same transaction as every change (DF17, decided; AIO-79).
 7. The store is the node store, one SQLite file for configuration, ledger and journal; history is kept apart (loose ends; AIO-180).
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
+9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
 
 ## Sources, and what was not checked
 

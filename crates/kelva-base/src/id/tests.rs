@@ -90,6 +90,7 @@ fn each_agreed_prefix_keeps_its_kind() {
         ("eq", Equipment),
         ("gr", EquipmentGroup),
         ("pt", Point),
+        ("pf", ProposedFact),
         ("nd", Node),
         ("nw", Network),
         ("dv", Device),

@@ -27,7 +27,10 @@ hide: timing, ordering or a shared resource is wrong.
 ## Keeping tests fast and independent
 
 - **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
-  run in milliseconds.
+  run in milliseconds. Code that reads the time takes the node's clock (`kelva_base::clock`): give
+  it a `SimulatedClock` and step that. The type needs `kelva-base`'s feature `simulated-clock`,
+  enabled in `[dev-dependencies]` only. The two clocks do not follow each other, so a test of code
+  that also waits on Tokio steps both by the same amount.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -67,9 +70,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
   allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
-- **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc, cargo-deny) and test
-  (nextest, doctests) run on separate runners with separate caches: check builds and test builds do
-  not share artefacts, so one cache would hold both and evict sooner.
+- **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc,
+  cargo-deny) and test (nextest, doctests) run on separate runners with separate caches: check
+  builds and test builds do not share artefacts, so one cache would hold both and evict sooner.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
   save caches (each merge, in its own run, and the daily run). A pull request restores `development`'s cache and
