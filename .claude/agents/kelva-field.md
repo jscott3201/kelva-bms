@@ -2,6 +2,9 @@
 name: kelva-field
 description: "Kelva field and drivers specialist. Use for work in crates/kelva-drivers, simulated field devices for the bench, and BACnet, Haystack or Modbus driver behaviour (discovery, polling, COV, device health, the driver contract)."
 color: blue
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup

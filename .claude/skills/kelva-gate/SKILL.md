@@ -29,4 +29,4 @@ fast.
 - A red gate is fixed at its cause. Never add `|| true`, skip a test, mark one ignored, loosen a
   lint or widen `deny.toml` to get green.
 - A green local run is not a green CI: the merge still waits for `CI OK` to report on the head.
-- Three slots share one machine. Run the whole gate once, at the end, not after every edit.
+- Up to three specialists share one machine. Run the whole gate once, at the end, not after every edit.

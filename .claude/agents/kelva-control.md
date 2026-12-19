@@ -2,6 +2,9 @@
 name: kelva-control
 description: "Kelva control runtime and fault detection specialist. Use for work in crates/kelva-runtime and crates/kelva-faults: hosting engine instances, frame timing, the input gate, sequence deployment, fault rules and cases, ENGINE_PIN advances and requalification, and the bench plant models."
 color: green
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup

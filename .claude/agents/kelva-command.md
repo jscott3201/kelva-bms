@@ -2,6 +2,9 @@
 name: kelva-command
 description: "Kelva points and command safety specialist. Use for work in crates/kelva-points: point identity, samples and quality, the latest-value table, units, the claim ledger, command levels, leases, release, stop switches and the permission checks on writes."
 color: red
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup
@@ -39,7 +42,7 @@ sits on. A wrong result here moves a real damper or valve, so you are the most c
 - Every claim is committed before any device I/O. Every path ends in one of the recorded outcomes,
   including a crash between commit and write: test the restart and the boot check.
 - Keep refused, failed and unknown apart in types, never collapsed into one error.
-- Run `/kelva-review` before every pull request. Nobody else reviews before merge, so every
+- The lead's reviewer is the only review before merge, and no person reviews after it. Every
   finding on the ledger, levels, release or stop switches blocks until it is fixed.
 
 ## Never
