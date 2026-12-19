@@ -9,7 +9,7 @@ Status: accepted by the owner on 2026-12-19, with all seven owner decisions answ
 A Kelva site node treats every control sequence and every fault rule as a **program**: a CDL graph admitted as an immutable revision, bound to site points by a separate immutable binding, and run as a **deployment** that is either in shadow or active. Seven rules carry the design:
 
 1. **Admitting is not activating.** A revision is verified and stored before anything runs. A deployment starts in shadow and reaches equipment only through a recorded promotion.
-2. **The artefact is the CXF document and its content id.** The compiled blob (OCEB) is not used on the node in version one. It is kept for later controller hardware.
+2. **The artefact is the CXF document, keyed by the SHA-256 of its source.** The engine’s content id is recorded beside it as an attribute. The compiled blob (OCEB) is not used on the node in version one. It is kept for later controller hardware.
 3. **One revision serves many pieces of equipment.** Values that differ per unit are inputs fed from the site model. Tuning that changes a parameter makes a new revision.
 4. **Binding is evidence, not a name match.** The engine’s binder decides each required input from the site model, and a refusal blocks the deployment until a person resolves it.
 5. **Shadow is the warm-up, the test and the rollback store.** The instance that ran in shadow is the one promoted, with its timers and integrators already settled. The revision it replaced keeps running in shadow for a soak period.
@@ -233,7 +233,7 @@ Three of that note’s owner questions bear on this one. All three were decided 
 | What a sequence does when its priority slot is empty or holds another system’s value | Decided. It rewrites an empty slot, at most five times in a row. It never fights another system’s value: the point is marked contested, an alarm is raised, and the sequence’s output stays in shadow for that point | The deployment sees an outcome for that point and stays active for its other points. It is not a hold |
 | Direct commands to valves and dampers | Decided. A sequence may command one directly only where the controller has its own fallback or the point is flagged safe to hold. Setpoints, modes and requests are not limited | Output binding checks the flag. No effect on the reference site, where sequences write setpoints |
 
-Also decided there: each level is mirrored to its own BACnet priority slot; the shipped default table is Emergency 5, Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15, confirmed per site before writes turn on; and the “stop automation” switch releases Demand, Request, Sequence and Schedule claims, which puts every active deployment’s outputs back to their own policy at once.
+Also decided there: each level is mirrored to its own BACnet priority slot; the shipped default table is Emergency 7, Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15, confirmed per site before writes turn on; and the “stop automation” switch releases Demand, Request, Sequence and Schedule claims, which puts every active deployment’s outputs back to their own policy at once.
 
 ## The flow on the reference site
 
@@ -368,7 +368,7 @@ Made on 2026-12-19 from the engine lead’s review and three owner decisions tak
 
 - **Users build their own routines** (owner, on AIO-176): “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” A site-authored program built from engine blocks goes through this lifecycle like a library routine: evidence level, shadow run with divergence report, promotion by a named person. Agents may draft one and only propose it. Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
 - **Routines beyond Guideline 36** (owner, on AIO-58): the library admits them, each marked by its source on the card (a named public source such as Buildings OptimalStart, or authored in the library). They arrive once the library widens its routine contract (units, hysteresis, groups, non-G36 ids).
-- **Pinning.** The engine pin is the library’s `ENGINE_PIN`, at that exact commit for `oce-api` and every leverage crate, never a tag or branch (AIO-75). Confirming a mapping family changes bundle digests but not content ids, so program revisions key on content id.
+- **Pinning.** The engine pin is the library’s `ENGINE_PIN`, at that exact commit for `oce-api` and every leverage crate, never a tag or branch (AIO-75). Confirming a mapping family changes bundle digests but not content ids. Neither is the key: program revisions key on the program key, the SHA-256 of the CXF source.
 - **Time to next occupied** stays positive while occupied (owner, on AIO-56), which an optimal start routine needs.
 
 ### Amendments after the Open Control status of 19 December

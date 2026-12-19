@@ -6,7 +6,7 @@ Status: accepted by the owner on 2026-12-19 as the baseline for the alarm servic
 
 ## Summary
 
-The alarm service in `kelva-alarms` keeps one alarm record per source and condition, and one append-only journal of everything that happened on the node. An alarm is something a person must act on within a day. Anything slower is a fault case or a report, not an alarm.
+The alarm service in `kelva-alarms` keeps one alarm record per source and condition, and writes what happens to them to the node’s one append-only journal, which lives in the bottom crate, `kelva-base` (AIO-79). An alarm is something a person must act on within a day. Anything slower is a fault case or a report, not an alarm.
 
 - **Three ways in, one record.** The node evaluates point alarms from a closed set of five algorithms. It mirrors alarms that BACnet controllers already report. Other services post conditions they own: node health, active sequences and fault cases.
 - **Four priorities:** Critical, High, Medium, Low. They line up with the library’s fault severity 1 to 4 and with Guideline 36 alarm levels.
@@ -320,7 +320,7 @@ No alarm system can report its own death. A site can turn on a heartbeat: a sign
 
 ## Storage, crate and language
 
-The service is Rust, in the `kelva-alarms` crate, inside the one node binary, and stores its tables in the node store, the one SQLite file the node’s crates share for configuration, the command ledger and the journal; history is kept apart. There is no separate process, broker or database.
+The service is Rust, in the `kelva-alarms` crate, inside the one node binary, and stores its tables in the node store, the one SQLite file the node’s crates share for configuration, the command ledger and the journal; history is kept apart. The journal itself belongs to `kelva-base`, not to this crate. There is no separate process, broker or database.
 
 ### Tables
 
@@ -333,7 +333,7 @@ The service is Rust, in the `kelva-alarms` crate, inside the one node binary, an
 | `shelf` | Who, why, until when; also out of service records |
 | `alarm_class`, `route_step`, `destination` | Classes, routes and where messages go |
 | `outbox`, `delivery_attempt` | The per-destination queues and their history |
-| `event` | The journal |
+| `event` | The journal, owned by `kelva-base` (AIO-79) and listed here because the alarm service writes to it and reads it |
 
 Current alarm state is also held in memory for evaluation, and is written before any notification is queued.
 

@@ -659,6 +659,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 5. The prefix register gains the missing kinds before v0.2; pt\_ is minted at import and enable is a flag; a series is the point id plus its epoch (DF4; AIO-109).
 6. The one audit trail is the one journal in a bottom crate, written in the same transaction as every change (DF17, decided; AIO-79).
 7. The store is the node store, one SQLite file for configuration, ledger and journal; history is kept apart (loose ends; AIO-180).
+8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 
 ## Sources, and what was not checked
 

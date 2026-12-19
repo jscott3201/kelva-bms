@@ -116,8 +116,8 @@ Every value on every page, the floor plan included, is drawn by one component in
 | --- | --- | --- |
 | Value | The number or state, formatted with the point’s precision; states use the point’s state text | Device-supplied state text is plain text, capped in length |
 | Unit | The display unit after conversion; the point’s own unit on hover | A temperature difference converts as a difference, never as an absolute temperature |
-| Quality | Nothing when ok; otherwise an icon and a word: stale, fault, down, disabled, never read, overridden at device, out of service | Quality is never shown by colour alone |
-| Age | Hidden while fresh and ok; shown as “4 min” when stale, not ok, or when the page is not live | Age comes from the sample’s source time where there is one |
+| Quality | Nothing when ok; otherwise an icon and a word: stale, bad, down, disabled or never read. The device’s own flags are separate words beside it: fault, overridden at device, out of service | Quality is never shown by colour alone |
+| Age | Hidden while fresh and ok; shown as “4 min” when stale, not ok, or when the page is not live | Age comes from the node’s monotonic clock, never from the device’s time (AIO-8) |
 | Who is in control | A badge for commandable points: Emergency, Operator, Demand, Request, Agent, Sequence or Schedule, “Outside at 8” for another writer, or “Device” when no slot is held | A shadowed claim adds a small mark; an override shows its end time |
 
 The badge’s level names are the node’s level names, not BACnet numbers; the priority number appears only for outside writers and in the “why” panel. Request (priority 13) reads “Request” and names the tenant app; the occupant reference the app passed is shown only in the panel, as untrusted text.

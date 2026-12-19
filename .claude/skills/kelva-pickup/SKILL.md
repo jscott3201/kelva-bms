@@ -13,7 +13,7 @@ process; this is the order to do it in.
 - The brief is the issue text from the lead: outcome, entry points, acceptance checks, "do not
   touch" list, blockers, the design note to follow. If you only have `AIO-n` and a Linear connector,
   read the issue and its comments. **Never write to Linear**: no status changes, comments or new
-  issues. The lead does that.
+  issues. The design project does that; what you need changed goes in your hand-back.
 - Save the brief as `_brief/AIO-n.md` in your worktree. `_*/` folders are never committed, and the
   reviewer reads the brief from there.
 - Stop and tell the lead, without writing code, when:

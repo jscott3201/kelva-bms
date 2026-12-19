@@ -25,8 +25,9 @@ decision, the note wins: tell the lead so this file is corrected.
   by default. Recipient lists on controllers are never edited in v1.
 - Alarms never command equipment. Agents may not acknowledge or shelve alarms.
 - Shelving needs a reason and an end time (default 8 hours, ceiling 7 days).
-- The node journal is append-only and hash-chained, and lives in `kelva-alarms`. Other crates'
-  records are referenced by cursor, not copied.
+- The node journal is append-only and hash-chained, and lives in the bottom crate, `kelva-base`
+  (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
+  service writes alarm entries and reads the rest by sequence number, with no copies.
 - Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
 
 ## Histories

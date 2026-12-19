@@ -27,6 +27,7 @@ a pull request: comment on the issue and keep building.
 
 | Path | Purpose |
 | --- | --- |
+| `crates/kelva-base` | The bottom crate: entity ids and their prefix register, then the clock port and the node journal. Created by AIO-109. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -42,7 +43,8 @@ a pull request: comment on the issue and keep building.
 | `docs/design/` | One-page design notes written before a thinly specified work item. |
 
 Dependencies point downward only: `kelva-node` → `kelva-api` → services → core (`kelva-model`,
-`kelva-points`, `kelva-runtime`) → `kelva-drivers`. A crate never depends on one above it.
+`kelva-points`, `kelva-runtime`) → `kelva-drivers` → `kelva-base`. A crate never depends on one
+above it, and any crate may use `kelva-base`, which depends on no other node crate.
 
 ## Pinned dependencies
 

@@ -33,7 +33,7 @@ These are settled and the note builds on them without reopening any.
 | Allow list; the test write mechanics (inspect, apply, read back, release, read back); a test write before automation or an agent may command a point, people exempt | Yes | AIO-15 |
 | Automation and agents drive a direct output only where the device has a fallback or the point is flagged safe to hold | Yes | AIO-15 |
 | The test write must also show a physical effect where a feedback point exists, and recorded commissioning evidence where none does | Yes, 2026-12-19 | AIO-185 |
-| Level table shipped as 5, 8, 10, 12, 14, 15, writes off until confirmed on site; Emergency is local only; two stop switches | Yes | AIO-15 |
+| Level table shipped as 7, 8, 10, 12, 13, 14, 15, writes off until confirmed on site; Emergency is local only; two stop switches | Yes | AIO-15 |
 | Priority slot survey before the table is confirmed; one automation owner per piece of equipment; five stages beside a station | Yes | AIO-19 |
 | The store is the authority, the site directory a two-way text view; change classes; six roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
 | A fault rule goes live after a trial and a named person, with a gate or a named waiver | Yes | AIO-16 |
