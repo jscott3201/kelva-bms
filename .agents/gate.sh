@@ -3,9 +3,14 @@
 # nothing else, so a green local run and a green CI run execute the same commands.
 #
 #   bash .agents/gate.sh            every part
-#   bash .agents/gate.sh hygiene    tracked-file scan, pins, changelog fragments
-#   bash .agents/gate.sh rust       fmt, clippy, rustdoc, nextest, doctests, cargo-deny
+#   bash .agents/gate.sh hygiene    tracked-file scan, pins, changelog fragments, CI lane and CI OK rules
+#   bash .agents/gate.sh rust       the lint and test parts together
+#   bash .agents/gate.sh lint       fmt, clippy, rustdoc, cargo-deny (check builds only)
+#   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, build and tests of the web workspace
+#
+# CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
+# change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-all}
@@ -14,15 +19,21 @@ hygiene() {
   bash scripts/check-tracked-files.sh
   bash scripts/check-pins.sh
   python3 scripts/changelog.py check
+  bash scripts/ci-lanes.sh --self-test
+  bash scripts/ci-ok.sh --self-test
+  python3 scripts/check-lane-inputs.py
 }
 
-rust() {
+rust_lint() {
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
+  cargo deny --locked check
+}
+
+rust_test() {
   cargo nextest run --workspace --locked --profile ci --no-tests=fail
   cargo test --workspace --doc --locked
-  cargo deny check
 }
 
 web() (
@@ -34,10 +45,12 @@ web() (
 )
 
 case "$mode:$#" in
-  all:0 | all:1) hygiene; rust; web ;;
+  all:0 | all:1) hygiene; rust_lint; rust_test; web ;;
   hygiene:1) hygiene ;;
-  rust:1) rust ;;
+  rust:1) rust_lint; rust_test ;;
+  lint:1) rust_lint ;;
+  test:1) rust_test ;;
   web:1) web ;;
-  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|web]' >&2; exit 2 ;;
+  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
 esac
 echo "Gate OK ($mode)."

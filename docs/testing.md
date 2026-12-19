@@ -1,0 +1,74 @@
+# Testing and CI
+
+How tests are run, laid out and kept fast in this repository. The commands live in
+[`.agents/gate.sh`](../.agents/gate.sh); this page explains the choices behind them and does not
+repeat them. What a change must test is in the `kelva-safety-tests` skill
+(`.claude/skills/kelva-safety-tests/SKILL.md`).
+
+## Runners
+
+- **cargo-nextest** runs every unit and integration test. Each test runs in its own process, so a
+  panic, a leaked thread or a global set by one test cannot leak into another. Its configuration
+  is [`.config/nextest.toml`](../.config/nextest.toml).
+- **Doctests** run under cargo's own test runner, because nextest cannot run them. Edition 2024
+  compiles a crate's doctests together, so they stay cheap.
+- **Vitest** runs the web workspace's tests.
+
+## nextest profiles
+
+| Profile | Used by | Behaviour |
+| --- | --- | --- |
+| `default` | you, while working | Stops at the first failure; names a test that runs past 30 seconds. |
+| `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. |
+
+No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
+hide: timing, ordering or a shared resource is wrong.
+
+## Keeping tests fast and independent
+
+- **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
+  run in milliseconds.
+- **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
+  (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
+  `fixed-resource` group, so two such tests never race for the port.
+- **Files.** Write under a fresh temporary directory per test, never into the source tree or a
+  fixed path.
+- **Network.** Loopback only. Field devices in tests are simulated; no test reaches the internet.
+- **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
+  binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
+  `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
+  that binary.
+- **Running one crate.** While working, run the crate you touch (`cargo nextest run -p <crate>`),
+  and a single test with a filter. The whole gate runs once, on the final head.
+
+## CI
+
+The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts as parallel jobs.
+`CI OK` is the one required status and reports on every pull request.
+
+- **Lanes.** [`scripts/ci-lanes.sh`](../scripts/ci-lanes.sh) reads which paths a change touches
+  and turns the Rust lane, the web lane or both on. A change confined to `docs/`, `changelog.d/`,
+  `.claude/`, the licences and root Markdown runs hygiene only. The script fails closed: a path
+  no rule names runs every lane. `CI OK` accepts a skipped job only when its lane was off
+  ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
+  part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
+  web module that reads a file outside its own directory, which would let a prose-only change skip
+  the lane that reads it. When you add a top-level path, add a rule and a self-test case for it.
+- **Parallel Rust jobs.** Lint (format, Clippy, rustdoc, cargo-deny) and test (nextest, doctests)
+  run on separate runners with separate caches: check builds and test builds do not share
+  artefacts, so one cache would hold both and evict sooner.
+- **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
+  toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
+  save caches (each merge, in its own run, and the daily run). A pull request restores `development`'s cache and
+  saves nothing, so new branches start warm and pull requests cannot evict `development`'s entries
+  from the repository's 10 GB, seven-day cache. The web job caches npm's download cache.
+- **Tools.** nextest and cargo-deny are installed as pinned prebuilt binaries, not compiled.
+- **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):
+  smaller target directories, smaller caches and faster links. The workspace's own crates keep it.
+  Since Rust 1.90 the x86_64 Linux toolchain links with LLD by default, so no linker setup is
+  needed.
+- **Daily run.** Every lane runs once a day on `development`: new advisories reach cargo-deny, a
+  changed runner image shows up under an unchanged tree, and the caches stay warm.
+- **Runners.** The repository is private, so standard runners have two vCPUs and their minutes
+  count against the account's allowance. Lanes and caches exist to spend those minutes only where a
+  change needs them.
