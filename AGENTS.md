@@ -27,7 +27,7 @@ a pull request: comment on the issue and keep building.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids and their prefix register, then the clock port and the node journal. Created by AIO-109. |
+| `crates/kelva-base` | The bottom crate: entity ids and the one register of their prefixes. The clock port and the node journal join it. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -35,6 +35,7 @@ a pull request: comment on the issue and keep building.
 | `crates/kelva-alarms`, `kelva-history`, `kelva-schedules`, `kelva-faults` | The site services. |
 | `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
+| `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
 | `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
@@ -44,7 +45,8 @@ a pull request: comment on the issue and keep building.
 
 Dependencies point downward only: `kelva-node` → `kelva-api` → services → core (`kelva-model`,
 `kelva-points`, `kelva-runtime`) → `kelva-drivers` → `kelva-base`. A crate never depends on one
-above it, and any crate may use `kelva-base`, which depends on no other node crate.
+above it, and any crate may use `kelva-base`, which depends on no other node crate. `kelva-cli` sits
+at the top beside `kelva-node` and depends on `kelva-base` only; neither depends on the other.
 
 ## Pinned dependencies
 

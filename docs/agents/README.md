@@ -25,7 +25,7 @@ crates.
 | `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | about 51 |
 | `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | about 27 |
 | `kelva-web` | `web/` | Web workspace (`ui`) | none | about 38 |
-| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
+| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
 | `kelva-reviewer` | nothing: reads only | none | none | none |
 
 Issue counts are the open build issues on 2026-12-19, sorted by project and label. They show where
@@ -129,16 +129,18 @@ they appear in the lead's session, name the specialist that asks, and are Justin
 Two roles share the lead, and Justin carries messages between them:
 
 - **The design project** (the Kelva project in Claude) owns design and planning. It keeps the design
-  notes and is the only writer of Linear: it shapes issues to Ready, moves them and records
-  decisions.
+  notes, cuts new issues, shapes them to Ready and records decisions in Linear.
 - **The implementation lead** (the Claude Code session in the main checkout) always orchestrates and
   does not build issues itself. It picks the next Ready issue for a free slot, writes the brief (the
   issue text, its blockers, the design note to read and anything decided since), starts and
   continues the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes
   no product code. Documents and the `.claude/` kits it may change directly, through the same gate,
   review and pull request. It brings decisions to Justin one at a time, each with a recommendation.
-  It reads Linear and never writes it: status, questions and needed issue changes go in a short note
-  for Justin to pass on.
+  It keeps the issues being built current in Linear: their status from In Progress to Done, links
+  and blockers, and text that the build has shown to be wrong (owner decision, 2026-12-19). Moving
+  an issue to Ready stays with the design project. It does not reopen a recorded decision there. A
+  design question, a change of scope or a new issue goes in a short note for Justin to pass to the
+  design project.
 
 Specialists may read Linear and never write it.
 

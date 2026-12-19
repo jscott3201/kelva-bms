@@ -33,6 +33,8 @@ hide: timing, ordering or a shared resource is wrong.
   `fixed-resource` group, so two such tests never race for the port.
 - **Files.** Write under a fresh temporary directory per test, never into the source tree or a
   fixed path.
+- **Property tests.** A property test writes no seed file: set `failure_persistence: None` in its
+  `proptest_config`. A failure it finds becomes a named test case.
 - **Network.** Loopback only. Field devices in tests are simulated; no test reaches the internet.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
