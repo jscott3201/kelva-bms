@@ -22,6 +22,7 @@ here is fit to run a building, and no surface is stable before 1.0.
 | `crates/kelva-api` | The one API of the node. |
 | `crates/kelva-node` | The node binary. |
 | `web/` | The web workspace (React and Vite), served by the node binary. |
+| `guide/` | The user guide (Astro Starlight), served by the node binary at `/help/`. |
 
 ## Build and check
 

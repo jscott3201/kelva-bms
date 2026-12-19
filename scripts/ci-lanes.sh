@@ -18,7 +18,9 @@ classify() {
     [[ -n $path ]] || continue
     seen=true
     case $path in
-      web/*) web=true ;;
+      # The user guide shares the web lane: both are Node builds, and the guide will show web's
+      # components and theme.
+      web/* | guide/*) web=true ;;
       crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | rustfmt.toml | clippy.toml | \
         deny.toml | ENGINE_PIN | .config/* | .cargo/*) rust=true ;;
       # Prose and agent kits: no build reads them. Markdown outside the root is not covered here,
@@ -84,6 +86,7 @@ self_test() {
   check 'rust=true web=false' .config/nextest.toml
   check 'rust=true web=false' ENGINE_PIN deny.toml
   check 'rust=false web=true' web/src/main.tsx
+  check 'rust=false web=true' guide/src/content/docs/index.md guide/package-lock.json
   check 'rust=false web=true' docs/agents/README.md web/package-lock.json
   check 'rust=true web=true' .github/workflows/gate.yml
   check 'rust=true web=true' .agents/gate.sh

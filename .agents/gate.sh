@@ -7,7 +7,8 @@
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       fmt, clippy, rustdoc, cargo-deny (check builds only)
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
-#   bash .agents/gate.sh web        typecheck, build and tests of the web workspace
+#   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
+#                                   guide's check and build (a broken internal link fails it)
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
@@ -44,13 +45,20 @@ web() (
   npm test
 )
 
+guide() (
+  cd guide
+  npm ci --no-audit --no-fund
+  npm run check
+  npm run build
+)
+
 case "$mode:$#" in
-  all:0 | all:1) hygiene; rust_lint; rust_test; web ;;
+  all:0 | all:1) hygiene; rust_lint; rust_test; web; guide ;;
   hygiene:1) hygiene ;;
   rust:1) rust_lint; rust_test ;;
   lint:1) rust_lint ;;
   test:1) rust_test ;;
-  web:1) web ;;
+  web:1) web; guide ;;
   *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
 esac
 echo "Gate OK ($mode)."

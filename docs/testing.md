@@ -47,7 +47,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 `CI OK` is the one required status and reports on every pull request.
 
 - **Lanes.** [`scripts/ci-lanes.sh`](../scripts/ci-lanes.sh) reads which paths a change touches
-  and turns the Rust lane, the web lane or both on. A change confined to `docs/`, `changelog.d/`,
+  and turns the Rust lane, the web lane or both on. The web lane also covers the user guide in
+  `guide/`. A change confined to `docs/`, `changelog.d/`,
   `.claude/`, the licences and root Markdown runs hygiene only. The script fails closed: a path
   no rule names runs every lane. `CI OK` accepts a skipped job only when its lane was off
   ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
