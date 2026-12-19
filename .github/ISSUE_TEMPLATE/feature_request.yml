@@ -1,0 +1,31 @@
+name: Idea
+description: Something Kelva should do, or do better.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The task in your building or your software, and what stops you today. This is the part that helps most.
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Your role
+      options:
+        - I run a building
+        - I integrate building systems
+        - I write control sequences or fault rules
+        - I write software for buildings
+        - I manage energy
+        - Something else
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+      description: How it could work. If a standard such as ASHRAE 135 or Guideline 36 asks for it, name the clause and use your own words.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do instead today

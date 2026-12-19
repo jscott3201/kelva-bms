@@ -1,0 +1,65 @@
+name: Bug report
+description: The node, the kelva tool, the web workspace or the guide does something wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. It will be public, so leave out passwords, keys, network addresses and names from a real site. For a security vulnerability, follow the [security policy](https://github.com/jscott3201/kelva/blob/development/SECURITY.md) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `kelva-node --version` prints, or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where it happens
+      options:
+        - The node
+        - The kelva command line tool
+        - The web workspace
+        - The API
+        - A driver, such as BACnet
+        - The guide or another document
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Include the exact error message or log lines, if there are any.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      description: The fewest steps or the smallest program that show it. Name the controller or other system involved, if there is one.
+    validations:
+      required: true
+  - type: dropdown
+    id: equipment
+    attributes:
+      label: Did it change, or fail to change, anything on real equipment?
+      options:
+        - "No"
+        - "Yes"
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Computer
+      description: The operating system and the processor type.
+      placeholder: Debian 13, arm64
