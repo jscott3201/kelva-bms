@@ -15,6 +15,7 @@ what it printed.
 | --- | --- |
 | Rust crates | `bash .agents/gate.sh` (every part; the web part is quick when `web/` is untouched) |
 | Only `web/` | `bash .agents/gate.sh` too: the hygiene part checks the fragments |
+| `ENGINE_PIN`, a `Cargo.toml` or `Cargo.lock` | `bash .agents/gate.sh`: hygiene alone does not compare the engine pin with the library's |
 | Only docs, `.claude/` or `changelog.d/` | `bash .agents/gate.sh hygiene` |
 
 Parts can be run alone while you work: `hygiene`, `rust` (or its halves `lint` and `test`),

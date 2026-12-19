@@ -27,6 +27,13 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
 
+## The command line tool
+
+- `kelva-cli` builds `kelva`, the tool for people and scripts. It depends on `kelva-base` only and
+  sits beside `kelva-node`: neither depends on the other, and it never opens the node store.
+- It prints one JSON document on stdout and text for a person on stderr, and exits 0 (yes), 1 (no) or
+  2 (error), as [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) says.
+
 ## The node
 
 - `kelva-node` is the only crate that wires the others together.
