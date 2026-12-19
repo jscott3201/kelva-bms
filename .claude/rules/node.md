@@ -2,6 +2,7 @@
 paths:
   - "crates/kelva-base/**"
   - "crates/kelva-node/**"
+  - "crates/kelva-cli/**"
   - ".github/**"
   - ".agents/**"
   - "scripts/**"
@@ -11,7 +12,7 @@ paths:
   - ".config/**"
 ---
 
-# kelva-base, kelva-node and the repository tooling
+# kelva-base, kelva-node, kelva-cli and the repository tooling
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
