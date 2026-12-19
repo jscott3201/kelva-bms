@@ -51,12 +51,14 @@ above it, and any crate may use `kelva-base`, which depends on no other node cra
 The engine, library, ontology and protocol stacks are separate repositories. This repository
 consumes them at a pinned commit and never copies their code.
 
-- **Engine:** `ENGINE_PIN` holds one 40-hex commit. Every engine crate is a git dependency with
-  `rev` equal to that commit, so the engine and its leverage crates are always one set.
-  `scripts/check-pins.sh` enforces it.
+- **Engine:** `ENGINE_PIN` holds one 40-hex commit. It follows the library: it equals the library's
+  own `ENGINE_PIN` at the library commit the root `Cargo.toml` names, never the engine's tip. Every
+  engine crate is a git dependency with `rev` equal to that commit, never a `tag` or `branch`, so
+  the engine and its leverage crates are always one set. `scripts/check-pins.sh` enforces both.
 - **Library, ontology and protocol stacks:** a git dependency with an explicit `rev`, or a
   crates.io version. Never a branch.
-- A pin advances only under an issue that says so.
+- A pin advances only under an issue that says so. Advancing the library or the engine is a
+  requalification pass: stamps, content ids and snapshots hold for one engine version.
 - Work the node needs from one of those repositories is an issue there, not a patch or a
   workaround here.
 

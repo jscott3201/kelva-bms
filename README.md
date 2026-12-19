@@ -26,8 +26,9 @@ here is fit to run a building, and no surface is stable before 1.0.
 
 ## Build and check
 
-You need rustup (the toolchain is pinned in `rust-toolchain.toml`), Node 22 (22.23.4 or later), Python 3,
-[cargo-nextest](https://nexte.st) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
+You need rustup (the toolchain is pinned in `rust-toolchain.toml`), Node 22 (22.23.4 or later),
+Python 3.11 or later, [cargo-nextest](https://nexte.st) and
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
 
 ```bash
 bash .agents/gate.sh   # everything CI runs
