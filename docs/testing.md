@@ -93,8 +93,14 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   request. To test another commit, start it by hand on a branch or tag that points at the commit and
   holds the workflow file: `gh workflow run arm64-tests.yml --ref <branch or tag>`. The run's title
   and summary name the commit it tested, and `gh run list --workflow arm64-tests.yml --commit <sha>`
-  finds the runs of one commit. It builds from nothing and uses no Rust cache, so it takes no room
-  from the gate's caches and a green run does not rest on an earlier build.
+  finds the runs of one commit. Give it the full 40-character commit id: a short one finds nothing
+  and reports no error. The run builds from nothing and uses no Rust cache, so it takes no room from
+  the gate's caches and a green run does not rest on an earlier build.
+- **ARM64 before a release.** A release tag needs a green ARM64 run on the commit it tags, with the
+  same test counts (nextest's summary and the doctest results) as the gate's `rust-test` job on that
+  commit. A run that silently leaves tests out on ARM is green too; only the count shows it. If
+  `rust-test` was skipped or never ran on that commit, start the Gate workflow by hand on the same
+  branch or tag: a manual run takes every lane.
 - **Runners.** The repository is private, so standard runners have two vCPUs and their minutes
   count against the account's allowance. Lanes and caches exist to spend those minutes only where a
   change needs them.
