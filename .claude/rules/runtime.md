@@ -52,7 +52,8 @@ later decision, the note wins: tell the lead so this file is corrected.
 - A sequence that misses frames for less time than its command lease, confirmed lost time included,
   skips them in place and takes one longer step. From the end of the lease, or at once after a restart
   or a panic, it is an outage: inside its limit (5 min by default) the sequence continues with its
-  timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it.
+  timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it
+  (what counts as paused time is proposed, not settled).
 - A fault rule continues after a restart only from an orderly stop and within a period and a quarter.
   While it runs, a frame that is not continuous starts it fresh, at the first frame in which every
   input is current. The two daily rules run every slot instead, and the close of a day that did not run
@@ -61,7 +62,8 @@ later decision, the note wins: tell the lead so this file is corrected.
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the longest sum of
   delays, windows and unit-delay periods along one path to the fault output, from the bound
   parameters. Clear also needs every ready output of the rule to be true. The rule's vectors check the
-  sum in tests; admission refuses nothing for it.
+  sum in tests; admission refuses nothing for a difference. It refuses a rule with a block whose
+  hold-back depends on state, such as a comparison with a hysteresis.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);

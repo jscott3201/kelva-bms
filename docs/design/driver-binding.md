@@ -228,7 +228,7 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
 | `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
-| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold; for a deployment input also last good with a limit, or a fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it, for a sequence as for a fault rule), what out of service does (pass by default, or hold), how the binding was made, by whom |
+| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold; for a sequence’s input also last good with a limit, or a fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it, for a sequence as for a fault rule), what out of service does (pass by default, or hold), how the binding was made, by whom |
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
@@ -439,7 +439,7 @@ Health is kept at three levels, and the lower levels roll up. A lost device show
 | Level | States | Set by |
 | --- | --- | --- |
 | Network | starting, up, degraded, down, disabled | The driver task: socket or connection state, restart count, budget pressure |
-| Device | online, slow, offline, replaced, moved, disabled | Answers and timeouts, the device’s own identity when asked |
+| Device | online, slow, offline, replaced, changed, moved, disabled | Answers and timeouts, the device’s own identity when asked |
 | Point | The quality on its latest sample | The point service, from samples, check reads and stale-after |
 
 ### When a device stops answering
