@@ -1,0 +1,27 @@
+[package]
+name = "kelva-bench-device"
+description = "The simulated BACnet device that the gate and the bench run the node against."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bacnet-device-core.workspace = true
+bacnet-objects.workspace = true
+bacnet-server.workspace = true
+bacnet-transport.workspace = true
+bacnet-types.workspace = true
+tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+bacnet-client.workspace = true
+bacnet-encoding.workspace = true
+bytes = "1.10.1"
+tokio = { version = "1.54.2", features = ["test-util"] }
+
+[lints]
+workspace = true

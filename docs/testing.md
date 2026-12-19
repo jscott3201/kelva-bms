@@ -39,6 +39,8 @@ hide: timing, ordering or a shared resource is wrong.
 - **Property tests.** A property test writes no seed file: set `failure_persistence: None` in its
   `proptest_config`. A failure it finds becomes a named test case.
 - **Network.** Loopback only. Field devices in tests are simulated; no test reaches the internet.
+  `bench/crates/kelva-bench-device` is the simulated BACnet controller: in memory on the paused
+  clock, or on loopback UDP in real time. Pausing the clock over UDP makes a test flaky.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
@@ -63,10 +65,14 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads the
   manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
   library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
-  it cannot read it.
-- **Parallel Rust jobs.** Lint (the engine pin, format, Clippy, rustdoc, cargo-deny) and test
-  (nextest, doctests) run on separate runners with separate caches: check builds and test builds do
-  not share artefacts, so one cache would hold both and evict sooner.
+  it cannot read it. Both hold the BACnet stack's crates to one commit.
+- **Bench containment.**
+  [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
+  `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
+  allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
+- **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc,
+  cargo-deny) and test (nextest, doctests) run on separate runners with separate caches: check
+  builds and test builds do not share artefacts, so one cache would hold both and evict sooner.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
   save caches (each merge, in its own run, and the daily run). A pull request restores `development`'s cache and

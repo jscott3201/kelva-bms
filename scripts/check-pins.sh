@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The engine pin follows the library pin. ENGINE_PIN holds one 40-hex commit, the manifests hold one
 # library commit, and the library's own ENGINE_PIN file at that commit must name the same engine:
-# every rule's stamp, content id and snapshot holds for one engine version.
+# every rule's stamp, content id and snapshot holds for one engine version. The BACnet stack's crates
+# are one set too: every manifest entry names the same commit of it.
 #
 #   bash scripts/check-pins.sh               every check; needs cargo (gate lint)
 #   bash scripts/check-pins.sh --manifests   the checks that only read this tree (gate hygiene)
@@ -32,8 +33,8 @@ read_pin() {
   echo "$pin"
 }
 
-# dependencies manifests <pin>: refuses an engine or library entry in any manifest that is not a git
-#   dependency at the pinned commit, however the entry is written.
+# dependencies manifests <pin>: refuses an engine, library or BACnet stack entry in any manifest that
+#   is not a git dependency at the pinned commit, however the entry is written.
 # dependencies resolved <pin>: the same for the packages cargo resolved, which also covers an
 #   override no manifest shows. Prints the library's commit, then the directory of its checkout.
 dependencies() {
@@ -47,6 +48,7 @@ import tomllib
 
 ENGINE = "https://github.com/jscott3201/open-control-engine"
 LIBRARY = "https://github.com/jscott3201/open-control-library"
+BACNET = "https://github.com/jscott3201/rusty-bacnet"
 
 
 def repository(package, *places):
@@ -56,6 +58,8 @@ def repository(package, *places):
         return ENGINE
     if package == "open-control-library" or "open-control-library" in places:
         return LIBRARY
+    if package.startswith("bacnet-") or "rusty-bacnet" in f"{package} {places}":
+        return BACNET
     return None
 
 
@@ -88,13 +92,13 @@ def defect(spec, url, pin):
 
 
 def manifests(pin):
-    """The findings in this tree's manifests, and the library commits they name."""
+    """The findings in this tree's manifests, and the commits they name of each repository."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
          "Cargo.toml", "*/Cargo.toml"],
         stdout=subprocess.PIPE, check=True,
     ).stdout.decode().split("\0")
-    found, commits = [], set()
+    found, commits = [], {ENGINE: set(), LIBRARY: set(), BACNET: set()}
     for path in sorted({path for path in listed if path and os.path.exists(path)}):
         try:
             with open(path, "rb") as file:
@@ -116,12 +120,12 @@ def manifests(pin):
             wrong = defect(spec, url, pin if url == ENGINE else None)
             if wrong:
                 found.append(f"{path}: {'.'.join(trail)} {wrong}")
-            elif url == LIBRARY:
-                commits.add(spec["rev"])
-    return found, sorted(commits)
+            else:
+                commits[url].add(spec["rev"])
+    return found, {url: sorted(named) for url, named in commits.items()}
 
 
-def resolved(pin, commit):
+def resolved(pins):
     """The findings in the packages cargo resolved, and the library's checkout directories."""
     try:
         run = subprocess.run(
@@ -138,7 +142,7 @@ def resolved(pin, commit):
         url = repository(package["name"], source)
         if url is None:
             continue
-        rev = pin if url == ENGINE else commit
+        rev = pins[url]
         if source != f"git+{url}?rev={rev}#{rev}":
             found.append(f"cargo resolves {package['name']} from {source}, not {url} at {rev}")
         elif url == LIBRARY:
@@ -148,22 +152,27 @@ def resolved(pin, commit):
 
 def refuse(found):
     if found:
-        sys.exit("FAIL: an engine or library dependency is not at its pin:\n" + "\n".join(found))
+        sys.exit("FAIL: a pinned dependency is not at its pin:\n" + "\n".join(found))
 
 
 mode, pin = sys.argv[1:]
 found, commits = manifests(pin)
 refuse(found)
-if len(commits) != 1:
-    sys.exit(f"FAIL: the manifests must name one library commit, and name {len(commits)}: "
-             + (", ".join(commits) or "no manifest takes the library as a git dependency"))
+library, bacnet = commits[LIBRARY], commits[BACNET]
+if len(library) != 1:
+    sys.exit(f"FAIL: the manifests must name one library commit, and name {len(library)}: "
+             + (", ".join(library) or "no manifest takes the library as a git dependency"))
+if len(bacnet) > 1:
+    sys.exit(f"FAIL: the manifests must name one BACnet stack commit, and name {len(bacnet)}: "
+             + ", ".join(bacnet))
 if mode == "resolved":
-    found, checkouts = resolved(pin, commits[0])
+    pins = {ENGINE: pin, LIBRARY: library[0], BACNET: bacnet[0] if bacnet else "no commit"}
+    found, checkouts = resolved(pins)
     refuse(found)
     if len(checkouts) != 1:
         sys.exit("FAIL: the library's engine pin cannot be read: "
                  f"cargo resolves {len(checkouts)} library packages, not one")
-    print(commits[0], checkouts[0], sep="\n")
+    print(library[0], checkouts[0], sep="\n")
 PY
 }
 
@@ -173,7 +182,7 @@ check() { # check <manifests|resolved>
   pin=$(read_pin ENGINE_PIN ENGINE_PIN)
   library=$(dependencies "$1" "$pin")
   if [[ $1 == manifests ]]; then
-    echo "Engine and library dependencies are at their pins (engine $pin)."
+    echo "Engine, library and BACnet stack dependencies are at their pins (engine $pin)."
     return
   fi
   commit=${library%%$'\n'*} library=${library#*$'\n'}
@@ -191,7 +200,7 @@ check() { # check <manifests|resolved>
 
 # Each case is a scratch repository with a stub cargo, so no case needs a toolchain or the network.
 self_test() {
-  local tmp failed=0 pin other commit engine library on_other no_pin empty_pin
+  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin
   tmp=$(mktemp -d)
   # Expanded now: tmp is local to this function.
   # shellcheck disable=SC2064
@@ -199,6 +208,7 @@ self_test() {
   pin=$(printf 'a%.0s' {1..40}) other=$(printf 'b%.0s' {1..40})
   engine=https://github.com/jscott3201/open-control-engine
   library=https://github.com/jscott3201/open-control-library
+  bacnet=https://github.com/jscott3201/rusty-bacnet
 
   mkdir "$tmp/bin"
   cat > "$tmp/bin/cargo" <<'STUB'
@@ -405,6 +415,41 @@ TOML
   want 'must name one library commit, and name 2' two_library_commits --manifests
   grep -v open-control-library Cargo.toml > edited && mv edited Cargo.toml
   want 'no manifest takes the library' no_library_entry --manifests
+
+  # The BACnet stack's entries name one commit of it, in the same shape.
+  root <<< "bacnet-types = { git = \"$bacnet\", rev = \"$other\" }"
+  crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$other\" }"
+  want accepted bacnet_crates_at_one_commit --manifests
+  root <<< "bacnet-types = { git = \"$bacnet\", rev = \"$other\" }"
+  crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$pin\" }"
+  want 'must name one BACnet stack commit, and name 2' bacnet_crates_at_two_commits --manifests
+  crate <<< 'bacnet-client = "=0.16.0"'
+  want 'dependencies.bacnet-client is not a git dependency' a_bacnet_crate_from_a_registry --manifests
+  crate <<< "bacnet-client = { git = \"$bacnet\", branch = \"dev\" }"
+  want "dependencies.bacnet-client uses 'branch'" a_bacnet_branch --manifests
+  crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$other\", tag = \"v0.16.0\" }"
+  want "dependencies.bacnet-client uses 'tag'" a_bacnet_tag_beside_a_rev --manifests
+  crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"${other:0:12}\" }"
+  want "dependencies.bacnet-client has a 'rev' that is not one" a_short_bacnet_rev --manifests
+  crate <<< "wire = { package = \"bacnet-types\", git = \"https://example.com/fork\", rev = \"$other\" }"
+  want 'dependencies.wire must spell its source' a_renamed_bacnet_fork --manifests
+  root <<TOML
+[patch."$bacnet"]
+bacnet-types = { path = "../bacnet/crates/bacnet-types" }
+TOML
+  want "patch.$bacnet is not a git dependency" a_patched_bacnet_stack --manifests
+  # bacnet_resolved <source>: the same entry, and where cargo resolved the crate from.
+  bacnet_resolved() {
+    crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$other\" }"
+    resolve "git+$engine?rev=$pin#$pin" "git+$library?rev=$commit#$commit" "$tmp/library" \
+      "{\"name\": \"bacnet-npdu\", \"source\": \"$1\", \"manifest_path\": \"$tmp/bacnet/Cargo.toml\"}"
+  }
+  bacnet_resolved "git+$bacnet?rev=$other#$other"
+  want accepted a_bacnet_crate_resolved_at_the_commit
+  bacnet_resolved "git+$bacnet?rev=$pin#$pin"
+  want 'cargo resolves bacnet-npdu from' a_bacnet_crate_resolved_at_another_commit
+  bacnet_resolved 'registry+https://github.com/rust-lang/crates.io-index'
+  want 'cargo resolves bacnet-npdu from' a_bacnet_crate_resolved_from_a_registry
 
   # A manifest that cannot be read is refused, and one git does not track yet is read (nothing in
   # these trees is tracked).

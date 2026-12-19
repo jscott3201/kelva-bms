@@ -21,8 +21,8 @@ classify() {
       # The user guide shares the web lane: both are Node builds, and the guide will show web's
       # components and theme.
       web/* | guide/*) web=true ;;
-      crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | rustfmt.toml | clippy.toml | \
-        deny.toml | ENGINE_PIN | .config/* | .cargo/*) rust=true ;;
+      crates/* | bench/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | rustfmt.toml | \
+        clippy.toml | deny.toml | ENGINE_PIN | .config/* | .cargo/*) rust=true ;;
       # Prose and agent kits: no build reads them. Markdown outside the root is not covered here,
       # because a crate or the web workspace may include it.
       docs/* | changelog.d/* | .claude/* | LICENSE-*) ;;
@@ -82,6 +82,8 @@ self_test() {
   check 'rust=false web=false' .claude/skills/kelva-gate/SKILL.md
   check 'rust=true web=false' crates/kelva-points/src/lib.rs
   check 'rust=true web=false' crates/kelva-api/README.md
+  check 'rust=true web=false' bench/crates/kelva-bench-device/src/lib.rs
+  check 'rust=true web=false' bench/crates/kelva-bench-device/README.md docs/testing.md
   check 'rust=true web=false' Cargo.lock
   check 'rust=true web=false' .config/nextest.toml
   check 'rust=true web=false' ENGINE_PIN deny.toml

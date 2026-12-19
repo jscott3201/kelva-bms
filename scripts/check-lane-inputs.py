@@ -4,8 +4,8 @@
 scripts/ci-lanes.sh lets a change confined to prose (docs/, changelog.d/, root Markdown) skip the
 Rust and web lanes. That is safe only while no crate and no web module reads a file from outside
 its own directory: a crate that includes ../../README.md as its rustdoc would otherwise go
-unchecked when that file changes. This check refuses such an include, so the lane rules and the
-tree cannot drift apart silently.
+unchecked when that file changes. This check refuses such an include, and a module path that leaves
+its crate, so the lane rules and the tree cannot drift apart silently.
 
 Run with no argument it checks its own cases first, then the tree.
 """
@@ -20,6 +20,11 @@ import tempfile
 from pathlib import Path
 
 RUST_INCLUDE = re.compile(r"\binclude(?:_str|_bytes)?!\s*\(")
+# A module path in an attribute of its own or under cfg_attr. Inside an inline module rustc counts from
+# a deeper folder than this check does, which can only make the check stricter.
+RUST_MODULE_PATH = re.compile(
+    r'#\s*\[\s*(?:cfg_attr\s*\([^\]]*?)?\bpath\s*=\s*(?:r#*)?"((?:[^"\\]|\\.)*)"'
+)
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 WEB_IMPORT = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bnew\s+URL\s*\(\s*)['"](\.{1,2}/[^'"]*)['"]"""
@@ -48,7 +53,7 @@ def inside(path: Path, root: Path) -> bool:
 
 def rust_findings(repo: Path) -> list[str]:
     found = []
-    for crate in sorted((repo / "crates").glob("*/")):
+    for crate in sorted([*repo.glob("crates/*/"), *repo.glob("bench/crates/*/")]):
         for source in sorted(crate.rglob("*.rs")):
             if "target" in source.relative_to(crate).parts:
                 continue
@@ -67,6 +72,13 @@ def rust_findings(repo: Path) -> list[str]:
                             f"{source.relative_to(repo)}:{line}: includes {literal!r}, "
                             f"outside {crate.relative_to(repo)}/"
                         )
+            for match in RUST_MODULE_PATH.finditer(text):
+                if not inside(source.parent / match.group(1), crate):
+                    line = text.count("\n", 0, match.start()) + 1
+                    found.append(
+                        f"{source.relative_to(repo)}:{line}: takes a module from "
+                        f"{match.group(1)!r}, outside {crate.relative_to(repo)}/"
+                    )
     return found
 
 
@@ -110,6 +122,23 @@ def self_test() -> list[str]:
         ),
         "crates/d/src/lib.rs": ('const B: &[u8] = include_bytes!("fixtures/frame.bin");\n', False),
         "crates/e/tests/flows/main.rs": ('include!("../../../../docs/x.rs");\n', True),
+        "bench/crates/a/src/lib.rs": ('#![doc = include_str!("../../../../README.md")]\n', True),
+        "bench/crates/b/tests/flows/main.rs": ('include!("../../src/points.rs");\n', False),
+        "crates/f/src/lib.rs": (
+            '#[path = "../../../bench/crates/a/src/points.rs"]\nmod points;\n',
+            True,
+        ),
+        "crates/g/src/lib.rs": (
+            '#[cfg_attr(any(unix, test), path = r"../../a/src/lib.rs")]\nmod a;\n',
+            True,
+        ),
+        "crates/h/src/lib.rs": ('#[path = "/etc/points.rs"]\nmod points;\n', True),
+        "crates/i/src/lib.rs": (
+            '#[cfg(test)]\n#[path = "tests/input.rs"]\nmod input_tests;\n',
+            False,
+        ),
+        "bench/crates/c/tests/flows/main.rs": ('#[path = "../support.rs"]\nmod support;\n', False),
+        "bench/crates/d/src/lib.rs": ('#[path = "../../a/src/lib.rs"]\nmod a;\n', True),
         "web/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),
         "web/src/b.ts": ("import { x } from './x';\nimport y from '../vite.config';\n", False),
         "guide/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),

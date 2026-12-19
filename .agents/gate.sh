@@ -3,11 +3,11 @@
 # nothing else, so a green local run and a green CI run execute the same commands.
 #
 #   bash .agents/gate.sh            every part
-#   bash .agents/gate.sh hygiene    tracked-file scan, dependency pins, changelog fragments, CI lane and
-#                                   CI OK rules; needs no toolchain and no network
+#   bash .agents/gate.sh hygiene    tracked-file scan, dependency pins, changelog fragments, CI lane,
+#                                   CI OK and bench containment rules; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
-#   bash .agents/gate.sh lint       the engine pin against the library's, fmt, clippy, rustdoc,
-#                                   cargo-deny (check builds only)
+#   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
+#                                   node, fmt, clippy, rustdoc, cargo-deny (check builds only)
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
 #                                   guide's check and build (a broken internal link fails it)
@@ -26,10 +26,12 @@ hygiene() {
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
   python3 scripts/check-lane-inputs.py
+  python3 scripts/check-bench-containment.py --self-test
 }
 
 rust_lint() {
   bash scripts/check-pins.sh
+  python3 scripts/check-bench-containment.py
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
