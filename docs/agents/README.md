@@ -118,12 +118,11 @@ they appear in the lead's session, name the specialist that asks, and are Justin
 5. **Mind the machine.** Three specialists is the most, not the target: the lead checks memory and
    load first and starts fewer when other work shares the machine. When the machine has a wrapper
    for heavy commands, the brief and the review request name it, and every build and test goes
-   through it. Each worktree has its own
-   `target/`, a few gigabytes each. While working, build and test one crate
-   (`cargo nextest run -p <crate>`); the whole gate runs once, before the pull request. A shared
-   compiler cache (`RUSTC_WRAPPER=sccache`) and a job cap (`CARGO_BUILD_JOBS`) keep three builds
-   from starving each other. `cargo clean` at a merge boundary, never while a build runs in that
-   worktree.
+   through it. Each worktree has its own `target/`, a few gigabytes each. While working, build and
+   test one crate (`cargo nextest run -p <crate>`); the whole gate runs once, before the pull
+   request. A shared compiler cache (`RUSTC_WRAPPER=sccache`) and a job cap (`CARGO_BUILD_JOBS`)
+   keep three builds from starving each other. `cargo clean` at a merge boundary, never while a
+   build runs in that worktree.
 
 ## The lead
 
@@ -134,12 +133,12 @@ Two roles share the lead, and Justin carries messages between them:
   decisions.
 - **The implementation lead** (the Claude Code session in the main checkout) always orchestrates and
   does not build issues itself. It picks the next Ready issue for a free slot, writes the brief (the
-  issue text, its blockers, the design note to read and anything decided since), starts and continues
-  the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes no product
-  code. Documents and the `.claude/` kits it may change directly, through the same gate, review and
-  pull request. It brings decisions to
-  Justin one at a time, each with a recommendation. It reads Linear and never writes it: status,
-  questions and needed issue changes go in a short note for Justin to pass on.
+  issue text, its blockers, the design note to read and anything decided since), starts and
+  continues the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes
+  no product code. Documents and the `.claude/` kits it may change directly, through the same gate,
+  review and pull request. It brings decisions to Justin one at a time, each with a recommendation.
+  It reads Linear and never writes it: status, questions and needed issue changes go in a short note
+  for Justin to pass on.
 
 Specialists may read Linear and never write it.
 

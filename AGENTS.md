@@ -111,9 +111,9 @@ fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.m
 One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
 briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to Justin. It
 does not build issues itself and writes no product code; documents and the `.claude/` kits it may
-change directly, through the same gate, review and pull request. Up to three **specialists** build at once, each for one part of the
-stack, and always as the lead's subagents: the Agent tool with a `kelva-<lane>` profile and a
-worktree of its own, never a session started by hand.
+change directly, through the same gate, review and pull request. Up to three **specialists** build
+at once, each for one part of the stack, and always as the lead's subagents: the Agent tool with a
+`kelva-<lane>` profile and a worktree of its own, never a session started by hand.
 
 The roster, the paths each specialist owns, the stages from brief to merge, which specialists run in
 each milestone and the rules for running three at once are in
