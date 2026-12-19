@@ -168,6 +168,7 @@ design note; where they disagree, the note wins and the rule is corrected.
     (BACnet, Guideline 36, Standard 231, 223P), IEC and ISO standards. Cite the clause and write the
     requirement in your own words. Names that a protocol defines, such as object types, properties
     and enumerations, are fine in code and text.
-15. A source file has at most 700 lines of code, tests included. Blank lines, comments, doc comments
-    and docstrings do not count, so never thin out documentation to fit. Split a file by subject before
-    it gets there, and its tests with it. `scripts/check-file-size.py` enforces this in the gate.
+15. A source file (Rust, TypeScript, JavaScript, CSS, Python, shell) has at most 700 lines of code, tests
+    included. Blank lines, comments, doc comments and docstrings do not count, so never thin out
+    documentation to fit. Split a file by subject before it gets there, and move the tests of a subject
+    along with its code. `scripts/check-file-size.py` enforces this in the gate.
