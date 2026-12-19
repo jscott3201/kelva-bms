@@ -62,8 +62,8 @@ git switch -c <area>/<what-it-does> origin/development
 
 - Wait for `CI OK` to **report** green on the head, with the branch up to date with `development`.
   If another slot merged first, update from `development` and wait for `CI OK` again.
-- Squash-merge. A pull request that changes the write path waits for Justin's review first
-  (proposed rule, `docs/agents/README.md`).
+- Squash-merge once the reviewer's findings are handled. No pull request waits for a person's
+  review, the write path included (owner decision, 2026-12-19).
 - Merge one pull request at a time across the slots.
 
 ## 7. Hand back

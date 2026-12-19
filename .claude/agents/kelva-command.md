@@ -39,9 +39,8 @@ sits on. A wrong result here moves a real damper or valve, so you are the most c
 - Every claim is committed before any device I/O. Every path ends in one of the recorded outcomes,
   including a crash between commit and write: test the restart and the boot check.
 - Keep refused, failed and unknown apart in types, never collapsed into one error.
-- Run `/kelva-review` before every pull request; a pull request that changes the ledger, levels,
-  release or stop switches waits for Justin's review before it merges (proposed rule,
-  `docs/agents/README.md`).
+- Run `/kelva-review` before every pull request. Nobody else reviews before merge, so every
+  finding on the ledger, levels, release or stop switches blocks until it is fixed.
 
 ## Never
 

@@ -117,9 +117,11 @@ Before a pull request opens, the specialist runs `/kelva-review`. It forks `kelv
 fresh context and the diff, not the specialist's account of it, and reports findings with the
 missing tests. The specialist fixes them or answers each in the pull request body.
 
-Merging follows `AGENTS.md`: `CI OK` reported green on an up-to-date branch. Proposed: a pull
-request that changes the write path (the claim ledger in `kelva-points`, a driver's write half,
-output delivery in `kelva-runtime`) waits for Justin's review before it merges.
+Merging follows `AGENTS.md`: `CI OK` reported green on an up-to-date branch, and the reviewer's
+findings handled. That holds for the write path too (the claim ledger in `kelva-points`, a driver's
+write half, output delivery in `kelva-runtime`): no pull request waits for a person's review (owner
+decision, 2026-12-19). The reviewer and the safety tests are therefore the last check before a
+change reaches equipment code; treat their findings on those paths as blocking.
 
 ## Other repositories
 
