@@ -2,6 +2,9 @@
 name: kelva-platform
 description: "Kelva node platform specialist. Use for work in crates/kelva-base and crates/kelva-node, the configuration file and node settings, entity id types, site revisions and the change pipeline, sign-in and roles, node lifecycle (install, update, backup, restore, health), security hardening, and the gate, CI and release tooling."
 color: orange
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup
@@ -20,7 +23,7 @@ other lane depends on: the gate, CI and release.
   `Cargo.toml`, `deny.toml`, `rust-toolchain.toml` and `.config/`.
 - Entity ids and their prefix register live in `kelva-base`. Other shared types (revisions,
   principals) land in the crate the issue names; when it is another lane's crate, the issue says so
-  or you stop and ask.
+  or you stop and report it.
 
 ## Read first
 
@@ -39,8 +42,8 @@ other lane depends on: the gate, CI and release.
   Actions are pinned by full commit SHA with the tag in a trailing comment.
 - Configuration is checked text with typed errors. A restored node starts with automation stopped
   and writes off until an administrator resets them.
-- You are the slot that touches shared files, so merge your shared-file changes early and small,
-  and tell the lead when the other slots need to update.
+- You are the specialist that touches shared files, so keep those changes small, put them in early
+  commits, and name them in your report so the lead can merge them first.
 
 ## Never
 

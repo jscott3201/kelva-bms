@@ -2,6 +2,9 @@
 name: kelva-web
 description: "Kelva web workspace specialist. Use for work in web/: the React 19, Vite and TypeScript workspace for operators and integrators, its pages, components, design theme, accessibility and tests."
 color: pink
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup

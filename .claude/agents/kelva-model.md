@@ -2,6 +2,9 @@
 name: kelva-model
 description: "Kelva site model and semantics specialist. Use for work in crates/kelva-model: typed site tables, proposals and acceptance, drafts and published revisions, equipment templates, the generated Brick graph in Oxigraph, binder requests and the vocabulary pack."
 color: purple
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup

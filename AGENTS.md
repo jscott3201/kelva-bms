@@ -12,7 +12,7 @@ backwards compatibility. Surfaces stay flexible until 1.0.
 
 ## Start here
 
-Read in this order, every session, before the first change:
+Read in this order before the first change, as the lead session or as a specialist subagent:
 
 1. This file.
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
@@ -64,8 +64,8 @@ consumes them at a pinned commit and never copies their code.
 
 **Pick up.** Work only from an issue in status **Ready**. It names its entry points, acceptance
 checks and a "do not touch" list: those are the contract. A blocked issue waits. If the issue is
-thin, write a one-page design note in `docs/design/<topic>.md`, open it as a draft pull request
-and wait for a review comment before building.
+thin, the specialist stops and says what is missing. The lead may then ask for a one-page design note
+in `docs/design/<topic>.md`, opened as a draft pull request and reviewed before anything is built.
 
 **Branch.** From `development`: `<area>/<what-it-does>` (`points/latest-value-table`,
 `ci/cache-web-build`). Never an issue number or a milestone as the name.
@@ -91,8 +91,8 @@ pull request, following [the guide's writing rules](guide/README.md). The guide 
 use, configuration, development and the API; design rationale stays in Linear and `docs/design/`.
 
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
-nothing is red. Squash-merge into `development` once `CI OK` is green on a branch that is up to
-date with `development`. Releases go from `development` to `main` and are tagged `v0.x`.
+nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK`
+is green on a branch that is up to date with `development`; a specialist never merges. Releases go from `development` to `main` and are tagged `v0.x`.
 
 ## The gate
 
@@ -106,13 +106,19 @@ weakening the gate.
 It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
 fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.md).
 
-## Specialist sessions
+## The lead and its specialists
 
-Up to three Claude Code sessions build Kelva at once, each as a specialist for one part of the
-stack (`claude --agent kelva-field --worktree field`). The roster, the paths each owns, which run in
+One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
+briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to Justin. It
+does not build issues itself and writes no product code; documents and the `.claude/` kits it may
+change directly, through the same gate, review and pull request. Up to three **specialists** build
+at once, each for one part of the stack, and always as the lead's subagents: the Agent tool with a
+`kelva-<lane>` profile and a worktree of its own, never a session started by hand.
+
+The roster, the paths each specialist owns, the stages from brief to merge, which specialists run in
 each milestone and the rules for running three at once are in
 [`docs/agents/README.md`](docs/agents/README.md). The kits live in `.claude/`: agent definitions,
-shared skills, and path rules that load for any session touching a crate. A path rule restates its
+shared skills, and path rules that load for whoever touches a crate. A path rule restates its
 design note; where they disagree, the note wins and the rule is corrected.
 
 ## Standing rules

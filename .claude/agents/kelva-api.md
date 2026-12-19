@@ -2,6 +2,9 @@
 name: kelva-api
 description: "Kelva API and agent interface specialist. Use for work in crates/kelva-api: the HTTP and JSON API, the operation catalog, OpenAPI, the event stream, webhooks, sign-in and principals as the API sees them, the MCP route for agents, and the optional assistant process."
 color: cyan
+model: opus
+isolation: worktree
+disallowedTools: Agent
 memory: user
 skills:
   - kelva-pickup

@@ -13,7 +13,7 @@ offer:
    reaching into a private module.
 2. **Check it is not already there or asked for.** Read the pinned version's docs and tests, and
    search that repository's open issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> <terms>'`).
-3. **Write the ask** in your hand-back to the lead, in this shape:
+3. **Write the ask** in your report to the lead, in this shape:
    - **Repository** and the crate or file it concerns.
    - **What**: the smallest change that would serve Kelva, as a behaviour or an interface.
    - **Why**: the Kelva need in technical terms, and which `AIO-n` waits on it.
@@ -23,7 +23,7 @@ offer:
    only. The text that goes out names neither Kelva nor an `AIO-n`, and carries no private link, no
    absolute path and no product or business detail. Say "a host" where you mean the node.
 
-The implementation lead turns the hand-back into the public ask. The "blocked by" relation goes in
+The implementation lead turns the report into the public ask. The "blocked by" relation goes in
 the lead's note to Justin, and the design project records it in Linear. An engine or library
 change reaches Kelva only through a pin advance, which is its own issue. The protocol stacks belong
 to Justin: work in them happens under an issue there, by that repository's own process.
