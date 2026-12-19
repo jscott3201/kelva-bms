@@ -1,17 +1,19 @@
 //! The driver's own failures: its link, its task and its end.
 
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
+use kelva_base::clock::Clock;
 use kelva_bench_device::InMemoryLink;
-use kelva_drivers::bacnet::Limits;
+use kelva_drivers::bacnet::{Limits, start_on};
 use kelva_drivers::contract::{
     CallError, Cause, Collected, DeviceState, DownReason, FailureKind, NetworkState, Outcome,
     Reason, ScanScope, Via, WatchRefused,
 };
 
 use crate::support::{
-    Bench, INSTANCE, POLL, READ, SECOND, downs, point, samples, sources, waiting,
+    Bench, INSTANCE, POLL, READ, SECOND, downs, point, samples, settings, sources, waiting,
 };
 
 #[tokio::test(start_paused = true)]
@@ -210,4 +212,50 @@ async fn a_call_that_waits_when_the_link_fails_ends_without_a_value() {
         matches!(error, CallError::NoAnswer | CallError::LinkFailed),
         "{error:?}"
     );
+}
+
+#[test]
+fn a_driver_that_is_dropped_while_its_link_opens_stays_stopped() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_time()
+        .build()
+        .unwrap();
+    let link = InMemoryLink::new();
+    let (opens, opening) = mpsc::channel();
+    let (go_on, waits) = mpsc::channel();
+    let (port, waits) = (link.clone(), Mutex::new(waits));
+    let connect = move || {
+        opens.send(()).unwrap();
+        waits.lock().unwrap().recv().unwrap();
+        Ok(port.node_port())
+    };
+    let driver = runtime.block_on(async {
+        start_on(settings(Limits::default()), Clock::system(), connect).unwrap()
+    });
+    let mut updates = driver.read.watch(sources(&READ)).unwrap();
+    opening.recv().unwrap();
+    // One thread is in the middle of opening the link while another ends the supervisor.
+    drop(driver.task);
+    while driver.read.health().state != NetworkState::Stopped {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let stopped = driver.read.health();
+    go_on.send(()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(driver.read.health(), stopped);
+    let now = driver.read.read_now(&[], Cause::Collection);
+    assert_eq!(runtime.block_on(now), Ok(vec![]));
+    let scope = ScanScope::BacnetInstances(INSTANCE..=INSTANCE);
+    let scan = runtime.block_on(driver.read.scan(scope, Cause::Collection));
+    assert_eq!(scan, Err(CallError::NotRunning));
+    assert_eq!(link.sent_by_node().len(), 0);
+    let lost = runtime.block_on(async {
+        let mut lost = Vec::new();
+        while let Some(update) = updates.next().await {
+            lost.push(update);
+        }
+        lost
+    });
+    assert_eq!(lost.len(), 3);
 }

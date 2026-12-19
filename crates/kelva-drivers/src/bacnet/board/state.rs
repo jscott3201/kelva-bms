@@ -1,0 +1,278 @@
+//! The state behind the board's lock, and the changes that keep its parts in agreement.
+
+use std::collections::BTreeMap;
+use std::mem;
+use std::time::Duration;
+
+use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_base::id::PointId;
+
+use crate::bacnet::values::ObjectAddress;
+use crate::contract::{
+    Collected, CollectionState, DeviceState, Down, DownReason, ExchangeId, Failure, LastError,
+    NetworkState, Reason, Replacement, Update, UpdateSink, Usage,
+};
+
+pub(super) struct State {
+    pub(super) network: NetworkState,
+    pub(super) since: Moment,
+    pub(super) restarts: u64,
+    pub(super) reopened: u64,
+    pub(super) last_failure: Option<Failure>,
+    pub(super) usage: Usage,
+    pub(super) late_polls: u64,
+    /// The last regular read ran late.
+    pub(super) late: bool,
+    /// Updates superseded in streams that have ended.
+    pub(super) superseded: u64,
+    pub(super) device: Device,
+    pub(super) points: BTreeMap<PointId, Watched>,
+    pub(super) streams: BTreeMap<u64, Stream>,
+    /// The number given last to a stream or to the collection of a point.
+    pub(super) last_number: u64,
+}
+
+pub(super) struct Device {
+    pub(super) state: DeviceState,
+    pub(super) since: Moment,
+    pub(super) last_answer: Option<Moment>,
+    pub(super) missed: u32,
+    pub(super) last_error: Option<LastError>,
+    /// Why its points are down, while it is lost.
+    pub(super) lost: Option<DownReason>,
+    pub(super) replacements: u64,
+    pub(super) last_replacement: Option<Replacement>,
+    /// The last one that answered at its address was another device.
+    pub(super) is_replaced: bool,
+    /// It left calls for many points unanswered, and answered for the same points one by one.
+    pub(super) smaller: Option<Smaller>,
+}
+
+/// A limit on the points of one call, below the usual one.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Smaller {
+    pub(super) points: usize,
+    /// When the usual number is tried again.
+    pub(super) until: MonotonicTime,
+}
+
+pub(super) struct Watched {
+    pub(super) address: ObjectAddress,
+    pub(super) stream: u64,
+    /// Tells this collection of the point from an earlier one under the same id.
+    pub(super) collection: u64,
+    /// Whether a sample came since the collection began or the point went down.
+    pub(super) is_read: bool,
+    /// How many calls in a row asked for it and got nothing usable. The device may have been silent
+    /// as a whole.
+    pub(super) missed: u32,
+    /// Its last down mark, until it is read again.
+    pub(super) down: Option<Down>,
+    /// It is the reason why its calls fail, and is asked for alone and at a growing distance.
+    pub(super) alone: Option<Alone>,
+    pub(super) state: CollectionState,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Alone {
+    pub(super) wait: Duration,
+    /// When to ask for it again.
+    pub(super) next: MonotonicTime,
+}
+
+pub(super) struct Stream {
+    pub(super) sink: UpdateSink,
+    /// How many points it still carries.
+    pub(super) points: usize,
+}
+
+/// A point to read now.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::bacnet) struct Target {
+    pub(in crate::bacnet) point: PointId,
+    pub(in crate::bacnet) address: ObjectAddress,
+    /// Nothing was read yet since the collection began or the device came back.
+    pub(in crate::bacnet) is_first: bool,
+    /// How many calls in a row asked for it and got nothing usable.
+    pub(in crate::bacnet) missed: u32,
+    /// The last call that asked for it.
+    pub(in crate::bacnet) last: Option<ExchangeId>,
+    collection: u64,
+}
+
+impl Device {
+    pub(super) const fn new(now: Moment) -> Self {
+        Self {
+            state: DeviceState::NotAsked,
+            since: now,
+            last_answer: None,
+            missed: 0,
+            last_error: None,
+            lost: None,
+            replacements: 0,
+            last_replacement: None,
+            is_replaced: false,
+            smaller: None,
+        }
+    }
+
+    /// Begins anew with what its silence said of it.
+    pub(super) const fn forget_misses(&mut self) {
+        self.missed = 0;
+        self.lost = None;
+        self.smaller = None;
+    }
+}
+
+impl State {
+    pub(super) const fn next_number(&mut self) -> u64 {
+        self.last_number += 1;
+        self.last_number
+    }
+
+    /// The watched point of `target` and its stream, unless its collection ended or began anew since.
+    pub(super) fn collecting(&mut self, target: &Target) -> Option<(&mut Watched, &UpdateSink)> {
+        let watched = self.points.get_mut(&target.point)?;
+        let is_same = watched.collection == target.collection;
+        let stream = self.streams.get(&watched.stream)?;
+        is_same.then_some((watched, &stream.sink))
+    }
+
+    pub(super) fn unwatch(&mut self, point: PointId) {
+        let Some(watched) = self.points.remove(&point) else {
+            return;
+        };
+        if let Some(stream) = self.streams.get_mut(&watched.stream) {
+            stream.sink.forget(point);
+            stream.points -= 1;
+            self.end_empty_streams();
+        }
+    }
+
+    pub(super) fn let_go_of_unread_streams(&mut self) {
+        let streams = &self.streams;
+        self.points.retain(|_, watched| {
+            let stream = streams.get(&watched.stream);
+            stream.is_some_and(|stream| stream.sink.has_reader())
+        });
+        for stream in self.streams.values_mut() {
+            if !stream.sink.has_reader() {
+                stream.points = 0;
+            }
+        }
+        self.end_empty_streams();
+    }
+
+    /// Ends every stream that carries no point any more, and keeps its count.
+    pub(super) fn end_empty_streams(&mut self) {
+        let superseded = &mut self.superseded;
+        self.streams.retain(|_, stream| {
+            if stream.points == 0 {
+                *superseded += stream.sink.superseded();
+            }
+            stream.points > 0
+        });
+    }
+
+    /// Marks every point down, and forgets the misses that led to it: they were the device's. A
+    /// point that is down alone is asked for again as soon as the device answers.
+    pub(super) fn all_down(&mut self, reason: DownReason, at: Moment) {
+        for (&point, watched) in &mut self.points {
+            let sink = self.streams.get(&watched.stream).map(|stream| &stream.sink);
+            if let Some(alone) = &mut watched.alone {
+                *alone = Alone {
+                    wait: Duration::ZERO,
+                    next: at.monotonic(),
+                };
+            } else {
+                watched.missed = 0;
+            }
+            let is_alone = false;
+            watched.goes_down(
+                Down {
+                    point,
+                    reason,
+                    is_alone,
+                    at,
+                },
+                sink,
+            );
+        }
+    }
+
+    pub(super) fn device_is(&mut self, device: DeviceState, at: Moment) {
+        if self.device.state != device {
+            self.device.state = device;
+            self.device.since = at;
+        }
+    }
+
+    pub(super) fn network_is(&mut self, network: NetworkState, at: Moment) {
+        if self.network != network {
+            self.network = network;
+            self.since = at;
+        }
+    }
+
+    /// Rolls the state of the device and of the regular reads up to an open network.
+    pub(super) fn settle(&mut self, at: Moment) {
+        let is_lost = matches!(
+            self.device.state,
+            DeviceState::Offline | DeviceState::Replaced
+        );
+        let network = if is_lost || self.late {
+            NetworkState::Degraded
+        } else {
+            NetworkState::Up
+        };
+        if matches!(self.network, NetworkState::Up | NetworkState::Degraded) {
+            self.network_is(network, at);
+        }
+    }
+}
+
+impl Watched {
+    pub(super) const fn target(&self, point: PointId) -> Target {
+        Target {
+            point,
+            address: self.address,
+            is_first: !self.is_read,
+            missed: self.missed,
+            last: self.state.last_exchange,
+            collection: self.collection,
+        }
+    }
+
+    /// Whether the last call for it brought nothing, so that the next one may bring nothing either.
+    pub(super) const fn is_doubtful(&self) -> bool {
+        self.missed > 0 || self.alone.is_some()
+    }
+
+    /// Marks the point down, unless it is down for the same kind of reason already: it is the same
+    /// silence, and its mark keeps the time at which it began.
+    pub(super) fn goes_down(&mut self, down: Down, sink: Option<&UpdateSink>) {
+        let kind = |down: &Down| (mem::discriminant(&down.reason), down.is_alone);
+        if self.down.as_ref().map(kind) == Some(kind(&down)) {
+            return;
+        }
+        self.down = Some(down);
+        self.is_read = false;
+        self.state.collected = not_collected(down.reason);
+        if let Some(sink) = sink {
+            sink.send(Update::Down(down));
+        }
+    }
+}
+
+/// How a point that is down for `reason` is collected.
+pub(super) const fn not_collected(reason: DownReason) -> Collected {
+    Collected::NotCollected(match reason {
+        DownReason::Refused { .. } => Reason::Refused,
+        DownReason::NoRoute => Reason::NoRoute,
+        DownReason::Replaced => Reason::Replaced,
+        DownReason::NoAnswer { .. }
+        | DownReason::Unreadable { .. }
+        | DownReason::DriverFailed
+        | DownReason::DriverStopped => Reason::NoAnswer,
+    })
+}

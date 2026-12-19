@@ -1,5 +1,6 @@
 //! The halves of the BACnet driver.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bacnet_ops::{Discover, InventoryOptions, PointRecord, PropertyRef, Reading};
@@ -8,17 +9,19 @@ use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::id::{DeviceId, PointId};
+use tokio::time::{Instant, timeout_at};
 
-use super::connection::{Connection, Why, answered};
+use super::board::Turn;
+use super::connection::{Connection, MOST_POINTS, Why, answered};
 use super::network::Network;
 use super::settings::station_address;
 use super::values::{Identity, identity_of, problem_of, reading_of};
 use crate::contract::{
-    CallError, Cause, CollectionState, DeviceFacts, DeviceText, DeviceUnit, DiagnoseHalf,
-    ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory, NetworkHealth,
-    NotOffered, Operation, Outcome, Pending, PointAddress, PointSource, Principal, PropertyProblem,
-    ReadHalf, ReadProblem, ReleaseOrder, Sample, ScanScope, ToolReport, UnreadObject, Updates,
-    Value, WatchRefused, WriteHalf, WriteOrder, WriteOutcome,
+    CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
+    DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
+    NetworkHealth, NotOffered, Operation, Outcome, Pending, PointAddress, PointSource, Principal,
+    PropertyProblem, ReadHalf, ReadProblem, ReleaseOrder, Sample, ScanScope, ToolReport,
+    UnreadObject, Updates, Value, WatchRefused, WriteHalf, WriteOrder, WriteOutcome,
 };
 
 /// What an inventory asks the device about itself.
@@ -75,8 +78,12 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
 }
 
 impl<T: TransportPort + 'static> Reader<T> {
-    fn connection(&self) -> Result<Arc<Connection<T>>, CallError> {
-        self.0.connection().ok_or(CallError::NotRunning)
+    /// Waits for the turn of a call for `cause`, and gives the link that is open then. The link is
+    /// not closed for a new one as long as the turn is kept.
+    async fn turn(&self, cause: Cause) -> Result<(Turn<'_>, Arc<Connection<T>>), CallError> {
+        let turn = self.0.board.turns.one(cause).await;
+        let connection = self.0.connection().ok_or(CallError::NotRunning)?;
+        Ok((turn, connection))
     }
 
     async fn scan(&self, scope: ScanScope, cause: Cause) -> Result<Vec<FoundDevice>, CallError> {
@@ -85,7 +92,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         if instances.is_empty() || *instances.end() > last {
             return Err(CallError::InvalidScope);
         }
-        let connection = self.connection()?;
+        let (_turn, connection) = self.turn(cause).await?;
         let board = &self.0.board;
         let question = Discover::local()
             .range(instances.clone())
@@ -110,10 +117,10 @@ impl<T: TransportPort + 'static> Reader<T> {
             // A station may answer a question that it was not asked.
             .filter(|found| instances.contains(&found.instance))
             .map(|found| FoundDevice {
-                instance: found.instance,
+                identity: Some(DeviceIdentity::Bacnet(found.instance)),
                 address: station_address(found.address.mac(), is_ip),
                 network: Some(found.address.network()).filter(|&network| network != 0),
-                vendor: found.entry.vendor_id,
+                vendor: Some(found.entry.vendor_id),
                 duplicate: found.duplicate,
             })
             .collect();
@@ -128,14 +135,32 @@ impl<T: TransportPort + 'static> Reader<T> {
 
     async fn read_now(&self, points: &[PointId], cause: Cause) -> Result<Vec<Sample>, CallError> {
         let board = &self.0.board;
-        let targets = board.targets_of(points).map_err(CallError::NotWatched)?;
-        let connection = self.connection()?;
-        let mut samples = Vec::with_capacity(targets.len());
-        for part in connection.calls(&targets) {
-            let read = connection.read(board, part, cause, Operation::ReadNow);
-            samples.extend(read.await.map_err(|failed| failed.why)?.samples);
+        let is_there = || {
+            board
+                .lost()
+                .map_or(Ok(()), |lost| Err(CallError::DeviceLost(lost)))
+        };
+        let mut rest = board.targets_of(points).map_err(CallError::NotWatched)?;
+        let mut samples = BTreeMap::new();
+        while !rest.is_empty() {
+            // Before the turn, so that it is refused at once, and after it, because another call may
+            // have had it for long.
+            is_there()?;
+            let (_turn, connection) = self.turn(cause).await?;
+            is_there()?;
+            let Some(part) = connection.calls(&rest, MOST_POINTS).into_iter().next() else {
+                break;
+            };
+            let call = board.begin(Some(board.settings.device), cause, Operation::ReadNow);
+            let read = connection.read(board, call, &part).await;
+            let read = read.map_err(|failed| failed.why)?;
+            samples.extend(read.samples.into_iter().map(|one| (one.point, one)));
+            rest.retain(|target| !samples.contains_key(&target.point));
         }
-        Ok(samples)
+        Ok(points
+            .iter()
+            .filter_map(|point| samples.get(point).cloned())
+            .collect())
     }
 
     async fn inventory(&self, device: DeviceId, cause: Cause) -> Result<Inventory, CallError> {
@@ -143,9 +168,9 @@ impl<T: TransportPort + 'static> Reader<T> {
         if device != board.settings.device {
             return Err(CallError::UnknownDevice(device));
         }
-        let connection = self.connection()?;
-        let facts = self.facts(&connection, cause).await?;
-        let objects = self.objects(&connection, cause).await?;
+        let deadline = Instant::now() + board.settings.limits.inventory_time;
+        let facts = self.facts(deadline, cause).await?;
+        let objects = self.objects(deadline, cause).await?;
         let most = objects.len().min(board.settings.limits.inventory_objects);
         let mut inventory = Inventory {
             device: facts,
@@ -156,7 +181,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         let mut read = 0;
         while read < most && inventory.stopped.is_none() {
             let rest = &objects[read..most];
-            let (points, stopped) = self.page(&connection, rest, cause).await;
+            let (points, stopped) = self.page(deadline, rest, cause).await;
             read += points.len();
             inventory.points.extend(points);
             inventory.stopped = stopped;
@@ -166,31 +191,30 @@ impl<T: TransportPort + 'static> Reader<T> {
     }
 
     /// What the device says of itself, after it said that it is the one meant.
-    async fn facts(
-        &self,
-        connection: &Connection<T>,
-        cause: Cause,
-    ) -> Result<DeviceFacts, CallError> {
+    async fn facts(&self, deadline: Instant, cause: Cause) -> Result<DeviceFacts, CallError> {
         let board = &self.0.board;
         let identity = board.settings.identity;
         let about = |property| PropertyRef::new(identity, property);
         let name = about(PropertyIdentifier::OBJECT_IDENTIFIER);
         let wanted = std::iter::once(name).chain(FACTS.map(about));
+        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        let read = call.charge(connection.device.read_many(wanted)).await;
+        // A call that is cut off here is recorded as abandoned.
+        let read = in_time(deadline, call.charge(connection.device.read_many(wanted))).await?;
         let ended = board.clock.now();
         let readings = match read {
             Ok(read) => read.stopped.map_or(Ok(read.readings), Err),
             Err(error) => Err(error),
         };
-        let readings = readings
-            .map_err(|error| Why::of(&error))
-            .and_then(|readings| match identity_of(identity, &readings) {
+        let readings = match readings {
+            Ok(readings) => match identity_of(identity, &readings) {
                 Identity::Confirmed => Ok(readings),
-                Identity::Another => Err(Why::WrongDevice),
+                Identity::Another { instance } => Err(Why::WrongDevice { instance }),
                 Identity::Unclear => Err(Why::Unreadable),
                 Identity::Withheld(error) => Err(Why::refused(error)),
-            });
+            },
+            Err(error) => Err(connection.why(&error).await),
+        };
         let readings = match readings {
             Ok(readings) => readings,
             Err(why) => {
@@ -215,12 +239,14 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// The device's list of its objects, without the Device object itself.
     async fn objects(
         &self,
-        connection: &Connection<T>,
+        deadline: Instant,
         cause: Cause,
     ) -> Result<Vec<ObjectIdentifier>, CallError> {
         let board = &self.0.board;
+        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        let list = call.charge(connection.device.list_objects_whole()).await;
+        let list = call.charge(connection.device.list_objects_whole());
+        let list = in_time(deadline, list).await?;
         let ended = board.clock.now();
         match list {
             Ok(mut objects) => {
@@ -229,7 +255,7 @@ impl<T: TransportPort + 'static> Reader<T> {
                 Ok(objects)
             }
             Err(error) => {
-                let why = Why::of(&error);
+                let why = connection.why(&error).await;
                 call.end(ended, why.outcome(), Vec::new());
                 Err(why.into())
             }
@@ -240,11 +266,15 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// if there are.
     async fn page(
         &self,
-        connection: &Connection<T>,
+        deadline: Instant,
         objects: &[ObjectIdentifier],
         cause: Cause,
     ) -> (Vec<FoundPoint>, Option<CallError>) {
         let board = &self.0.board;
+        let (_turn, connection) = match in_time(deadline, self.turn(cause)).await {
+            Ok(Ok(turn)) => turn,
+            Ok(Err(error)) | Err(error) => return (Vec::new(), Some(error)),
+        };
         let options = InventoryOptions::new();
         let device = &connection.device;
         let batch = device
@@ -252,7 +282,11 @@ impl<T: TransportPort + 'static> Reader<T> {
             .clamp(1, objects.len());
         let batch = objects[..batch].iter().copied();
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        let read = call.charge(device.point_records(batch, &options)).await;
+        let read = call.charge(device.point_records(batch, &options));
+        let read = match in_time(deadline, read).await {
+            Ok(read) => read,
+            Err(error) => return (Vec::new(), Some(error)),
+        };
         let ended = board.clock.now();
         let (records, stopped) = match read {
             Ok(read) => (read.points, read.stopped),
@@ -265,7 +299,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             .collect();
         // A page without a record and without a reason would be asked for without end.
         let why = match stopped {
-            Some(error) => Some(Why::of(&error)),
+            Some(error) => Some(connection.why(&error).await),
             None => points.is_empty().then_some(Why::NoAnswer),
         };
         let problems = points.iter().filter(|point| !point.problems.is_empty());
@@ -273,6 +307,12 @@ impl<T: TransportPort + 'static> Reader<T> {
         call.end(ended, outcome, Vec::new());
         (points, why.map(CallError::from))
     }
+}
+
+/// What `part` gives, unless `deadline` comes first. The part is dropped then.
+async fn in_time<F: Future>(deadline: Instant, part: F) -> Result<F::Output, CallError> {
+    let part = timeout_at(deadline, part).await;
+    part.map_err(|_| CallError::TookTooLong)
 }
 
 fn unread(object: ObjectIdentifier) -> UnreadObject {

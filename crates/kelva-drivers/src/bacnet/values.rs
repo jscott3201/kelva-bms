@@ -35,9 +35,13 @@ impl ObjectAddress {
             PropertyIdentifier::REQUIRED,
             PropertyIdentifier::OPTIONAL,
         ];
+        // An object has one name. An element of it would pass for the answer to the question which
+        // device answers.
+        let is_part_of_name = property == PropertyIdentifier::OBJECT_IDENTIFIER && index.is_some();
         let is_one = instance <= ObjectIdentifier::MAX_ADDRESSABLE_INSTANCE
             && property.to_raw() <= LAST_PROPERTY
-            && !several.contains(&property);
+            && !several.contains(&property)
+            && !is_part_of_name;
         is_one.then_some(Self(PropertyRef {
             object,
             property,
@@ -53,11 +57,16 @@ impl ObjectAddress {
     /// an object that has one, the unit. The flags and the unit speak of nothing else.
     pub(super) fn wanted(self) -> impl Iterator<Item = PropertyRef> {
         let beside = |property| PropertyRef::new(self.0.object, property);
-        let present = self.is_present_value();
-        let flags = present.then(|| beside(PropertyIdentifier::STATUS_FLAGS));
-        let unit = present && UNIT_TYPES.contains(&self.0.object.object_type());
-        let unit = unit.then(|| beside(PropertyIdentifier::UNITS));
+        let flags = self
+            .is_present_value()
+            .then(|| beside(PropertyIdentifier::STATUS_FLAGS));
+        let unit = self.has_unit().then(|| beside(PropertyIdentifier::UNITS));
         [Some(self.0), flags, unit].into_iter().flatten()
+    }
+
+    /// Whether the value has a unit, which the device then has to give.
+    fn has_unit(self) -> bool {
+        self.is_present_value() && UNIT_TYPES.contains(&self.0.object.object_type())
     }
 }
 
@@ -231,14 +240,45 @@ pub(super) fn flags_of(address: ObjectAddress, readings: &[Reading]) -> Option<F
     }
 }
 
-/// The unit that the device gives for the value, if it gives one.
-pub(super) fn unit_of(address: ObjectAddress, readings: &[Reading]) -> Option<DeviceUnit> {
+/// The unit that the device gives for the value, or what is wrong with it. `Ok(None)` for a value
+/// that has none to ask for.
+pub(super) fn unit_of(
+    address: ObjectAddress,
+    readings: &[Reading],
+) -> Result<Option<DeviceUnit>, ReadProblem> {
+    if !address.has_unit() {
+        return Ok(None);
+    }
     let wanted = PropertyRef::new(address.0.object, PropertyIdentifier::UNITS);
-    let sent = address
-        .is_present_value()
-        .then(|| reading_of(wanted, readings))??;
-    match sent.value.as_ref().ok()?.decode().ok()? {
-        PropertyValue::Enumerated(unit) => Some(DeviceUnit::Bacnet(unit)),
+    let sent = reading_of(wanted, readings).ok_or(ReadProblem::LeftOut)?;
+    let unit = sent.value.as_ref().map_err(problem_of)?;
+    match unit.decode().map_err(|_| ReadProblem::Undecodable)? {
+        PropertyValue::Enumerated(unit) => Ok(Some(DeviceUnit::Bacnet(unit))),
+        other => Err(ReadProblem::WrongType {
+            found: type_name(&other),
+        }),
+    }
+}
+
+/// The name of the Device object under the instance that stands for whatever device is asked.
+pub(super) fn any_device() -> Option<PropertyRef> {
+    let any = ObjectIdentifier::new(ObjectType::DEVICE, ObjectIdentifier::WILDCARD_INSTANCE);
+    Some(PropertyRef::new(
+        any.ok()?,
+        PropertyIdentifier::OBJECT_IDENTIFIER,
+    ))
+}
+
+/// The instance of the device that the answer to `wanted` names, if it names one that can be.
+pub(super) fn instance_of(wanted: PropertyRef, readings: &[Reading]) -> Option<u32> {
+    let value = reading_of(wanted, readings)?.value.as_ref().ok()?;
+    match value.decode().ok()? {
+        PropertyValue::ObjectIdentifier(named)
+            if named.object_type() == ObjectType::DEVICE
+                && named.instance_number() <= ObjectIdentifier::MAX_ADDRESSABLE_INSTANCE =>
+        {
+            Some(named.instance_number())
+        }
         _ => None,
     }
 }
@@ -249,7 +289,10 @@ pub(super) enum Identity {
     /// It is the device.
     Confirmed,
     /// It is another one: it gives another name, or does not know the one asked for.
-    Another,
+    Another {
+        /// The instance that it gives.
+        instance: Option<u32>,
+    },
     /// The answer holds no name.
     Unclear,
     /// It did not say: it turned the question down.
@@ -265,13 +308,15 @@ pub(super) fn identity_of(identity: ObjectIdentifier, readings: &[Reading]) -> I
     match &reading.value {
         Ok(value) => match value.decode() {
             Ok(PropertyValue::ObjectIdentifier(named)) if named == identity => Identity::Confirmed,
-            Ok(PropertyValue::ObjectIdentifier(_)) => Identity::Another,
+            Ok(PropertyValue::ObjectIdentifier(_)) => Identity::Another {
+                instance: instance_of(wanted, readings),
+            },
             _ => Identity::Unclear,
         },
         Err(PropertyError::Remote(RemoteError::Error { class, code }))
             if *class == ErrorClass::OBJECT && *code == ErrorCode::UNKNOWN_OBJECT =>
         {
-            Identity::Another
+            Identity::Another { instance: None }
         }
         Err(PropertyError::Remote(error)) => Identity::Withheld(*error),
         Err(_) => Identity::Unclear,

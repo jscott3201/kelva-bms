@@ -15,7 +15,7 @@ use super::exchange::{Cause, ExchangeId, ExchangePage, Principal};
 use super::health::{CollectionState, NetworkHealth};
 use super::inventory::{FoundDevice, Inventory, ScanScope};
 use super::sample::{ProtocolError, Sample, Value};
-use super::updates::Updates;
+use super::updates::{DownReason, Updates};
 
 /// What a half gives for a call that waits for a device.
 pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -84,7 +84,8 @@ pub trait ReadHalf: Send + Sync {
     ) -> Pending<'_, Result<Vec<FoundDevice>, CallError>>;
 
     /// Lists what one device offers, with each problem beside the thing it concerns. A device that
-    /// falls silent on the way leaves what was read before and the reason.
+    /// falls silent on the way, and a list that takes too long, leave what was read before and the
+    /// reason.
     fn inventory(
         &self,
         device: DeviceId,
@@ -106,7 +107,10 @@ pub trait ReadHalf: Send + Sync {
     fn unwatch(&self, points: &[PointId]);
 
     /// Reads watched points once, now, beside their regular collection. The samples go to the caller
-    /// and not to the stream, in the order asked.
+    /// and not to the stream, in the order asked. One request without an answer fails the call.
+    ///
+    /// A device that is lost is not asked: the driver asks it now and then itself, and more requests
+    /// would only hold that up. For the same reason the calls of one cause wait for each other.
     fn read_now(
         &self,
         points: &[PointId],
@@ -122,7 +126,12 @@ pub trait ReadHalf: Send + Sync {
 
 /// The half that changes a device. Command authority holds it and nothing else does.
 ///
+/// No write of anybody, and no release of one, goes to a device while another one answers in its place
+/// ([`DeviceState::Replaced`]): what was approved for the one could move something else on the other.
+///
 /// No driver offers it yet: the calls are here so that their holder is settled from the start.
+///
+/// [`DeviceState::Replaced`]: super::DeviceState::Replaced
 pub trait WriteHalf: Send + Sync {
     /// Writes one approved value and reads it back. A write that times out is never sent again.
     fn apply(&self, order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>>;
@@ -236,6 +245,9 @@ pub enum CallError {
     NotWatched(PointId),
     /// The scope names no device that could exist. Nothing was sent.
     InvalidScope,
+    /// The device is lost, for this reason, and the driver asks by itself whether it is back. Nothing
+    /// was sent.
+    DeviceLost(DownReason),
     /// The device did not answer in time.
     NoAnswer,
     /// A router on the way refused, or the node knows no way to the device.
@@ -248,6 +260,8 @@ pub enum CallError {
     WrongDevice,
     /// The node's own link failed.
     LinkFailed,
+    /// The call took longer than the driver lets it take.
+    TookTooLong,
 }
 
 impl fmt::Display for CallError {
@@ -257,12 +271,14 @@ impl fmt::Display for CallError {
             Self::UnknownDevice(device) => write!(f, "the network has no device {device}"),
             Self::NotWatched(point) => write!(f, "the point {point} is not watched"),
             Self::InvalidScope => f.write_str("no device can be in the scope of the scan"),
+            Self::DeviceLost(reason) => write!(f, "the device was not asked: {reason}"),
             Self::NoAnswer => f.write_str("the device did not answer"),
             Self::NoRoute => f.write_str("there is no route to the device"),
             Self::Refused(error) => write!(f, "the device refused: {error}"),
             Self::Unreadable => f.write_str("the device gave an answer that cannot be read"),
             Self::WrongDevice => f.write_str("another device answers at the device's address"),
             Self::LinkFailed => f.write_str("the network link failed"),
+            Self::TookTooLong => f.write_str("the time for the call was over"),
         }
     }
 }

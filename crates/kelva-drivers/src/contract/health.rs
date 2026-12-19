@@ -5,6 +5,7 @@ use std::time::Duration;
 use kelva_base::clock::Moment;
 use kelva_base::id::{DeviceId, NetworkId};
 
+use super::address::DeviceIdentity;
 use super::exchange::{Cause, ExchangeId};
 
 /// How one network is, from the start of its driver on.
@@ -18,6 +19,9 @@ pub struct NetworkHealth {
     pub since: Moment,
     /// How often the driver's task failed and was started again.
     pub restarts: u64,
+    /// How often the driver closed its link and opened it again because a device stayed silent. It
+    /// does that now and then in case the fault is the link's own. It is no failure, and no restart.
+    pub reopened: u64,
     /// The last failure of the driver's task, if it had any.
     pub last_failure: Option<Failure>,
     /// What the requests cost, by their cause.
@@ -114,18 +118,39 @@ pub struct Spent {
 pub struct DeviceHealth {
     /// The device.
     pub device: DeviceId,
+    /// Which device was configured, by the name that it gives itself. `None` in a protocol whose
+    /// devices have no name.
+    pub identity: Option<DeviceIdentity>,
     /// Whether it answers.
     pub state: DeviceState,
     /// Since when.
     pub since: Moment,
     /// When its last answer arrived, if it ever gave one since the driver started.
     pub last_answer: Option<Moment>,
-    /// How many regular reads in a row it has left unanswered.
+    /// How many regular reads in a row it has left unanswered. A read that goes unanswered while the
+    /// device answers another one counts for its points and not for the device.
     pub missed: u32,
     /// The last thing that went wrong with a request to it.
     pub last_error: Option<LastError>,
+    /// How often another device was found in its place since the driver started. It counts once
+    /// until this device answers again.
+    pub replacements: u64,
+    /// The last time that another device was found in its place, if ever.
+    pub last_replacement: Option<Replacement>,
     /// How many of its points are collected.
     pub points: usize,
+    /// How many of those are down now. While the device is online, they are the ones for which it
+    /// gives no usable answer.
+    pub points_down: usize,
+}
+
+/// Another device that was found in the place of one that was configured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replacement {
+    /// When.
+    pub at: Moment,
+    /// What the other device calls itself. `None` until it said so.
+    pub by: Option<DeviceIdentity>,
 }
 
 /// Whether a device answers.
@@ -137,7 +162,9 @@ pub enum DeviceState {
     Online,
     /// It does not answer. Its points are down, and the driver asks now and then whether it is back.
     Offline,
-    /// Another device answers at its address. Its points are down.
+    /// Another device answers at its address. Its points are down, and no write of anybody goes to the
+    /// address. It lasts until the configured device answers there again. There is no call yet by
+    /// which a person confirms the new device.
     Replaced,
 }
 

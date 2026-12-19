@@ -6,31 +6,84 @@
 //! # What it sends
 //!
 //! - At every poll interval it reads the watched points with ReadPropertyMultiple, as many in one
-//!   request as fit, and falls back to ReadProperty for a device that does not know the former.
+//!   request as fit. A device that does not know that service is read one property at a time, a few
+//!   points in one call.
 //! - Every read also asks for the device's own identity. Values count only when the device says that
 //!   it is the one configured, so a device that was put in the place of another is found out in the
-//!   same answer and none of its values is taken for the other's.
+//!   same answer and none of its values is taken for the other's. Only the device instance is
+//!   compared, not the vendor or the model: a new device that was given the old one's instance is
+//!   taken for it.
 //! - A request goes out once. The next regular read is the second try.
+//! - While another device answers and has not said which one it is, each probe also asks for the
+//!   identity under the instance that stands for any device, so that the health can name it.
 //! - A scan is one local Who-Is for the range of instances in its scope. Before the first Who-Is of
 //!   a BACnet/IP port the stack also asks the local network, once, for its number
 //!   (What-Is-Network-Number). That question is in no account and no exchange record.
 //! - Nothing else. It subscribes to nothing, announces nothing and writes nothing.
 //!
-//! # Loss and return
+//! A cycle of reads that takes longer than the poll interval counts in
+//! [`NetworkHealth::late_polls`], and the network is degraded for as long as that goes on.
+//!
+//! [`NetworkHealth::late_polls`]: crate::contract::NetworkHealth::late_polls
+//!
+//! # Loss and return of the device
 //!
 //! A request without a usable answer is a miss. After a number of misses in a row
 //! ([`Limits::misses_before_offline`]) the device is offline and every point of it is down at once.
-//! The driver then asks for a part of the points, at a distance that doubles up to
+//! The driver then asks for one point, at a distance that doubles up to
 //! [`Limits::longest_probe_wait`]. When the device answers, every point is read once, and each is
 //! current again only with its own new value.
 //!
-//! A device that answers under another identity is lost at once, as [`DeviceState::Replaced`].
+//! A device that answers under another identity is lost at once, as [`DeviceState::Replaced`]. It is
+//! back when the one that was configured answers there again. There is no call yet by which a person
+//! confirms the new one.
+//!
+//! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
+//!
+//! # A point that is never answered
+//!
+//! A device may answer, and yet never when a certain object is in the request, or never to a large
+//! request. The points of a call without an answer are therefore set apart from the others. They are
+//! asked for after a proof that the device is there: the answer to another call in the same round, or
+//! else to a call for a single one of them. From then on a miss counts against the points and not
+//! against the device. After [`Limits::misses_before_offline`] misses such a point is asked for by
+//! itself. If that is not answered either, the point is down alone, with the reason, and is asked for
+//! again at a distance that doubles up to [`Limits::longest_probe_wait`]. All other points are read
+//! as usual.
+//!
+//! What it costs beside the regular reads, for a number of points *n* in the call:
+//!
+//! - until the point is found, at most one more request in each round to see that the device is there,
+//!   the same call again up to the limit of misses, and then *n* calls for one point each. One that
+//!   is not answered begins only when its timeout fits before the next regular read, or as the only
+//!   one of its round, so the others are not held up by more than that one;
+//! - after that, one request for each such point in each longest probe wait.
+//!
+//! A device that left a call for several points unanswered until the limit is asked for half as many
+//! at a time, until a single point turns out to be the cause, the device was lost, or a day is over.
+//! A device that answers no large request so loses a few reads once a day.
+//!
+//! A device that answers for none of the watched points cannot be told from one that is gone, and
+//! counts as offline.
+//!
+//! # Failures of the link and of the driver
 //!
 //! When the link fails or the driver has a defect, the task ends, every point is down, and the task
 //! starts again after a wait that doubles from one second to a minute. The watched points and their
-//! streams stay.
+//! streams stay. A link that hears nothing any more has failed, also when it can still send.
 //!
-//! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
+//! A link may be deaf without a sign of it. So while the device is silent, the driver also closes the
+//! link and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is counted in
+//! [`NetworkHealth::reopened`] and is no failure.
+//!
+//! [`NetworkHealth::reopened`]: crate::contract::NetworkHealth::reopened
+//!
+//! # Calls beside the regular reads
+//!
+//! The stack sends one request at a time to a device. Scans, inventories and reads of a point now
+//! take turns, one call at a time for each kind of [`Cause`](crate::contract::Cause), so that however
+//! many wait, few of them stand before a regular read. A device that is lost is not asked for a point
+//! now: the call is refused at once.
 //!
 //! # Why it polls in a loop of its own
 //!
@@ -45,13 +98,18 @@
 //!
 //! # When a value arrived
 //!
-//! Nearly every call is one request, and its values arrived when the call ended. A call that took
-//! several requests does not tell which of the answers brought a value. Its values get the time at
+//! Nearly every call is one request, and its values arrived when the call ended. That is exact to the
+//! request timeout: a value may have waited that long in an answer of several parts. Where it could be
+//! more, because the parts took longer or the call took several requests, the values get the time at
 //! which the call began, so that none looks fresher than it is.
+//!
+//! Between two parts of an answer the driver waits for one request timeout, and for a call as a whole
+//! for [`Limits::longest_call`].
 
 mod board;
 mod connection;
 mod halves;
+mod listening;
 mod network;
 mod settings;
 mod values;

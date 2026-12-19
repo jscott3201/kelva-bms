@@ -10,4 +10,7 @@ mod loopback_udp;
 mod loss;
 mod polling;
 mod reader;
+mod receiving;
+mod segments;
+mod silent_objects;
 mod support;

@@ -12,7 +12,7 @@ use kelva_drivers::contract::{
     WatchRefused,
 };
 
-use crate::support::{Bench, POLL, READ, SECOND, downs, point, samples, source, values};
+use crate::support::{Bench, POLL, READ, SECOND, downs, inputs, point, samples, source, values};
 
 #[tokio::test(start_paused = true)]
 async fn values_arrive_with_the_devices_unit_its_flags_and_the_time_of_the_answer() {
@@ -32,7 +32,8 @@ async fn values_arrive_with_the_devices_unit_its_flags_and_the_time_of_the_answe
         ]
     );
     let units: Vec<_> = found.iter().map(|sample| sample.unit).collect();
-    assert_eq!(units, [Some(DeviceUnit::Bacnet(62)), None, None]);
+    let celsius = DeviceUnit::Bacnet(62);
+    assert_eq!(units, [Ok(Some(celsius)), Ok(None), Ok(None)]);
     for sample in &found {
         // The device sent flags and none of them is set, which is not the same as none sent.
         assert_eq!(sample.flags, Some(Flags::default()));
@@ -257,11 +258,12 @@ async fn a_device_that_reads_one_property_at_a_time_is_read_and_its_values_are_n
     assert_eq!(second[0].flags, Some(Flags::default()));
 
     let records = bench.exchanges();
-    // Its first call learns that the device knows no better. From then on each point is a call.
-    let [.., air, freezestat] = &records[..] else {
+    let [learns, knows] = &records[..] else {
         panic!("{records:?}");
     };
-    for (record, sample, sent) in [(air, &second[0], 4), (freezestat, &second[1], 3)] {
+    // The device's name, three properties of the one and two of the other. The first call also
+    // learns that the device knows no better.
+    for (record, sample, sent) in [(learns, &first[0], 7), (knows, &second[1], 6)] {
         let Covers::Call { requests, waited } = record.covers else {
             panic!("{record:?}");
         };
@@ -310,4 +312,25 @@ async fn points_watched_before_the_device_is_there_are_read_when_it_comes() {
     assert_eq!(found.len(), 3);
     assert_eq!(found[0].value, Ok(Value::Number(13.0)));
     assert_eq!(bench.device().state, DeviceState::Online);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_reads_one_property_at_a_time_keeps_up_with_13_points_and_says_when_it_does_not()
+ {
+    for (last, keeps_up) in [(13, true), (20, false)] {
+        let (bench, device) = Bench::with_device().await;
+        device.refuse_multiple();
+        let mut updates = bench.read.watch(inputs(last)).unwrap();
+        bench.pass(120 * SECOND).await;
+        let health = bench.read.health();
+        let expected = if keeps_up {
+            NetworkState::Up
+        } else {
+            NetworkState::Degraded
+        };
+        assert_eq!(health.state, expected, "{last} points: {health:?}");
+        assert_eq!(health.late_polls == 0, keeps_up, "{last} points");
+        assert_eq!(bench.device().state, DeviceState::Online);
+        assert_eq!(samples(&mut updates).await.len(), usize::from(last));
+    }
 }

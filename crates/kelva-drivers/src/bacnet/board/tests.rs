@@ -1,0 +1,135 @@
+//! The board by itself, for what no link can bring about at a chosen moment.
+
+#![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+use std::time::{Duration, UNIX_EPOCH};
+
+use kelva_base::clock::SimulatedClock;
+use kelva_base::id::{DeviceId, NetworkId};
+
+use super::*;
+use crate::bacnet::connection::{Answer, Failed, MOST_POINTS, Why};
+use crate::bacnet::settings::{DAY, DeviceSettings, Limits, NetworkSettings};
+use crate::contract::{Cause, FailureKind, Operation, Outcome, PointAddress, StationAddress};
+
+const SECOND: Duration = Duration::from_secs(1);
+
+fn device() -> DeviceId {
+    DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap()
+}
+
+fn board(clock: &SimulatedClock) -> Board {
+    let settings = NetworkSettings {
+        network: NetworkId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
+        device: DeviceSettings {
+            id: device(),
+            instance: 1001,
+            address: StationAddress::Mac(vec![2, 0, 0, 0, 0, 1]),
+        },
+        limits: Limits::default(),
+    };
+    Board::new(settings.check().unwrap(), clock.clock())
+}
+
+/// `count` analog inputs, as points of the same numbers.
+fn inputs(count: u8) -> Vec<PointSource> {
+    let input = |number: u8| PointSource {
+        point: PointId::mint(UNIX_EPOCH, [number; 10]).unwrap(),
+        device: device(),
+        address: PointAddress::present_value(0, number.into()),
+    };
+    (1..=count).map(input).collect()
+}
+
+/// A call for a poll that ends now with nothing usable.
+fn failed(board: &Board, why: Why) -> Failed {
+    let at = board.clock.now();
+    let call = board.begin(Some(device()), Cause::Collection, Operation::Poll);
+    Failed {
+        exchange: call.end(at, why.outcome(), Vec::new()),
+        at,
+        why,
+        text: String::from("made up"),
+    }
+}
+
+#[tokio::test]
+async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_stopped() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let board = board(&clock);
+    board.starting();
+    board.started();
+    let mut updates = board.watch(inputs(2)).unwrap();
+    let targets = board.round(Which::All).sound;
+    assert_eq!(targets.len(), 2);
+    let answer = Answer {
+        exchange: failed(&board, Why::NoAnswer).exchange,
+        at: board.clock.now(),
+        samples: Vec::new(),
+    };
+    let silent = failed(&board, Why::NoAnswer);
+    let replaced = failed(&board, Why::WrongDevice { instance: Some(7) });
+
+    clock.advance(SECOND);
+    board.stopped();
+    let stopped = board.health();
+    assert_eq!(stopped.state, NetworkState::Stopped);
+    assert_eq!(stopped.devices[0].state, DeviceState::NotAsked);
+
+    clock.advance(SECOND);
+    let failure = Failure {
+        at: board.clock.now(),
+        kind: FailureKind::Link,
+        text: String::new(),
+    };
+    board.failed(failure, SECOND);
+    board.starting();
+    board.started();
+    board.reopened();
+    board.answered(answer, &targets);
+    board.missed(&silent, &targets, Blame::Device);
+    board.missed(&replaced, &targets, Blame::Device);
+    board.round_done(true);
+    board.stopped();
+    assert_eq!(board.health(), stopped);
+    assert_eq!(board.watch(inputs(3)).unwrap_err(), WatchRefused::Stopped);
+    for _ in 0..2 {
+        let down = updates.next().await.unwrap();
+        let Update::Down(Down { reason, .. }) = down else {
+            panic!("{down:?}");
+        };
+        assert_eq!(reason, DownReason::DriverStopped);
+    }
+    assert_eq!(updates.next().await, None);
+}
+
+#[test]
+fn a_device_that_left_large_calls_unanswered_is_tried_with_them_again_after_a_day() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let board = board(&clock);
+    board.started();
+    let _updates = board.watch(inputs(10)).unwrap();
+    for missed in 0..3 {
+        assert_eq!(board.most_points(), MOST_POINTS, "{missed}");
+        let round = board.round(Which::All);
+        let targets = [round.sound, round.doubtful].concat();
+        assert_eq!(targets.len(), 10);
+        let is_lost = board.missed(&failed(&board, Why::NoAnswer), &targets, Blame::Points);
+        assert!(!is_lost);
+    }
+    assert_eq!(board.most_points(), 5);
+    clock.advance(DAY - SECOND);
+    assert_eq!(board.most_points(), 5);
+    clock.advance(SECOND);
+    assert_eq!(board.most_points(), MOST_POINTS);
+}
+
+#[test]
+fn a_call_that_is_dropped_is_in_the_log_as_one_that_was_given_up() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let board = board(&clock);
+    drop(board.begin(None, Cause::Collection, Operation::Scan));
+    let records = board.log.page(None, 10).records;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].outcome, Outcome::Abandoned);
+}

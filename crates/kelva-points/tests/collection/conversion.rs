@@ -69,7 +69,7 @@ impl Table {
         Sample {
             point: id(1),
             value: Ok(value),
-            unit: None,
+            unit: Ok(None),
             flags: None,
             arrived: self.now(),
             device_time: None,
@@ -82,9 +82,12 @@ impl Table {
     }
 
     fn down(&self, reason: DownReason, at: Moment) {
-        let point = id(1);
-        self.collector
-            .take(Update::Down(Down { point, reason, at }));
+        self.collector.take(Update::Down(Down {
+            point: id(1),
+            reason,
+            is_alone: false,
+            at,
+        }));
     }
 
     fn value(&self) -> Option<Value> {
@@ -213,33 +216,88 @@ fn a_number_in_another_unit_than_the_points_is_bad_and_never_taken_as_it_is() {
         ..table.sample(value)
     };
     table.take(in_unit(
-        Some(DeviceUnit::Bacnet(62)),
+        Ok(Some(DeviceUnit::Bacnet(62))),
         contract::Value::Number(13.0),
     ));
     assert_eq!(table.value(), Some(Value::Number(13.0)));
 
-    table.take(in_unit(Some(fahrenheit), contract::Value::Number(55.4)));
+    table.take(in_unit(Ok(Some(fahrenheit)), contract::Value::Number(55.4)));
     assert!(table.unreadable().contains("°F"));
     for unknown in [0, 95, 65_000, u32::MAX] {
-        let unit = Some(DeviceUnit::Bacnet(unknown));
+        let unit = Ok(Some(DeviceUnit::Bacnet(unknown)));
         table.take(in_unit(unit, contract::Value::Number(13.0)));
         assert_eq!(table.quality(), Quality::Bad, "{unknown}");
     }
-    // A device that names none leaves the unit that the point declares.
-    table.take(in_unit(None, contract::Value::Number(13.0)));
+    // A value that has no unit in its protocol leaves the one that the point declares.
+    table.take(in_unit(Ok(None), contract::Value::Number(13.0)));
     assert_eq!(table.quality(), Quality::Ok);
     // What is wrong with the value itself is told before its unit.
-    table.take(in_unit(Some(fahrenheit), contract::Value::Boolean(true)));
+    table.take(in_unit(
+        Ok(Some(fahrenheit)),
+        contract::Value::Boolean(true),
+    ));
     let found = Kind::Boolean;
     assert_eq!(table.cause(), BadCause::WrongKind { found });
 
     // A point that declares no unit has nothing to contradict.
     let table = Table::of(PLAIN_NUMBER);
     table.take(Sample {
-        unit: Some(fahrenheit),
+        unit: Ok(Some(fahrenheit)),
         ..table.sample(contract::Value::Number(55.4))
     });
     assert_eq!(table.value(), Some(Value::Number(55.4)));
+}
+
+#[test]
+fn a_number_whose_unit_was_asked_for_and_not_read_is_bad_where_the_point_declares_one() {
+    let error = BacnetError::Error { class: 2, code: 27 };
+    let problems = [
+        ReadProblem::LeftOut,
+        ReadProblem::Undecodable,
+        ReadProblem::WrongType { found: "a date" },
+        ReadProblem::Refused(ProtocolError::Bacnet(error)),
+    ];
+    for problem in problems {
+        let of_a_point = |accepts, value| {
+            let table = Table::of(accepts);
+            table.take(Sample {
+                unit: Err(problem),
+                ..table.sample(value)
+            });
+            table
+        };
+        let table = of_a_point(CELSIUS, contract::Value::Number(55.4));
+        let text = table.unreadable();
+        assert!(
+            text.contains("the unit of the value is not known"),
+            "{text}"
+        );
+        assert!(text.contains(&problem.to_string()), "{text}");
+
+        // Nothing depends on a unit that nobody declared, or on that of a state.
+        let table = of_a_point(PLAIN_NUMBER, contract::Value::Number(55.4));
+        assert_eq!(table.value(), Some(Value::Number(55.4)));
+        let table = of_a_point(Accepts::Boolean, contract::Value::Boolean(true));
+        assert_eq!(table.value(), Some(Value::Boolean(true)));
+    }
+}
+
+#[test]
+fn a_point_that_is_down_alone_says_so() {
+    let table = Table::of(PLAIN_NUMBER);
+    let reason = DownReason::NoAnswer { missed: 4 };
+    table.collector.take(Update::Down(Down {
+        point: id(1),
+        reason,
+        is_alone: true,
+        at: table.now(),
+    }));
+    let reading = table.latest.read(id(1)).unwrap();
+    let PointState::Down { reason, .. } = reading.state() else {
+        panic!("{reading:?}");
+    };
+    let expected = "the device did not answer 4 requests in a row, for this point alone";
+    assert_eq!(reason.as_str(), expected);
 }
 
 #[test]
@@ -255,7 +313,7 @@ fn what_is_not_a_usable_value_is_bad_with_its_cause() {
             ReadProblem::Refused(ProtocolError::Bacnet(error)),
             "read-access-denied",
         ),
-        (ReadProblem::LeftOut, "left the point out"),
+        (ReadProblem::LeftOut, "left it out"),
         (ReadProblem::Undecodable, "does not decode"),
         (ReadProblem::WrongType { found: "a date" }, "a date"),
     ] {

@@ -12,8 +12,8 @@ use kelva_base::id::{ClaimId, PersonId};
 use kelva_bench_device::{Instead, Point};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    CallError, Cause, Covers, NotOffered, Operation, Outcome, Principal, ReleaseOrder, ScanScope,
-    Spent, Value, Via, Wire, WriteOrder,
+    CallError, Cause, Covers, DownReason, NotOffered, Operation, Outcome, Principal, ReleaseOrder,
+    ScanScope, Spent, Update, Value, Via, Wire, WriteOrder,
 };
 
 use crate::support::{
@@ -260,4 +260,96 @@ async fn a_point_that_is_not_watched_cannot_be_read_now() {
     assert_eq!(refused.unwrap_err(), CallError::NotWatched(point(77)));
     assert_eq!(bench.read.read_now(&[], person()).await, Ok(vec![]));
     assert_eq!(bench.link.sent_by_node().len(), sent);
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_reads_at_once_do_not_hold_up_the_news_that_the_device_is_lost() {
+    let (bench, device) = Bench::with_device().await;
+    let mut updates = bench.watch(&READ);
+    bench.settle().await;
+    samples(&mut updates).await;
+    device.stop_answering();
+    let began = bench.now();
+    let mut asking = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let read = std::sync::Arc::clone(&bench.read);
+        asking.spawn(async move { read.read_now(&[point(1)], person()).await });
+    }
+    let mut lost = None;
+    bench.pass(60 * SECOND).await;
+    for update in waiting(&mut updates).await {
+        if let Update::Down(down) = update {
+            lost = Some(down.at);
+        }
+    }
+    let took = lost
+        .unwrap()
+        .monotonic()
+        .checked_duration_since(began.monotonic())
+        .unwrap();
+    // 18 seconds without any of them. Each regular read waits for one of them at the most.
+    assert!(took <= 27 * SECOND, "{took:?}");
+
+    let mut refused = 0;
+    while let Some(read) = asking.join_next().await {
+        match read.unwrap().unwrap_err() {
+            CallError::NoAnswer => {}
+            CallError::DeviceLost(DownReason::NoAnswer { .. }) => refused += 1,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(refused >= 3, "{refused}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_device_is_not_asked_for_a_read_now_until_it_is_back() {
+    let (bench, device) = Bench::with_device().await;
+    let _updates = bench.watch(&READ);
+    device.stop_answering();
+    bench.pass(30 * SECOND).await;
+    let sent = bench.link.sent_by_node().len();
+    let before = bench.now();
+    for cause in [Cause::CommandAuthority, Cause::Collection, person()] {
+        let refused = bench.read.read_now(&[point(1)], cause).await;
+        assert!(
+            matches!(
+                refused,
+                Err(CallError::DeviceLost(DownReason::NoAnswer { .. }))
+            ),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        (bench.now(), bench.link.sent_by_node().len()),
+        (before, sent)
+    );
+    device.resume_answering();
+    bench.pass(60 * SECOND).await;
+    let found = bench.read.read_now(&[point(1)], person()).await;
+    assert_eq!(values(&found.unwrap()), [Value::Number(13.0)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_does_not_wait_behind_those_who_look_for_a_fault() {
+    let (bench, device) = Bench::with_device().await;
+    let _updates = bench.watch(&READ);
+    bench.settle().await;
+    device.answer_after(SECOND);
+    let points = [point(1)];
+    let slow = || bench.read.read_now(&points, person());
+    let began = bench.now().monotonic();
+    let command = async {
+        let found = bench.read.read_now(&points, Cause::CommandAuthority).await;
+        assert!(found.is_ok());
+        bench.now().monotonic().checked_duration_since(began)
+    };
+    let ((), took, ..) = tokio::join!(
+        bench.pass(20 * SECOND),
+        command,
+        slow(),
+        slow(),
+        slow(),
+        slow()
+    );
+    assert!(took.unwrap() <= 3 * SECOND, "{took:?}");
 }

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_transport::port::{ReceivedNpdu, TransportPort};
 use bacnet_types::data_link::DataLink;
+use bacnet_types::enums::ObjectType;
 use bacnet_types::error::Error;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::clock::{Moment, SimulatedClock};
@@ -74,6 +75,18 @@ pub fn sources(points: &[Point]) -> Vec<PointSource> {
     let numbered = points.iter().zip(1..);
     numbered
         .map(|(point, number)| source(number, point.object()))
+        .collect()
+}
+
+pub fn input(number: u8) -> ObjectIdentifier {
+    ObjectIdentifier::new(ObjectType::ANALOG_INPUT, number.into()).unwrap()
+}
+
+/// The analog inputs 1 to `last` as the points of the same numbers. The device has only the first
+/// and says so of each of the others, which is an answer too.
+pub fn inputs(last: u8) -> Vec<PointSource> {
+    (1..=last)
+        .map(|number| source(number, input(number)))
         .collect()
 }
 

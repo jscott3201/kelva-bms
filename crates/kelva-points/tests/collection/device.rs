@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, NetworkId, PointId};
@@ -308,4 +308,33 @@ async fn one_wrong_answer_makes_one_point_bad_and_leaves_the_others() {
     device.answer_truly();
     node.pass(5 * SECOND).await;
     assert_eq!(node.qualities(), [Quality::Ok; 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_number_in_fahrenheit_never_passes_for_celsius_when_its_unit_goes_missing() {
+    let node = Node::start();
+    let device = node.start_device(DeviceOptions::default()).await;
+    node.pass(SECOND).await;
+    assert_eq!(node.temperature(), Some(13.0));
+
+    let air = Simulated::SupplyAirTemperature.object();
+    let (value, units) = (PropertyIdentifier::PRESENT_VALUE, PropertyIdentifier::UNITS);
+    let in_fahrenheit = Instead::Value(PropertyValue::Real(55.4));
+    device.answer_with(air, value, in_fahrenheit);
+    for unit in [
+        Instead::Value(PropertyValue::Enumerated(64)),
+        Instead::Nothing,
+        Instead::Value(PropertyValue::Null),
+        // Text in a character set that does not exist.
+        Instead::Octets(vec![0x73, 0x63, b'o', b'n']),
+        Instead::Error(ErrorClass::PROPERTY, ErrorCode::READ_ACCESS_DENIED),
+    ] {
+        device.answer_with(air, units, unit.clone());
+        node.pass(5 * SECOND).await;
+        let expected = [Quality::Bad, Quality::Ok, Quality::Ok];
+        assert_eq!(node.qualities(), expected, "{unit:?}");
+    }
+    device.answer_truly();
+    node.pass(5 * SECOND).await;
+    assert_eq!(node.temperature(), Some(13.0));
 }

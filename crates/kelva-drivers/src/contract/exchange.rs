@@ -127,13 +127,13 @@ pub enum Outcome {
     Unreadable,
     /// Another device answered than the one that was meant.
     WrongDevice,
-    /// No answer came in time.
+    /// No answer came in time, or not all of it.
     NoAnswer,
     /// A router on the way refused it, or the node knows no way to the device.
     NoRoute,
     /// The node's own link failed.
     LinkFailed,
-    /// Nobody waited for the end: the caller left, or the driver failed.
+    /// Nobody waited for the end: the caller left or had no more time, or the driver failed.
     Abandoned,
 }
 

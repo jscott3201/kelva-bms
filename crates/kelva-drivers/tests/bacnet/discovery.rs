@@ -6,8 +6,8 @@ use kelva_base::id::DeviceId;
 use kelva_bench_device::{InMemoryLink, Instead, Point};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    BacnetError, CallError, Cause, DeviceUnit, FoundDevice, Operation, Outcome, PropertyProblem,
-    ProtocolError, ReadProblem, ScanScope, StationAddress,
+    BacnetError, CallError, Cause, DeviceIdentity, DeviceUnit, FoundDevice, Operation, Outcome,
+    PropertyProblem, ProtocolError, ReadProblem, ScanScope, StationAddress,
 };
 
 use crate::support::{Bench, INSTANCE, SECOND, address_of, device_id, person};
@@ -22,10 +22,10 @@ async fn a_scan_for_one_instance_finds_that_device_with_one_question() {
     bench.settle().await;
     let found = bench.read.scan(only(INSTANCE), person()).await.unwrap();
     let expected = FoundDevice {
-        instance: INSTANCE,
+        identity: Some(DeviceIdentity::Bacnet(INSTANCE)),
         address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
         network: None,
-        vendor: 999,
+        vendor: Some(999),
         duplicate: false,
     };
     assert_eq!(found, [expected]);
@@ -184,4 +184,37 @@ async fn a_device_that_falls_silent_during_its_inventory_leaves_what_was_read_an
             .iter()
             .all(|unread| unread.address != address_of(first))
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_inventory_that_takes_too_long_leaves_what_was_read_and_the_reason() {
+    let limits = Limits {
+        inventory_time: 10 * SECOND,
+        ..Limits::default()
+    };
+    let (bench, device) = Bench::with_limits(limits).await;
+    bench.settle().await;
+    let began = bench.now().monotonic();
+    // Every answer comes in time, and there are many of them.
+    device.refuse_multiple();
+    device.answer_after(SECOND / 5);
+    let inventory = async {
+        let found = bench.read.inventory(device_id(), person()).await;
+        (found, bench.now().monotonic().checked_duration_since(began))
+    };
+    let ((found, took), ()) = tokio::join!(inventory, bench.pass(30 * SECOND));
+    let found = found.unwrap();
+    assert_eq!(found.stopped, Some(CallError::TookTooLong));
+    assert!(!found.points.is_empty());
+    assert!(!found.unread.is_empty());
+    let took = took.unwrap();
+    assert!((9 * SECOND..=11 * SECOND).contains(&took), "{took:?}");
+    let last = bench.exchanges().pop().unwrap();
+    assert_eq!(last.outcome, Outcome::Abandoned);
+
+    // Too slow even for what comes first.
+    device.answer_after(2 * SECOND);
+    let inventory = bench.read.inventory(device_id(), person());
+    let (found, ()) = tokio::join!(inventory, bench.pass(30 * SECOND));
+    assert_eq!(found, Err(CallError::TookTooLong));
 }

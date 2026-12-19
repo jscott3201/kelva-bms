@@ -20,14 +20,20 @@ pub struct Sample {
     /// The value in the device's own unit, or why the device's answer holds none. A device that
     /// does not answer at all gives no sample but a [`Down`](super::Down).
     pub value: Result<Value, ReadProblem>,
-    /// The unit that the device gives for the value, or `None` when it gives none.
-    pub unit: Option<DeviceUnit>,
+    /// The unit that the device gives for the value.
+    ///
+    /// `Ok(None)` says that there was none to ask for: the protocol, or the kind of thing that was
+    /// read, gives a value without a unit. An error says that the unit was asked for and did not
+    /// come, so that the unit of the value is not known. It must not be taken for the usual one: the
+    /// device may have been set up anew.
+    pub unit: Result<Option<DeviceUnit>, ReadProblem>,
     /// The flags that the device sent with the value, exactly as it sent them, or `None` when it
     /// sent none. A flag that is not set is not the same as one that was not sent.
     pub flags: Option<Flags>,
-    /// When the answer arrived, read from the node's clock. It is never later than that, and a
-    /// sample that waits keeps it. A driver that cannot tell which of several answers brought the
-    /// value gives the time before it asked.
+    /// When the answer arrived, read from the node's clock. A sample that waits keeps it. It is never
+    /// later than the true arrival by more than the driver's request timeout. A driver that cannot
+    /// tell when the value came, because the answer came in several parts, gives the time before it
+    /// asked.
     pub arrived: Moment,
     /// The device's own time for the value, where the protocol brings one. It is the device's claim:
     /// it may be wrong by years, and nothing measures an age with it.
@@ -130,7 +136,7 @@ pub enum Via {
     CheckRead,
 }
 
-/// Why an answer holds no value for a point. The device did answer.
+/// Why an answer holds no value for a point, or no unit for a value. The device did answer.
 ///
 /// The text of one is the driver's own, with the names that the protocol's standard gives to errors.
 /// It quotes nothing the device wrote.
@@ -138,7 +144,7 @@ pub enum Via {
 pub enum ReadProblem {
     /// The device refused, with this error.
     Refused(ProtocolError),
-    /// The answer passes over the point.
+    /// The answer passes over the value.
     LeftOut,
     /// The answer holds data that does not decode.
     Undecodable,
@@ -153,7 +159,7 @@ impl fmt::Display for ReadProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refused(error) => write!(f, "the device refused the read: {error}"),
-            Self::LeftOut => f.write_str("the device's answer left the point out"),
+            Self::LeftOut => f.write_str("the device's answer left it out"),
             Self::Undecodable => f.write_str("the device's answer does not decode"),
             Self::WrongType { found } => write!(f, "the device gave {found}"),
         }

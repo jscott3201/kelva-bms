@@ -11,23 +11,36 @@ use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::{Error, RemoteError};
 use kelva_base::clock::Moment;
+use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use super::board::{Board, Call, Target};
+use super::listening::Listening;
 use super::settings::Checked;
-use super::values::{Identity, flags_of, identity_of, raw_text_of, reading_of, unit_of, value_of};
+use super::values::{
+    Identity, any_device, flags_of, identity_of, instance_of, raw_text_of, reading_of, unit_of,
+    value_of,
+};
 use crate::contract::{
-    CallError, Cause, DownReason, ExchangeId, Operation, Outcome, ProtocolError, RawText, Sample,
-    Via,
+    CallError, DownReason, ExchangeId, Operation, Outcome, ProtocolError, RawText, Sample, Via,
 };
 
 /// How long the old link has to close before it is dropped as it is.
 const CLOSING: Duration = Duration::from_secs(1);
 
-/// The most objects and properties that the stack puts in one request. A call that stays within them
-/// is one request, so its answer has one time.
-const MOST_OBJECTS: usize = 16;
+/// The most properties that the stack puts in one request, and the most points that fit in one: it
+/// takes 16 objects, and one of them is the device itself. A call that stays within them is one
+/// request, so its answer has one time.
 const MOST_PROPERTIES: usize = 32;
+pub(super) const MOST_POINTS: usize = 15;
+
+/// The most points of one call to a device that reads one property at a time. The question which
+/// device answers is asked once for all of them. The more there are, the older their values look,
+/// because all get the time at which the call began.
+const MOST_ONE_BY_ONE: usize = 4;
+
+/// How many segment timeouts the stack waits for the next part of an answer.
+const SEGMENT_WAITS: u32 = 4;
 
 /// The most octets that the exchange log keeps of one text.
 const LONGEST_RAW_TEXT: usize = 4_096;
@@ -36,8 +49,53 @@ const LONGEST_RAW_TEXT: usize = 4_096;
 const LONGEST_ERROR: usize = 256;
 
 pub(super) struct Connection<T: TransportPort + 'static> {
-    pub(super) client: Client<T>,
-    pub(super) device: Device<T>,
+    pub(super) client: Client<Listening<T>>,
+    pub(super) device: Device<Listening<T>>,
+    instance: u32,
+    /// Notified when the link hears nothing any more.
+    ended: Arc<Notify>,
+}
+
+/// Points and what is read for them in one call.
+struct Draft {
+    targets: Vec<Target>,
+    wanted: Vec<PropertyRef>,
+}
+
+impl Draft {
+    /// Whether `more` can be read in the same call. Two elements of one array cannot: the stack
+    /// tells the parts of an answer apart by object and property and not by index, so a device that
+    /// leaves one out could give its place to the other.
+    fn takes(&self, more: &[PropertyRef]) -> bool {
+        let clashes = |one: &PropertyRef| {
+            more.iter().any(|other| {
+                other.object == one.object
+                    && other.property == one.property
+                    && other.index != one.index
+            })
+        };
+        self.wanted.len() + more.len() < MOST_PROPERTIES && !self.wanted.iter().any(clashes)
+    }
+}
+
+/// Divides `targets` into calls of at most `most_points`, each of which fits in one request beside
+/// the question which device answers. Each call holds its targets in the order given.
+fn divided(targets: &[Target], most_points: usize) -> Vec<Vec<Target>> {
+    let mut calls: Vec<Draft> = Vec::new();
+    for &target in targets {
+        let wanted: Vec<_> = target.address.wanted().collect();
+        let open = calls
+            .iter_mut()
+            .find(|call| call.targets.len() < most_points && call.takes(&wanted));
+        if let Some(call) = open {
+            call.targets.push(target);
+            call.wanted.extend(wanted);
+        } else {
+            let targets = vec![target];
+            calls.push(Draft { targets, wanted });
+        }
+    }
+    calls.into_iter().map(|call| call.targets).collect()
 }
 
 impl<T: TransportPort + 'static> Connection<T> {
@@ -47,21 +105,32 @@ impl<T: TransportPort + 'static> Connection<T> {
         settings: &Checked,
         limits: Arc<RequestLimits>,
     ) -> Result<Self, OpsError> {
+        let timeout = settings.limits.request_timeout;
+        // The stack takes whole milliseconds.
+        let segment_timeout = (timeout / SEGMENT_WAITS).as_millis();
+        let segment_timeout = u64::try_from(segment_timeout).unwrap_or(u64::MAX);
         // A request goes out once. The next regular read is the second try, so that a device that is
         // gone costs no more than one that answers.
         let requests = RequestSettings::new()
-            .with_apdu_timeout(settings.limits.request_timeout)
+            .with_apdu_timeout(timeout)
+            .with_segment_timeout(Duration::from_millis(segment_timeout))
             .with_apdu_retries(0);
         let config = ClientConfig {
             requests,
             ..ClientConfig::default()
         };
+        let (transport, ended) = Listening::new(transport);
         let client = BACnetClient::start(config, transport).await?;
         let instance = settings.identity.instance_number();
         client.add_device(instance, settings.address.mac()).await?;
         let client = Client::new(Arc::new(client), limits);
         let device = client.device(settings.address.clone()).await?;
-        Ok(Self { client, device })
+        Ok(Self {
+            client,
+            device,
+            instance,
+            ended,
+        })
     }
 
     pub(super) async fn close(&self) {
@@ -69,44 +138,54 @@ impl<T: TransportPort + 'static> Connection<T> {
         let _ = timeout(CLOSING, self.client.low_level().stop()).await;
     }
 
-    /// Divides `targets` into calls that each fit in one request, beside the question which device
-    /// answers. A device that does not read several things at once gets one point at a time.
-    pub(super) fn calls<'a>(&self, targets: &'a [Target]) -> Vec<&'a [Target]> {
-        if self.client.refused_rpm(&self.device.address()) {
-            return targets.chunks(1).collect();
+    /// Waits until the link hears nothing any more, which it does not tell whoever sends.
+    pub(super) async fn went_deaf(&self) {
+        self.ended.notified().await;
+    }
+
+    /// Why a call failed.
+    ///
+    /// The stack keeps what a device announced of itself, and sends it nothing when the device says
+    /// that it can take nothing. Anyone on the network can announce that in its name. So that is
+    /// forgotten here, and the next request goes out.
+    pub(super) async fn why(&self, error: &OpsError) -> Why {
+        if is_unsendable(error) {
+            let address = self.device.address();
+            let known = self.client.low_level();
+            // It fails for no address that was taken when the link was opened.
+            let _ = known.add_device(self.instance, address.mac()).await;
         }
-        let mut calls = Vec::new();
-        let (mut begin, mut properties) = (0, 1);
-        for (at, target) in targets.iter().enumerate() {
-            let more = target.address.wanted().count();
-            let is_full = at - begin + 1 >= MOST_OBJECTS || properties + more > MOST_PROPERTIES;
-            if is_full {
-                calls.push(&targets[begin..at]);
-                (begin, properties) = (at, 1);
-            }
-            properties += more;
-        }
-        if begin < targets.len() {
-            calls.push(&targets[begin..]);
-        }
-        calls
+        Why::of(error)
+    }
+
+    /// Divides `targets` into calls of at most `most_points`. A device that does not read several
+    /// things at once gets a few points at a time.
+    pub(super) fn calls(&self, targets: &[Target], most_points: usize) -> Vec<Vec<Target>> {
+        let most_points = if self.client.refused_rpm(&self.device.address()) {
+            most_points.min(MOST_ONE_BY_ONE)
+        } else {
+            most_points
+        };
+        divided(targets, most_points)
     }
 
     /// Reads `targets` in one call, and asks in the same call which device answers.
     pub(super) async fn read(
         &self,
         board: &Board,
+        call: Call<'_>,
         targets: &[Target],
-        cause: Cause,
-        operation: Operation,
     ) -> Result<Answer, Failed> {
         let identity = board.settings.identity;
+        let limits = &board.settings.limits;
         let name = PropertyRef::new(identity, PropertyIdentifier::OBJECT_IDENTIFIER);
+        // Whatever device there is answers to this one.
+        let any = board.has_unnamed_replacement().then(any_device).flatten();
         let values = targets.iter().flat_map(|target| target.address.wanted());
-        let wanted = std::iter::once(name).chain(values);
+        let wanted = std::iter::once(name).chain(any).chain(values);
 
-        let call = board.begin(Some(board.settings.device), cause, operation);
-        let read = call.charge(self.device.read_many(wanted)).await;
+        let read = call.charge(self.device.read_many(wanted));
+        let read = timeout(limits.longest_call, read).await;
         let ended = board.clock.now();
         let fail = |call: Call<'_>, why: Why, text: String| Failed {
             exchange: call.end(ended, why.outcome(), Vec::new()),
@@ -114,19 +193,28 @@ impl<T: TransportPort + 'static> Connection<T> {
             why,
             text,
         };
+        // What was read before the device fell silent is not kept: the next read is whole.
         let readings = match read {
-            Ok(read) => match read.stopped {
-                // What was read before the device fell silent is not kept: the next read is whole.
-                Some(error) => return Err(fail(call, Why::of(&error), own_text(&error))),
-                None => read.readings,
-            },
-            Err(error) => return Err(fail(call, Why::of(&error), own_text(&error))),
+            Ok(Ok(read)) => read.stopped.map_or(Ok(read.readings), Err),
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                let text = CallError::TookTooLong.to_string();
+                return Err(fail(call, Why::NoAnswer, text));
+            }
+        };
+        let readings = match readings {
+            Ok(readings) => readings,
+            Err(error) => {
+                let why = self.why(&error).await;
+                return Err(fail(call, why, own_text(&error)));
+            }
         };
         match identity_of(identity, &readings) {
             Identity::Confirmed => {}
-            Identity::Another => {
+            Identity::Another { instance } => {
+                let instance = instance.or_else(|| instance_of(any?, &readings));
                 let text = CallError::WrongDevice.to_string();
-                return Err(fail(call, Why::WrongDevice, text));
+                return Err(fail(call, Why::WrongDevice { instance }, text));
             }
             Identity::Unclear => {
                 let text = CallError::Unreadable.to_string();
@@ -137,7 +225,7 @@ impl<T: TransportPort + 'static> Connection<T> {
             }
         }
 
-        let arrived = call.arrived(ended);
+        let arrived = call.arrived(ended, limits.request_timeout);
         let mut texts = Vec::new();
         let samples: Vec<_> = targets
             .iter()
@@ -153,12 +241,12 @@ impl<T: TransportPort + 'static> Connection<T> {
                 }
                 Sample {
                     point: target.point,
-                    value: value_of(address, reading, board.settings.limits.longest_text),
+                    value: value_of(address, reading, limits.longest_text),
                     unit: unit_of(address, &readings),
                     flags: flags_of(address, &readings),
                     arrived,
                     device_time: None,
-                    via: match operation {
+                    via: match call.operation {
                         Operation::ReadNow => Via::CheckRead,
                         _ if target.is_first => Via::FirstRead,
                         _ => Via::Poll,
@@ -166,10 +254,8 @@ impl<T: TransportPort + 'static> Connection<T> {
                 }
             })
             .collect();
-        let problems = samples
-            .iter()
-            .filter(|sample| sample.value.is_err())
-            .count();
+        let has_problem = |sample: &&Sample| sample.value.is_err() || sample.unit.is_err();
+        let problems = samples.iter().filter(has_problem).count();
         let exchange = call.end(ended, answered(problems), texts);
         Ok(Answer {
             exchange,
@@ -211,9 +297,13 @@ pub(super) enum Why {
     NoAnswer,
     NoRoute,
     Refused(ProtocolError),
-    /// What came cannot be read. The device is at fault, or whoever sent it, and not the link.
+    /// What came cannot be read, or what the device says of itself leaves no way to ask it. The
+    /// device is at fault, or whoever sent it, and not the link.
     Unreadable,
-    WrongDevice,
+    /// Another device answered, with this instance if it said so.
+    WrongDevice {
+        instance: Option<u32>,
+    },
     /// The link or the client failed. Every other call fails in the same way until both are made
     /// anew.
     Link,
@@ -237,6 +327,8 @@ impl Why {
             Self::NoRoute
         } else if let Some(error) = error.remote() {
             Self::refused(error)
+        } else if is_unsendable(error) {
+            Self::Unreadable
         } else if error.failed_locally() || error.unreachable() {
             Self::Link
         } else {
@@ -254,7 +346,7 @@ impl Why {
             Self::NoRoute => Outcome::NoRoute,
             Self::Refused(error) => Outcome::Refused(error),
             Self::Unreadable => Outcome::Unreadable,
-            Self::WrongDevice => Outcome::WrongDevice,
+            Self::WrongDevice { .. } => Outcome::WrongDevice,
             Self::Link => Outcome::LinkFailed,
         }
     }
@@ -266,7 +358,7 @@ impl Why {
             Self::NoRoute => DownReason::NoRoute,
             Self::Refused(_) => DownReason::Refused { missed },
             Self::Unreadable => DownReason::Unreadable { missed },
-            Self::WrongDevice => DownReason::Replaced,
+            Self::WrongDevice { .. } => DownReason::Replaced,
             Self::Link => DownReason::DriverFailed,
         }
     }
@@ -279,10 +371,19 @@ impl From<Why> for CallError {
             Why::NoRoute => Self::NoRoute,
             Why::Refused(error) => Self::Refused(error),
             Why::Unreadable => Self::Unreadable,
-            Why::WrongDevice => Self::WrongDevice,
+            Why::WrongDevice { .. } => Self::WrongDevice,
             Why::Link => Self::LinkFailed,
         }
     }
+}
+
+/// Whether the client refused this one request for what is in it, or for what the device announced
+/// that it can take. The link is whole, and another request may pass.
+const fn is_unsendable(error: &OpsError) -> bool {
+    matches!(
+        error,
+        OpsError::Client(Error::InvalidConfig(_) | Error::InvalidArgument(_) | Error::Encode(_))
+    )
 }
 
 /// An error's text on one line and of a bounded length.
@@ -295,7 +396,7 @@ pub(super) fn own_text(error: &dyn std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bacnet_types::error::Refusal;
+    use bacnet_types::error::{Lifecycle, Refusal};
 
     use super::*;
 
@@ -306,8 +407,12 @@ mod tests {
             (transport(io::ErrorKind::NetworkDown), Why::Link),
             (transport(io::ErrorKind::HostUnreachable), Why::NoRoute),
             (
-                OpsError::Client(Error::InvalidConfig(Refusal::new("stopped"))),
+                OpsError::Client(Error::State(Lifecycle::Closed, Refusal::new("stopped"))),
                 Why::Link,
+            ),
+            (
+                OpsError::Client(Error::InvalidConfig(Refusal::new("takes 0 octets"))),
+                Why::Unreadable,
             ),
             (
                 OpsError::Client(Error::decoding(0, "not a tag")),

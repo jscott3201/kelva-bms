@@ -57,15 +57,21 @@ pub struct Limits {
     pub poll_interval: Duration,
     /// How many requests in a row a device may miss before it is offline, at least 1. 3 by default.
     pub misses_before_offline: u32,
-    /// How long to wait for an answer, from 100 milliseconds to a minute. 3 seconds by default. A
-    /// request is sent once; the next regular read is the second try.
+    /// How long to wait for an answer, from 100 milliseconds to a minute, in whole milliseconds. 3
+    /// seconds by default. It is also the longest wait between two parts of an answer. A request is
+    /// sent once; the next regular read is the second try.
     pub request_timeout: Duration,
+    /// How long one read of some points may take in all, with every request it needs and every part
+    /// of the answers: from the request timeout to 10 minutes. 15 seconds by default. A device that
+    /// needs longer counts as one that did not answer.
+    pub longest_call: Duration,
     /// How many requests the network may carry in one second, from 1 to 1,000. 10 by default.
     /// Whoever looks for a fault gets a quarter of it, and at least one.
     pub requests_per_second: u32,
     /// How long a device that is lost is left alone, at most, before it is asked again: from the
     /// poll interval to a day. A minute by default. The wait begins at the poll interval and
-    /// doubles.
+    /// doubles. A point that is down alone is asked for in the same way. While a device is silent,
+    /// the link is also closed and opened again, at most once in this time.
     pub longest_probe_wait: Duration,
     /// How many exchanges the log keeps, from 1 to 1,000,000. 10,000 by default.
     pub exchanges_kept: usize,
@@ -78,6 +84,9 @@ pub struct Limits {
     /// How many objects of a device an inventory reads, from 1 to 100,000. 4,096 by default. The
     /// others are named as unread.
     pub inventory_objects: usize,
+    /// How long an inventory may take, from the request timeout to a day. 10 minutes by default. One
+    /// that takes longer ends with what was read before.
+    pub inventory_time: Duration,
     /// How long a scan waits for answers, from 100 milliseconds to a minute. 3 seconds by default.
     pub scan_wait: Duration,
 }
@@ -88,19 +97,22 @@ impl Default for Limits {
             poll_interval: Duration::from_secs(5),
             misses_before_offline: 3,
             request_timeout: Duration::from_secs(3),
+            longest_call: Duration::from_secs(15),
             requests_per_second: 10,
             longest_probe_wait: MINUTE,
             exchanges_kept: 10_000,
             text_octets_kept: 256 << 10,
             longest_text: 1_024,
             inventory_objects: 4_096,
+            inventory_time: TEN_MINUTES,
             scan_wait: Duration::from_secs(3),
         }
     }
 }
 
 const MINUTE: Duration = Duration::from_secs(60);
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const TEN_MINUTES: Duration = Duration::from_secs(10 * 60);
+pub(super) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const TENTH: Duration = Duration::from_millis(100);
 
 /// Settings that were checked, in the forms the driver works with.
@@ -149,8 +161,13 @@ impl Limits {
             ),
             (self.misses_before_offline >= 1, "misses_before_offline"),
             (
-                (TENTH..=MINUTE).contains(&self.request_timeout),
+                (TENTH..=MINUTE).contains(&self.request_timeout)
+                    && is_whole_milliseconds(self.request_timeout),
                 "request_timeout",
+            ),
+            (
+                (self.request_timeout..=TEN_MINUTES).contains(&self.longest_call),
+                "longest_call",
             ),
             (
                 (1..=1_000).contains(&self.requests_per_second),
@@ -167,6 +184,10 @@ impl Limits {
                 (1..=100_000).contains(&self.inventory_objects),
                 "inventory_objects",
             ),
+            (
+                (self.request_timeout..=DAY).contains(&self.inventory_time),
+                "inventory_time",
+            ),
             ((TENTH..=MINUTE).contains(&self.scan_wait), "scan_wait"),
         ];
         if let Some((_, name)) = ok.into_iter().find(|(ok, _)| !ok) {
@@ -174,6 +195,11 @@ impl Limits {
         }
         NonZeroUsize::new(self.exchanges_kept).ok_or(InvalidSettings::Limit("exchanges_kept"))
     }
+}
+
+/// The stack takes no other timeout: what a device is told must be what is done.
+const fn is_whole_milliseconds(time: Duration) -> bool {
+    time.subsec_nanos().is_multiple_of(1_000_000)
 }
 
 /// The station at `address`, unless it names none or more than one.
@@ -294,7 +320,7 @@ mod tests {
     #[test]
     fn a_limit_out_of_its_range_is_refused_by_name() {
         type Change = fn(&mut Limits);
-        let changes: [(&str, &[Change]); 10] = [
+        let changes: [(&str, &[Change]); 12] = [
             (
                 "poll_interval",
                 &[
@@ -313,6 +339,14 @@ mod tests {
                 &[
                     |limits| limits.request_timeout = Duration::ZERO,
                     |limits| limits.request_timeout = Duration::MAX,
+                    |limits| limits.request_timeout = Duration::from_micros(200_500),
+                ],
+            ),
+            (
+                "longest_call",
+                &[
+                    |limits| limits.longest_call = Duration::from_millis(2_999),
+                    |limits| limits.longest_call = Duration::MAX,
                 ],
             ),
             (
@@ -354,6 +388,13 @@ mod tests {
                 &[
                     |limits| limits.inventory_objects = 0,
                     |limits| limits.inventory_objects = usize::MAX,
+                ],
+            ),
+            (
+                "inventory_time",
+                &[
+                    |limits| limits.inventory_time = Duration::from_millis(2_999),
+                    |limits| limits.inventory_time = Duration::MAX,
                 ],
             ),
             (

@@ -24,7 +24,16 @@
 //! A [`Sample`] is what the device said and nothing more: the value in the device's own unit, or why
 //! there is none, the flags the device set, and the [`Moment`](kelva_base::clock::Moment) at which
 //! the answer arrived. A driver converts nothing, judges no range and never fills in a value it did
-//! not read. Silence is not a sample: it is a [`Down`].
+//! not read. Silence is not a sample: it is a [`Down`], for every point of a device that is lost, or
+//! for one point alone that a device never answers for.
+//!
+//! # A device in the place of another
+//!
+//! A driver finds out whether the device that answers is the one that was configured, where the
+//! protocol lets it. If it is another one, every point goes down at once with
+//! [`DownReason::Replaced`], the [health](DeviceHealth::last_replacement) names both, and no write of
+//! anybody goes there. It ends when the configured device answers again. There is no call yet by which
+//! a person confirms the new device.
 //!
 //! # Every request has a cause
 //!
@@ -40,7 +49,7 @@ mod inventory;
 mod sample;
 mod updates;
 
-pub use address::{PointAddress, PointSource, StationAddress};
+pub use address::{DeviceIdentity, PointAddress, PointSource, StationAddress};
 pub use exchange::{
     Cause, Covers, Exchange, ExchangeId, ExchangePage, Operation, Outcome, Principal, RawText, Wire,
 };
@@ -51,7 +60,7 @@ pub use halves::{
 };
 pub use health::{
     Collected, CollectionState, DeviceHealth, DeviceState, Failure, FailureKind, LastError,
-    NetworkHealth, NetworkState, Reason, Spent, Usage,
+    NetworkHealth, NetworkState, Reason, Replacement, Spent, Usage,
 };
 pub use inventory::{
     DeviceFacts, FoundDevice, FoundPoint, Inventory, PropertyProblem, ScanScope, UnreadObject,

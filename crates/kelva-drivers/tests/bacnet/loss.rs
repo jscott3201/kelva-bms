@@ -5,8 +5,8 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_bench_device::{Instead, Point};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    CallError, Cause, Collected, DeviceState, DownReason, NetworkState, Operation, Outcome, Reason,
-    Value, Via,
+    CallError, Cause, Collected, DeviceIdentity, DeviceState, DownReason, NetworkState, Operation,
+    Outcome, Reason, Value, Via,
 };
 
 use crate::support::{
@@ -89,9 +89,9 @@ async fn the_first_sample_after_a_loss_says_that_it_is_the_first() {
     waiting(&mut updates).await;
     device.resume_answering();
     let mut first = Vec::new();
-    while first.is_empty() {
-        bench.pass(SECOND).await;
-        first = samples(&mut updates).await;
+    while first.len() < 3 {
+        bench.pass(SECOND / 10).await;
+        first.extend(samples(&mut updates).await);
     }
     assert!(first.iter().all(|sample| sample.via == Via::FirstRead));
     bench.pass(POLL).await;
@@ -247,7 +247,8 @@ async fn a_device_that_answers_for_the_one_configured_and_names_another_is_not_t
     assert_eq!(lost.len(), 3);
     assert_eq!(lost[0].reason, DownReason::Replaced);
     let now = bench.read.read_now(&[point(1)], Cause::Collection).await;
-    assert_eq!(now.unwrap_err(), CallError::WrongDevice);
+    let lost = CallError::DeviceLost(DownReason::Replaced);
+    assert_eq!(now.unwrap_err(), lost);
 }
 
 #[tokio::test(start_paused = true)]
@@ -321,4 +322,58 @@ async fn a_lost_device_that_fails_in_another_way_says_the_new_reason_once() {
     assert!(garbled[0].at.monotonic() > silent[0].at.monotonic());
     bench.pass(120 * SECOND).await;
     assert_eq!(waiting(&mut updates).await, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_health_names_both_devices_and_counts_each_replacement_once() {
+    let (bench, _device) = Bench::with_device().await;
+    let _updates = bench.watch(&READ);
+    bench.settle().await;
+    let health = bench.device();
+    assert_eq!(health.identity, Some(DeviceIdentity::Bacnet(INSTANCE)));
+    assert_eq!((health.replacements, health.last_replacement), (0, None));
+
+    for number in 1..=2 {
+        let placed = bench.now().monotonic();
+        // It knows no device by the number asked for, and is asked once more for its own.
+        let _other = bench.start_device(INSTANCE + number).await;
+        bench.pass(180 * SECOND).await;
+        let health = bench.device();
+        assert_eq!(health.state, DeviceState::Replaced);
+        assert_eq!(health.identity, Some(DeviceIdentity::Bacnet(INSTANCE)));
+        assert_eq!(health.replacements, u64::from(number));
+        let found = health.last_replacement.unwrap();
+        let by = DeviceIdentity::Bacnet(INSTANCE + number);
+        assert_eq!(found.by, Some(by));
+        assert_eq!(found.at, health.since);
+        assert!(found.at.monotonic() >= placed);
+
+        // The one that was configured ends it, and the last time stays known.
+        let _again = bench.start_device(INSTANCE).await;
+        bench.pass(60 * SECOND).await;
+        let health = bench.device();
+        assert_eq!(health.state, DeviceState::Online);
+        assert_eq!(health.last_replacement, Some(found));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_is_replaced_and_then_silent_was_replaced_once() {
+    let (bench, _device) = Bench::with_device().await;
+    let mut updates = bench.watch(&READ);
+    bench.settle().await;
+    let other = bench.start_device(INSTANCE + 1).await;
+    bench.pass(60 * SECOND).await;
+    other.stop_answering();
+    bench.pass(120 * SECOND).await;
+    assert_eq!(bench.device().state, DeviceState::Offline);
+    other.resume_answering();
+    bench.pass(120 * SECOND).await;
+    assert_eq!(bench.device().state, DeviceState::Replaced);
+    assert_eq!(bench.device().replacements, 1);
+    let Some(kelva_drivers::contract::Update::Down(last)) = waiting(&mut updates).await.pop()
+    else {
+        panic!("no down mark");
+    };
+    assert_eq!(last.reason, DownReason::Replaced);
 }

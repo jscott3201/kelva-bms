@@ -5,7 +5,12 @@
 //! silent becomes a down mark on each of its points. It is the only place that knows both sides.
 //!
 //! It converts no number. A value is kept in the unit in which the device gave it, and a device that
-//! names another unit than the one its point declares gives a bad value and not a wrong one.
+//! names another unit than the one its point declares gives a bad value and not a wrong one. So does
+//! a device that has a unit to give and does not give a readable one: it may have been set up anew.
+//!
+//! A down mark is told once, when the driver finds the loss. A point that is disabled and enabled
+//! again while its device is lost therefore shows as never read, and not as down, until the device
+//! answers or the reason of the loss changes.
 //!
 //! A driver's stream holds at most one sample and one down mark for a point, the newest, so a
 //! collector that falls behind loses the samples in between and never the last state. The driver
@@ -14,7 +19,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kelva_drivers::contract::{self, DeviceText, DeviceUnit, Down, Update, Updates};
+use kelva_drivers::contract::{self, DeviceText, DeviceUnit, ReadProblem, Update, Updates};
 
 use crate::point::{PointUnit, Unit};
 use crate::sample::{DeviceFlags, Observation, Value, Via};
@@ -85,9 +90,9 @@ impl Collector {
                 let observation = observation(sample, unit);
                 (self.intake.take(point, observation), true)
             }
-            Update::Down(Down { reason, at, .. }) => {
-                let reason = FieldText::new(&reason.to_string());
-                (self.intake.mark_down(point, reason, at), false)
+            Update::Down(down) => {
+                let reason = FieldText::new(&down.to_string());
+                (self.intake.mark_down(point, reason, down.at), false)
             }
         };
         let mut counts = self.lock();
@@ -141,20 +146,25 @@ fn observation(sample: contract::Sample, unit: Option<PointUnit>) -> Observation
     }
 }
 
-/// Refuses a number in another unit than its point's. A device that names no unit, and a point that
-/// declares none, leave nothing to compare.
+/// Refuses a number in another unit than its point's, and one whose unit the device was asked for and
+/// did not give. A value that has no unit in its protocol, and a point that declares none, leave
+/// nothing to compare.
 fn check_unit(
     value: &contract::Value,
-    given: Option<DeviceUnit>,
+    given: Result<Option<DeviceUnit>, ReadProblem>,
     declared: Option<PointUnit>,
 ) -> Result<(), FieldText> {
-    let (contract::Value::Number(_), Some(given), Some(declared)) = (value, given, declared) else {
+    let (contract::Value::Number(_), Some(declared)) = (value, declared) else {
         return Ok(());
     };
-    if is_same_unit(given, declared.unit) {
-        return Ok(());
-    }
-    let reason = format!("the device gives the value in {given}, which is not the point's unit");
+    let reason = match given {
+        Ok(None) => return Ok(()),
+        Ok(Some(given)) if is_same_unit(given, declared.unit) => return Ok(()),
+        Ok(Some(given)) => {
+            format!("the device gives the value in {given}, which is not the point's unit")
+        }
+        Err(problem) => format!("the unit of the value is not known: {problem}"),
+    };
     Err(FieldText::new(&reason))
 }
 

@@ -20,8 +20,8 @@ use super::sample::Sample;
 pub enum Update {
     /// The device answered.
     Sample(Sample),
-    /// The device cannot be read. What is known of the point no longer counts as current, until the
-    /// next sample.
+    /// The point cannot be read. What is known of it no longer counts as current, until the next
+    /// sample. It is told once for as long as the kind of the reason stays the same.
     Down(Down),
 }
 
@@ -43,11 +43,27 @@ pub struct Down {
     pub point: PointId,
     /// Why it cannot be read.
     pub reason: DownReason,
+    /// Whether the device answers for other points. `false` when the whole device is lost or the
+    /// driver does not run.
+    pub is_alone: bool,
     /// When the driver found that out. All points that went down together have the same time.
     pub at: Moment,
 }
 
+impl fmt::Display for Down {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.reason.fmt(f)?;
+        if self.is_alone {
+            f.write_str(", for this point alone")?;
+        }
+        Ok(())
+    }
+}
+
 /// Why a point cannot be read. The text of one is the driver's own and quotes no device.
+///
+/// The numbers count all requests to the device, or, for a point that is down alone, only those that
+/// asked for that point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DownReason {
     /// The device left this many requests in a row unanswered.
@@ -293,7 +309,7 @@ mod tests {
             Update::Sample(Sample {
                 point: id(point),
                 value: Ok(Value::Number(number)),
-                unit: None,
+                unit: Ok(None),
                 flags: None,
                 arrived: self.clock.clock().now(),
                 device_time: None,
@@ -305,6 +321,7 @@ mod tests {
             Update::Down(Down {
                 point: id(point),
                 reason: DownReason::NoAnswer { missed: 3 },
+                is_alone: false,
                 at: self.clock.clock().now(),
             })
         }
@@ -385,6 +402,7 @@ mod tests {
         let late = Update::Down(Down {
             point: id(1),
             reason: DownReason::NoRoute,
+            is_alone: false,
             at: feed.clock.clock().now(),
         });
         assert!(!feed.sink.send(late));

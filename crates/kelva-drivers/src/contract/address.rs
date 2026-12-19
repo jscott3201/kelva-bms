@@ -51,9 +51,18 @@ impl PointAddress {
 
 /// The address of one station on the driver's own network.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum StationAddress {
     /// An IPv4 address and a UDP port.
     Ip(SocketAddrV4),
     /// The octets of another data link's address.
     Mac(Vec<u8>),
+}
+
+/// What a device calls itself, in its protocol's terms. Nothing proves that the name is its own.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DeviceIdentity {
+    /// The instance of a BACnet device, 0 to 4,194,302.
+    Bacnet(u32),
 }

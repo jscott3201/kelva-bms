@@ -4,7 +4,7 @@
 
 use std::ops::RangeInclusive;
 
-use super::address::{PointAddress, StationAddress};
+use super::address::{DeviceIdentity, PointAddress, StationAddress};
 use super::halves::CallError;
 use super::sample::{DeviceText, DeviceUnit, ReadProblem};
 
@@ -21,15 +21,15 @@ pub enum ScanScope {
 /// A device that answered a scan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundDevice {
-    /// The number the device calls itself by. Nothing proves that it is its own.
-    pub instance: u32,
+    /// What the device calls itself, or `None` in a protocol whose devices have no name.
+    pub identity: Option<DeviceIdentity>,
     /// Where it answered from.
     pub address: StationAddress,
     /// The number of the remote network it is on, or `None` when it is on the driver's own.
     pub network: Option<u16>,
-    /// The number of its vendor, as the device gives it.
-    pub vendor: u16,
-    /// Whether another station answered with the same instance.
+    /// The number of its vendor, as the device gives it, or `None` in a protocol without one.
+    pub vendor: Option<u16>,
+    /// Whether another station answered with the same identity.
     pub duplicate: bool,
 }
 
