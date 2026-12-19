@@ -56,7 +56,7 @@ A write request names the writer, the point, the level, a value or a release, a 
 
 1. **Identify.** The API authenticates the caller. The control runtime and the scheduler carry service identities that only the node can mint.
 2. **Check the right.** The writer needs a grant for Write on this point at this level, or for Invoke on a named action. No grant, no write.
-3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a station site the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here.
+3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a station site the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
 4. **Check the bounds.** Value limits, rate of change, write budget, and a lease that is present and no longer than the grant allows.
 5. **Decide against the ledger.** Is this level free on this point, held by the same writer, or held by another?
 6. **Dry run stops here** and returns the plan: the decision, the limits that applied and the predicted present value.
@@ -307,7 +307,7 @@ Claims and their end times are in the ledger, so they survive a restart. On star
 
 1. Each claim is checked against its device. A claim whose write never landed is deleted. A claim whose slot holds another value is recorded as replaced.
 2. A claim that expired while the node was down is released.
-3. If the node’s clock cannot be trusted after the restart, every leased claim is released, except Schedule claims: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, sequences start fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). Within one run leases are timed by the monotonic clock, so a clock step can shorten a lease and never extend one.
+3. If the node’s clock cannot be trusted after the restart, every leased claim is released, except Schedule claims: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, sequences start fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). Within one run leases are timed by the monotonic clock. Each lease and timed override also carries a wall-clock end, and it ends at whichever comes first. A clock step, or a pause of the virtual machine that no clock inside it counted, can so shorten a lease. From the moment the wall clock is corrected, none runs longer than it was granted (AIO-405).
 4. A priority slot that holds a value in the node’s levels, with no claim in the ledger, is an orphan from an earlier install. It is listed for a person and never released automatically.
 
 ### Standing claims from sequences
@@ -349,6 +349,8 @@ Agent claims always release. An agent has no hold setting.
 | An operator signs out or loses the connection | Nothing. The override belongs to the person and runs to its expiry |
 | A device cannot be reached | The claim stays in the ledger marked unconfirmed. When the device answers, the node checks the slot and then applies or releases what is due |
 | Storage fails | New and stronger claims are refused. Releases and expiries go ahead from memory and are recorded when storage returns |
+| Time was lost, as after a pause of the virtual machine | Each lease and timed override ends at the earlier of its monotonic and its wall-clock end. Every value read before the loss is unusable until it is read again (AIO-405) |
+| A virtual machine has no clock profile | Claims at every level except a person’s are refused, renewals included. Releases and expiries go ahead (AIO-405) |
 | The clock cannot be trusted | Writes still work and leases run on the monotonic clock. After the next restart leased claims are released, except Schedule claims, which hold 60 minutes first (see “Leases across a restart”) |
 | A planned restart or update | Claims are kept and checked on start-up. An update waits at most one agent lease (60 minutes), then trips Stop agents for the update and says so |
 | A planned shutdown | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |

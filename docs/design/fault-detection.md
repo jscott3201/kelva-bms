@@ -411,7 +411,7 @@ The runtime host’s accepted rules apply to fault rules unchanged, and the serv
 | Event | Host behaviour | What the service shows |
 | --- | --- | --- |
 | Input lost | Frame held | Not evaluated, reason input held; open cases stay open and are marked “not being evaluated” |
-| Node restart inside 60 minutes | Resumes from a snapshot at most 15 minutes old | Not evaluated for the gap; rules with windows report their own invalid period through their gate outputs |
+| Node restart inside 60 minutes | Resumes from a snapshot at most 15 minutes old. After a power cut only the snapshot in flash is left, which may be older; past the limit the rule starts fresh | Not evaluated for the gap; rules with windows report their own invalid period through their gate outputs |
 | Restart after longer | Fresh start, with an event | Not evaluated until each rule’s warm-up passes; for the sampled-counter rules that is up to about two hours, as their cards state |
 | Device replaced | Bindings suspended until a person confirms | Not evaluated, reason not running; re-tests pause |
 | Site model revision undercuts a binding | Rule keeps running, flagged | Cases opened while flagged carry the flag |

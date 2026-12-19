@@ -141,7 +141,7 @@ A service that owns a condition posts it with a stable key, and clears it itself
 | Runtime host | Active sequence holding, instance parked after a second panic, instances shed under overload, fresh start after a long gap |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
 | Fault service | A case whose policy says a person must act within a day |
-| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
+| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
 
 Only active deployments post sequence alarms. A shadow instance’s alarm outputs are recorded in its divergence report.
 
@@ -395,7 +395,8 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | Device returns with the same conditions | Same occurrences continue; no re-notification |
 | Node restarts while alarms are active | Same occurrences; nothing resent; delays restart from zero |
 | Node restarts with messages queued | Each delivered once more at most, with the same delivery id |
-| Clock steps back or forward an hour | Delays unaffected; order unchanged; jump journaled |
+| Clock steps back an hour | Delays unaffected; order unchanged; jump journaled |
+| Clock jumps forward by more than the lost time limit (2 s by default) and the boot clock did not see it | Lost time: every point is stale until read again, and delays start again from the next read; order unchanged; the amount journaled (AIO-405) |
 | Enable condition turns false while active | Alarm goes to suppressed with the cause; occurrence ends as suppressed, not as normal |
 | Shelf ends with the condition still active | Returns unacknowledged and notifies |
 | Acknowledge arrives after the occurrence ended and a new one began | Applies to the occurrence named, not the new one |

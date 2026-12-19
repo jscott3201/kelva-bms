@@ -23,7 +23,8 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 
 - `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
   type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244) and the
-  node journal (AIO-79).
+  node journal (AIO-79). The port will also report lost time: wall time that went forward without the
+  boot clock (AIO-405).
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
 
@@ -33,6 +34,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   sits beside `kelva-node`: neither depends on the other, and it never opens the node store.
 - It prints one JSON document on stdout and text for a person on stderr, and exits 0 (yes), 1 (no) or
   2 (error), as [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) says.
+
+- Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
+  on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
+  at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic.
 
 ## The node
 

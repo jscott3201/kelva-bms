@@ -103,7 +103,7 @@ The queue never blocks the driver. If it fills, the recorder drops the oldest wa
 
 ### Clocks
 
-Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the boot counter and a sequence number. A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
+Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the boot counter and a sequence number. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is recorded as a clock event with the time lost (AIO-405). A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
 
 ## The store
 

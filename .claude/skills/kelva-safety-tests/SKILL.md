@@ -21,7 +21,8 @@ not apply.
 - **Restart.** A crash between recording an intent and acting on it; boot with claims, cases or
   schedules in flight; a snapshot older than its limit.
 - **Time.** Tokio's paused clock, never a real sleep. Monotonic time for ages and periods, UTC for
-  records; daylight saving transitions, leap days and a clock that jumps.
+  records; daylight saving transitions, leap days and a clock that jumps. From AIO-405 on, also lost
+  time: the wall clock goes forward an hour and the monotonic clock does not.
 - **Concurrency.** No lock held across an await; cancellation of a task midway; two writers to the
   same point.
 - **Limits.** The first value past every cap and page size; a full disk or queue.

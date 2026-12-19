@@ -255,14 +255,14 @@ For every enabled point the point table holds the latest sample:
 | value | Typed by the point’s kind, in the point’s unit |
 | quality | ok, stale, bad, down, disabled or never read. “Fault” is kept for fault rules and cases (AIO-16) |
 | flags | What the device says about the value: in alarm, fault, overridden, out of service |
-| source time | The node’s receive time, with the boot counter and a sequence number. The device’s own time, where the protocol gives one, is kept for logs only |
+| source time | The node’s receive time, with the boot counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
 | age | From the node’s monotonic clock, so a clock change cannot make an old value look fresh |
 | via | First read, notification, poll or check read |
 | reason | Why the quality is not ok, in the driver’s words |
 
 Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both.
 
-A value that fails its kind check, falls outside the range the point declares, or decodes to a value that is not a number is given the quality bad, with its cause, and is not handed on as a value. A Modbus point read with the wrong word order usually lands far outside its declared range, which is how the node catches it; a register map entry without a declared range is flagged at import for that reason.
+A value that fails its kind check, falls outside the range the point declares, or decodes to a value that is not a number is given the quality bad, with its cause, and is not handed on as a value. The last good value stays beside it, marked as such and with its own age, for a person to see. Only a point whose quality is ok holds a value to act on. A Modbus point read with the wrong word order usually lands far outside its declared range, which is how the node catches it; a register map entry without a declared range is flagged at import for that reason.
 
 ## Polling and COV
 
@@ -319,8 +319,8 @@ Values flow up from drivers through the point service to every consumer. Writes 
 
 ### The path of a sample
 
-1. The driver receives a notification or a poll answer and turns it into a sample: point id, typed value, flags, times and how it came.
-2. The point service checks kind and range, sets the quality, and replaces the point’s entry in the latest-value table.
+1. The driver receives a notification or a poll answer and turns it into a plain sample: point id, value, status, the read time from the clock port, the device’s own time where there is one, and how it came. The driver contract owns this type. A driver never sees the point table’s types (decided 2026-12-19, AIO-68).
+2. The point service converts the sample, checks kind and range, sets the quality, and replaces the point’s entry in the latest-value table. A sample read before the one that is there is refused, so what is known of a point never goes back in time.
 3. The same sample goes onto the sample stream, a bounded broadcast that history, alarms, the fault service and the API’s event stream read. A slow reader loses samples and is told how many; it never slows a driver. Every reader that judges state from the stream (alarms, demand monitoring, the fault service) re-reads the latest-value table when told of a loss and records the gap; history marks the gap.
 
 ### The boundary with the runtime host
@@ -337,7 +337,7 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | Refresh | The host registers interest (point, needed refresh) when a deployment is admitted and withdraws it at retirement. The poll plan belongs to this layer |
 | Coherence | There is no atomic read across points. Coherent means every input is within its maximum age at frame start |
 | Addresses | A binding names a point id. Re-addressing a point keeps its bindings. A suspended binding reads as not ok, so the instance holds |
-| Start | After node start every point is never read until a sample arrives. An instance stays warming until each required input has been ok once, and is reported as unable to start after a time limit |
+| Start | After node start every point is never read until a sample arrives, or is down once its device is found not to answer. An instance stays warming until each required input has been ok once, and is reported as unable to start after a time limit |
 | Outputs | The host sends outputs to command authority as leased claims, to the divergence recorder in shadow, or to the fault service. Read backs return as ordinary points |
 | Host values | The host publishes deployment outputs, instance state and host-provided inputs as published points (AIO-194) in the same table: one named publisher, no command levels, quality set by the publisher |
 
@@ -464,8 +464,8 @@ The driver reads each point once before calling it ok, renews subscriptions at t
 ### The node’s own failures
 
 - **Driver task crash.** The supervisor restarts it. Its points become stale by time, not by a signal the crash might fail to send.
-- **Node restart.** Every point starts as never read. Nothing is restored from disk as a current value.
-- **Clock change.** Ages use the monotonic clock, so stepping the wall clock does not make values stale or fresh.
+- **Node restart.** Every point starts as never read. Nothing is restored from disk as a current value. A point whose device does not answer goes from never read to down, with the reason and no value.
+- **Clock change.** Ages use the monotonic clock, so stepping the wall clock never makes a value look fresh. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is lost time, as after a hypervisor pause: every age is then unknown, and every point is stale until it is read again, by a read made after the loss was reported (AIO-405; the runtime host note, “Late and missed frames”).
 - **Overload.** When the request budget cannot carry the plan, the slow class is stretched first and the network reads degraded, with the shortfall in numbers.
 
 ### What a person sees

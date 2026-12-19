@@ -29,8 +29,8 @@ later decision, the note wins: tell the lead so this file is corrected.
 - States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
   required input has been good once.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
-  and 300 s. Frame time is start plus k periods on the monotonic clock; a missed frame is skipped,
-  never replayed; frame continuity is a host-supplied input.
+  and 300 s. Frame time is start plus k periods on the boot clock that the clock port gives; a missed
+  frame is skipped, never replayed; frame continuity is a host-supplied input.
 - The input gate checks quality, age, unit and range. Bad input holds by default; last good or a
   fallback only where the binding names it and a person approved it. The host never invents a
   value or a safe output.
@@ -38,6 +38,12 @@ later decision, the note wins: tell the lead so this file is corrected.
   A frame is never re-run to retry delivery. The runtime never calls a driver.
 - After a gap, continue inside a per-deployment limit (5 min sequences, 60 min fault rules), else a
   fresh start with an event. A panic rebuilds once from the snapshot; a second parks.
+- Snapshots go to memory on a timer, and to flash at an orderly stop and at the shortest interval
+  that stays inside the daily write budget. They are compressed and restore to exactly the engine's
+  bytes.
+- When wall time jumps forward and the boot clock did not see it, time was lost, as after a
+  hypervisor pause: the frame tracker starts again, the next frame is not continuous, and a
+  last good value from before the loss ends.
 - Shedding order under load: shadows, then fault rules, never an active sequence; report what was
   shed.
 
