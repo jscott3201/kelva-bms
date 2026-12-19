@@ -18,7 +18,7 @@ crates.
 
 | Agent | Owns | Linear project (Area labels) | Reads upstream | Open issues |
 | --- | --- | --- | --- | --- |
-| `kelva-field` | `crates/kelva-drivers`, simulated devices | Kelva drivers, bench issues labelled `drivers` | rusty-bacnet, rusty-haystack, rusty-modbus | about 30 |
+| `kelva-field` | `crates/kelva-drivers`, the simulated devices in `bench/crates/` | Kelva drivers, bench issues labelled `drivers` | rusty-bacnet, rusty-haystack, rusty-modbus | about 30 |
 | `kelva-command` | `crates/kelva-points` | Points and commands (`command`) | rusty-bacnet `bacnet-ops` write calls | about 31 |
 | `kelva-control` | `crates/kelva-runtime`, `crates/kelva-faults`, `ENGINE_PIN` | Runtime and sequences, `fdd` issues, bench plant issues | engine, library, ontology | about 32 |
 | `kelva-model` | `crates/kelva-model` | Site model (`model`) | ontology, engine `oce-bind`, library point dictionaries | about 19 |
@@ -42,7 +42,7 @@ Everything lives in the repository, so every clone and every worktree gets the s
 | Path rules | [`.claude/rules/`](../../.claude/rules/) | The invariants of each crate, from its accepted design note. A rule loads when a file under its paths is read or edited, by a specialist or by the lead. |
 | Design notes | [`docs/design/`](../design/README.md) | The accepted notes, the source the path rules summarise. Each agent's "Read first" names its notes. |
 | Settings | [`.claude/settings.json`](../../.claude/settings.json) | Shared guards: no force pushes, no pushes to `development` or `main`, a prompt before editing `ENGINE_PIN`, a workflow or `deny.toml`. |
-| Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). Live reads against the bench wait for the simulated device (AIO-74) and a bench profile that Justin authorizes once with `bacnet mcp authorize`. |
+| Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). Live reads against the bench wait for a way to start the simulated device outside a test, and for a bench profile that Justin authorizes once with `bacnet mcp authorize`. |
 
 Agent memory is per user (`memory: user`), so what a specialist learns survives the worktree it
 was learned in and stays out of the repository.
@@ -167,7 +167,7 @@ that repository's own process.
 
 ## Not set up yet
 
-- Live bench tools: the bench profile for the `bacnet` MCP server (after AIO-74), and visual checks
-  of the web workspace in a browser.
+- Live bench tools: a program that runs the simulated device (only tests start it today), the bench
+  profile for the `bacnet` MCP server, and visual checks of the web workspace in a browser.
 - Hooks: the guards are permission rules today. A hook that enforces each agent's paths can follow
   once the slots have run for a milestone and show where they stray.
