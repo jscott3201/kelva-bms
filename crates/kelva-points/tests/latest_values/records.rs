@@ -3,11 +3,11 @@
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
-use kelva_points::point::{Accepts, Point, Unit};
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::table::{Intake, InvalidPoint, NotTaken, Quality, UnknownPoint};
 use kelva_points::text::FieldText;
 
-use crate::support::{BOOT, TEMPERATURE, Table, id, number, point};
+use crate::support::{BOOT, TEMPERATURE, Table, id, point};
 
 #[test]
 fn a_point_the_table_does_not_have_is_a_typed_answer() {
@@ -18,9 +18,11 @@ fn a_point_the_table_does_not_have_is_a_typed_answer() {
         UnknownPoint(stranger)
     );
     let refused = Err(NotTaken::UnknownPoint(stranger));
-    assert_eq!(table.intake.take(stranger, number(13.0)), refused);
+    assert_eq!(table.intake.take(stranger, table.number(13.0)), refused);
     assert_eq!(
-        table.intake.mark_down(stranger, FieldText::new("x")),
+        table
+            .intake
+            .mark_down(stranger, FieldText::new("x"), table.now()),
         refused
     );
     assert_eq!(
@@ -33,9 +35,9 @@ fn a_point_the_table_does_not_have_is_a_typed_answer() {
 #[test]
 fn many_points_are_answered_in_the_order_asked_and_an_unknown_one_spoils_no_other() {
     let table = Table::new((1..=3).map(|number| point(number, TEMPERATURE)));
-    table.intake.take(id(3), number(3.0)).unwrap();
+    table.intake.take(id(3), table.number(3.0)).unwrap();
     table.clock.advance(Duration::from_secs(2));
-    table.intake.take(id(1), number(1.0)).unwrap();
+    table.intake.take(id(1), table.number(1.0)).unwrap();
 
     let readings = table.latest.read_many([id(3), id(9), id(1), id(2), id(3)]);
     let answers: Vec<_> = readings
@@ -43,7 +45,7 @@ fn many_points_are_answered_in_the_order_asked_and_an_unknown_one_spoils_no_othe
         .map(|reading| {
             reading
                 .as_ref()
-                .map(|reading| (reading.point().id, reading.quality(), reading.age()))
+                .map(|reading| (reading.point().id, reading.quality(), reading.sample_age()))
                 .map_err(|unknown| *unknown)
         })
         .collect();
@@ -75,16 +77,27 @@ fn the_points_are_listed_in_the_order_of_their_ids_whether_enabled_or_not() {
 #[test]
 fn a_reading_carries_the_record_of_its_point() {
     let table = Table::with_temperature();
-    table.intake.take(id(1), number(13.0)).unwrap();
+    table.take_number(13.0);
     let reading = table.read();
     assert_eq!(reading.point(), &point(1, TEMPERATURE));
-    assert_eq!(reading.point().unit(), Some(Unit::DegreesCelsius));
+    let unit = reading.point().unit().unwrap();
+    assert_eq!(unit.unit.code(), "DEG_C");
+    assert_eq!(unit.scale, Scale::Absolute);
+}
+
+#[test]
+fn a_temperature_and_a_difference_of_temperatures_are_not_in_one_unit() {
+    let in_celsius = |scale| PointUnit {
+        unit: Unit::DegreesCelsius,
+        scale,
+    };
+    assert_ne!(in_celsius(Scale::Absolute), in_celsius(Scale::Difference));
 }
 
 #[test]
 fn a_restarted_node_starts_every_point_as_never_read_under_its_new_boot_counter() {
     let before = Table::with_temperature();
-    before.take(number(13.0));
+    before.take_number(13.0);
     let intake = Intake::new(
         [point(1, TEMPERATURE)],
         before.clock.clock(),
@@ -94,7 +107,7 @@ fn a_restarted_node_starts_every_point_as_never_read_under_its_new_boot_counter(
     let latest = intake.latest_values();
     assert_eq!(latest.read(id(1)).unwrap().quality(), Quality::NeverRead);
 
-    intake.take(id(1), number(14.0)).unwrap();
+    intake.take(id(1), before.number(14.0)).unwrap();
     let stamp = latest.read(id(1)).unwrap().arrival().unwrap().stamp;
     assert_eq!((stamp.boot, stamp.sequence), (BOOT + 1, 1));
 }
@@ -149,6 +162,6 @@ fn a_range_of_one_value_is_a_range() {
         ),
         point(2, Accepts::Multistate { range: Some(1..=1) }),
     ]);
-    table.take(number(1.0));
+    table.take_number(1.0);
     assert_eq!(table.quality(), Quality::Ok);
 }

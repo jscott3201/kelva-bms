@@ -7,3 +7,4 @@ mod concurrency;
 mod quality;
 mod records;
 mod support;
+mod time;

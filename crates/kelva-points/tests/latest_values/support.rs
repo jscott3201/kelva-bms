@@ -2,9 +2,9 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::PointId;
-use kelva_points::point::{Accepts, Point, Unit};
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{Observation, Value, Via};
 use kelva_points::table::{Intake, LatestValues, Quality, Reading};
 use kelva_points::text::FieldText;
@@ -18,7 +18,10 @@ pub const BOOT: u64 = 7;
 pub const SECOND: Duration = Duration::from_secs(1);
 
 pub const TEMPERATURE: Accepts = Accepts::Number {
-    unit: Some(Unit::DegreesCelsius),
+    unit: Some(PointUnit {
+        unit: Unit::DegreesCelsius,
+        scale: Scale::Absolute,
+    }),
     range: None,
 };
 
@@ -44,16 +47,13 @@ pub fn point(number: u8, accepts: Accepts) -> Point {
 }
 
 /// A good answer to a poll, from a device that says nothing about the value.
-pub fn polled(value: Value) -> Observation {
+pub fn polled(value: Value, arrived: Moment) -> Observation {
     Observation {
         value: Ok(value),
         flags: None,
         via: Via::Poll,
+        arrived,
     }
-}
-
-pub fn number(number: f64) -> Observation {
-    polled(Value::Number(number))
 }
 
 /// A table, its two handles and the clock it runs on.
@@ -80,6 +80,10 @@ impl Table {
         Self::new([point(1, TEMPERATURE)])
     }
 
+    pub fn now(&self) -> Moment {
+        self.clock.clock().now()
+    }
+
     /// Point 1, read now.
     pub fn read(&self) -> Reading {
         self.latest.read(id(1)).unwrap()
@@ -89,8 +93,30 @@ impl Table {
         self.read().quality()
     }
 
+    /// A number that arrives now.
+    pub fn number(&self, number: f64) -> Observation {
+        polled(Value::Number(number), self.now())
+    }
+
     /// Takes in an observation of point 1.
     pub fn take(&self, observation: Observation) {
         self.intake.take(id(1), observation).unwrap();
+    }
+
+    /// Takes in a value of point 1 that arrives now.
+    pub fn take_value(&self, value: Value) {
+        self.take(polled(value, self.now()));
+    }
+
+    /// Takes in a number for point 1 that arrives now.
+    pub fn take_number(&self, number: f64) {
+        self.take(self.number(number));
+    }
+
+    /// Marks point 1 down now.
+    pub fn mark_down(&self, reason: &str) {
+        self.intake
+            .mark_down(id(1), FieldText::new(reason), self.now())
+            .unwrap();
     }
 }

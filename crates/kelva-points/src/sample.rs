@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{Moment, MonotonicTime};
 
 use crate::point::Kind;
 use crate::text::FieldText;
@@ -38,8 +38,8 @@ impl Value {
     }
 }
 
-/// What a driver hands to the [`Intake`](crate::table::Intake) for one point: what it got, as it
-/// got it. The intake judges it and stamps it.
+/// What the [`Intake`](crate::table::Intake) takes in for one point: what a driver got, as it got it,
+/// and when. The intake judges it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     /// The value, or, when the device answered and gave none, why, in the driver's words: the
@@ -50,6 +50,9 @@ pub struct Observation {
     pub flags: Option<DeviceFlags>,
     /// How the answer came.
     pub via: Via,
+    /// When the answer arrived, read from the node's clock at that time and not when the observation
+    /// is handed on. The value ages from here, so one that waited in a queue is as old as it is.
+    pub arrived: Moment,
 }
 
 /// What a device says about its own value.
@@ -81,12 +84,12 @@ pub enum Via {
     CheckRead,
 }
 
-/// How and when a sample came in. It holds no value.
+/// How and when a sample came. It holds no value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrival {
     /// What to record with the sample.
     pub stamp: ReceiveStamp,
-    /// When the node took the sample in, to measure its age with.
+    /// When the answer arrived, to measure the age of the sample with.
     pub received: MonotonicTime,
     /// How it came.
     pub via: Via,
@@ -96,11 +99,15 @@ pub struct Arrival {
 
 /// The node's own mark on a sample, for records.
 ///
-/// `boot` and then `sequence` put all samples of a node in the order in which they came in. `time`
-/// does not: a person or a time sync can set that clock back.
+/// `boot` and then `sequence` put all samples of a node in the order in which they were taken in.
+/// `time` does not: a person or a time sync can set that clock back, and a sample of one point can
+/// wait longer before it is taken in than a sample of another.
+///
+/// The sequence counts samples and nothing else. A point that goes stale, down or disabled uses no
+/// number, so whoever watches for changes compares the quality as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReceiveStamp {
-    /// When the node took the sample in, in UTC. It is never the device's own time.
+    /// When the answer arrived at the node, in UTC. It is never the device's own time.
     pub time: SystemTime,
     /// Which start of the node it was.
     pub boot: u64,
@@ -121,7 +128,7 @@ pub enum BadCause {
     NotFinite,
     /// The value is outside the range that the point declares.
     OutOfRange,
-    /// The text is longer than [`FieldText::MAX_LEN`] bytes.
+    /// The text does not fit in [`FieldText::MAX_LEN`] bytes.
     TextTooLong,
     /// The device answered without a value. The text is the driver's, and may hold the device's
     /// words.

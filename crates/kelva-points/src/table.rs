@@ -8,7 +8,7 @@
 //!
 //! use kelva_base::clock::Clock;
 //! use kelva_base::id::PointId;
-//! use kelva_points::point::{Accepts, Point, Unit};
+//! use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 //! use kelva_points::sample::{Observation, Value, Via};
 //! use kelva_points::table::{Intake, PointState, Quality};
 //! use kelva_points::text::FieldText;
@@ -18,14 +18,18 @@
 //!     id,
 //!     name: FieldText::new("Supply air temperature"),
 //!     accepts: Accepts::Number {
-//!         unit: Some(Unit::DegreesCelsius),
+//!         unit: Some(PointUnit {
+//!             unit: Unit::DegreesCelsius,
+//!             scale: Scale::Absolute,
+//!         }),
 //!         range: Some(-40.0..=80.0),
 //!     },
 //!     stale_after: Duration::from_secs(15),
 //!     enabled: true,
 //! };
 //!
-//! let intake = Intake::new([supply_air], Clock::system(), 1)?;
+//! let clock = Clock::system();
+//! let intake = Intake::new([supply_air], clock.clone(), 1)?;
 //! let latest = intake.latest_values();
 //! assert_eq!(latest.read(id)?.quality(), Quality::NeverRead);
 //!
@@ -33,6 +37,7 @@
 //!     value: Ok(Value::Number(13.0)),
 //!     flags: None,
 //!     via: Via::FirstRead,
+//!     arrived: clock.now(),
 //! })?;
 //!
 //! match latest.read(id)?.state() {
@@ -64,25 +69,47 @@
 //!
 //! - **A reader gets one whole sample.** Until a write puts its new entry in place a reader gets the
 //!   old one, and from then on the new one. There is nothing in between.
-//! - **A slow reader does not hold up a writer.** The two meet only in the lock of one point, which
-//!   a reader holds while it copies one pointer. It has let go before it reads the clock, judges the
-//!   sample and returns, and a [`Reading`] holds no lock: however long a caller keeps one, or
-//!   whatever it does with it, the next write goes on. The longest that a writer can wait is for the
-//!   operating system to run a thread again that it put aside during that copy.
-//! - **A slow writer does not hold up a reader.** A writer checks, stamps and builds the entry
-//!   before it takes the lock of the point, and swaps one pointer under it.
+//! - **What a reader does with a sample holds up no writer.** The two meet only in the lock of one
+//!   point, which a reader holds while it copies one pointer. It has let go before it reads the
+//!   clock, judges the sample and returns, and a [`Reading`] holds no lock. However long a caller
+//!   keeps one, or if it stops for good, the next write goes on.
+//! - **A slow writer holds up no reader.** A writer checks, stamps and builds the entry before it
+//!   takes the lock of the point, and swaps one pointer under it.
 //! - **Writers take turns** under a lock of their own, which no reader takes. So sequence numbers
-//!   rise in the order in which entries appear, and a reader never sees the sequence number or the
-//!   receive time of a point go back. Nothing waits for a device or runs a caller's code under
-//!   that lock.
+//!   rise in the order in which entries appear. Nothing waits for a device or runs a caller's code
+//!   under that lock.
 //!
 //! A read is a search for the id, a pointer copied under a free lock and a reading of the clock; it
 //! allocates nothing. A read of many points reads the clock once. A write allocates one entry.
 //!
+//! A writer can still wait for the lock of a point. Other readers of that point may go first, and the
+//! operating system may put a thread aside during its copy. Every other writer waits as long, because
+//! this one has the turn. With readers that did nothing but read one point, the longest wait measured
+//! was 8 ms in a Linux virtual machine and 0.15 ms on macOS.
+//!
+//! # Time
+//!
+//! A value ages from the [`Moment`] at which its answer arrived, and not from when it was taken in.
+//! One that waited in a queue for an hour is an hour old, and may be stale from the start.
+//!
+//! What is known of a point never goes back in time. An observation or a down mark from before the
+//! sample, the down mark or the enabling that is there is refused. So the receive time of a point
+//! never goes back for a reader either.
+//!
+//! # One table for one start of the node
+//!
+//! The sequence numbers begin at 1 in every table, so a second table in one start of the node would
+//! give a second sample the same boot counter and sequence number. The set of points, their ranges
+//! and their stale-after times are fixed when the table is made. Changing them while the node runs
+//! comes with v0.2, as methods of the [`Intake`].
+//!
 //! # What the table does not promise
 //!
-//! Points are read one after another, so [`LatestValues::read_many`] is not one instant of the
-//! building. Each value carries its own age instead.
+//! - Points are read one after another, so [`LatestValues::read_many`] is not one instant of the
+//!   building. Each value carries its own age instead.
+//! - For the same reason the highest sequence number in what it returns is not a place to resume from:
+//!   a point read early in it may have had a sample with a lower number since.
+//! - A [`Reading`] never changes. Whoever is about to command equipment reads again.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -91,7 +118,7 @@ use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::PointId;
 
 use crate::point::{Accepts, Point};
@@ -157,24 +184,45 @@ impl Slot {
 #[derive(Debug)]
 struct Entry {
     point: Arc<Point>,
-    /// Why the point is down, when its driver said so after the last sample.
-    down: Option<FieldText>,
+    /// The time of the newest thing known: the sample, the down mark or the enabling. Nothing from
+    /// before it is taken in.
+    as_of: MonotonicTime,
+    /// What the driver said last, when that was that the device does not answer.
+    down: Option<DownMark>,
     /// The last sample taken in since the point was enabled.
     last: Option<Sample>,
 }
 
+#[derive(Debug)]
+struct DownMark {
+    reason: FieldText,
+    at: Moment,
+}
+
 #[derive(Clone, Debug)]
 struct Sample {
-    value: Result<Value, BadCause>,
+    value: Result<Value, Refused>,
     arrival: Arrival,
+}
+
+/// What a sample leaves behind when its value is refused.
+#[derive(Clone, Debug)]
+struct Refused {
+    cause: BadCause,
+    /// The last value that passed before it and when that arrived, if any did since the point was
+    /// enabled.
+    last_good: Option<(Value, MonotonicTime)>,
 }
 
 impl Intake {
     /// Makes the table for `points`. An enabled point starts as never read and a disabled one as
     /// disabled; nothing is carried over from an earlier run.
     ///
-    /// `boot` is the count of the node's starts, and goes into every [`ReceiveStamp`]. It must be a
-    /// new number at every start, because the sequence numbers begin again.
+    /// Make one table for one start of the node. `boot` is the count of those starts, and goes into
+    /// every [`ReceiveStamp`]. It must be a new number at every start, because the sequence numbers
+    /// begin again.
+    ///
+    /// `clock` is the clock that every [`Moment`] given to this intake is read from.
     ///
     /// # Errors
     ///
@@ -184,6 +232,7 @@ impl Intake {
         clock: Clock,
         boot: u64,
     ) -> Result<Self, InvalidPoint> {
+        let enabled_at = clock.now().monotonic();
         let mut slots = BTreeMap::new();
         for point in points {
             let id = point.id;
@@ -193,7 +242,7 @@ impl Intake {
             if !has_usable_range(&point.accepts) {
                 return Err(InvalidPoint::UnusableRange(id));
             }
-            let slot = Slot::new(Entry::without_sample(point));
+            let slot = Slot::new(Entry::without_sample(point, enabled_at));
             if slots.insert(id, slot).is_some() {
                 return Err(InvalidPoint::DuplicateId(id));
             }
@@ -212,70 +261,79 @@ impl Intake {
         LatestValues(Arc::clone(&self.0))
     }
 
-    /// Takes in one observation: checks it against the point's record, stamps it, and puts it in
-    /// the place of the sample before it. The point is no longer down.
+    /// Takes in one observation: checks it against the point's record, gives it a sequence number,
+    /// and puts it in the place of the sample before it. The point is no longer down.
     ///
-    /// A value that fails a check makes the point [`Quality::Bad`]. The value is dropped, and so is
-    /// the good one before it. That is not an error here: the driver did its part.
-    ///
-    /// The receive time is the time of this call, so call it as soon as the answer is there.
+    /// A value that fails a check is dropped and makes the point [`Quality::Bad`]. That is not an
+    /// error here: the driver did its part.
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when the table has no such point, or the point is disabled. Nothing changes
-    /// then, and no sequence number is used.
+    /// [`NotTaken`] when the table has no such point, when the point is disabled, when something
+    /// newer is known of it, or when the observation is from after now. Nothing changes then, and no
+    /// sequence number is used.
     pub fn take(&self, point: PointId, observation: Observation) -> Result<(), NotTaken> {
         let slot = self.0.slot(point)?;
         let mut sequence = self.0.writing();
-        let entry = enabled_entry(slot, point)?;
+        let entry = self.0.entry_for(slot, point, observation.arrived)?;
         let value = observation
             .value
             .map_err(BadCause::Unreadable)
-            .and_then(|value| entry.point.check(value));
-        // Read under the lock, so that receive times rise as sequence numbers do.
-        let now = self.0.clock.now();
+            .and_then(|value| entry.point.check(value))
+            .map_err(|cause| Refused {
+                cause,
+                last_good: entry
+                    .last_good()
+                    .map(|(value, received)| (value.clone(), received)),
+            });
         *sequence += 1;
+        let received = observation.arrived.monotonic();
         let arrival = Arrival {
             stamp: ReceiveStamp {
-                time: now.civil(),
+                time: observation.arrived.civil(),
                 boot: self.0.boot,
                 sequence: *sequence,
             },
-            received: now.monotonic(),
+            received,
             via: observation.via,
             flags: observation.flags,
         };
         slot.replace(Entry {
             point: Arc::clone(&entry.point),
+            as_of: received,
             down: None,
             last: Some(Sample { value, arrival }),
         });
         Ok(())
     }
 
-    /// Marks a point down because its device stopped answering. `reason` is the driver's, and may
-    /// hold the device's words.
+    /// Marks a point down because its device does not answer. `at` is when the driver found that, and
+    /// `reason` is the driver's, and may hold the device's words.
     ///
-    /// The last value stays beside it, marked. The next observation that is taken in ends it.
+    /// The last good value stays beside it, marked. The next observation that is taken in ends it.
+    /// Another mark replaces this one, with its reason and its time. To say more about the same
+    /// silence, give the same time again.
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when the table has no such point, or the point is disabled.
-    pub fn mark_down(&self, point: PointId, reason: FieldText) -> Result<(), NotTaken> {
+    /// [`NotTaken`] when the table has no such point, when the point is disabled, when something
+    /// newer is known of it, or when `at` is after now. Nothing changes then.
+    pub fn mark_down(&self, point: PointId, reason: FieldText, at: Moment) -> Result<(), NotTaken> {
         let slot = self.0.slot(point)?;
         let _writing = self.0.writing();
-        let entry = enabled_entry(slot, point)?;
+        let entry = self.0.entry_for(slot, point, at)?;
         slot.replace(Entry {
             point: Arc::clone(&entry.point),
-            down: Some(reason),
+            as_of: at.monotonic(),
+            down: Some(DownMark { reason, at }),
             last: entry.last.clone(),
         });
         Ok(())
     }
 
-    /// Enables or disables a point. A point that changes loses its sample: an enabled one is never
-    /// read until its next sample, however fresh the value was when it was disabled. A point that is
-    /// as asked already stays as it is.
+    /// Enables or disables a point. A point that changes loses all that was known of it: an enabled
+    /// one is never read until an answer comes that arrived since, however fresh the value was when
+    /// it was disabled. A point that is as asked already stays as it is.
     ///
     /// # Errors
     ///
@@ -285,22 +343,15 @@ impl Intake {
         let _writing = self.0.writing();
         let entry = slot.latest();
         if entry.point.enabled != enabled {
-            slot.replace(Entry::without_sample(Point {
+            let point = Point {
                 enabled,
                 ..Point::clone(&entry.point)
-            }));
+            };
+            // Everything taken in so far is from before this reading of the clock.
+            let now = self.0.clock.now().monotonic();
+            slot.replace(Entry::without_sample(point, now));
         }
         Ok(())
-    }
-}
-
-/// The entry of a point that may take something in.
-fn enabled_entry(slot: &Slot, point: PointId) -> Result<Arc<Entry>, NotTaken> {
-    let entry = slot.latest();
-    if entry.point.enabled {
-        Ok(entry)
-    } else {
-        Err(NotTaken::Disabled(point))
     }
 }
 
@@ -313,7 +364,8 @@ impl LatestValues {
     pub fn read(&self, point: PointId) -> Result<Reading, UnknownPoint> {
         let entry = self.0.slot(point)?.latest();
         // The clock comes after the sample, so that no sample is from the future.
-        Ok(Reading::at(entry, self.0.clock.now().monotonic()))
+        let now = self.0.clock.now().monotonic();
+        Ok(Reading { entry, now })
     }
 
     /// Reads many points, in the order asked, and judges all of them at one moment after the last
@@ -331,7 +383,7 @@ impl LatestValues {
         let now = self.0.clock.now().monotonic();
         entries
             .into_iter()
-            .map(|entry| Ok(Reading::at(entry?, now)))
+            .map(|entry| Ok(Reading { entry: entry?, now }))
             .collect()
     }
 
@@ -352,14 +404,44 @@ impl Table {
         // sequence number.
         self.sequence.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// The entry that something found at `at` may replace. Only a writer whose turn it is calls this,
+    /// and it keeps the turn until it has replaced the entry.
+    fn entry_for(&self, slot: &Slot, point: PointId, at: Moment) -> Result<Arc<Entry>, NotTaken> {
+        let entry = slot.latest();
+        if !entry.point.enabled {
+            return Err(NotTaken::Disabled(point));
+        }
+        if at.monotonic() > self.clock.now().monotonic() {
+            return Err(NotTaken::AfterNow(point));
+        }
+        if at.monotonic() < entry.as_of {
+            return Err(NotTaken::Outdated(point));
+        }
+        Ok(entry)
+    }
 }
 
 impl Entry {
-    fn without_sample(point: Point) -> Self {
+    fn without_sample(point: Point, as_of: MonotonicTime) -> Self {
         Self {
             point: Arc::new(point),
+            as_of,
             down: None,
             last: None,
+        }
+    }
+
+    /// The last value that passed and when it arrived: that of the last sample, or the one kept from
+    /// before it.
+    fn last_good(&self) -> Option<(&Value, MonotonicTime)> {
+        let sample = self.last.as_ref()?;
+        match &sample.value {
+            Ok(value) => Some((value, sample.arrival.received)),
+            Err(refused) => refused
+                .last_good
+                .as_ref()
+                .map(|(value, received)| (value, *received)),
         }
     }
 }
@@ -377,24 +459,17 @@ fn has_usable_range(accepts: &Accepts) -> bool {
 
 /// One point as it stood at one moment.
 ///
-/// It does not age: read the point again to learn how it stands later. Its value is only in
-/// [`state`](Self::state), where the quality comes with it.
+/// It never changes and it does not age. Whoever is about to command equipment reads the point again
+/// and does not go by a reading that it kept. The value is only in [`state`](Self::state), where the
+/// quality comes with it.
 #[derive(Clone, Debug)]
 pub struct Reading {
     entry: Arc<Entry>,
-    /// How old the last sample was. `None` when there is none, or when its age is unknown.
-    age: Option<Duration>,
+    /// When the entry was judged: a reading of the clock from after the entry was copied.
+    now: MonotonicTime,
 }
 
 impl Reading {
-    fn at(entry: Arc<Entry>, now: MonotonicTime) -> Self {
-        let age = entry
-            .last
-            .as_ref()
-            .and_then(|sample| now.checked_duration_since(sample.arrival.received));
-        Self { entry, age }
-    }
-
     /// The point's record, with its unit and its kind.
     #[must_use]
     pub fn point(&self) -> &Point {
@@ -404,27 +479,34 @@ impl Reading {
     /// How the point stood, with its value where there is one.
     #[must_use]
     pub fn state(&self) -> PointState<'_> {
-        let Entry { point, down, last } = &*self.entry;
+        let Entry {
+            point, down, last, ..
+        } = &*self.entry;
         if !point.enabled {
             return PointState::Disabled;
         }
-        let last_value = last.as_ref().and_then(|sample| sample.value.as_ref().ok());
-        if let Some(reason) = down {
+        if let Some(DownMark { reason, at }) = down {
             return PointState::Down {
                 reason,
-                last: last_value,
+                at: *at,
+                last: self.last_good(),
             };
         }
         let Some(sample) = last else {
             return PointState::NeverRead;
         };
-        match self.age {
+        match self.sample_age() {
             Some(age) if age < point.stale_after => match &sample.value {
                 Ok(value) => PointState::Ok { value, age },
-                Err(cause) => PointState::Bad(cause),
+                Err(Refused { cause, .. }) => PointState::Bad {
+                    cause,
+                    last: self.last_good(),
+                },
             },
             // Too old, or of unknown age.
-            _ => PointState::Stale { last: last_value },
+            _ => PointState::Stale {
+                last: self.last_good(),
+            },
         }
     }
 
@@ -434,42 +516,56 @@ impl Reading {
         match self.state() {
             PointState::Ok { .. } => Quality::Ok,
             PointState::Stale { .. } => Quality::Stale,
-            PointState::Bad(_) => Quality::Bad,
+            PointState::Bad { .. } => Quality::Bad,
             PointState::Down { .. } => Quality::Down,
             PointState::Disabled => Quality::Disabled,
             PointState::NeverRead => Quality::NeverRead,
         }
     }
 
-    /// How old the last sample was, whatever its quality, for a person to see. `None` when there is
-    /// no sample, or when its age is unknown.
+    /// How and when the last sample came, good or bad. `None` when there is none.
     ///
-    /// To hold a value to a limit of your own, use the age in [`PointState::Ok`], which is always
-    /// known.
-    #[must_use]
-    pub const fn age(&self) -> Option<Duration> {
-        self.age
-    }
-
-    /// How and when the last sample came in, whatever its quality. `None` when there is none.
+    /// Beside a [`LastValue`] it may be of a later sample than the value, one that was bad.
     #[must_use]
     pub fn arrival(&self) -> Option<&Arrival> {
         self.entry.last.as_ref().map(|sample| &sample.arrival)
+    }
+
+    /// How old the last sample was, good or bad. `None` when there is none, or when its age is
+    /// unknown.
+    ///
+    /// It is not the age of a [`LastValue`], which has its own.
+    #[must_use]
+    pub fn sample_age(&self) -> Option<Duration> {
+        self.age_of(self.arrival()?.received)
+    }
+
+    fn last_good(&self) -> Option<LastValue<'_>> {
+        let (value, received) = self.entry.last_good()?;
+        Some(LastValue {
+            value,
+            age: self.age_of(received),
+        })
+    }
+
+    /// `None` when `received` is after this reading. The age is then unknown, and never zero.
+    fn age_of(&self, received: MonotonicTime) -> Option<Duration> {
+        self.now.checked_duration_since(received)
     }
 }
 
 /// How a point stood when it was read: its quality, the reason for it, and the value, in one.
 ///
-/// Only [`Ok`](Self::Ok) holds a value to act on. The last value in [`Stale`](Self::Stale) and
-/// [`Down`](Self::Down) is for a person to look at, beside the quality.
+/// Only [`Ok`](Self::Ok) holds a value to act on. The others hold at most a [`LastValue`], for a
+/// person to look at beside the quality.
 ///
 /// When several apply, the first of these counts: disabled, down, never read, stale, bad.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PointState<'a> {
-    /// The value passed every check and is younger than the point's stale-after.
+    /// The value of the last sample passed every check and is younger than the point's stale-after.
     ///
-    /// The quality ends with the next sample that fails a check, when the value grows too old, or
-    /// when the point is marked down or disabled.
+    /// Ends with the next sample that fails a check, when the value grows too old, or when the point
+    /// is marked down or disabled.
     Ok {
         /// The value, in the point's unit.
         value: &'a Value,
@@ -477,29 +573,48 @@ pub enum PointState<'a> {
         age: Duration,
     },
     /// No sample came for the point's stale-after, or the age of the last one is unknown. Ends with
-    /// the next sample.
+    /// the next sample that is younger than that.
     ///
     /// It needs no word from the driver, so it shows a driver that died too.
     Stale {
-        /// The value of the last sample. `None` when that sample was bad.
-        last: Option<&'a Value>,
+        /// The last good value. `None` when there was none.
+        last: Option<LastValue<'a>>,
     },
-    /// The last sample failed a check. Its value is gone. Ends with the next sample that passes, or
-    /// with stale when none comes.
-    Bad(&'a BadCause),
+    /// The last sample failed a check, and its value is gone. Ends with the next sample that passes,
+    /// or with stale when none comes.
+    Bad {
+        /// Why the value was refused.
+        cause: &'a BadCause,
+        /// The last good value, from before the bad sample. `None` when there was none.
+        last: Option<LastValue<'a>>,
+    },
     /// The driver said that the device does not answer. Ends with the next sample, and never by
     /// itself.
     Down {
         /// Why, in the driver's words. It may hold the device's words.
         reason: &'a FieldText,
-        /// The value of the last sample. `None` when that sample was bad or there was none.
-        last: Option<&'a Value>,
+        /// When the driver found that the device does not answer.
+        at: Moment,
+        /// The last good value. `None` when there was none.
+        last: Option<LastValue<'a>>,
     },
     /// The point is not collected. Ends when it is enabled, as never read.
     Disabled,
     /// No sample has come since the node started or the point was enabled. Ends with the first
     /// sample, or with down.
     NeverRead,
+}
+
+/// The last value that passed every check, beside a quality that is not ok.
+///
+/// It is there to be shown, marked, and not to act on: nobody knows whether it is still true.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LastValue<'a> {
+    /// The value, in the point's unit.
+    pub value: &'a Value,
+    /// How old this value was when it was read, whatever came after it. `None` when that is
+    /// unknown.
+    pub age: Option<Duration>,
 }
 
 /// The node's judgement of a point's value, without the value and the reason.
@@ -544,6 +659,12 @@ pub enum NotTaken {
     UnknownPoint(PointId),
     /// The point is disabled, so nothing may be collected for it.
     Disabled(PointId),
+    /// Something newer is known of the point: a sample, a down mark, or that it was enabled since.
+    /// What waited too long is not wanted any more, and the driver goes on.
+    Outdated(PointId),
+    /// The time given is after the table's own reading of the clock. It is a mistake of the caller,
+    /// such as a time from another clock.
+    AfterNow(PointId),
 }
 
 impl From<UnknownPoint> for NotTaken {
@@ -557,6 +678,10 @@ impl fmt::Display for NotTaken {
         match *self {
             Self::UnknownPoint(point) => UnknownPoint(point).fmt(f),
             Self::Disabled(point) => write!(f, "the point {point} is disabled"),
+            Self::Outdated(point) => write!(f, "something newer is known of the point {point}"),
+            Self::AfterNow(point) => {
+                write!(f, "the time given for the point {point} has not come yet")
+            }
         }
     }
 }

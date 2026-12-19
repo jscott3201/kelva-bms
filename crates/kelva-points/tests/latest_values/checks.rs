@@ -6,22 +6,28 @@ use kelva_points::table::{PointState, Quality};
 use kelva_points::text::FieldText;
 use proptest::prelude::*;
 
-use crate::support::{TEMPERATURE, Table, number, point, polled};
+use crate::support::{TEMPERATURE, Table, point};
 
 const SUPPLY_AIR: Accepts = Accepts::Number {
     unit: None,
     range: Some(-40.0..=80.0),
 };
 
-/// Takes `observation` into a point that had a good value, and says why the point is bad.
-fn cause(accepts: Accepts, good: Value, observation: Observation) -> BadCause {
+/// Takes `refused` into a point that had the value `good`, and says why the point is bad.
+fn cause(accepts: Accepts, good: &Value, refused: Result<Value, FieldText>) -> BadCause {
     let table = Table::new([point(1, accepts)]);
-    table.take(polled(good));
+    table.take_value(good.clone());
     assert_eq!(table.quality(), Quality::Ok);
-    table.take(observation);
-    // Neither the refused value nor the good one before it is anywhere in the state.
+    table.take(Observation {
+        value: refused,
+        ..table.number(0.0)
+    });
+    // The refused value is nowhere in the state: what stands beside the cause is the good one.
     match table.read().state() {
-        PointState::Bad(cause) => cause.clone(),
+        PointState::Bad { cause, last } => {
+            assert_eq!(last.unwrap().value, good);
+            cause.clone()
+        }
         state => panic!("{state:?}"),
     }
 }
@@ -37,7 +43,7 @@ fn a_number_that_is_not_finite_is_bad() {
     ] {
         // With and without a declared range.
         for accepts in [SUPPLY_AIR, TEMPERATURE] {
-            let cause = cause(accepts, Value::Number(13.0), number(value));
+            let cause = cause(accepts, &Value::Number(13.0), Ok(Value::Number(value)));
             assert_eq!(cause, BadCause::NotFinite, "{value}");
         }
     }
@@ -54,10 +60,10 @@ fn the_first_number_past_either_end_of_the_range_is_bad_and_the_ends_are_ok() {
         (f64::MAX, Quality::Bad),
         (f64::MIN, Quality::Bad),
     ] {
-        table.take(number(value));
+        table.take_number(value);
         assert_eq!(table.quality(), quality, "{value}");
     }
-    let cause = cause(SUPPLY_AIR, Value::Number(13.0), number(6.5e12));
+    let cause = cause(SUPPLY_AIR, &Value::Number(13.0), Ok(Value::Number(6.5e12)));
     assert_eq!(cause, BadCause::OutOfRange);
 }
 
@@ -67,14 +73,14 @@ fn a_state_the_point_does_not_have_is_bad() {
     for state in [0, 5, u64::from(u32::MAX) + 2, u64::MAX] {
         let cause = cause(
             modes.clone(),
-            Value::Multistate(1),
-            polled(Value::Multistate(state)),
+            &Value::Multistate(1),
+            Ok(Value::Multistate(state)),
         );
         assert_eq!(cause, BadCause::OutOfRange, "{state}");
     }
     let table = Table::new([point(1, modes)]);
     for state in 1..=4 {
-        table.take(polled(Value::Multistate(state)));
+        table.take_value(Value::Multistate(state));
         assert_eq!(table.quality(), Quality::Ok, "{state}");
     }
 }
@@ -91,12 +97,12 @@ fn a_value_of_any_other_kind_is_bad_even_when_it_could_be_converted() {
         for (_, value) in &kinds {
             if value.kind() == good.kind() {
                 let table = Table::new([point(1, accepts.clone())]);
-                table.take(polled(value.clone()));
+                table.take_value(value.clone());
                 assert_eq!(table.quality(), Quality::Ok, "{value:?}");
                 assert_eq!(table.read().point().kind(), value.kind());
                 continue;
             }
-            let cause = cause(accepts.clone(), good.clone(), polled(value.clone()));
+            let cause = cause(accepts.clone(), good, Ok(value.clone()));
             let found: Kind = value.kind();
             assert_eq!(
                 cause,
@@ -112,7 +118,7 @@ fn a_text_past_the_limit_is_bad_and_not_shortened_into_another_text() {
     let good = Value::Text(FieldText::new("Occupied"));
     let longest = FieldText::new(&"x".repeat(FieldText::MAX_LEN));
     let table = Table::new([point(1, Accepts::Text)]);
-    table.take(polled(Value::Text(longest.clone())));
+    table.take_value(Value::Text(longest.clone()));
     assert_eq!(
         table.read().state(),
         PointState::Ok {
@@ -122,22 +128,26 @@ fn a_text_past_the_limit_is_bad_and_not_shortened_into_another_text() {
     );
 
     let longer = FieldText::new(&"x".repeat(FieldText::MAX_LEN + 1));
-    let cause = cause(Accepts::Text, good, polled(Value::Text(longer)));
+    let cause = cause(Accepts::Text, &good, Ok(Value::Text(longer)));
     assert_eq!(cause, BadCause::TextTooLong);
 }
 
 #[test]
 fn an_answer_without_a_value_is_bad_with_the_cleaned_words_of_the_driver() {
     let hostile = format!("unknown-property\u{1b}[2J\r\n{}", "A".repeat(10_000));
-    let observation = Observation {
-        value: Err(FieldText::new(&hostile)),
-        ..number(0.0)
-    };
-    let cause = cause(TEMPERATURE, Value::Number(13.0), observation);
+    let cause = cause(
+        TEMPERATURE,
+        &Value::Number(13.0),
+        Err(FieldText::new(&hostile)),
+    );
     let BadCause::Unreadable(words) = cause else {
         panic!("{cause:?}");
     };
-    assert!(words.as_str().starts_with("unknown-property[2JAAA"));
+    assert!(
+        words
+            .as_str()
+            .starts_with("unknown-property\u{FFFD}[2J\u{FFFD}\u{FFFD}AAA")
+    );
     assert!(words.as_str().len() <= FieldText::MAX_LEN);
     assert!(words.is_cut());
 }
@@ -155,14 +165,14 @@ proptest! {
     ) {
         let value = if use_near { near } else { f64::from_bits(bits) };
         let table = Table::new([point(1, Accepts::Number { unit: None, range: Some(low..=high) })]);
-        table.take(number(value));
+        table.take_number(value);
         let may_pass = value.is_finite() && low <= value && value <= high;
         match table.read().state() {
             PointState::Ok { value: read, .. } => {
                 prop_assert!(may_pass, "{value} passed {low}..={high}");
                 prop_assert_eq!(read, &Value::Number(value));
             }
-            PointState::Bad(_) => prop_assert!(!may_pass, "{value} refused by {low}..={high}"),
+            PointState::Bad { .. } => prop_assert!(!may_pass, "{value} refused by {low}..={high}"),
             state => prop_assert!(false, "{:?}", state),
         }
     }

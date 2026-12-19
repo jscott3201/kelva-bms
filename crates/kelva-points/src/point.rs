@@ -44,7 +44,7 @@ impl Point {
 
     /// The unit of the point's values, or `None` when they have none.
     #[must_use]
-    pub const fn unit(&self) -> Option<Unit> {
+    pub const fn unit(&self) -> Option<PointUnit> {
         match self.accepts {
             Accepts::Number { unit, .. } => unit,
             Accepts::Boolean | Accepts::Multistate { .. } | Accepts::Text => None,
@@ -63,7 +63,7 @@ impl Point {
             (Accepts::Multistate { range }, Value::Multistate(state)) => {
                 within(range.as_ref(), state)?;
             }
-            // The beginning of a text is another text, and nothing in it says that more was sent.
+            // The beginning of a text is another text.
             (Accepts::Text, Value::Text(text)) if text.is_cut() => {
                 return Err(BadCause::TextTooLong);
             }
@@ -95,7 +95,7 @@ pub enum Accepts {
     /// A finite number.
     Number {
         /// The unit of every value of this point, and of `range`. `None` for a number without one.
-        unit: Option<Unit>,
+        unit: Option<PointUnit>,
         /// The lowest and the highest value that can be true. `None` leaves a misread number, such
         /// as one with its words swapped, with nothing to catch it.
         range: Option<RangeInclusive<f64>>,
@@ -107,7 +107,7 @@ pub enum Accepts {
         /// The first and the last state the point has.
         range: Option<RangeInclusive<u64>>,
     },
-    /// Text of at most [`FieldText::MAX_LEN`] bytes.
+    /// Text of at most [`FieldText::MAX_LEN`] bytes, cleaned as [`FieldText`] says.
     Text,
 }
 
@@ -124,14 +124,35 @@ pub enum Kind {
     Text,
 }
 
+/// What a point's numbers are in: a unit, and whether they are readings or differences.
+///
+/// The two belong together. 10 degrees Celsius is 50 degrees Fahrenheit as a temperature and 18 as a
+/// difference between two temperatures, and no unit says by itself which of them is meant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PointUnit {
+    /// The unit.
+    pub unit: Unit,
+    /// Whether the numbers are readings on the unit's scale or differences between two of them.
+    pub scale: Scale,
+}
+
+/// Whether a number is a reading on its unit's scale or a difference between two readings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scale {
+    /// A reading, such as a supply air temperature. Use it too where the two convert alike, as for a
+    /// flow.
+    Absolute,
+    /// A difference between two readings, such as how much a coil cools the air.
+    Difference,
+}
+
 /// A unit of measure. The list is closed: a unit that is not in it cannot be recorded.
 ///
-/// It holds only the units that a point of the node has today. The rest of the list and the
-/// conversions between units come with AIO-179.
+/// It holds only the units that a point of the node has today. The register of units and the
+/// conversions between them come with AIO-179.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Unit {
-    /// Degrees Celsius, for a temperature. A difference between two temperatures is not in this
-    /// unit: it converts by another rule.
+    /// Degrees Celsius.
     DegreesCelsius,
 }
 
@@ -139,11 +160,13 @@ impl Unit {
     /// Every unit.
     pub const ALL: &[Self] = &[Self::DegreesCelsius];
 
-    /// The unit's one spelling in a file or an answer of the API, such as `degC`.
+    /// The unit's name in QUDT, such as `DEG_C`: its one spelling in a file or an answer of the API.
+    ///
+    /// QUDT has no unit for a difference of temperatures, so the name goes with a [`Scale`].
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
-            Self::DegreesCelsius => "degC",
+            Self::DegreesCelsius => "DEG_C",
         }
     }
 
@@ -163,7 +186,7 @@ mod tests {
         for &unit in Unit::ALL {
             assert_eq!(Unit::from_code(unit.code()), Some(unit));
         }
-        for other in ["", "degc", "degC ", "°C", "degF"] {
+        for other in ["", "deg_c", "DEG_C ", "degC", "°C", "DEG_F"] {
             assert_eq!(Unit::from_code(other), None, "{other:?}");
         }
     }
