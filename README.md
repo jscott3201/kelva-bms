@@ -116,8 +116,11 @@ Versions v0.1 to v0.5 are proven on a [simulated building](docs/design/simulatio
 
 ## Contributing
 
-Start with [`AGENTS.md`](AGENTS.md), for people and coding agents alike. It has the layout crate by
-crate, the rules for a change and how one is merged. Then run the check that CI runs:
+Bug reports, ideas and patches are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md) says how. Report a
+security vulnerability in private, as [`SECURITY.md`](SECURITY.md) describes.
+
+[`AGENTS.md`](AGENTS.md) has the layout crate by crate and the rules for a change, for people and
+coding agents alike. One script runs every check that CI runs:
 
 ```bash
 bash .agents/gate.sh
