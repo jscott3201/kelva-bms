@@ -12,7 +12,7 @@ The fault service is the crate `kelva-faults`. It turns the library’s 137 faul
 2. **Every frame gets one of three answers: fault, clear or not evaluated.** Not evaluated is a first-class result with a reason. It is never shown as healthy. The library says this on every card, and the host is the only place it can be enforced.
 3. **The card’s gate becomes a recorded gate.** All 137 cards state a precondition in prose that the host must enforce. A rule goes live only with a gate a person recorded for it, or a named waiver.
 4. **A rule earns the right to open cases.** It runs over recorded history, then silently on live data, and a named person makes it live after reading the trial report.
-5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
+5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, or per point for a rule that runs per point, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
 6. **Grouping uses only what the library declares**: clusters, suppression lists and sensor adjudication. The service infers no causes in the first release.
 7. **Impact figures are honest about their basis.** A kilowatt or cost figure appears only where it is computed from measured points. Otherwise the case shows the card’s published range, labelled as a population estimate.
 
@@ -31,7 +31,7 @@ The library ships rules and their evidence. Everything that happens after a rule
 | Outputs | 53 rules have only `yFault`. The other 84 add outputs such as `yWindowValid`, `yLoadOk` or `yFailToStart` | Some outputs are evaluation gates and some are sub-verdicts. The card says which only in prose |
 | Clock | Each rule is verified at one tick: 60 s for 79 rules, 300 s for 46, and 5, 10, 30, 150 or 180 s for the remaining 12 | A rule runs at its verified tick |
 | Clock condition | 8 rules with sampled counters need a frame at every sample instant, and read NO\_EVAL for a stated time after a skipped one or a restart | Frame times must be nominal: start plus k times period |
-| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan at the library's pinned commit (41 on its development branch, 19 December) | Hand binding is the common path for now |
+| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan. Both counts are at library `15707e3`; the later commit `37b6f1f4` has 41 eligible plans | Hand binding is the common path for now |
 | Severity and category | Severity 2 for 29 rules, 3 for 106, 4 for 2; none is 1. Five categories from critical waste to protective | A base severity per rule exists |
 | Impact method | Direct measurement 18, baseline comparison 8, proxy estimate 63, qualitative only 48 | Only 18 rules could give a measured figure |
 | Impact formula | `energy_impact.runtime_estimation` is a sentence, for example a waste formula in words | Not executable |
@@ -89,7 +89,7 @@ The site model note already keeps an applicability table: the binder run for eac
 | Live | Opens cases | Pause, retune, retire |
 | Paused or retired | Not running, with a reason and a name | Resume |
 
-The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With 30 of 137 rules fully confirmed at the library's pinned commit, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
+The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With a complete binding plan for 41 of 137 rules at library `37b6f1f4`, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
 
 ### Binding
 
@@ -130,7 +130,7 @@ A rule’s evidence holds at one clock step, so the deployment takes its period 
 
 ### The engine pin
 
-The engine side’s position is that a host takes its engine commit from the library’s `ENGINE_PIN`, because every rule’s stamp holds for one engine version. The library is verified on engine 0.12.0 at `2fc24871`. The Kelva repository’s `ENGINE_PIN` currently names `a6f44d6f`, the engine’s development tip at 0.13.0. Before the thin slice runs a library rule, the Kelva pin should move to the library’s pin, and the pin check should hold the two equal. AIO-75 tracks the change and blocks the two thin-slice issues that run a rule.
+The engine side’s position is that a host takes its engine commit from the library’s `ENGINE_PIN`, because every rule’s stamp holds for one engine version. The library is verified on engine 0.12.0 at `2fc24871`. The Kelva repository’s `ENGINE_PIN` names the same commit, and the gate’s pin check holds the two equal (AIO-75), so neither moves without the other.
 
 ### Three answers per frame
 
@@ -218,7 +218,7 @@ An episode is a continuous stretch of fault answers. Two details keep episodes f
 
 ### One case per rule and equipment
 
-The first episode of a live rule on a piece of equipment opens a case. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
+The first episode of a live rule on a piece of equipment opens a case. For a rule that runs per point, the point takes the place of the equipment here. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
 
 ### States
 

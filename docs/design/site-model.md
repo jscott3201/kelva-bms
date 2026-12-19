@@ -325,7 +325,7 @@ The request bytes are built in a fixed order from one site revision’s model se
 
 Only accepted facts from a published revision go into a request. A proposed class or edge is left out entirely, so the binder sees a gap and refuses, which is the right answer.
 
-The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. At the library’s pinned commit that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan. So for a while, binding by hand is the common path.
+The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. At library `15707e3`, which this note read, that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan; the later commit `37b6f1f4` refuses 173 uses and gives 41 rules a complete plan. So for a while, binding by hand is the common path.
 
 ### Binding by hand
 
@@ -493,7 +493,7 @@ Read in code and documents on 2026-12-19; nothing was compiled or run.
 
 - **open-control-ontology** at `69f4feb` (v0.1.0 released at `3fcde55`): the README, `pins/upstream.json`, the extension source and the extension design note. Verified: Brick 1.5.0, QUDT 3.3.0 and RealEstateCore 4.0 inside Brick are the pins; 223P is a reference-only record; the pinned Brick file defines `Loop`, `System`, `hasLocation`, `isMeteredBy`, the RealEstateCore space classes, a BACnet external reference class, and `hasAssociatedTag` on its classes; the extension declares associated tags.
 - **open-control-engine** at `a6f44d6f`: the `oce-bind` README, `docs/design/brick-binding.md` and `docs/design/semantic-records.md`. Verified: the binder’s three inputs, its limits, its host lifecycle, the exported index digest, and that the index bytes sit under `tests/`.
-- **open-control-library** at `15707e3`: `docs/design/binding-exchange.md`, the point dictionaries and the data package section of `SCHEMA.md`. Verified: the request’s fields and host fact tables; 164 determinate and 203 insufficient decisions over 367 fault input uses; 22 eligible fault plans at the library’s pinned commit; 15 dictionary files with 185 point rows, 51 of them `oco:` classes; the data package ships the dictionaries and the extension bytes.
+- **open-control-library** at `15707e3`: `docs/design/binding-exchange.md`, the point dictionaries and the data package section of `SCHEMA.md`. Verified: the request’s fields and host fact tables; 164 determinate and 203 insufficient decisions over 367 fault input uses; 22 eligible fault plans; 15 dictionary files with 185 point rows, 51 of them `oco:` classes; the data package ships the dictionaries and the extension bytes.
 - **open-building-model** at `a2070e3` (owner’s machine): the README, the `obm-profile` README and the evidence specification’s headings and identity section.
 - **Linear:** AIO-9 with its three comments, AIO-61, and the agent guide.
 - Taken from project notes, not re-read: the Oxigraph load measurement; what the driver binding, runtime host, sequence deployment and command authority notes say.
