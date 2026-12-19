@@ -163,6 +163,23 @@ fn a_simulated_clock_stands_still_until_it_is_stepped() {
     assert_eq!(moved(start, clock.now()), (step, step));
 }
 
+/// The example in the documentation of [`SimulatedClock`], which the gate does not run: its doctests
+/// are built with the feature off.
+#[test]
+fn a_step_moves_both_times_by_the_same_amount() {
+    let simulated = SimulatedClock::starting_at(UNIX_EPOCH);
+    let clock = simulated.clock();
+    let before = clock.now();
+
+    simulated.advance(Duration::from_secs(5));
+    let after = clock.now();
+    assert_eq!(
+        after.monotonic().checked_duration_since(before.monotonic()),
+        Some(Duration::from_secs(5))
+    );
+    assert_eq!(after.civil(), UNIX_EPOCH + Duration::from_secs(5));
+}
+
 #[test]
 fn every_clock_made_from_one_simulated_clock_tells_one_time() {
     let (simulated, first) = simulated();
@@ -174,29 +191,29 @@ fn every_clock_made_from_one_simulated_clock_tells_one_time() {
 
 #[test]
 fn a_reader_never_sees_half_a_step() {
-    const STEPS: u32 = 10_000;
     let (simulated, clock) = simulated();
     let start = clock.now();
     let together = Barrier::new(4);
-    thread::scope(|scope| {
-        for _ in 0..3 {
-            scope.spawn(|| {
-                together.wait();
-                let mut last = start;
-                while moved(start, last).0 < Duration::from_secs(STEPS.into()) {
-                    let now = clock.now();
-                    let (monotonic, civil) = moved(start, now);
-                    assert_eq!(monotonic, civil);
-                    assert!(now.monotonic() >= last.monotonic());
-                    last = now;
-                }
-            });
-        }
+    let read = || {
         together.wait();
-        for _ in 0..STEPS {
+        let mut last = start;
+        // A count and not an end time, so that a clock that fails to move cannot hang the test.
+        for _ in 0..10_000 {
+            let now = clock.now();
+            let (monotonic, civil) = moved(start, now);
+            assert_eq!(monotonic, civil);
+            assert!(now.monotonic() >= last.monotonic());
+            last = now;
+        }
+    };
+    thread::scope(|scope| {
+        let readers = [scope.spawn(read), scope.spawn(read), scope.spawn(read)];
+        together.wait();
+        while !readers.iter().all(|reader| reader.is_finished()) {
             simulated.advance(Duration::from_secs(1));
         }
     });
+    assert_ne!(clock.now(), start);
 }
 
 #[test]
@@ -272,6 +289,16 @@ fn the_system_clock_tells_the_present_and_runs_at_the_rate_of_real_time() {
 }
 
 // Monotonic arithmetic.
+
+#[test]
+fn an_age_with_its_operands_swapped_is_unknown_not_zero() {
+    let (simulated, clock) = simulated();
+    let received = clock.now().monotonic();
+    simulated.advance(WEEK);
+    let now = clock.now().monotonic();
+    assert_eq!(now.checked_duration_since(received), Some(WEEK));
+    assert_eq!(received.checked_duration_since(now), None);
+}
 
 #[test]
 fn a_deadline_past_the_end_of_time_never_comes() {

@@ -44,7 +44,7 @@
 //!
 //! The port tells time and does not wait. A service answers what is due at a moment; its caller
 //! waits, then asks again. A timer that fired does not show that a deadline passed, because
-//! timers need not count the time the machine was suspended, and this clock does.
+//! timers need not count the time the operating system was suspended, and on Linux this clock does.
 //!
 //! # The simulated clock
 //!
@@ -79,15 +79,24 @@ enum Source {
 impl Clock {
     /// The operating system's clock. Only `kelva-node` needs it: a service is given its clock.
     ///
-    /// On Linux the monotonic time keeps counting while the machine is suspended, so a suspended
-    /// node sees a gap when it resumes and not an instant. On other systems, where the node is
+    /// On Linux the monotonic time keeps counting through a suspend that the operating system itself
+    /// goes through, so the node sees the gap when it resumes. On other systems, where the node is
     /// developed and not installed, that is not promised.
+    ///
+    /// A pause of a virtual machine by its hypervisor is not seen on any system. The guest's clock
+    /// stands still with the guest, and a value read before the pause looks as fresh after it.
     #[must_use]
     pub const fn system() -> Self {
         Self(Source::System)
     }
 
-    /// What time it is, on both clocks. It does not block and cannot fail.
+    /// What time it is, on both clocks. It does not block.
+    ///
+    /// # Panics
+    ///
+    /// When the operating system cannot tell the time, such as a Linux kernel that refuses to read
+    /// the time since boot or gives a negative one. No kernel does so in normal operation, and a
+    /// node without a clock must not run on: every old value would look fresh.
     #[must_use]
     pub fn now(&self) -> Moment {
         match &self.0 {
@@ -134,9 +143,12 @@ pub struct MonotonicTime(Duration);
 impl MonotonicTime {
     /// How long after `earlier` this instant is, or `None` when it is before `earlier`.
     ///
-    /// `None` is an ordinary answer: a sample that arrives while a frame runs is later than the
-    /// frame's own reading. The caller says what it means there, for an age most often zero:
-    /// `now.checked_duration_since(received).unwrap_or_default()`.
+    /// For the age of a sample, copy the sample first and read the clock after it. The receive time
+    /// is then at or before `now`, and the age is `now.checked_duration_since(received)`.
+    ///
+    /// `None` for an age means that the age is unknown: the two instants are swapped, the clock was
+    /// read before the sample was copied, or the instants come from two clocks. The value is then
+    /// not usable. Never put zero in place of `None`: a value of any age would read as fresh.
     #[must_use]
     pub const fn checked_duration_since(self, earlier: Self) -> Option<Duration> {
         self.0.checked_sub(earlier.0)

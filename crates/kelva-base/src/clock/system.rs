@@ -12,12 +12,15 @@ pub fn now() -> Moment {
     }
 }
 
-/// The time since boot. `Instant` will not do: on Linux it stops while the machine is suspended, and
-/// a value read before the suspension would look fresh after it.
+/// The time since boot. `Instant` will not do: on Linux it stops while the operating system is
+/// suspended, and a value read before the suspend would look fresh after it.
 #[cfg(target_os = "linux")]
 fn monotonic() -> MonotonicTime {
     use rustix::time::{ClockId, clock_gettime};
 
+    // No test guards the choice of `Boottime`. `Monotonic` tells the same time until the system
+    // suspends, and a test cannot suspend it; a time namespace would part the two, but making one
+    // takes privileges that the gate does not have.
     let since_boot = clock_gettime(ClockId::Boottime)
         .try_into()
         .expect("the time since boot is not negative");
