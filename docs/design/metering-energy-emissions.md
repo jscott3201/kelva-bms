@@ -6,11 +6,11 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Kelva should treat energy as a ledger: trusted meter intervals first, then energy by meter, building and use, then Scope 1 and location-based Scope 2 emissions from published factor sets, each result stamped with the factor edition it used. Nothing here needs the engine; it is host work on top of the accepted history, site model and demand notes.
 
-- **Status.** Accepted by Justin on 2026-12-19; design only, nothing built or measured. Feature set FS-21 (tracking issue AIO-43, Split, horizon Next) has had no design note until now.
+- **Status.** Accepted by the owner on 2026-12-19; design only, nothing built or measured. Feature set FS-21 (tracking issue AIO-43, Split, horizon Next) has had no design note until now.
 - **What it proposes.** A new service crate, `kelva-energy`, that turns meter readings into quality-marked 15-minute energy intervals, rolls them up in site local time, sums virtual meters, normalizes for weather, and converts energy to emissions with versioned factor sets.
 - **What it leaves out.** Tariffs and invoices (commercial, by owner decision), market-based Scope 2 on the node, Scope 3, and any number that is not traceable to a meter, a factor edition and a method.
 - **What the review found.** The library’s 137 fault cards carry an `emissions` block, but its `scope` field is written six ways and its `method` field has values outside the schema; Brick has meters but no emissions terms; the two common marginal-emissions services cannot be redistributed under their free terms.
-- **What waits on Justin.** All six owner questions were answered on 2026-12-19, each as recommended; the note was accepted the same day.
+- **What waits on the owner.** All six owner questions were answered on 2026-12-19, each as recommended; the note was accepted the same day.
 
 *Diagram: Every figure traces to a meter reading, a fact and a factor edition (energy and emissions data path · 3 inputs, 3 steps, 3 outputs)*
 
@@ -39,7 +39,7 @@ The pieces Kelva needs are scattered: the library describes fault impact in word
 
 The node owns everything that needs the building’s own meters and time series; anything that needs contracts, prices or other buildings happens elsewhere, fed by the node’s exports.
 
-**The boundary is one site.** A site holds buildings, and energy is attributed down the meter tree to buildings, systems, equipment groups and tenant spaces. A portfolio total is the reserved fleet tier’s job.
+**The boundary is one site.** A site holds buildings, and energy is attributed down the meter tree to buildings, systems, equipment groups and tenant spaces. A portfolio total is the job of a reserved portfolio service.
 
 | Emissions category | What it covers in a building | On the node |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ The node owns everything that needs the building’s own meters and time series;
 
 **What it does not compute.** Tariff bills, demand charges in currency, rate optimization, tenant invoices (commercial or out, by owner decision); certified M&V reports; carbon offsets or certificate retirement.
 
-**Open core line.** Everything above is single-site and open (MIT or Apache-2.0), in line with “everything single-site open”. Single-site baselines and savings are open and portfolio benchmarking stays reserved (Justin, 2026-12-19, owner question 2).
+**Open core line.** Everything above is single-site and open (MIT or Apache-2.0), in line with “everything single-site open”. Single-site baselines and savings are open and portfolio benchmarking stays reserved (owner, 2026-12-19, owner question 2).
 
 **Works with AI off.** Every number here is computed by the node from meters, facts and factor sets. Agents read results and may propose meter facts; they choose no factor set and change no result.
 
@@ -82,7 +82,7 @@ Each fact is proposed or accepted, with a source, like every other site model fa
 
 Proposers, as in the site model note: device profiles, Haystack tags (`siteMeter`, `submeterOf`, `hisTotalized`, `import` and `export` map straight across), equipment templates, file import and agents. People accept.
 
-**Vocabulary.** Where Brick 1.5.0 has a term, the generated graph uses it: `Building_Meter` and its subclasses for main meters, `electricalFlow` (import, export, net, absolute) for direction on electricity, `aggregate` (interval and function) on interval-value points, `Power_Sensor` for rates. Kelva reads import as positive. The utility’s meter, check meters, the running-register mark, register modulus, multiplier and grid region stay in Kelva’s own schema (for the billing meter the ontology will record only that it belongs to the utility, never its tariff: Justin, 2026-12-19) until [ontology #52](https://github.com/jscott3201/open-control-ontology/issues/52) settles them.
+**Vocabulary.** Where Brick 1.5.0 has a term, the generated graph uses it: `Building_Meter` and its subclasses for main meters, `electricalFlow` (import, export, net, absolute) for direction on electricity, `aggregate` (interval and function) on interval-value points, `Power_Sensor` for rates. Kelva reads import as positive. The utility’s meter, check meters, the running-register mark, register modulus, multiplier and grid region stay in Kelva’s own schema (for the billing meter the ontology will record only that it belongs to the utility, never its tariff: owner, 2026-12-19) until [ontology #52](https://github.com/jscott3201/open-control-ontology/issues/52) settles them.
 
 **Multiplier, raw or applied.** Sources give both. A BACnet Accumulator reports a raw count, with Scale and Prescale beside it; Modbus meters vary by make (some publish engineering units, some a raw value with a CT or PT ratio in another register); Haystack `hisTotalized` points normally arrive in engineering units. So each meter point’s binding records the multiplier and whether the source already applied it, Kelva applies it once at the binding like a unit conversion, and a change to either starts a new series epoch.
 
@@ -243,16 +243,16 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 ## Owner questions
 
-Six choices changed the product’s scope or its open core line; Justin answered all six on 2026-12-19, each as recommended.
+Six choices changed the product’s scope or its open core line; the owner answered all six on 2026-12-19, each as recommended.
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | When does metering arrive? | Meter facts, energy intervals with quality, virtual meters, interval and hourly exports, and location-based Scope 1 and 2 emissions in the first release (v0.6). Baselines, imports and Portfolio Manager after it. | Decided Justin, 2026-12-19: core in first release (v0.6), as recommended |
-| 2 | Is single-site measurement and verification open? | Yes: whole-building baselines and savings for one site are open; portfolio benchmarking stays reserved. FS-21 today reserves M&V, which clashes with “everything single-site open” and with the open demand response baseline. | Decided Justin, 2026-12-19: open single-site M&V, as recommended |
-| 3 | Does Kelva ship emission factors? | Yes: a public factor pack (eGRID, UK DESNZ, LL97) in the Kelva repository with each licence; licensed services only through a key the site holds. | Decided Justin, 2026-12-19: ship a public factor pack, as recommended |
-| 4 | Are monthly results sealed? | Yes: seal each month 7 days after it ends; corrections make a new revision with a reason; old revisions stay readable. | Decided Justin, 2026-12-19: seal months, keep revisions, as recommended |
-| 5 | Does the node compute market-based Scope 2? | No: it exports hourly consumption with the grid region; contracts and certificates are handled in a reporting tool. | Decided Justin, 2026-12-19: no, export hourly data, as recommended |
-| 6 | Which basis for avoided emissions on faults and demand events? | The location-based average by default; marginal only from a source the site supplies; the basis always named on the figure. | Decided Justin, 2026-12-19: average, marginal if supplied, as recommended |
+| 1 | When does metering arrive? | Meter facts, energy intervals with quality, virtual meters, interval and hourly exports, and location-based Scope 1 and 2 emissions in the first release (v0.6). Baselines, imports and Portfolio Manager after it. | Decided by the owner, 2026-12-19: core in first release (v0.6), as recommended |
+| 2 | Is single-site measurement and verification open? | Yes: whole-building baselines and savings for one site are open; portfolio benchmarking stays reserved. FS-21 today reserves M&V, which clashes with “everything single-site open” and with the open demand response baseline. | Decided by the owner, 2026-12-19: open single-site M&V, as recommended |
+| 3 | Does Kelva ship emission factors? | Yes: a public factor pack (eGRID, UK DESNZ, LL97) in the Kelva repository with each licence; licensed services only through a key the site holds. | Decided by the owner, 2026-12-19: ship a public factor pack, as recommended |
+| 4 | Are monthly results sealed? | Yes: seal each month 7 days after it ends; corrections make a new revision with a reason; old revisions stay readable. | Decided by the owner, 2026-12-19: seal months, keep revisions, as recommended |
+| 5 | Does the node compute market-based Scope 2? | No: it exports hourly consumption with the grid region; contracts and certificates are handled in a reporting tool. | Decided by the owner, 2026-12-19: no, export hourly data, as recommended |
+| 6 | Which basis for avoided emissions on faults and demand events? | The location-based average by default; marginal only from a source the site supplies; the basis always named on the figure. | Decided by the owner, 2026-12-19: average, marginal if supplied, as recommended |
 
 ## Asks of other repositories, and build issues
 

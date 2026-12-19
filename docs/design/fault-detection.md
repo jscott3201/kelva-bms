@@ -143,7 +143,7 @@ The engine side’s position is that a host takes its engine commit from the lib
 The reasons for not evaluated are a closed list, checked in this order. The first that applies is recorded.
 
 1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
-2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range or never read.
+2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, or reported faulty by its device.
 3. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
 4. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
 5. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false.

@@ -31,7 +31,8 @@ later decision, the note wins: tell the lead so this file is corrected.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
   and 300 s. Frame time is start plus k periods on the boot clock that the clock port gives; a missed
   frame is skipped, never replayed; frame continuity is a host-supplied input.
-- The input gate checks quality, age, unit and range. Bad input holds by default; last good or a
+- The input gate checks quality, age, the device's fault flag, unit and range. Out of service passes
+  with a mark; overridden and in alarm pass and are recorded. Bad input holds by default; last good or a
   fallback only where the binding names it and a person approved it. The host never invents a
   value or a safe output.
 - Outputs go per accepted frame to command authority, the divergence recorder or the fault service.

@@ -307,7 +307,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 - The bench record in rusty-haystack at `bda6630` (`demo/niagara_sample`): the studied BMS at 4.15.3.28 with its Haystack module at 3.3.0.0, validated 2026-07-01. Nine live points were read. Point writes were not exercised there.
 - rusty-haystack client at the same commit: `read`, `nav`, `watch_sub`, `watch_poll`, `his_read`, `point_write` and a single on or off switch for certificate checks.
 - rusty-bacnet at `f7b6df9`: the operations layer has trend reads, an alarm query and an alarm summary beside the priority array read.
-- The vendor’s tagging and relations guides and histories guide from the owner’s research folder: tag dictionaries including Brick since 4.14, implied `hs:equipRef` and `hs:siteRef` relations, history export and import between systems.
+- The vendor’s tagging and relations guides and histories guide: tag dictionaries including Brick since 4.14, implied `hs:equipRef` and `hs:siteRef` relations, history export and import between systems.
 - Public pages listed under Sources.
 
 **Not verified: handled by the stand-in, per-site tests and captures until a BMS is available**

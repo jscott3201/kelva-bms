@@ -329,7 +329,7 @@ MQTT is recommended first because it is the usual output of IoT gateways and LoR
 
 ## How the three stacks fit
 
-rusty-bacnet already fits nearly every part of the model; rusty-haystack fits better than AIO-8 assumed; rusty-modbus needs its refresh before it can carry a driver. Read in code on 2026-12-19: rusty-bacnet f7b6df9, rusty-modbus 70c8e50, rusty-haystack bda6630 (0.10.1, on the owner’s machine).
+rusty-bacnet already fits nearly every part of the model; rusty-haystack fits better than AIO-8 assumed; rusty-modbus needs its refresh before it can carry a driver. Read in code on 2026-12-19: rusty-bacnet f7b6df9, rusty-modbus 70c8e50, rusty-haystack bda6630 (0.10.1).
 
 | Part of the model | rusty-bacnet | rusty-haystack | rusty-modbus |
 | --- | --- | --- | --- |

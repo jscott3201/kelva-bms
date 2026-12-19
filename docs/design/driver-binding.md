@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue [AIO-8](https://linear.app/aionforgelabs/issue/AIO-8/design-note-driver-binding). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
@@ -260,7 +260,7 @@ For every enabled point the point table holds the latest sample:
 | via | First read, notification, poll or check read |
 | reason | Why the quality is not ok, in the driver’s words |
 
-Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both.
+Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both. The runtime’s input gate reads the device’s fault flag and holds the input by default (AIO-7); the point’s quality is unchanged by it.
 
 A value that fails its kind check, falls outside the range the point declares, or decodes to a value that is not a number is given the quality bad, with its cause, and is not handed on as a value. The last good value stays beside it, marked as such and with its own age, for a person to see. Only a point whose quality is ok holds a value to act on. A Modbus point read with the wrong word order usually lands far outside its declared range, which is how the node catches it; a register map entry without a declared range is flagged at import for that reason.
 

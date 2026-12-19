@@ -417,7 +417,7 @@ Read first-hand on 2026-12-19:
 
 - rusty-bacnet `dev` at f7b6df9 (0.16.0): crate headers of `bacnet-ops`, `bacnet-ops-core`, `bacnet-tool`, `bacnet-mcp`, `bacnet-transport` (`tap.rs`), `bacnet-network` (`totals.rs`); the watch hub’s `State`, `Why`, `Update`, `Sample` and `CovSupport`; `limits` and `Account`; `docs/CLI.md` (terminal UI, capture screen, network and routing, BBMD, packet capture), `docs/mcp.md` (tools, BBMD tables), `docs/design/tui.md` (workflows W1 to W13, screens).
 - rusty-modbus `dev` at 70c8e50: CLI commands and `discover.rs`, client methods (`device_id.rs`), codec diagnostics, pool metrics.
-- rusty-haystack `dev` at bda6630 on the owner’s machine: client operations; no `tracing` calls in `haystack-client/src`.
+- rusty-haystack `dev` at bda6630: client operations; no `tracing` calls in `haystack-client/src`.
 - Accepted Kelva notes: driver binding (AIO-8), commissioning (AIO-176), API and agents (AIO-18), BMS coexistence (AIO-19), operator workspace (AIO-175), lifecycle and security (AIO-177), the data flow review; the AIO issues of the Kelva drivers project.
 
 Not checked, and worth checking before build:

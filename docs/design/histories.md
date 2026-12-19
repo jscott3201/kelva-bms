@@ -342,7 +342,7 @@ Every export is logged with who asked and what left. An export of raw samples in
 | Open core | Commercial |
 | --- | --- |
 | Recording, the store, rollups, reads, charts | A hosted retention service that keeps history off site |
-| All on-site history, no cap, for as long as the disk lasts | Cross-site history, benchmarking and portfolio analytics (the reserved fleet tier) |
+| All on-site history, no cap, for as long as the disk lasts | Cross-site history, benchmarking and portfolio analytics (reserved for a paid portfolio service) |
 | Every export format above, and import |  |
 | The manifest and fetch calls any archive or service uses |  |
 | A self-managed archive target: the site’s own disk or bucket |  |
@@ -360,7 +360,7 @@ The engine side is fixed and not touched: `oce-replay` takes frames as rows by i
 1. **Which points.** The deployment’s binding lists each program input and the point bound to it, with its conversion, range and bad-value reaction. The adapter reads exactly those series.
 2. **Which times.** Frame k is at `t0 + k x period`, with the deployment’s period (1 to 60 s) and a `t0` aligned to it. The node forms these instants itself until the engine’s nominal-instants helper lands (engine issue #1190).
 3. **Which value.** For each input at each frame, the latest sample at or before the frame time. This is what the live host sees when it samples the latest-value table at frame start.
-4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, while flags such as overridden do not refuse an input, the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
+4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, the device fault flag holds the input unless the binding passes it, and other flags do not, as in the live gate; the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
 5. **Missing inputs.** A missing input is handed to replay as missing, never as an invented value. Replay’s policy is set from the binding’s reaction: hold refuses the frame, last-good or fallback substitute only where the binding names them. Every refusal and substitution lands in the replay trace, which the engine already writes.
 6. **Frame continuity.** A gap in the frames themselves (node down) is passed as the host-supplied continuity input, as in live operation.
 
@@ -468,7 +468,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
-1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay (DF6, DF9; AIO-118, AIO-62).
+1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
 2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).

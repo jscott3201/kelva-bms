@@ -42,7 +42,7 @@ Everything lives in the repository, so every clone and every worktree gets the s
 | Path rules | [`.claude/rules/`](../../.claude/rules/) | The invariants of each crate, from its accepted design note. A rule loads when a file under its paths is read or edited, by a specialist or by the lead. |
 | Design notes | [`docs/design/`](../design/README.md) | The accepted notes, the source the path rules summarise. Each agent's "Read first" names its notes. |
 | Settings | [`.claude/settings.json`](../../.claude/settings.json) | Shared guards: no force pushes, no pushes to `development` or `main`, a prompt before editing `ENGINE_PIN`, a workflow or `deny.toml`. |
-| Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). Live reads against the bench wait for a way to start the simulated device outside a test, and for a bench profile that Justin authorizes once with `bacnet mcp authorize`. |
+| Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). Live reads against the bench wait for a way to start the simulated device outside a test, and for a bench profile that the owner authorizes once with `bacnet mcp authorize`. |
 
 Agent memory is per user (`memory: user`), so what a specialist learns survives the worktree it
 was learned in and stays out of the repository.
@@ -88,9 +88,9 @@ and stops; the lead continues the same subagent for the next one, so it keeps it
 The fast-forward matters: a subagent in a worktree loads `AGENTS.md`, the path rules and its own
 definition from the main checkout, so a stale one hands out old rules.
 
-A specialist cannot ask Justin anything. A question, a false premise or a denied tool call ends its
-turn with a report; the lead answers it or takes it to Justin. Permission prompts are the exception:
-they appear in the lead's session, name the specialist that asks, and are Justin's to answer.
+A specialist cannot ask the owner anything. A question, a false premise or a denied tool call ends its
+turn with a report; the lead answers it or takes it to the owner. Permission prompts are the exception:
+they appear in the lead's session, name the specialist that asks, and are the owner's to answer.
 
 ## Rules for running three at once
 
@@ -126,7 +126,7 @@ they appear in the lead's session, name the specialist that asks, and are Justin
 
 ## The lead
 
-Two roles share the lead, and Justin carries messages between them:
+Two roles share the lead, and the owner carries messages between them:
 
 - **The design project** (the Kelva project in Claude) owns design and planning. It keeps the design
   notes, cuts new issues, shapes them to Ready and records decisions in Linear.
@@ -135,11 +135,11 @@ Two roles share the lead, and Justin carries messages between them:
   issue text, its blockers, the design note to read and anything decided since), starts and
   continues the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes
   no product code. Documents and the `.claude/` kits it may change directly, through the same gate,
-  review and pull request. It brings decisions to Justin one at a time, each with a recommendation.
+  review and pull request. It brings decisions to the owner one at a time, each with a recommendation.
   It keeps the issues being built current in Linear: their status from In Progress to Done, links
   and blockers, and text that the build has shown to be wrong (owner decision, 2026-12-19). Moving
   an issue to Ready stays with the design project. It does not reopen a recorded decision there. A
-  design question, a change of scope or a new issue goes in a short note for Justin to pass to the
+  design question, a change of scope or a new issue goes in a short note for the owner to pass to the
   design project.
 
 Specialists may read Linear and never write it.
@@ -161,7 +161,7 @@ change reaches equipment code; treat their findings on those paths as blocking.
 
 Engine, library and ontology have their own lead sessions and guides; a build running there
 counts toward the three slots, and a Kelva specialist does not edit those repositories. What Kelva
-needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`. Justin owns the
+needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`. The owner also owns the
 protocol stacks, and Kelva work may change them, but only under an issue in that repository and by
 that repository's own process.
 

@@ -414,7 +414,7 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 
 Everything in this note is open core, under the decision that every single-site service is open: the alarm model, all three intakes, classes and routing, email and webhook delivery, shelving and suppression, the journal with no retention cap, export and the monthly report.
 
-Reserved for the fleet tier, and not built in the open repository: one alarm console across sites, cross-site alarm benchmarking and ranking, organisation-wide audit, and a hosted notification relay.
+Reserved for a paid portfolio service, and not built in the open repository: one alarm console across sites, cross-site alarm benchmarking and ranking, organisation-wide audit, and a hosted notification relay.
 
 ## What this asks of the engine, library, drivers and other notes
 

@@ -221,7 +221,7 @@ With keyless signing the release workflow is the root of trust, so the design pr
 
 | Concern | How it is met |
 | --- | --- |
-| A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs Justin’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
+| A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs the owner’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
 | Sigstore rotates its own roots | Each Kelva release ships the current trusted root. A node that missed a rotation says so by name, and a person installs the trusted root from a newer package by hand |
 | The transparency log is public | Each signature names the repository and workflow in a public log. Kelva is private today, so signed releases begin when the repository goes public, or the log will show its name |
 | Replayed old releases, frozen mirrors | The node refuses a version older than its own; the update check compares with the newest release the server lists |
