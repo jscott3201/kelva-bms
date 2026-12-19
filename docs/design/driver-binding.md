@@ -19,7 +19,7 @@ The recommended design, in eight points:
 7. **Drivers cannot write on their own.** Only command authority holds the write half of a driver. The hot path for values never touches the semantic model.
 8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration and stays off MS/TP trunks in the first release.
 
-The owner answered the note’s six questions on 2026-12-19, each as recommended. On the sixth he also asked that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
+The owner answered the note’s six questions on 2026-12-19, each as recommended. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
 
 ## Decisions this note respects, and its scope
 
@@ -228,7 +228,7 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
 | `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
-| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold, last good with a limit, or fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it), what out of service does (pass by default, or hold), how the binding was made, by whom |
+| `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold, last good with a limit, or fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it, for a sequence as for a fault rule), what out of service does (pass by default, or hold), how the binding was made, by whom |
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
@@ -303,7 +303,7 @@ Haystack points are collected through a server watch, polled by the driver at th
 
 ### Staleness
 
-Every point has a stale-after time, derived from how it is really collected: three missed refreshes for a polled point, one missed check read for a subscribed one. When it passes without a sample the quality becomes stale. A binding may ask for a stricter maximum age than the point’s own, never a looser one. If no class or subscription can meet the freshness a binding asks for, the binding is refused when it is made, not at run time.
+Every point has a stale-after time, derived from how it is really collected: three missed refreshes for a polled point, one missed check read for a subscribed one. When it passes without a sample the quality becomes stale. A binding may ask for a stricter maximum age than the point’s own, never a looser one. If no class or subscription can meet the freshness a binding asks for, the binding is refused when it is made, not at run time. A polled input of a fault rule needs a poll period of at most a third of the shortest delay behind it and a stale-after shorter than that delay; the fault detection note has the rule.
 
 ### Request budgets
 
@@ -332,7 +332,7 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | The host never calls or subscribes to a driver | It samples the latest-value table at the start of each frame. There is no queue from a driver to the engine thread |
 | What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, boot counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
 | Who decides what | This layer decides when a point is stale and reports it. The host decides what a sequence or rule sees for an input that is not ok. The driver layer never substitutes a value |
-| What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. The binding also carries the two settings for device flags (fault: hold by default; out of service: pass by default). The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
+| What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. A fault rule input offers hold only. The binding also carries the two settings for device flags (fault: hold by default; out of service: pass by default). The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
 | Maximum age | A binding may tighten the point’s limit and never loosen it. A freshness no class can meet is refused when the binding is made |
 | Refresh | The host registers interest (point, needed refresh) when a deployment is admitted and withdraws it at retirement. The poll plan belongs to this layer |
 | Coherence | There is no atomic read across points. Coherent means every input is within its maximum age at frame start |
@@ -459,7 +459,10 @@ The driver reads each point once before calling it ok, renews subscriptions at t
 `bacnet-ops` tells two cases apart, and the node keeps both visible.
 
 - **Moved.** The same device instance answers at a new address. Reads follow it and the device row records the move.
-- **Replaced.** Another device answers at the old address, or the same instance answers with a different vendor, model or object list. Reads continue with the points flagged. Bindings and automation writes on that device are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4).
+- **Replaced: another device answers at the known address.** Every point of the device goes down with the cause “replaced”, until the right device answers again or a person confirms the new one (decided by the owner, 2026-12-19). A value from another device is not a reading of this one. Every write to the device is refused, a person’s included, because it would land on the wrong device. One alarm for the device, “another device answers at this address”, names both identities.
+- **Changed: the same instance answers with a different vendor, model or object list.** Reads continue with the points flagged. Whether this case should follow the one above goes to the owner with the issue that builds the check. A change of the device’s database revision alone means that its objects changed: the node reads the point set again, and the device is not replaced.
+
+In both cases bindings and automation writes on that device are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4).
 
 ### The node’s own failures
 
@@ -536,7 +539,7 @@ Each question went to the owner as one decision card with the recommendation, on
 | 1 | At a site with a BMS, does the node read and command controllers directly, or through the BMS? | Directly wherever the controller is reachable on BACnet; through the BMS only for points that exist only there | Decided 2026-12-19, as recommended |
 | 2 | Does the first release join MS/TP trunks itself? | No. Reach MS/TP through the routers on site; a serial port on a trunk comes later, after a passive listen and a person’s go-ahead | Decided 2026-12-19, as recommended |
 | 3 | Is every imported point collected, or only the ones enabled? | Only enabled points. Import records everything a device offers; profiles and filters enable in bulk | Decided 2026-12-19, as recommended |
-| 4 | When a device is replaced, do its bindings and automation writes carry on? | No. Reads continue and are flagged; bindings and automation writes are suspended until a person confirms the device | Decided 2026-12-19, as recommended |
+| 4 | When a device is replaced, do its bindings and automation writes carry on? | No. Bindings and automation writes are suspended until a person confirms the device. When another device answers at the known address, its points are down and every write is refused; when the same instance has a new vendor, model or object list, reads continue and are flagged | Decided 2026-12-19, as recommended. Changed by the owner on the evening of 2026-12-19 for another device at the address; reads continued there before |
 | 5 | Does the node serve its own points as BACnet objects in the first release? | No. A minimal Device object only. A read-only mirror is designed with the BMS coexistence note (AIO-19) | Decided 2026-12-19, as recommended |
 | 6 | How do other people add a driver in the first release? | As a Rust crate compiled into the node, with a simulator. Anything else connects from outside through the API. No plugin loader yet | Decided 2026-12-19: compiled-in crates in the first release, and the driver contract is designed now so that sandboxed plugins can follow |
 
@@ -554,7 +557,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. Bindings cite the program key (SHA-256 of the CXF source); a binding revision is a minted, immutable bn\_ id; suspension and rebinding are runtime state (DF1, DF2; AIO-203).
 9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
 10. Fault rule frame periods also include 150, 180 and 300 s (AIO-7 amendment).
-11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69).
+11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69). A sequence’s binding may pass the fault flag too.
+12. Another device at the known address takes the points down, and no write goes to it (owner, 2026-12-19; AIO-68, AIO-71). How fresh a fault rule’s inputs must be is checked when the binding is made (AIO-189, AIO-208).
 
 ### Amendments after the engine team’s review
 

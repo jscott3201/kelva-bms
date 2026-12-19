@@ -25,7 +25,8 @@ wins: tell the lead so this file is corrected.
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
   per-device subscription budget. Never write COV_Increment.
 - MS/TP is reached through routers only in the first release.
-- A replaced device suspends its bindings and automation writes until a person confirms.
+- A replaced device suspends its bindings and automation writes until a person confirms. While another
+  device answers at the address, every point is down and every write is refused, a person's included.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes, duplicate sources flagged.

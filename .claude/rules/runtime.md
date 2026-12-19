@@ -38,15 +38,21 @@ later decision, the note wins: tell the lead so this file is corrected.
 - Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
   Replay needs them, and they cannot be added later.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
-  the input by default; only a binding that names a reason and an approver passes it. Out of service
-  passes with a mark unless the binding holds it; overridden and in alarm pass and are recorded. No
-  flag changes a point's quality. Bad input holds by default; last good or a fallback only where the
-  binding names it and a person approved it. The host never invents a value or a safe output; the one
-  exception is the placeholder that the card of the two daily rules defines for a masked slot.
+  the input by default; only a binding that names a reason and an approver passes it, for a sequence
+  too. An unknown flag passes and is journaled at first sight. Out of service passes with a mark
+  unless the binding holds it; overridden and in alarm pass and are recorded. No flag changes a
+  point's quality. Bad input holds by default; last good or a fallback only on a sequence, where the
+  binding names it and a person approved it. A fault rule input takes hold only. The host never
+  invents a value or a safe output; the one exception is the placeholder that the card of the two
+  daily rules defines for a masked slot.
+- A polled input that feeds a fault rule's delay needs a poll period of at most a third of the
+  shortest delay behind it and a stale-after shorter than that delay, or the binding is refused.
 - Outputs go per accepted frame to command authority, the divergence recorder or the fault service.
   A frame is never re-run to retry delivery. The runtime never calls a driver.
-- Restart, hold, suspend and panic follow one path. A sequence continues inside its limit (5 min by
-  default) with its timers stood still, else it starts fresh with an event.
+- A sequence that misses frames for less time than its command lease skips them in place and takes one
+  longer step. From the end of the lease it is an outage. Restart, hold, suspend and panic then follow
+  one path: inside its limit (5 min by default) a sequence continues with its timers stood still, else
+  it starts fresh with an event. Over 10 min of paused time in an hour parks it.
 - A fault rule continues after a restart only from an orderly stop and within a period and a quarter.
   While it runs, a frame that is not continuous starts it fresh, at the first frame in which every
   input is current. The two daily rules run every slot instead, and the close of a day that did not run
@@ -58,8 +64,10 @@ later decision, the note wins: tell the lead so this file is corrected.
   sum in tests; admission refuses nothing for it.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
-  or burners writes only after a person confirms the device's own minimum on and off times (AIO-257).
-- Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold begins;
+  or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
+  the node works out from the site model which sequences these are.
+- Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold
+  outlasts the lease and, for the one that becomes active, at promotion and rollback;
   active sequences also to memory on a timer and to flash inside their share of the daily write budget.
   They are compressed and restore to exactly the engine's bytes.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as

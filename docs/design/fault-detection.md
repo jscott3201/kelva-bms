@@ -82,7 +82,7 @@ The site model note already keeps an applicability table: the binder run for eac
 | State | Meaning | What a person can do |
 | --- | --- | --- |
 | Does not apply | The equipment’s class or configuration is outside the rule’s scope | Nothing; shown only on request |
-| Cannot bind | A required input has no accepted point, or the binder refuses a tentative mapping | Accept a point’s class in the site model, or bind the input by hand |
+| Cannot bind | A required input has no accepted point, the binder refuses a tentative mapping, or an input is refreshed too slowly for the rule | Accept a point’s class in the site model, bind the input by hand, or give the point a faster poll class |
 | Bound, no gate | Inputs are bound, but the card’s precondition has no recorded gate | Record the gate or a waiver |
 | Ready for trial | Bound and gated | Start the trial |
 | In trial | Running over history or silently on live data | Read the trial report |
@@ -90,6 +90,13 @@ The site model note already keeps an applicability table: the binder run for eac
 | Paused or retired | Not running, with a reason and a name | Resume |
 
 The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With a complete binding plan for 41 of 137 rules at library `37b6f1f4`, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
+
+**How fresh an input must be.** A fault must not rest on one or two readings that were only held. So a polled input that feeds a delay is accepted only when both hold (design defaults):
+
+- its poll period is at most a third of the shortest delay on its path to the fault output;
+- its stale-after is shorter than that delay.
+
+For AHU-0039, with delays of 15 s, that is a poll of 5 s or faster and a stale-after under 15 s. Otherwise the binding is refused, and the report says “cannot bind: input refreshed too slowly for this rule”. An input that arrives on change of value is not bound by this: one reading may carry the verdict, because the subscription says that nothing has changed, and the gap check of the runtime host covers a lost heartbeat. The fault service works out the refresh that each input needs (AIO-208), and the driver binding refuses what no poll class can meet (AIO-189).
 
 ### Binding
 
@@ -143,8 +150,8 @@ The engine side’s position is that a host takes its engine commit from the lib
 The reasons for not evaluated are a closed list, checked in this order. The first that applies is recorded.
 
 1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
-2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, reported faulty by its device, or on a substitute value. Where the binding says so, out of service counts too.
-3. **Engine refused the frame.** The inputs passed the gate, and the engine refused the frame with a typed error, which is recorded. The next frame starts fresh, except for a daily rule (proposed, 2026-12-19; AIO-69).
+2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, or reported faulty by its device. Where the binding says so, out of service counts too.
+3. **Engine refused the frame.** The inputs passed the gate, and the engine refused the frame with a typed error, which is recorded. The next frame starts fresh, except for a daily rule. Each refusal is journaled and counted for its instance in node health: it is a sign of a defect and not of the weather (2026-12-19; AIO-69).
 4. **Restarted.** The rule started fresh, after a restart, a hold or a missed reading, and has not yet run for its warm-up span (runtime host note, “Continue or start fresh”). The first frame after a restore counts too, and so does the day’s close of a daily rule that did not run from local midnight.
 5. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
 6. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
@@ -479,9 +486,10 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 4. Case events go to the node’s one journal in the same transaction as the case change (DF17, decided; AIO-79).
 5. The fault rule periods 150, 180 and 300 s are settled in the runtime host note (AIO-7 amendment).
 6. New subsection: site-written and agent-drafted fault rules (gaps review; AIO-178). Their own vectors as well as the trial were decided on 2026-12-19 (loose ends question 3).
-7. A fault answer keeps the marks of its frame: substituted input, not continuous, out of service input. An input that its device reports faulty is held (design lead, 2026-12-19; AIO-7, AIO-70).
+7. A fault answer keeps the marks of its frame: not continuous, out of service input. Fault rule inputs take hold only, so no answer rests on a substitute value. An input that its device reports faulty is held (design lead, 2026-12-19; AIO-7, AIO-70).
 8. New reason for not evaluated: restarted. A fresh rule does not judge until its warm-up span has run, and each rule shows when it was last fully evaluated (design lead, 2026-12-19; AIO-70, AIO-196).
-9. New reason for not evaluated: the engine refused the frame (proposed, 2026-12-19; AIO-69).
+9. New reason for not evaluated: the engine refused the frame (design lead, 2026-12-19; AIO-69).
+10. New subsection: how fresh a rule’s inputs must be, checked when a binding is made (design lead, 2026-12-19; AIO-189, AIO-208).
 10. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
 
 **Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:

@@ -56,7 +56,7 @@ A write request names the writer, the point, the level, a value or a release, a 
 
 1. **Identify.** The API authenticates the caller. The control runtime and the scheduler carry service identities that only the node can mint.
 2. **Check the right.** The writer needs a grant for Write on this point at this level, or for Invoke on a named action. No grant, no write.
-3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a site with a building management system (BMS) the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
+3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a site with a building management system (BMS) the node must be the equipment’s automation owner (AIO-19). While another device answers at the device’s address, every write is refused, a person’s included. The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
 4. **Check the bounds.** Value limits, rate of change, write budget, and a lease that is present and no longer than the grant allows.
 5. **Decide against the ledger.** Is this level free on this point, held by the same writer, or held by another?
 6. **Dry run stops here** and returns the plan: the decision, the limits that applied and the predicted present value.
@@ -305,9 +305,9 @@ The comparison uses the value the device reported after the write, not the value
 
 Claims and their end times are in the ledger, so they survive a restart. On start-up, before the node trusts any claim:
 
-1. Each claim is checked against its device. A claim whose write never landed is deleted. A claim whose slot holds another value is recorded as replaced.
+1. Each claim is checked against its device. A claim whose write never landed is ended, with the cause “write not confirmed”. No claim row is ever deleted. A claim whose slot holds another value is recorded as replaced.
 2. A claim that expired while the node was down is released. In the same boot, which the stored boot id shows, the boot deadline decides exactly. In a new boot the wall-clock end decides, if the claim has one and the clock is trusted now.
-3. Where neither can decide, the claim is released: the clock cannot be trusted after the reboot, or the claim has no wall-clock end. Schedule claims are the exception: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, an instance whose gap spans a reboot starts fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). The start-up decides with the trust it has when it reaches the claim; whether it should wait for the first time sync is open. The next section has the clocks.
+3. Where neither can decide, the claim is released: the clock cannot be trusted after the reboot, or the claim has no wall-clock end. Schedule claims are the exception: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, an instance whose gap spans a reboot starts fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). After a boot the node waits for the first trusted time sync before it decides, for at most 2 minutes, a site setting (decided by the owner, 2026-12-19). During the wait it writes nothing to a slot that holds a claim. The device keeps what it had, so the wait changes nothing at the equipment. A person’s new write during the wait is a new claim and goes ahead. At the sync, or at the end of the wait, each claim is decided by these rules. The next section has the clocks.
 4. A priority slot that holds a value in the node’s levels, with no claim in the ledger, is an orphan from an earlier install. It is listed for a person and never released automatically.
 
 ### Which clock a lease runs on
@@ -558,6 +558,10 @@ Stop automation also releases Request claims already in place and refuses new on
 ### Amendment on the clock of a lease
 
 Made on 2026-12-19 in the text above, from the design lead’s note on engine time and outages: leases run on the boot clock alone. This replaces the rule that a lease ends at the earlier of two ends. For a confirmed loss the result is the same. A claim made while the clock was untrusted has no wall-clock end and does not outlive its boot.
+
+### Amendments on start-up
+
+Made on 2026-12-19 in the text above. The wait for the first trusted time sync is the owner’s decision; it does not apply to v0.1, which takes every clock as untrusted after a boot. A claim whose write was not confirmed is ended and not deleted (design lead; AIO-71). Every write to a replaced device is refused, a person’s included; the driver binding note has the rule.
 
 ### Amendment after the Open Control status of 19 December
 
