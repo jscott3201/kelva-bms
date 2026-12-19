@@ -16,7 +16,7 @@ async fn client_on(link: &InMemoryLink) -> Client<NodePort> {
     let started = BACnetClient::start(client_config(REQUEST_TIMEOUT), link.node_port());
     Client {
         bacnet: started.await.unwrap(),
-        device_mac: vec![2],
+        device_mac: InMemoryLink::DEVICE_MAC.to_vec(),
     }
 }
 

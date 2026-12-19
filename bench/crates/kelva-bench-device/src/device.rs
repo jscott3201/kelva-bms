@@ -21,12 +21,16 @@ use tokio::task::JoinHandle;
 
 use crate::answers::{Answers, Instead};
 use crate::controller::{Controller, Reply, Request};
-use crate::line::{DEVICE_MAC, InMemoryLink, NODE_MAC};
+use crate::line::InMemoryLink;
 use crate::link::{ScriptedLink, Traffic};
 use crate::point::Point;
 
 /// The vendor id the device reports. ASHRAE keeps it for itself, so no product has it.
 const VENDOR_ID: u16 = 999;
+
+/// The two ends of the in-memory link.
+const CLIENT_MAC: [u8; 1] = [1];
+const DEVICE_MAC: [u8; 1] = [2];
 
 /// What a test chooses about the device before it starts.
 #[derive(Clone)]
@@ -72,7 +76,7 @@ impl SimulatedDevice {
     pub async fn start_in_memory(
         options: DeviceOptions,
     ) -> Result<(Self, LoopbackTransport), DeviceError> {
-        let (client, device) = LoopbackTransport::pair(&NODE_MAC[..], &DEVICE_MAC[..]);
+        let (client, device) = LoopbackTransport::pair(&CLIENT_MAC[..], &DEVICE_MAC[..]);
         Ok((Self::start(options, device).await?, client))
     }
 

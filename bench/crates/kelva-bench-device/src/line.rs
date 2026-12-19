@@ -11,9 +11,10 @@ use bacnet_types::error::Error;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-/// The data link addresses of the two ends.
-pub(crate) const NODE_MAC: [u8; 1] = [1];
-pub(crate) const DEVICE_MAC: [u8; 1] = [2];
+/// The data link addresses of the two ends. They have the length of BACnet/IP ones: the stack takes
+/// an address of one octet for an MS/TP station and refuses it on any other link.
+const NODE_MAC: [u8; 6] = [192, 0, 2, 1, 0xBA, 0xC0];
+const DEVICE_MAC: [u8; 6] = [192, 0, 2, 2, 0xBA, 0xC0];
 
 /// Frames that wait for the node, as many as the transports queue.
 const QUEUE_FRAMES: usize = 256;
@@ -42,6 +43,9 @@ struct Ends {
 }
 
 impl InMemoryLink {
+    /// The data link address of whatever device is on the link, also before there is one.
+    pub const DEVICE_MAC: [u8; 6] = DEVICE_MAC;
+
     /// A link with nothing at either end.
     #[must_use]
     pub fn new() -> Self {
