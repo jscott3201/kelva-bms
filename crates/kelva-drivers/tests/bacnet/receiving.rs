@@ -2,10 +2,12 @@
 
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    Cause, DeviceState, DownReason, FailureKind, NetworkState, ScanScope, Via,
+    CallError, Cause, DeviceState, DownReason, FailureKind, NetworkState, ScanScope, Via,
 };
 
-use crate::support::{Bench, INSTANCE, POLL, READ, SECOND, downs, person, samples, waiting};
+use crate::support::{
+    Bench, INSTANCE, POLL, READ, SECOND, device_id, downs, person, samples, waiting,
+};
 
 #[tokio::test(start_paused = true)]
 async fn a_link_whose_receive_side_ends_has_failed_and_is_opened_again() {
@@ -26,7 +28,7 @@ async fn a_link_whose_receive_side_ends_has_failed_and_is_opened_again() {
     assert!(matches!(health.state, NetworkState::Down { .. }));
     let failure = health.last_failure.unwrap();
     assert_eq!(failure.kind, FailureKind::Link);
-    assert!(failure.text.contains("stopped to receive"), "{failure:?}");
+    assert!(failure.text.contains("no longer receives"), "{failure:?}");
 
     bench.pass(2 * SECOND).await;
     let health = bench.read.health();
@@ -121,6 +123,9 @@ async fn no_other_call_is_cut_off_when_the_link_is_opened_again() {
             for cause in [person(), Cause::CommandAuthority] {
                 let scope = ScanScope::BacnetInstances(INSTANCE..=INSTANCE);
                 assert_eq!(bench.read.scan(scope, cause).await, Ok(vec![]));
+                // It waits for the device until the timeout and never meets a closed link.
+                let inventory = bench.read.inventory(device_id(), cause).await;
+                assert_eq!(inventory, Err(CallError::NoAnswer));
             }
         }
     };

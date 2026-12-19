@@ -241,7 +241,7 @@ pub(super) fn flags_of(address: ObjectAddress, readings: &[Reading]) -> Option<F
 }
 
 /// The unit that the device gives for the value, or what is wrong with it. `Ok(None)` for a value
-/// that has none to ask for.
+/// whose unit is not asked for, which is any but the present value of a number.
 pub(super) fn unit_of(
     address: ObjectAddress,
     readings: &[Reading],
@@ -466,6 +466,13 @@ mod tests {
                 "{address:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_unit_that_was_asked_for_and_is_not_in_the_answer_is_a_problem() {
+        let unit = |object_type| unit_of(address(object_type), &[]);
+        assert_eq!(unit(ObjectType::ANALOG_INPUT), Err(ReadProblem::LeftOut));
+        assert_eq!(unit(ObjectType::BINARY_INPUT), Ok(None));
     }
 
     #[test]

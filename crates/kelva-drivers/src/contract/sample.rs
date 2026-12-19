@@ -22,8 +22,8 @@ pub struct Sample {
     pub value: Result<Value, ReadProblem>,
     /// The unit that the device gives for the value.
     ///
-    /// `Ok(None)` says that there was none to ask for: the protocol, or the kind of thing that was
-    /// read, gives a value without a unit. An error says that the unit was asked for and did not
+    /// `Ok(None)` says that it was not asked for: the protocol, or the kind of thing that was read,
+    /// gives a value without a unit of its own. An error says that the unit was asked for and did not
     /// come, so that the unit of the value is not known. It must not be taken for the usual one: the
     /// device may have been set up anew.
     pub unit: Result<Option<DeviceUnit>, ReadProblem>,

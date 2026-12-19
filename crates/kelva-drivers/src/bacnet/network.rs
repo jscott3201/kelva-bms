@@ -198,7 +198,7 @@ where
         }
         tokio::select! {
             biased;
-            () = connection.went_deaf() => return String::from("the link stopped to receive"),
+            () = connection.went_deaf() => return String::from("the link no longer receives"),
             end = collect(board, &connection, &mut plan) => match end {
                 Ok(Silent) => {}
                 Err(LinkFailed(text)) => return text,
