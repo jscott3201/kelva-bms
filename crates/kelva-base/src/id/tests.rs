@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::any::TypeId;
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -235,6 +236,12 @@ fn a_ulid_of_more_than_128_bits_is_refused() {
 
 // Kinds kept apart.
 
+/// The module's `compile_fail` example passes on any compile error, so it cannot show this alone.
+#[test]
+fn a_site_id_and_a_node_id_are_different_types() {
+    assert_ne!(TypeId::of::<SiteId>(), TypeId::of::<NodeId>());
+}
+
 #[test]
 fn a_node_id_is_refused_where_a_site_id_is_expected() {
     let node = NodeId::mint(millis(1), [7; 10]).unwrap();
@@ -275,6 +282,8 @@ fn a_clock_outside_the_range_of_a_ulid_mints_nothing() {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
     /// Covers every string, and strings close enough to an id to get past the first checks.
     #[test]
     fn a_text_parses_exactly_when_it_is_canonical(
