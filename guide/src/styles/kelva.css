@@ -1,7 +1,8 @@
 /*
  * Kelva design system tokens (tokens.json, version 1) mapped onto Starlight's variables, so the
- * guide looks like the workspace it explains. Light, dark and high contrast come from the same
- * token values the workspace uses. When the theme lands in web/, take the values from there.
+ * guide looks like the workspace it explains. Light, dark and high contrast (light theme only: the
+ * tokens define one contrast theme) use the workspace's values. When the theme lands in web/, take
+ * the values from there.
  */
 
 @font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: normal; font-display: swap; src: url('../fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }

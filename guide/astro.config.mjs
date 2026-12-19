@@ -39,6 +39,8 @@ export default defineConfig({
         { label: 'Develop', items: [{ autogenerate: { directory: 'develop' } }] },
       ],
       customCss: ['./src/styles/kelva.css'],
+      // A plain mark in the primary colour until the design system has a logo.
+      favicon: '/favicon.svg',
       lastUpdated: false,
     }),
   ],

@@ -1,8 +1,10 @@
 # Kelva user guide
 
 The user guide for the Kelva site node, built with [Astro Starlight](https://starlight.astro.build).
-One build serves two places: the node binary at `/help/`, so help works on a site with no internet,
-and GitHub Pages at `/kelva/`. Only the base path differs (`GUIDE_BASE=/kelva/` for Pages).
+One source is meant to build for two places: the node binary at `/help/`, so help works on a site
+with no internet, and GitHub Pages at `/kelva/`, published from `main` at a release. Only the base
+path differs (`GUIDE_BASE=/kelva/` for Pages). Neither is wired yet: the node does not serve the
+guide, and no workflow publishes it.
 
 ## What goes in the guide
 
@@ -56,7 +58,7 @@ The gate's web part checks and builds the guide (`bash .agents/gate.sh web`).
 
 ## Look
 
-`src/styles/kelva.css` maps the Kelva design system's tokens (colours for the light, dark and high
-contrast themes, IBM Plex Sans and Mono) onto Starlight's variables, so the guide looks like the
+`src/styles/kelva.css` maps the Kelva design system's tokens (colours for the light and dark
+themes, high contrast for the light theme, IBM Plex Sans and Mono) onto Starlight's variables, so the guide looks like the
 workspace it explains. The fonts in `src/fonts/` are under the SIL Open Font License
 (`src/fonts/OFL.txt`).

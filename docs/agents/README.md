@@ -90,6 +90,7 @@ the crates it touches.
    | `Cargo.toml` (root), `Cargo.lock` | Any slot may add a dependency its crate needs, in the pull request that uses it. On a lock conflict, take `development`'s lock and let cargo add yours again. |
    | `deny.toml`, `rust-toolchain.toml`, `.github/`, `.agents/`, `scripts/` | `kelva-platform` only, under an issue that says so. |
    | `ENGINE_PIN` | `kelva-control` only, under an issue that says so. |
+   | `guide/src/content/docs/` | Any slot, for the pages of the feature its pull request delivers (the Guide rule in `AGENTS.md`). The guide's build, theme and config: `kelva-web`. |
    | A type in another lane's crate | That lane. Stop and tell the lead, unless the issue names the change. |
    | `docs/design/` | The specialist writing a design note for its own issue. |
 

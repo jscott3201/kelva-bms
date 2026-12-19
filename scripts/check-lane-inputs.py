@@ -24,7 +24,9 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 WEB_IMPORT = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bnew\s+URL\s*\(\s*)['"](\.{1,2}/[^'"]*)['"]"""
 )
-WEB_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".css", ".html"}
+WEB_SUFFIXES = {
+    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".css", ".html", ".astro", ".mdx",
+}
 
 
 def macro_arguments(text: str, open_paren: int) -> str:
@@ -68,25 +70,32 @@ def rust_findings(repo: Path) -> list[str]:
     return found
 
 
+# The web lane builds two Node trees, the web workspace and the user guide. Each may read the other,
+# because a change to either turns the same lane on, but nothing outside them.
+WEB_LANE = ("web", "guide")
+
+
 def web_findings(repo: Path) -> list[str]:
-    web = repo / "web"
     found = []
-    if not web.is_dir():
-        return found
-    for source in sorted(web.rglob("*")):
-        parts = source.relative_to(web).parts
-        if source.suffix not in WEB_SUFFIXES or not source.is_file():
+    roots = [repo / name for name in WEB_LANE]
+    for tree in roots:
+        if not tree.is_dir():
             continue
-        if parts[0] in {"node_modules", "dist"}:
-            continue
-        text = source.read_text(encoding="utf-8", errors="replace")
-        for match in WEB_IMPORT.finditer(text):
-            target = Path(os.path.normpath(source.parent / match.group(1)))
-            if not inside(target, web):
-                line = text.count("\n", 0, match.start()) + 1
-                found.append(
-                    f"{source.relative_to(repo)}:{line}: imports {match.group(1)!r}, outside web/"
-                )
+        for source in sorted(tree.rglob("*")):
+            parts = source.relative_to(tree).parts
+            if source.suffix not in WEB_SUFFIXES or not source.is_file():
+                continue
+            if parts[0] in {"node_modules", "dist", ".astro"}:
+                continue
+            text = source.read_text(encoding="utf-8", errors="replace")
+            for match in WEB_IMPORT.finditer(text):
+                target = Path(os.path.normpath(source.parent / match.group(1)))
+                if not any(inside(target, root) for root in roots):
+                    line = text.count("\n", 0, match.start()) + 1
+                    found.append(
+                        f"{source.relative_to(repo)}:{line}: imports {match.group(1)!r}, "
+                        f"outside {' and '.join(name + '/' for name in WEB_LANE)}"
+                    )
     return found
 
 
@@ -103,6 +112,9 @@ def self_test() -> list[str]:
         "crates/e/tests/flows/main.rs": ('include!("../../../../docs/x.rs");\n', True),
         "web/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),
         "web/src/b.ts": ("import { x } from './x';\nimport y from '../vite.config';\n", False),
+        "guide/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),
+        "guide/src/content/docs/b.mdx": ("import Tag from '../../../../web/src/Tag.tsx';\n", False),
+        "guide/astro.config.mjs": ("import design from '../docs/design/README.md';\n", True),
     }
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -134,8 +146,10 @@ def main() -> int:
     if findings:
         print("FAIL: a lane reads a file outside the paths that turn it on:", file=sys.stderr)
         print("\n".join(findings), file=sys.stderr)
-        print("Move the file under the crate or web/, or add its path to scripts/ci-lanes.sh.",
-              file=sys.stderr)
+        print(
+            "Move the file under the crate, web/ or guide/, or add its path to scripts/ci-lanes.sh.",
+            file=sys.stderr,
+        )
         return 1
     print("Lane inputs stay inside their lanes.")
     return 0

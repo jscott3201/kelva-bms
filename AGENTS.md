@@ -35,7 +35,7 @@ a pull request: comment on the issue and keep building.
 | `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
-| `guide/` | The user guide: Astro Starlight. Served by the node at `/help/` and published to GitHub Pages. |
+| `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
@@ -101,7 +101,7 @@ Change a gate command in the script; the workflow only chooses which part a job 
 `scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
 weakening the gate.
 
-It needs rustup, Node 22, Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
+It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3, cargo-nextest and cargo-deny. How tests are laid out and kept
 fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.md).
 
 ## Specialist sessions
