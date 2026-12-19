@@ -75,9 +75,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   builds and test builds do not share artefacts, so one cache would hold both and evict sooner.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
-  save caches (each merge, in its own run, and the daily run). A pull request restores `development`'s cache and
-  saves nothing, so new branches start warm and pull requests cannot evict `development`'s entries
-  from the repository's 10 GB, seven-day cache. The web job caches npm's download cache.
+  save caches (each merge, in its own run, and the gate's daily run). A pull request restores
+  `development`'s cache and saves nothing, so new branches start warm and pull requests cannot evict
+  `development`'s entries from the repository's 10 GB, seven-day cache. The web job caches npm's
+  download cache.
 - **Tools.** nextest and cargo-deny are installed as pinned prebuilt binaries, not compiled.
 - **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):
   smaller target directories, smaller caches and faster links. The workspace's own crates keep it.
@@ -85,6 +86,15 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   needed.
 - **Daily run.** Every lane runs once a day on `development`: new advisories reach cargo-deny, a
   changed runner image shows up under an unchanged tree, and the caches stay warm.
+- **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
+  on 64-bit ARM Linux once a day on `development`, because the node ships there and the gate's own
+  runners are x86_64. It is a workflow of its own and not part of the gate: no pull request starts
+  it, and `CI OK` does not wait for it. A red run is a finding to file, not a reason to hold a pull
+  request. To test another commit, start it by hand on a branch or tag that points at the commit and
+  holds the workflow file: `gh workflow run arm64-tests.yml --ref <branch or tag>`. The run's title
+  and summary name the commit it tested, and `gh run list --workflow arm64-tests.yml --commit <sha>`
+  finds the runs of one commit. It builds from nothing and uses no Rust cache, so it takes no room
+  from the gate's caches and a green run does not rest on an earlier build.
 - **Runners.** The repository is private, so standard runners have two vCPUs and their minutes
   count against the account's allowance. Lanes and caches exist to spend those minutes only where a
   change needs them.
