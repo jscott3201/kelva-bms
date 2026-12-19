@@ -221,14 +221,17 @@ async fn the_loss_of_a_device_with_many_points_is_noticed_as_soon_as_that_of_one
 #[tokio::test(start_paused = true)]
 async fn silent_objects_in_the_first_calls_do_not_take_a_device_offline_that_is_there() {
     for (last, silent) in [
-        // One in each of the first three calls: first in it, last in it, and in every call there is.
-        (60, &[1, 16, 31][..]),
-        (60, &[15, 30, 45]),
-        (45, &[1, 16, 31]),
-        (100, &[1, 16, 31, 46, 61, 76, 91]),
+        // Ten points fit in a call. One in each of the first three: the first in it, the last in it,
+        // and somewhere.
+        (60, &[1, 11, 21][..]),
+        (60, &[10, 20, 30]),
+        (40, &[5, 15, 21]),
+        // One in every call there is.
+        (30, &[1, 11, 21]),
+        (100, &[1, 11, 21, 31, 41, 51, 61, 71, 81, 91]),
         // Neighbours, so that the first points that are asked for by themselves are silent too.
         (10, &[1, 2, 3, 4]),
-        (60, &[1, 2, 3, 4, 16, 17, 31]),
+        (60, &[1, 2, 3, 4, 11, 12, 21]),
     ] {
         // From the start, and after the device had answered for all of them.
         for was_read in [false, true] {
@@ -255,6 +258,67 @@ async fn silent_objects_in_the_first_calls_do_not_take_a_device_offline_that_is_
             let took = time_to_loss(&bench).await;
             assert!(took <= 18 * SECOND, "{silent:?}: {took:?}");
         }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_new_points_that_are_silent_do_not_take_a_device_offline_that_answers_for_the_old() {
+    let (bench, device, mut updates) = bench(10, &[]).await;
+    bench.pass(2 * SECOND).await;
+    let silent = [11, 21, 31, 41, 42];
+    for number in silent {
+        device.ignore(input(number));
+    }
+    // The first three calls for the new points are not answered, and the fourth would not be.
+    let new = inputs(50).split_off(10);
+    let mut new = bench.read.watch(new).unwrap();
+    pass_online(&bench, 180 * SECOND).await;
+    let (read, down) = found(&mut updates).await;
+    assert_eq!((read, down), (without(10, &[]), vec![]));
+    found(&mut new).await;
+    pass_online(&bench, POLL).await;
+    assert_eq!(samples(&mut new).await.len(), 40 - silent.len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_search_for_a_silent_point_holds_up_the_others_by_one_request_at_the_most() {
+    // At this rate it takes ten seconds to ask for the points of one call by themselves.
+    let limits = Limits {
+        requests_per_second: 1,
+        ..Limits::default()
+    };
+    let (bench, device) = Bench::with_limits(limits).await;
+    device.ignore(input(20));
+    let mut updates = bench.read.watch(inputs(20)).unwrap();
+    bench.pass(2 * SECOND).await;
+    let mut last = bench.now().monotonic();
+    for _ in 0..240 {
+        bench.pass(SECOND / 2).await;
+        for update in waiting(&mut updates).await {
+            if let Update::Sample(sample) = update
+                && sample.point == point(1)
+            {
+                last = sample.arrived.monotonic();
+            }
+        }
+        let age = bench.now().monotonic().checked_duration_since(last);
+        assert!(age.unwrap() < 10 * SECOND, "{age:?}");
+    }
+    assert_eq!(bench.device().points_down, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_lost_answers_do_not_make_a_point_that_is_down_alone_speak_for_the_device() {
+    let (bench, device, _updates) = bench(10, &[6]).await;
+    bench.pass(120 * SECOND).await;
+    assert_eq!(bench.device().points_down, 1);
+    for _ in 0..10 {
+        device.lose_answers();
+        while bench.device().missed < 2 {
+            pass_online(&bench, SECOND / 2).await;
+        }
+        device.resume_answering();
+        pass_online(&bench, 60 * SECOND).await;
     }
 }
 
@@ -323,6 +387,8 @@ async fn with_a_limit_of_one_miss_a_silent_point_still_ends_up_down_alone() {
         assert_eq!(found.len(), 19);
         assert!(found.iter().all(|sample| sample.via == Via::Poll));
     }
+    let silent = bench.read.collection(point(17)).unwrap().collected;
+    assert_eq!(silent, Collected::NotCollected(Reason::NoAnswer));
 }
 
 #[tokio::test(start_paused = true)]

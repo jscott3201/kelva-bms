@@ -1,5 +1,6 @@
 //! The state behind the board's lock, and the changes that keep its parts in agreement.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::mem;
 use std::time::Duration;
@@ -138,11 +139,16 @@ impl State {
     /// The point to ask for when the answer, or none, decides whether the device is there.
     ///
     /// The device may be there and leave this one point unanswered. So it is the one that speaks for
-    /// the device best: not one that is down alone, then one with the fewest misses, then one that was
-    /// read before. Of several that are alike it is the one in the middle, because neighbours often
-    /// fall silent together, such as the inputs of one module, and the first ones are asked anyway.
+    /// the device best: one with the fewest misses, among those one that was read before, and if it
+    /// missed none, the one with the youngest answer. Of several that are alike it is the one in the
+    /// middle, because neighbours often fall silent together, such as the inputs of one module, and the
+    /// first ones are asked anyway.
     pub(super) fn proof(&self) -> Option<Target> {
-        let rank = |one: &Watched| (one.alone.is_some(), one.missed, !one.is_read);
+        let rank = |one: &Watched| {
+            let is_answered = one.is_read && one.missed == 0;
+            let answer = is_answered.then_some(Reverse(one.state.last_exchange));
+            (one.missed, !one.is_read, answer)
+        };
         let best = self.points.values().map(rank).min()?;
         let alike = self.points.iter().filter(|(_, one)| rank(one) == best);
         let alike: Vec<_> = alike.collect();

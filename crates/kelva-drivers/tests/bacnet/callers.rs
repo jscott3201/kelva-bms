@@ -92,6 +92,36 @@ async fn a_silent_device_is_probed_at_its_pace_while_a_long_call_keeps_the_link_
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_device_that_is_back_during_a_long_call_keeps_its_link_and_its_callers_do_not_wait() {
+    let limits = Limits {
+        longest_probe_wait: 10 * SECOND,
+        scan_wait: 60 * SECOND,
+        ..Limits::default()
+    };
+    let (bench, device) = Bench::with_limits(limits).await;
+    let mut updates = bench.watch(&READ);
+    device.stop_answering();
+    bench.pass(120 * SECOND).await;
+    waiting(&mut updates).await;
+    let read = Arc::clone(&bench.read);
+    let scan = tokio::spawn(async move { read.scan(everything(), person()).await });
+    // Two probes are missed while the scan is under way, so a new link is wanted.
+    bench.pass(30 * SECOND).await;
+    let reopened = bench.read.health().reopened;
+    device.resume_answering();
+    bench.pass(14 * SECOND).await;
+    assert_eq!(bench.device().state, DeviceState::Online);
+    assert_eq!(samples(&mut updates).await.len(), 3);
+    assert!(!scan.is_finished());
+    let points = [point(1)];
+    let command = bench.read.read_now(&points, Cause::CommandAuthority);
+    assert!(timeout(SECOND, command).await.unwrap().is_ok());
+    bench.pass(30 * SECOND).await;
+    assert!(scan.await.unwrap().is_ok());
+    assert_eq!(bench.read.health().reopened, reopened);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_call_that_is_begun_and_never_polled_again_holds_up_no_read() {
     let (bench, _device) = Bench::with_device().await;
     let mut updates = bench.watch(&READ);

@@ -13,6 +13,7 @@ use std::time::Duration;
 use bacnet_ops::limits::RequestLimits;
 use bacnet_transport::port::TransportPort;
 use bacnet_types::error::Error;
+use kelva_base::id::PointId;
 use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until};
@@ -310,9 +311,17 @@ async fn read_round<T: TransportPort + 'static>(
     let Round { sound, doubtful } = board.round(which);
     let most_points = board.most_points();
     let mut blame = Blame::Either;
-    for part in connection.calls(&sound, most_points) {
+    // The points that were read by themselves as a proof. They are not asked for again with others,
+    // whose silence would speak against them too.
+    let mut proofs = Vec::new();
+    for mut part in connection.calls(&sound, most_points) {
+        part.retain(|target| !proofs.contains(&target.point));
         match ask(board, connection, &part, blame).await? {
-            Reply::Answered | Reply::Proven => blame = Blame::Points,
+            Reply::Answered => blame = Blame::Points,
+            Reply::Proven(proof) => {
+                blame = Blame::Points;
+                proofs.push(proof);
+            }
             Reply::Missed => {}
             Reply::Lost => return Ok(()),
         }
@@ -335,7 +344,8 @@ async fn read_round<T: TransportPort + 'static>(
     // Whichever waits longest comes first, so that none is put off by others for ever.
     calls.sort_by_key(|part| part.iter().map(|target| target.last).min());
     let mut has_missed = false;
-    for (number, part) in calls.iter().enumerate() {
+    for (number, mut part) in calls.into_iter().enumerate() {
+        part.retain(|target| !proofs.contains(&target.point));
         let now = Instant::now();
         let is_over = if has_missed {
             now + limits.request_timeout > due
@@ -345,9 +355,13 @@ async fn read_round<T: TransportPort + 'static>(
         if number > 0 && is_over {
             break;
         }
-        match ask(board, connection, part, Blame::Points).await? {
+        match ask(board, connection, &part, Blame::Points).await? {
             Reply::Answered => {}
-            Reply::Missed | Reply::Proven => has_missed = true,
+            Reply::Missed => has_missed = true,
+            Reply::Proven(proof) => {
+                has_missed = true;
+                proofs.push(proof);
+            }
             Reply::Lost => break,
         }
     }
@@ -359,13 +373,13 @@ async fn read_round<T: TransportPort + 'static>(
 enum Reply {
     Answered,
     Missed,
-    /// Nothing usable came, and then an answer for another point: the device is there.
-    Proven,
+    /// Nothing usable came, and then an answer for this point: the device is there.
+    Proven(PointId),
     /// Nothing usable came, and the device is lost.
     Lost,
 }
 
-/// Reads `part` in one call. When that is the last of as many misses in a row as the device may have,
+/// Reads `part` in one call, unless it is empty. When that is the last of as many misses in a row as the device may have,
 /// it asks for one more point, and the answer decides whether the device is there.
 async fn ask<T: TransportPort + 'static>(
     board: &Board,
@@ -373,6 +387,9 @@ async fn ask<T: TransportPort + 'static>(
     part: &[Target],
     blame: Blame,
 ) -> Result<Reply, LinkFailed> {
+    if part.is_empty() {
+        return Ok(Reply::Answered);
+    }
     let Some(failed) = call(board, connection, part).await? else {
         return Ok(Reply::Answered);
     };
@@ -389,7 +406,7 @@ async fn ask<T: TransportPort + 'static>(
         return Ok(Reply::Lost);
     }
     board.proven(&failed, part);
-    Ok(Reply::Proven)
+    Ok(Reply::Proven(proof.point))
 }
 
 /// Makes one call for `part` and hands the answer to the board. Gives the failure when there is none.

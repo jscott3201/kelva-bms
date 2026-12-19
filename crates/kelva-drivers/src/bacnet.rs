@@ -71,8 +71,8 @@
 //! With many points it takes about a minute until the driver has found a size that the device answers.
 //!
 //! The call that decides whether the device is there is for one point, and that one may be silent
-//! too. The driver takes the one that speaks best: with the fewest misses, read before, and not beside
-//! the others. If it is silent all the same, the device is offline until the next point is asked for.
+//! too. The driver takes the one that speaks best: with the fewest misses, and the youngest answer. If
+//! it is silent all the same, the device is offline until the next point is asked for.
 //! A device that answers for none of the watched points cannot be told from one that is gone, and
 //! counts as offline.
 //!
