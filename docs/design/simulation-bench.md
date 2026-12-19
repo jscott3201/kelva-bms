@@ -13,7 +13,7 @@ bench. No real controller and no Niagara station are used: the bench is simulati
 | Decision | Follow-up issues |
 | --- | --- |
 | Two plants behind one adapter: a Rust gate plant on every pull request, and a Modelica Buildings FMU as the fidelity plant, nightly and by hand. | AIO-213, AIO-222, AIO-221 |
-| The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds; a gate check refuses it in a release build. | AIO-244 |
+| The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
 
 The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.5.
@@ -61,7 +61,7 @@ definitions are reused.
 
 | Part | Location | Gate |
 | --- | --- | --- |
-| Devices, adapter, gate plant, stand-ins, scenario runner | `bench/crates/*`, members of the main workspace, never a dependency of `kelva-node` | A `bench` part of `.agents/gate.sh`, every pull request |
+| Devices, adapter, gate plant, stand-ins, scenario runner | `bench/crates/*`, members of the main workspace, and a dev-dependency of a node crate at most | A `bench` part of `.agents/gate.sh`, every pull request. Until it exists, the Rust parts cover these crates |
 | Fidelity plant host | `bench/fidelity/`, its own cargo workspace | A `bench-fidelity` part, nightly and by hand |
 | Model sources | `bench/models/`, `.mo` text with its licence notice | FMUs are build outputs keyed by source hash, never committed |
 

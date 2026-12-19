@@ -33,6 +33,7 @@ wins: tell the lead so this file is corrected.
 - Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network.
-- A request that timed out may still have taken effect. Test both cases against
-  `kelva-bench-device`: `stop_answering` loses the request, and `lose_answers` lets it land and loses
-  the answer.
+- The outcome of a write that timed out is unknown, which is not failed. Never send it again: read
+  the point to find out, and while that read times out too the outcome stays unknown. Test both
+  cases against `kelva-bench-device`. `lose_answers` lets the write land and loses the answer.
+  `stop_answering` loses the write; let it time out before `resume_answering`, or it may still land.
