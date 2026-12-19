@@ -68,9 +68,9 @@ contribute, the checks may wait until a maintainer starts them.
 
 ## Standards
 
-BACnet (ASHRAE 135), Guideline 36 and ASHRAE 223P are copyrighted. Describe what a standard asks for in
-your own words and name the clause. Never paste its text, tables or figures into code, documents,
-issues or pull requests.
+ASHRAE standards and guidelines (BACnet, Guideline 36, Standard 231, 223P) and IEC and ISO standards
+are copyrighted. Describe what a standard asks for in your own words and name the clause. Never paste
+its text, tables or figures into code, documents, issues or pull requests.
 
 ## Licence
 

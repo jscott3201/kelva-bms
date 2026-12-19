@@ -7,7 +7,7 @@ written before a thinly specified work item is built and opened as a draft pull 
 The first twenty notes were exported on 2026-12-19 from the documents in which they were written
 and accepted. The originals stay with the design project and still hold the diagrams the export left
 out. So do the other documents the notes name, such as the reviews and the platform outline. Where
-two notes disagree, the later accepted one and the Linear decision log win.
+two notes disagree, the later accepted one wins, and so does a later decision recorded on its issue.
 
 | Note | Issue | Crates and lanes |
 | --- | --- | --- |

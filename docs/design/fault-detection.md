@@ -143,7 +143,7 @@ The engine side’s position is that a host takes its engine commit from the lib
 The reasons for not evaluated are a closed list, checked in this order. The first that applies is recorded.
 
 1. **Not running.** The instance is loading, warming, parked, shed under overload, or paused by a person.
-2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range or never read.
+2. **Input held.** The runtime’s input gate refused the frame: a required input is stale, down, out of range, never read, or reported faulty by its device. Where the binding says so, out of service counts too.
 3. **Input judged invalid.** A sensor-health rule that adjudicates one of this rule’s points is in fault with the verdict `invalid_while_active`.
 4. **Gate unmet.** The recorded precondition gate is false, or one of its own points is not good.
 5. **Rule’s own gate false.** An output the rule declares as an evaluation gate, such as `yWindowValid` or `yLoadOk`, is false.
@@ -269,7 +269,7 @@ The service groups and silences cases only on relations the library declares and
 | Relation | In the library | What the service does |
 | --- | --- | --- |
 | Suppression | 6 rules list others they silence; 20 list rules that silence them. The largest: the mixed air temperature envelope rule `AHU-0028` silences 13 rules that depend on the same readings | While the suppressing rule is in fault on the related equipment, the suppressed rule’s answer is not evaluated, reason “suppressed”. Its open case, if any, is marked and does not escalate |
-| Adjudication | 6 sensor-health rules name the points they judge, with a verdict of `invalid_while_active` or `ambiguous` | `invalid_while_active`: every rule that reads that point on that equipment is not evaluated. `ambiguous`: consumers keep running and their cases carry a warning that a redundant pair disagrees |
+| Adjudication | 6 sensor-health rules name the points they judge (their bindings pass the device’s fault flag for those points, with a reason), with a verdict of `invalid_while_active` or `ambiguous` | `invalid_while_active`: every rule that reads that point on that equipment is not evaluated. `ambiguous`: consumers keep running and their cases carry a warning that a redundant pair disagrees |
 | Cluster | 10 clusters, each with a trigger rule, member rules and one playbook | When the trigger and at least one member have open cases on the same equipment or the equipment it serves, they are shown as one group under the trigger, with the cluster’s playbook. Each case keeps its own evidence and its own re-test |
 
 “Related equipment” needs a rule the library does not state today. Most relations are within one unit. Some cross units, for example a zone rule in a cluster with a system rule, and for those the service follows the site model’s accepted `feeds` relation and no other. A cluster is a way of showing cases together and never closes a case; a trigger alarm alone does not establish the cause, as the library says.
@@ -278,7 +278,7 @@ A suppressed or adjudicated answer is recorded as not evaluated, not as clear, s
 
 ### What is left out on purpose
 
-No ranking of causes by learned statistics, no automatic root cause across unrelated equipment, no merging of cases from different rules into one. These are where a diagnostic agent or a commercial analytics tier can add value through the API, working from the same cases.
+No ranking of causes by learned statistics, no automatic root cause across unrelated equipment, no merging of cases from different rules into one. These are where a diagnostic agent or a commercial analytics service can add value through the API, working from the same cases.
 
 ### Severity
 
@@ -473,7 +473,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 4. Case events go to the node’s one journal in the same transaction as the case change (DF17, decided; AIO-79).
 5. The fault rule periods 150, 180 and 300 s are settled in the runtime host note (AIO-7 amendment).
 6. New subsection: site-written and agent-drafted fault rules (gaps review; AIO-178). Their own vectors as well as the trial were decided on 2026-12-19 (loose ends question 3).
-7. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
+7. A fault answer keeps the marks of its frame: substituted input, not continuous, out of service input. An input that its device reports faulty is held (design lead, 2026-12-19; AIO-7, AIO-70).
+8. The requalification pass is the AIO-64 answer: vectors plus the last 24 hours, marked same, changed or cannot load (loose ends; AIO-223).
 
 **Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:
 

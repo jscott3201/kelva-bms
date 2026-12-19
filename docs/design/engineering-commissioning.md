@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all six decisions answered; build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue [AIO-176](https://linear.app/aionforgelabs/issue/AIO-176).
+Status: accepted by the owner on 2026-12-19, with all six decisions answered; build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue AIO-176.
 
 ## Summary and recommendation
 
@@ -440,7 +440,7 @@ Six questions, each brought to the owner as its own decision card, in this order
 | 5 | Does the handover package carry a printable report, or JSON and CSV only until PDF reports arrive? | A self-contained printable HTML report beside the JSON and CSV | Owners file a document. HTML needs no PDF engine on the node and keeps FS-16 in Next | Decided 2026-12-19: printable HTML beside JSON and CSV (as recommended) |
 | 6 | Does a balancing workflow belong in the first release? | No. The node attaches the contractor’s report to the package and takes design airflows through a draft | Balancing contractors bring their own tools; the gaps review proposed the same | Decided 2026-12-19: no, attach the balancing report (as recommended) |
 
-After each answer: a “Decision (owner, date)” comment on AIO-176, a row in the Linear decision log, and the Status cell here.
+After each answer: a “Decision (owner, date)” comment on AIO-176, and the Status cell here.
 
 ## Follow-up build issues
 

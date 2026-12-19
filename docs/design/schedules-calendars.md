@@ -26,7 +26,7 @@ The note proposes:
 | open-control-engine | `a6f44d6f` | `CDL.Reals.Sources.CalendarTime` splits model time into year, month, day, hour, minute and weekday from a fixed table, with time zone 0. Its own comment says it reads no wall clock, locale, daylight saving rule or host zone. `CivilTime` emits model time. `docs/host-responsibilities.md` says the host owns the mapping between model seconds and UNIX time. |
 | Engine issue OCE-1224 (GitHub #1244) | 2026-12-19 | Owner decision: each class gets a catalog field with three kinds of time dependence: calendar origin, anchored to a parameter, differences only. Design note first, built after #1232. |
 | open-control-library | `15707e3`, engine pin `2fc2487` | Fault rule AHU-0018 requires the host to evaluate the schedule “(time zone, calendar, holidays) into the boolean occ\_schedule point” and to report NO\_EVAL when schedule provenance is unknown or stale. The points dictionaries map that input to Brick `Occupancy_Command` and note that neither ontology has a schedule concept. The G36 cooling-only airflow routine takes `group_mode` (occupied, cooldown, setup, warmup, setback, unoccupied) as an input. |
-| Accepted Kelva notes | 2026-12-19 | Command authority (AIO-15), runtime host (AIO-7), driver binding (AIO-8), site model (AIO-9), and the owner decisions in the decision log. |
+| Accepted Kelva notes | 2026-12-19 | Command authority (AIO-15), runtime host (AIO-7), driver binding (AIO-8), site model (AIO-9), and the owner’s decisions. |
 
 Not checked: the text of ASHRAE 135 (clause numbers are taken from rusty-bacnet’s comments); whether `bacnet-ops` has a typed call to read or write a remote Schedule; how many time values and exceptions real controllers accept; how a building management system (BMS) exports its schedules to BACnet; Haystack schedule conventions; the `jiff` crate’s behaviour at zone transitions.
 
@@ -209,7 +209,7 @@ Every imported field schedule starts as observed. A person with the manage right
 | No value | NULL |  |
 | Value type | One primitive datatype | Recorded per field schedule: Boolean, Enumerated, Unsigned or Real |
 | Targets | List\_Of\_Object\_Property\_References, Priority\_For\_Writing | Read and shown; mapped to node points where the node knows them. Not edited by the node in the first release |
-| Health | Reliability, Out\_Of\_Service, Status\_Flags | Shown, and carried into the schedule point’s quality |
+| Health | Reliability, Out\_Of\_Service, Status\_Flags | Shown, and kept as the schedule point’s device flags, which the input gate reads. They do not change its quality |
 
 ### What does not map
 

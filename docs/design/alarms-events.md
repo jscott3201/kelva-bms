@@ -75,7 +75,7 @@ Priority says how soon a person must act. It is set on the rule, not on the clas
 
 Guideline 36 level 1 is life safety, which the node does not annunciate. The response times are proposals for a site to edit. A condition nobody needs to act on within a day is not an alarm: it is journaled as an event, or it is a fault case.
 
-A mirrored BACnet alarm arrives with a priority of 0 to 255. A per-site table maps bands to the four priorities. The proposed default follows the standard’s own bands: 0 to 63 Critical, 64 to 127 High, 128 to 191 Medium, 192 to 255 Low.
+A mirrored BACnet alarm arrives with a priority of 0 to 255. A per-site table maps bands to the four priorities. The proposed default, still to be checked against the standard: 0 to 63 Critical, 64 to 127 High, 128 to 191 Medium, 192 to 255 Low.
 
 ### Class
 
@@ -301,7 +301,7 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 
 ### Delivery
 
-Each destination has its own durable queue in the node’s database, so one slow mail relay never delays a webhook or the list. This takes the per-destination queue idea from the earlier edge router work.
+Each destination has its own durable queue in the node’s database, so one slow mail relay never delays a webhook or the list. This takes the per-destination queue idea from an earlier private prototype.
 
 - A notification is written to the queue in the same transaction as the transition that caused it.
 - Delivery is at least once. Every message carries a delivery id made from the alarm, the occurrence and the transition, so a receiver can drop repeats.
@@ -414,7 +414,7 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 
 Everything in this note is open core, under the decision that every single-site service is open: the alarm model, all three intakes, classes and routing, email and webhook delivery, shelving and suppression, the journal with no retention cap, export and the monthly report.
 
-Reserved for the fleet tier, and not built in the open repository: one alarm console across sites, cross-site alarm benchmarking and ranking, organisation-wide audit, and a hosted notification relay.
+Reserved for a paid portfolio service, and not built in the open repository: one alarm console across sites, cross-site alarm benchmarking and ranking, organisation-wide audit, and a hosted notification relay.
 
 ## What this asks of the engine, library, drivers and other notes
 
@@ -503,7 +503,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 - `rusty-bacnet` at `f7b6df9`: the client’s event information, alarm summary and enrollment summary reads; its event notification receiver and channel size; its AcknowledgeAlarm call; the three reads wrapped in the operations layer. The device side also implements event enrollment and notification class objects.
 - `open-control-library` at `15707e3`: card severity is 1 critical to 4 info; the counts by severity across 137 fault cards; the `suppresses`, `suppressed_by`, `clusters` and `playbooks` card fields; neither routine interface has an alarm output.
 - `kelva` at `7859e9d`: `kelva-alarms` is a placeholder crate; the crate layering rule.
-- The accepted notes for command authority, sequence deployment, runtime host, driver binding and site model, and the decision log.
+- The accepted notes for command authority, sequence deployment, runtime host, driver binding and site model, and the owner’s decisions.
 
 **Not checked:**
 

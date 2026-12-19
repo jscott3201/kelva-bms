@@ -41,7 +41,7 @@ Three facts from the engine shape the design more than any other:
 - **A stamp holds for one engine version.** A new engine build can change a content id with no edit to the graph, and it refuses blobs and state snapshots written by any other version.
 - **The binder refuses on weak evidence.** Of 367 fault input uses in the library, 182 are confirmed and 185 are tentative. The 9 routine inputs have no confirmed mapping. A refused required input blocks a plan.
 
-Owner decisions this note works inside: the host is built in the platform project on `oce-api`; the host owns fail-safe and field controllers keep their local loops; the host starts fresh and borrows three ideas from the archived runtime (input qualification, immutable program revisions, shadow mode); the site model is typed SQLite tables with a generated Brick graph; the platform works fully with AI off.
+Owner decisions this note works inside: the host is built in the platform project on `oce-api`; the host owns fail-safe and field controllers keep their local loops; the host starts fresh and borrows three ideas from an earlier private prototype (input qualification, immutable program revisions, shadow mode); the site model is typed SQLite tables with a generated Brick graph; the platform works fully with AI off.
 
 ## The lifecycle
 
@@ -172,6 +172,8 @@ This is the runtime host’s one input gate (AIO-7), and replay runs the same ga
 | Check | Fails when | Set by |
 | --- | --- | --- |
 | Status | The point’s quality is not ok: bad, stale, down, disabled or never read | Driver |
+| Device fault | The device reports a fault for the point | Device. A fault rule’s binding may pass it for one input |
+| Out of service | The device reports the point out of service, and the binding says that this holds. By default it passes with a mark | Binding |
 | Age | The sample is older than the input’s limit | Binding, with a default per point kind |
 | Range | The value is outside the point’s range, which the binding may narrow and never widen | Site model |
 | Rate | The value moved faster than its limit since the last frame | Binding, optional |
@@ -179,7 +181,7 @@ This is the runtime host’s one input gate (AIO-7), and replay runs the same ga
 | Kind and unit | The point’s native type or unit no longer matches the binding | Binding, checked on every site model change |
 | Finite | A Real is NaN or infinite | Always. The engine refuses it as well |
 
-Each input also names what to do when it fails: hold the frame (the default), or use a stated fallback value recorded as a substitution with the frame. An overridden point is not a failure. The sequence reads what is in control, and the receipt notes the override.
+Each input also names what to do when it fails: hold the frame (the default), or use a stated fallback value recorded as a substitution with the frame. A point that is overridden or in alarm is not a failure. The sequence reads what is in control, and every flag is recorded with the frame.
 
 Unit conversion happens here, outside the engine, from the point’s native unit to the unit the program declares. Absolute temperatures and temperature differences are separate conversions and never interchangeable.
 
@@ -311,7 +313,7 @@ Every step above works from the workspace and the API with no model involved. AI
 | --- | --- |
 | The OCEB blob as the node’s deployment artefact | It is accepted only by the exact engine version that wrote it and carries no names, units or semantic records. The node has the full facade and loses nothing by loading CXF. The blob stays for `no_std` controller hardware |
 | Live parameter tuning inside a running deployment | The engine restarts the run on any parameter edit, so “live” tuning would silently reset timers and integrators. A new revision warmed in shadow does the same job openly |
-| Admission in a disposable child process, as the archived runtime did | The engine bounds memory and CPU at load, refuses with typed errors and has no unsafe code. A throwaway engine instance in the node process is enough for version one. Revisit if untrusted third-party bundles become common |
+| Admission in a disposable child process, as an earlier private prototype did | The engine bounds memory and CPU at load, refuses with typed errors and has no unsafe code. A throwaway engine instance in the node process is enough for version one. Revisit if untrusted third-party bundles become common |
 | A separate rule engine for event-triggered actions | Two execution models to verify, explain and audit. Generating a small CDL sequence keeps one |
 | A streaming comparator for sequence conformance | New engine-side work for a verdict nobody needs second by second. A daily rolling window uses what exists |
 | Sequences that carry their own safe-state outputs | Two places would then decide what a point does in trouble. Lease lapse and the point’s policy decide it once |
@@ -319,7 +321,7 @@ Every step above works from the workspace and the API with no model involved. AI
 
 ## Owner decisions needed
 
-Seven decisions, all answered by the owner on 2026-12-19, each as recommended. They are recorded on AIO-31 and in the Linear decision log.
+Seven decisions, all answered by the owner on 2026-12-19, each as recommended. They are recorded on AIO-31.
 
 | # | Decision | Recommendation | Why it matters |
 | --- | --- | --- | --- |
@@ -362,6 +364,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 12. Site-written fault rules need their own vectors as well as the trial (loose ends question 3, decided; AIO-178).
 13. The records live in the node store, the one SQLite file (loose ends; AIO-180).
 
+**Device flags at the input gate (2026-12-19, design lead).** The input table gained the device fault and out of service rows. The runtime host note has the rule.
+
 ### Amendments after the engine team’s review
 
 Made on 2026-12-19 from the engine lead’s review and three owner decisions taken that day.
@@ -385,12 +389,12 @@ Read for this note, on 2026-12-19:
 
 - Engine at `a6f44d6f`: [host responsibilities](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md), [compiled-schedule blob](https://github.com/jscott3201/open-control-engine/blob/development/docs/compiled-schedule-blob.md), [state continuation](https://github.com/jscott3201/open-control-engine/blob/development/docs/state-compatibility.md), [status and roadmap](https://github.com/jscott3201/open-control-engine/blob/development/docs/status-and-roadmap.md), the design notes for [Brick binding](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/brick-binding.md), [the registry index](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/registry-index.md), [structural diff](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/diff.md), [commissioning](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (the last two in part), and the READMEs of the leverage crates.
 - Library at `15707e3`: [the bundle contract](https://github.com/jscott3201/open-control-library/blob/development/SCHEMA.md) (identity, the verified bar, binding evidence), [the handoff boundaries](https://github.com/jscott3201/open-control-library/blob/development/Handoff.md), and `registry.json`.
-- Project documents: the platform outline, the archive findings, the demand response deep dive, and the Linear decision log.
+- Project documents: the platform outline, the findings on an earlier private prototype, and the demand response deep dive.
 
 Not checked:
 
 - No code was run. Run seeds across many instances, snapshot size and restore time, and replay speed over a year of history are read from documents, not measured.
-- The archived runtime’s code was not read. Its three ideas come from the archive findings document.
+- The code of the earlier private prototype was not read. Its three ideas come from a document about it.
 - The engine’s inspection calls for the live logic view are named in its documents and were not exercised.
 - The split of fault rules into “every input confirmed” and “at least one tentative” was not counted per rule. The 182 and 185 are counts of input uses.
 - The boundary is agreed between two drafts, not with the owner. Three of the command authority note’s open owner questions can still change it.

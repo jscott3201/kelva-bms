@@ -6,7 +6,7 @@ Status: accepted by the owner on 2026-12-19, with all nine questions decided. De
 
 Every demand signal the node receives resolves to one demand state per demand group: a mode and a level from 0 to 3. Verified library sequences turn that state into setpoint shifts, written at the Demand command level with a lease. A new host crate, `kelva-demand`, owns the state, the OpenADR 3 client, the served BACnet Load Control objects, demand monitoring, the baseline and the event report. It contains no control logic and never writes to equipment.
 
-This note works inside the owner decisions on AIO-33 and in the decision log and does not reopen them. Demand response stays after the first release; only four small hooks land before it.
+This note works inside the owner decisions on AIO-33 and does not reopen them. Demand response stays after the first release; only four small hooks land before it.
 
 Three findings since the deep dive change the plan:
 
@@ -434,7 +434,7 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 - open-control-engine at `7dc66d0a` (0.13.0 in development): the `OptimalStart` fixtures and the closed-loop replay test, and that both are ancestors of the library’s engine pin `2fc24871`. `DemandLimitLevels` is a constant package the importer grounds. `ThermalZones/Setpoints` is not in the vendored subset.
 - open-control-library at `acf734e`: two reference routines (thermal zone state, cooling-only airflow setpoint), no demand routine, and the source inventory entries for zone setpoints and demand limit levels.
 - `openleadr-wire` and `openleadr-client` 0.2.9 from crates.io, published 2026-11-27: licences, dependencies and public surface.
-- The accepted design notes through their project records, and the decision log.
+- The accepted design notes through their project records.
 
 **Read on the web:**
 

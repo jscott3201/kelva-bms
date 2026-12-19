@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on [AIO-9](https://linear.app/aionforgelabs/issue/AIO-9/design-note-the-live-semantic-model); the binder request part answers [AIO-61](https://linear.app/aionforgelabs/issue/AIO-61/generate-the-binder-request-from-the-site-model). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
@@ -39,7 +39,7 @@ These are settled and this note builds on them.
 
 In scope: the entities and relations, identity, how imported points get their meaning, Haystack tags, revisions and history, the generated graph, the vocabulary pin, how the binder request is built, and how people and agents query the model.
 
-Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-15); what a deployment is (AIO-31); the API’s shape and permissions (AIO-18, AIO-17); the fault service (AIO-16); portfolio models across sites, which belong to the fleet tier.
+Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-15); what a deployment is (AIO-31); the API’s shape and permissions (AIO-18, AIO-17); the fault service (AIO-16); portfolio models across sites, which belong to a reserved portfolio service.
 
 ## Entities and relations
 
@@ -211,7 +211,7 @@ The model changes in drafts and takes effect in published revisions.
 
 Publishing checks the whole model, not only the changes: every accepted point has an accepted owner, no class is missing from the pack, no population has a retired member, no two drafts changed the same row. A failed check blocks the publish and lists the rows.
 
-A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later fleet tier would collect.
+A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later portfolio service would collect.
 
 Undo is a new draft that reverses a revision’s changes. There are no branches in the first release.
 
@@ -437,7 +437,7 @@ The owner approved filing these on 2026-12-19. `OCE` and `OCL` issues are public
 | Where | Ask | Why | Filed as |
 | --- | --- | --- | --- |
 | Engine | Ship the pinned equipment index bytes with `oce-bind`, or name who produces them | The crate exports the digest (`INDEX_SHA256`), but the bytes are a test fixture. A host must copy or regenerate them | A comment on [engine #1145](https://github.com/jscott3201/open-control-engine/issues/1145), which already proposes making the index an input |
-| Engine | A supported way for a host to write an `oce/bind/v1` request: public types, or the JSON shape stated as the contract with fixtures | The node builds every request, and the request types are in a private module | [OCE-1225](https://linear.app/aionforgelabs/issue/OCE-1225) |
+| Engine | A supported way for a host to write an `oce/bind/v1` request: public types, or the JSON shape stated as the contract with fixtures | The node builds every request, and the request types are in a private module | [Engine #1245](https://github.com/jscott3201/open-control-engine/issues/1245) |
 | Ontology | A migration record with each extension release: classes renamed, replaced or retired since the last one | Moving a site to a new vocabulary pack needs it | [ontology #34](https://github.com/jscott3201/open-control-ontology/issues/34) |
 | Ontology | For the derivation functions, a firm rule for eligible and missing members, and test vectors for the seven aggregate functions | Two hosts should compute `Max_Zone_Damper_Position` the same way. The README example and the function’s definition read differently on a missing member | [ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35) |
 
@@ -494,8 +494,8 @@ Read in code and documents on 2026-12-19; nothing was compiled or run.
 - **open-control-ontology** at `69f4feb` (v0.1.0 released at `3fcde55`): the README, `pins/upstream.json`, the extension source and the extension design note. Verified: Brick 1.5.0, QUDT 3.3.0 and RealEstateCore 4.0 inside Brick are the pins; 223P is a reference-only record; the pinned Brick file defines `Loop`, `System`, `hasLocation`, `isMeteredBy`, the RealEstateCore space classes, a BACnet external reference class, and `hasAssociatedTag` on its classes; the extension declares associated tags.
 - **open-control-engine** at `a6f44d6f`: the `oce-bind` README, `docs/design/brick-binding.md` and `docs/design/semantic-records.md`. Verified: the binder’s three inputs, its limits, its host lifecycle, the exported index digest, and that the index bytes sit under `tests/`.
 - **open-control-library** at `15707e3`: `docs/design/binding-exchange.md`, the point dictionaries and the data package section of `SCHEMA.md`. Verified: the request’s fields and host fact tables; 164 determinate and 203 insufficient decisions over 367 fault input uses; 22 eligible fault plans; 15 dictionary files with 185 point rows, 51 of them `oco:` classes; the data package ships the dictionaries and the extension bytes.
-- **open-building-model** at `a2070e3` (owner’s machine): the README, the `obm-profile` README and the evidence specification’s headings and identity section.
-- **Linear:** AIO-9 with its three comments, AIO-61, and the agent guide.
+- **open-building-model** at `a2070e3`: the README, the `obm-profile` README and the evidence specification’s headings and identity section.
+- **Linear:** AIO-9 with its three comments, and AIO-61.
 - Taken from project notes, not re-read: the Oxigraph load measurement; what the driver binding, runtime host, sequence deployment and command authority notes say.
 
 Not checked:

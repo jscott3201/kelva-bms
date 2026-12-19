@@ -22,7 +22,7 @@ The node is one Linux service that opens one HTTPS listener and the BACnet port,
 
 ## Decisions this note respects, and its scope
 
-These are settled in the decision log and are not reopened here.
+These are settled and are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
@@ -221,9 +221,9 @@ With keyless signing the release workflow is the root of trust, so the design pr
 
 | Concern | How it is met |
 | --- | --- |
-| A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs Justin’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
+| A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs the owner’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
 | Sigstore rotates its own roots | Each Kelva release ships the current trusted root. A node that missed a rotation says so by name, and a person installs the trusted root from a newer package by hand |
-| The transparency log is public | Each signature names the repository and workflow in a public log. Kelva is private today, so signed releases begin when the repository goes public, or the log will show its name |
+| The transparency log is public | Each signature names the repository and workflow in a public log. Signed releases begin once the repository is public, because the log shows its name |
 | Replayed old releases, frozen mirrors | The node refuses a version older than its own; the update check compares with the newest release the server lists |
 | A site that wants the last word | A site approval key is not in the first release. It can be added later without changing how releases are signed |
 
@@ -309,7 +309,7 @@ The node holds as little personal data as it can. Occupants have no accounts (de
 
 ### Design target
 
-The node is designed against IEC 62443-4-2 at security level 2 for a software component and host device: protection against intentional attack with simple means and generic skills. The development practices of IEC 62443-4-1 map onto what the repository already does (a design note before build, a gate, dependency policy, tests for hostile input) plus a vulnerability policy and a security review before each release (AIO-155). No certification is claimed. The 21 CFR Part 11 hooks are the audit trail, fresh sign-in with a stated reason on promote and publish, and room for record signing (all from AIO-17); nothing more is built for it now.
+The node is designed against IEC 62443-4-2 at security level 2 for a software component and host device: the level meant for an attacker who acts on purpose but has no special tools or knowledge of the system. The development practices of IEC 62443-4-1 map onto what the repository already does (a design note before build, a gate, dependency policy, tests for hostile input) plus a vulnerability policy and a security review before each release (AIO-155). No certification is claimed. The 21 CFR Part 11 hooks are the audit trail, fresh sign-in with a stated reason on promote and publish, and room for record signing (all from AIO-17); nothing more is built for it now.
 
 | Threat | Main controls |
 | --- | --- |
@@ -330,7 +330,7 @@ Each release ships one CycloneDX bill of materials covering the Rust crates (fro
 - Dependencies are locked, checked by cargo-deny and advisories in the gate, and new versions wait an ageing period before adoption, as rusty-bacnet already does.
 - A vulnerability is reported through a security policy file in the repository and published as a GitHub security advisory with the affected versions.
 - Until 1.0 only the latest release is supported. A security fix is a patch release of it, delivered through the same signed path.
-- The EU Cyber Resilience Act’s reporting obligations have applied since 11 September 2026 and its main obligations apply from 11 December 2027 ([Commission page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation)). Free software not monetised is outside it, but paid services around a product may change that ([open-source page](https://digital-strategy.ec.europa.eu/en/policies/cra-open-source)). Whether Aionforge Labs is a manufacturer or a steward is a business question, noted in Linear only; the policy above is built so either role can be met.
+- The EU Cyber Resilience Act’s reporting obligations have applied since 11 September 2026 and its main obligations apply from 11 December 2027 ([Commission page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation)). Free software not monetised is outside it, but paid services around a product may change that ([open-source page](https://digital-strategy.ec.europa.eu/en/policies/cra-open-source)). The policy above is built to meet the Act’s duties for handling vulnerabilities, whatever role applies.
 
 ## Decommissioning and the standby pair
 
@@ -378,14 +378,14 @@ Nothing new needs filing now.
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.3 people-writes depend on them. Each answer is recorded on AIO-177, in the decision log and in this table.
+Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.3 people-writes depend on them. Each answer is recorded on AIO-177 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Where does the HTTPS listener open on a box with a management and a field interface? | Management only; BACnet only on field; one interface takes both roles | Decided 2026-12-19, as recommended |
 | 2 | How does the listener get its certificate? | Issued at first boot by a name-constrained authority the node makes for itself, fingerprint beside the setup code, trusted on a phone once by QR code; the site’s own authority may replace it; ACME later | Decided 2026-12-19, as recommended |
 | 3 | Is BACnet/SC in the first release? | Yes, at v0.6, as a node joining the site’s hub; no hub or direct listener in v1 | Decided 2026-12-19, as recommended |
-| 4 | Who holds the update signing keys? | Aionforge Labs, TUF root offline on two hardware keys; an optional site approval key | Decided 2026-12-19: keyless signing in CI with Sigstore. Not as recommended |
+| 4 | Who holds the update signing keys? | The maintainers, TUF root offline on two hardware keys; an optional site approval key | Decided 2026-12-19: keyless signing in CI with Sigstore. Not as recommended |
 | 5 | Does a failed update return to the previous build by itself? | Yes, only inside the 15-minute health window, to the untouched pre-update store; after that, a person restores | Decided 2026-12-19, as recommended |
 | 6 | What protects the key of the secrets table? | Sealed to the TPM where present, else a root-only key file; no boot passphrase | Decided 2026-12-19, as recommended |
 | 7 | Who can sign in when the identity provider is down? | Open sessions continue; people with a linked local credential; at least one local administrator always | Decided 2026-12-19, as recommended |
@@ -402,7 +402,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 | Trust on first use for the setup page | The setup code and the printed fingerprint already prove presence at the box |
 | The node as a certificate authority for other devices | Puts the authority on the box an attacker targets first; sites with security reviews already run one. Its own name-constrained authority signs only its listener certificate |
 | The node as a BACnet/SC hub in v1 | Makes the node network infrastructure, with failover, before the standby question is settled |
-| A TUF repository with offline root keys held by Aionforge Labs | The owner chose keyless signing (question 4): no keys to guard or lose. TUF metadata can be added later if mirrors are needed |
+| A TUF repository with offline root keys held by the maintainers | The owner chose keyless signing (question 4): no keys to guard or lose. TUF metadata can be added later if mirrors are needed |
 | Automatic return to the previous build at any time | After the window, real configuration and operating changes would be lost silently; a restore is a person’s act |
 | Silent updates with no preflight | Contradicts the decided requalification stop |
 | Tripping the agent stop switch for every update | It needs an administrator reset after each update, which makes routine updates a two-step chore |
@@ -411,14 +411,13 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 ## Follow-up work
 
-Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.3), AIO-271 (v0.4), AIO-272 (v0.5, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.6), AIO-277 (BACnet/SC, in Kelva drivers) and AIO-279 (business). By milestone:
+Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.3), AIO-271 (v0.4), AIO-272 (v0.5, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.6), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
 
 - **v0.2 Watch:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
 - **v0.3 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
 - **v0.4 Sequences:** the update path with preflight, start-up grace and health window, cut with the AIO-64 build issue after the loose ends card on shadow periods.
 - **v0.5 Agents:** the agent drain on update, with AIO-157.
 - **v0.6 First release:** keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
-- **Business, Low, unassigned:** whether Aionforge Labs is a manufacturer or a steward under the EU Cyber Resilience Act.
 
 Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed once this note is accepted.
 

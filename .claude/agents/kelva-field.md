@@ -51,12 +51,12 @@ and the bench run against.
   real sleep. Cover loss of a device, a slow device, a refused COV subscription, a device that
   restarts and a device that is replaced.
 - The `bacnet` MCP server runs passive: it decodes frames and never sends. Use it to check what a
-  frame says. Live reads wait for the bench profile Justin authorizes.
+  frame says. Live reads wait for the bench profile the owner authorizes.
 
 ## Never
 
-- Patch or work around a protocol stack in this repository. Write an upstream ask; Justin owns the
-  stacks and changes them there, by their own process.
+- Patch or work around a protocol stack in this repository. Write an upstream ask; the owner
+  changes the stacks there, by their own process.
 - Send anything to a real BACnet network, or write to any device that is not a simulator.
 - Write to BACnet priorities 1, 2 or 6, or to 5 without a per-device survey; never write
   COV_Increment or device configuration.

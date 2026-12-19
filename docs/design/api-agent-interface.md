@@ -213,7 +213,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 | Principal | What it is | Credential | Rights come from |
 | --- | --- | --- | --- |
 | Person | An operator, integrator, engineer or administrator | Sign-in, then a browser session | Roles and grants |
-| Service | A program: a tenant app, a maintenance system, a script, Kelva Fleet | A token issued by an administrator, with an expiry | Its own grants |
+| Service | A program: a tenant app, a maintenance system, a script, a portfolio service | A token issued by an administrator, with an expiry | Its own grants |
 | Agent | A model-driven client, sponsored by a person or standalone | A short-lived token issued to the agent record | Its grant; for a sponsored agent, capped by its sponsor’s rights at the moment of each call |
 
 ### Sign-in
@@ -316,7 +316,7 @@ Never offered as a tool: promoting a deployment, publishing or accepting model f
 | --- | --- |
 | bacnet-mcp (rusty-bacnet 0.16.0) | A tool for an engineer’s laptop: discovery, decoding, trend and alarm reads, and guarded writes under its own ledger. It is its own BACnet client. The node does not embed it, because that would be a second way to equipment around command authority. At a Kelva site it should run read-only; a write from it would appear to the node as an outside writer. Reused as ideas: the untrusted envelope, signed cursors, the cost block, layered rate limits, and “refused” kept apart from “sent then failed”. |
 | The MCP server in rusty-haystack’s app shell | Ideas only, by the decision of 2026-12-19. |
-| The MCP server in the archived open-control-runtime | Archived. The one idea kept is that both doors call one application layer. |
+| The MCP server of an earlier private prototype | Archived. The one idea kept is that both doors call one application layer. |
 | The engine | Has no MCP server and needs none: it has no listener by rule. Agents reach engine results through the node. |
 
 ### Where the model runs
@@ -353,12 +353,12 @@ The node is extended at four seams. None of them puts another party’s applicat
 
 | Seam | What it adds | How | When |
 | --- | --- | --- | --- |
-| API client | Apps, dashboards, tenant apps, analytics, maintenance links, Kelva Fleet | A service principal with grants; HTTP, the stream and webhooks | From v0.2 |
+| API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.2 |
 | Content | Sequences and fault rules from the library, equipment templates, device profiles, request types, report templates | Schema-checked data with a digest, imported through the API | As each service lands |
 | Driver | A new protocol or device family | A compiled-in Rust crate now; a sandboxed component later (AIO-8) | Loader after three drivers exist |
 | Agent | Model-driven work | The agent interface | v0.5 |
 
-A commercial product, Kelva Fleet included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
+A commercial product, a hosted or portfolio service included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
 
 Not offered: plugins that run inside the node, scripts stored and run by the node, and routes mounted by a third party. Each would widen the safety case of a process that commands equipment. If in-process extensions are wanted later, they follow the driver loader and use the same sandbox.
 

@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on [AIO-17](https://linear.app/aionforgelabs/issue/AIO-17/design-note-configuration-entity-identity-and-versioning). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on AIO-17. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary and recommendation
 
@@ -29,7 +29,7 @@ The site directory carries site configuration only. The bundle carries all three
 
 ## Decisions this note respects, and its scope
 
-These are settled in the [decision log](https://linear.app/aionforgelabs/document/decision-log-f1aeee65c44f) and are not reopened here.
+The owner has settled these, and they are not reopened here.
 
 | Decision | What it means for this note |
 | --- | --- |
@@ -41,9 +41,9 @@ These are settled in the [decision log](https://linear.app/aionforgelabs/documen
 | The Emergency level works only for a signed-in person on the site network or at the console | Every session records how it reached the node |
 | A reboot never re-enables writes; stop switches survive a restart | A restore is treated like the hardest restart |
 | A node update stops and lists deployed revisions that fail requalification | Update and restore share one preflight |
-| The permission engine is chosen after a Cedar trial ([AIO-59](https://linear.app/aionforgelabs/issue/AIO-59/trial-cedar-as-the-nodes-permission-engine)) | This note states the identity model and adds trial cases. It does not pick the engine |
+| The permission engine is chosen after a Cedar trial (AIO-59) | This note states the identity model and adds trial cases. It does not pick the engine |
 | The platform works fully with AI off; agents reach the node only through the API | No configuration or sign-in path depends on an agent |
-| Everything for one site is open; fleet rollout and organisation-wide audit are reserved | Nothing here assumes a hub. Digests and ids are shaped so a fleet tier could collect them later |
+| Everything for one site is open; fleet rollout and organisation-wide audit are reserved | Nothing here assumes a hub. Digests and ids are shaped so a portfolio service could collect them later |
 | Regulated compliance is designed for and certified later | The audit chain and signing leave room; no claim is made |
 | There is no rush to 1.0; surfaces stay flexible | Compatibility promises start small and are stated per format |
 
@@ -461,7 +461,7 @@ Any principal can ask what it may do. “What can I do here” and “why was th
 
 ### What the Cedar trial needs from this note
 
-The trial ([AIO-59](https://linear.app/aionforgelabs/issue/AIO-59/trial-cedar-as-the-nodes-permission-engine)) asks whether Cedar can express role and scope rules for identity without a second mechanism. The entity model it should test:
+The trial (AIO-59) asks whether Cedar can express role and scope rules for identity without a second mechanism. The entity model it should test:
 
 - **Principals:** Person, Agent, Application, Service. Roles are groups a principal belongs to.
 - **Resources:** a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle and AuditTrail.
@@ -542,7 +542,7 @@ A node build fixes one set of dependencies, and every revision, bundle and updat
 
 | Pin | Source | Fixes |
 | --- | --- | --- |
-| Engine commit | `ENGINE_PIN`, taken from the library’s own `ENGINE_PIN` and held equal to it ([AIO-75](https://linear.app/aionforgelabs/issue/AIO-75)) | The engine version, the leverage crates as one set, the binder’s equipment index |
+| Engine commit | `ENGINE_PIN`, taken from the library’s own `ENGINE_PIN` and held equal to it (AIO-75) | The engine version, the leverage crates as one set, the binder’s equipment index |
 | Library commit | A git dependency with an explicit revision | The fault rules and routines, their verification stamps, the point dictionaries |
 | Vocabulary pack | Follows from the engine and library pins (AIO-9) | Brick, the extension, units |
 | Protocol stacks | A revision or a published version each | Driver behaviour |
@@ -616,7 +616,7 @@ The engine team’s positions of 2026-12-19 are folded in: the engine pin comes 
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17, in the decision log and in this table.
+Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
@@ -644,7 +644,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 | A bundle the node can decrypt by itself | Convenient for restore tests, and it puts the key beside the data it protects |
 | A vendor recovery account or master code | It is a back door, and it fails the security administrator’s first question |
 | Keeping every older store layout readable | A dual-read path in a node that commands equipment doubles what must be tested. One forward conversion at update is narrower |
-| A signing hub and signed configuration chains | Belongs to the reserved fleet tier, as the review of earlier work already concluded |
+| A signing hub and signed configuration chains | Belongs to the reserved portfolio services, as the review of earlier work already concluded |
 
 ## Follow-up work
 
