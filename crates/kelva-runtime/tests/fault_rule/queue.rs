@@ -17,6 +17,7 @@ fn a_full_queue_drops_the_new_record_and_counts_it_and_nobody_waits() {
         queue.deliver(fan.frame(true, true));
     }
     assert_eq!((frames.dropped(), status.dropped()), (3, 3));
+    assert_eq!(frames.status().dropped(), 3);
     assert!(!status.receiver_is_gone());
     for number in [0, 1] {
         assert_eq!(frames.try_recv().unwrap().number, number);
@@ -36,6 +37,7 @@ fn a_queue_that_nobody_receives_from_any_more_does_not_stop_the_sender_and_says_
     let (mut queue, frames) = frame_queue(NonZeroUsize::MIN);
     let status = queue.status();
     assert!(!status.receiver_is_gone());
+    let of_receiver = frames.status();
     drop(frames);
     let mut fan = Fan::new();
     for dropped in 1..=3 {
@@ -48,6 +50,8 @@ fn a_queue_that_nobody_receives_from_any_more_does_not_stop_the_sender_and_says_
     // It can still be asked when the thread took the queue down with it.
     drop(queue);
     assert_eq!((status.receiver_is_gone(), status.dropped()), (true, 3));
+    assert!(of_receiver.receiver_is_gone());
+    assert_eq!(of_receiver.dropped(), 3);
 }
 
 #[test]

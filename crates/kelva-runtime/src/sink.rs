@@ -114,6 +114,12 @@ impl Drop for FrameReceiver {
 }
 
 impl FrameReceiver {
+    /// What becomes of the records of this queue. It stays readable when this end has gone to a thread.
+    #[must_use]
+    pub fn status(&self) -> QueueStatus {
+        self.status.clone()
+    }
+
     /// Waits for the next record.
     ///
     /// # Errors

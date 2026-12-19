@@ -37,6 +37,10 @@ bacnet-server = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b
 bacnet-transport = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 bacnet-types = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
 
+# The node store. SQLite itself is compiled in, so that a box needs none of its own. Without the default
+# features: they add a statement cache and WebAssembly.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
