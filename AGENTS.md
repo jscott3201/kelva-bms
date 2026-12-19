@@ -64,8 +64,8 @@ consumes them at a pinned commit and never copies their code.
 
 **Pick up.** Work only from an issue in status **Ready**. It names its entry points, acceptance
 checks and a "do not touch" list: those are the contract. A blocked issue waits. If the issue is
-thin, write a one-page design note in `docs/design/<topic>.md`, open it as a draft pull request
-and wait for a review comment before building.
+thin, the specialist stops and says what is missing. The lead may then ask for a one-page design note
+in `docs/design/<topic>.md`, opened as a draft pull request and reviewed before anything is built.
 
 **Branch.** From `development`: `<area>/<what-it-does>` (`points/latest-value-table`,
 `ci/cache-web-build`). Never an issue number or a milestone as the name.
@@ -110,7 +110,8 @@ fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.m
 
 One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
 briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to Justin. It
-does not build issues itself. Up to three **specialists** build at once, each for one part of the
+does not build issues itself and writes no product code; documents and the `.claude/` kits it may
+change directly, through the same gate, review and pull request. Up to three **specialists** build at once, each for one part of the
 stack, and always as the lead's subagents: the Agent tool with a `kelva-<lane>` profile and a
 worktree of its own, never a session started by hand.
 

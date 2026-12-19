@@ -79,8 +79,9 @@ and stops; the lead continues the same subagent for the next one, so it keeps it
    concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
    write path, the lead runs the reviewer on Opus.
 3. **Fix and open.** The lead sends the findings to the specialist, which fixes or answers each one,
-   runs the gate again, pushes and opens the pull request. A round that changes behaviour beyond the
-   findings gets another review.
+   updates from `development`, runs the gate again, pushes and opens the pull request. When a fix
+   changed behaviour beyond the finding, the specialist reports before it pushes, and the lead
+   decides whether the branch gets another review first.
 4. **Merge.** The lead waits for `CI OK` on the head, squash-merges that exact commit, removes the
    worktree, fast-forwards the main checkout and gives the slot its next issue.
 
@@ -110,11 +111,14 @@ they appear in the lead's session, name the specialist that asks, and are Justin
 3. **Contracts go first.** When two slots need the same type, the specialist that owns the lower
    crate lands it first and the other issue is blocked by it. Dependencies point downward
    (`AGENTS.md`, Layout), so the lower crate is never waiting on the upper one.
-4. **Merge one at a time.** After a merge, the lead updates the other open branches from
-   `development` and waits for `CI OK` on each new head; a conflict-free update needs no local
-   re-run, and a conflict goes back to the specialist that owns the branch.
+4. **Merge one at a time.** After a merge, the lead updates each open pull request from
+   `development` (`gh pr update-branch`) and waits for `CI OK` on the new head; a conflict-free
+   update needs no local re-run, and a conflict goes back to the specialist that owns the branch. A
+   branch with no pull request yet is updated by its specialist, in the fix stage.
 5. **Mind the machine.** Three specialists is the most, not the target: the lead checks memory and
-   load first and starts fewer when other work shares the machine. Each worktree has its own
+   load first and starts fewer when other work shares the machine. When the machine has a wrapper
+   for heavy commands, the brief and the review request name it, and every build and test goes
+   through it. Each worktree has its own
    `target/`, a few gigabytes each. While working, build and test one crate
    (`cargo nextest run -p <crate>`); the whole gate runs once, before the pull request. A shared
    compiler cache (`RUSTC_WRAPPER=sccache`) and a job cap (`CARGO_BUILD_JOBS`) keep three builds
@@ -131,8 +135,9 @@ Two roles share the lead, and Justin carries messages between them:
 - **The implementation lead** (the Claude Code session in the main checkout) always orchestrates and
   does not build issues itself. It picks the next Ready issue for a free slot, writes the brief (the
   issue text, its blockers, the design note to read and anything decided since), starts and continues
-  the specialists, has each branch reviewed, merges, and prepares upstream asks. It makes process and
-  documentation changes of its own by pull request, with the same review. It brings decisions to
+  the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes no product
+  code. Documents and the `.claude/` kits it may change directly, through the same gate, review and
+  pull request. It brings decisions to
   Justin one at a time, each with a recommendation. It reads Linear and never writes it: status,
   questions and needed issue changes go in a short note for Justin to pass on.
 

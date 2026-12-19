@@ -23,7 +23,7 @@ other lane depends on: the gate, CI and release.
   `Cargo.toml`, `deny.toml`, `rust-toolchain.toml` and `.config/`.
 - Entity ids and their prefix register live in `kelva-base`. Other shared types (revisions,
   principals) land in the crate the issue names; when it is another lane's crate, the issue says so
-  or you stop and ask.
+  or you stop and report it.
 
 ## Read first
 
