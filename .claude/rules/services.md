@@ -7,8 +7,12 @@ paths:
 
 # kelva-alarms, kelva-history, kelva-schedules: site services
 
-Source: the accepted alarms and events note (AIO-10), histories note (AIO-55), schedules note
-(AIO-56) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
+[`histories.md`](../../docs/design/histories.md) (AIO-55),
+[`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
+[`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
+[`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md) and the owner
+decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
 ## Alarms and the journal

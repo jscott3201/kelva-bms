@@ -5,8 +5,9 @@ paths:
 
 # kelva-model: the site model
 
-Source: the accepted site model note (AIO-9), the configuration and identity note (AIO-17) and the
-owner decisions recorded on them. If a rule here disagrees with a note or a later decision, the note
+Source: [`docs/design/site-model.md`](../../docs/design/site-model.md) (AIO-9),
+[`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17) and the owner
+decisions recorded on them. If a rule here disagrees with a note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
 - Ids are a type prefix plus a ULID (`st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`, and the AIO-17

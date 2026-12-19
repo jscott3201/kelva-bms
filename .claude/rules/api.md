@@ -5,8 +5,10 @@ paths:
 
 # kelva-api: the one API
 
-Source: the accepted API and agent interface note (AIO-18), the configuration and identity note
-(AIO-17) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
+[`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
+[`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6) and the owner decisions
+recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
 - HTTP and JSON under `/v0`, OpenAPI 3.1, one event stream (snapshot then changes, resume by

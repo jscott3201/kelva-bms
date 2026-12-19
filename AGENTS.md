@@ -17,7 +17,8 @@ Read in this order, every session, before the first change:
 1. This file.
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
    Linear, team `AIO`.
-3. The design note behind the crate you touch. Each crate's `//!` header names it.
+3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
+   crate's `//!` header names it.
 
 Decisions recorded on an issue or in the decision log are settled. Do not re-litigate one inside
 a pull request: comment on the issue and keep building.

@@ -7,8 +7,10 @@ paths:
 
 # kelva-runtime and kelva-faults: hosting the engine
 
-Source: the accepted runtime host note (AIO-7), fault detection note (AIO-16), sequence deployment
-note (AIO-31) and the engine facts recorded on them. If a rule here disagrees with a note or a
+Source: [`docs/design/runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
+[`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
+[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31) and the engine facts
+recorded on them. If a rule here disagrees with a note or a
 later decision, the note wins: tell the lead so this file is corrected.
 
 ## The engine and its pin

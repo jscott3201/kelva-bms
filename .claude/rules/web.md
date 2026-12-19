@@ -5,8 +5,9 @@ paths:
 
 # web: the operator and integrator workspace
 
-Source: the accepted operator workspace note (AIO-175), the engineering and commissioning note
-(AIO-176) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspace.md) (AIO-175),
+[`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176) and the
+owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
 - React 19, Vite and TypeScript, built into the node binary. The workspace talks to the node only

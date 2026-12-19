@@ -5,8 +5,9 @@ paths:
 
 # kelva-points: points and command authority
 
-Source: the accepted command authority note (AIO-15), the driver binding note (AIO-8) and the owner
-decisions recorded on them. If a rule here disagrees with the note or a later decision, the note
+Source: [`docs/design/command-authority.md`](../../docs/design/command-authority.md) (AIO-15),
+[`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8) and the owner decisions
+recorded on them. If a rule here disagrees with the note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
 ## Points and samples

@@ -38,6 +38,7 @@ Everything lives in the repository, so every clone and every worktree gets the s
 | Agent definitions | [`.claude/agents/`](../../.claude/agents/) | One file per specialist: its scope, the paths it owns, what it reads first, what it must never do. Starting a session with `claude --agent <name>` makes that file the session's system prompt; `AGENTS.md` still loads. |
 | Skills | [`.claude/skills/`](../../.claude/skills/) | Procedures every specialist shares: `kelva-pickup` (issue to merged pull request), `kelva-gate` (which part to run, what to paste), `kelva-safety-tests` (the edge cases every change owes), `kelva-review` (an independent review in a fresh context), `kelva-upstream-ask` (what to do when the work needs another repository). |
 | Path rules | [`.claude/rules/`](../../.claude/rules/) | The invariants of each crate, from its accepted design note. A rule loads when any session reads or edits a file under its paths, so a session that is not a specialist gets it too. |
+| Design notes | [`docs/design/`](../design/README.md) | The accepted notes, the source the path rules summarise. Each agent's "Read first" names its notes. |
 | Settings | [`.claude/settings.json`](../../.claude/settings.json) | Shared guards: no force pushes, no pushes to `development` or `main`, a prompt before editing `ENGINE_PIN`, a workflow or `deny.toml`. |
 | Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). Live reads against the bench wait for the simulated device (AIO-74) and a bench profile that Justin authorizes once with `bacnet mcp authorize`. |
 
@@ -130,8 +131,6 @@ that repository's own process.
 
 ## Not set up yet
 
-- The accepted design notes are documents linked from their Linear issues, not files here, so a
-  session without access to them works from the brief and the path rules.
 - Live bench tools: the bench profile for the `bacnet` MCP server (after AIO-74), and visual checks
   of the web workspace in a browser.
 - Hooks: the guards are permission rules today. A hook that enforces each agent's paths can follow

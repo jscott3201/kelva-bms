@@ -27,6 +27,8 @@ two sessions of it may run at once on different crates.
 1. `AGENTS.md` (already loaded) and the brief for your issue.
 2. `.claude/rules/services.md`, which loads when you open your crates: the AIO-10 alarm, AIO-55
    history and AIO-56 schedule rules.
+   The notes behind them are in `docs/design/`: `alarms-events.md`, `histories.md`, `schedules-calendars.md`, `demand-response.md` and `metering-energy-emissions.md`. Read the sections your issue
+   touches; the note wins where a rule is shorter.
 3. For backfill and field schedules, rusty-bacnet `bacnet-ops` trend log and schedule reads at the
    pinned version.
 

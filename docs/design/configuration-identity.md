@@ -1,0 +1,681 @@
+# Kelva configuration and identity design note (AIO-17)
+
+Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/8zeJTgu54RTKAXVrYJb6Di). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on [AIO-17](https://linear.app/aionforgelabs/issue/AIO-17/design-note-configuration-entity-identity-and-versioning). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+
+## Summary and recommendation
+
+A Kelva site is described by one revisioned site configuration held in the node’s own store, with every entity named by an id that never changes. Text files, the backup bundle and the running node are three views of that one thing, and each can be checked against the others by digest.
+
+Niagara keeps a station in one opaque file, uses the slot path as identity, and has broken sites on upgrade. The recommendation answers each of those:
+
+1. **Ids, not names.** Every entity carries a type prefix and a ULID, minted once and never reused. Names and paths are labels. This extends the site model’s rule to devices, bindings, deployments, people, agents, grants and tokens.
+2. **Four kinds of data, kept apart.** Node settings (one small file per box), site configuration (revisioned, portable), secrets (encrypted, never exported as text) and operating state (claims, history, audit). Only the second is “configuration” in the sense of this note.
+3. **One revision stream for the whole site.** The site model’s drafts and published revisions become the pattern for all site configuration. A revision has a number, a digest per section and one digest overall.
+4. **The store is the authority; text is a lossless projection.** `export` writes a site directory of schema-checked JSON files that diff cleanly in version control. `plan` and `apply` bring edited files back as a draft. A site never needs a git server to run or to roll back.
+5. **Every change is validated, planned, published and then applied at safe boundaries.** The plan lists what the change touches before it takes effect. Changes that can cut off access revert on their own unless a person confirms them.
+6. **Drift is reported, never repaired silently.** The node compares what it was told with what the devices and its own subsystems show, and lists the differences for a person.
+7. **One encrypted bundle restores a site to a clean box.** It is encrypted to a recovery key the building owner holds. A restored node starts with automation stopped until a person confirms.
+8. **People sign in through the company identity provider or a local account.** Agents, services and applications each have their own identity, and an agent never holds more than its sponsor.
+9. **One audit trail for everything that changes authority or configuration,** chained by hash and written in the same transaction as the change.
+10. **Formats stay at revision 1 until 1.0 and carry the node version that wrote them.** The store is converted forward at update, once real sites exist. Engine artefacts are never carried across an engine version: they are requalified.
+
+The nine owner questions are listed near the end. Each is brought as one decision card with a recommendation.
+
+*Diagram: The store is the authority; text and bundle are views of it (where configuration lives · one store, two views, the running node)*
+
+The site directory carries site configuration only. The bundle carries all three parts of the store. The running subsystems follow the published revision, and the field is compared with it, never overwritten.
+
+## Decisions this note respects, and its scope
+
+These are settled in the [decision log](https://linear.app/aionforgelabs/document/decision-log-f1aeee65c44f) and are not reopened here.
+
+| Decision | What it means for this note |
+| --- | --- |
+| Site model: typed tables in SQLite; drafts and published revisions; ids of a type prefix and a ULID ([AIO-9](site-model.md)) | The pattern is taken as given and extended to all site configuration |
+| Only people accept a proposed class or relation; only people promote a deployment | Agents prepare configuration; this note asks whether they may ever publish it |
+| A publish never reaches into a running engine instance; an undercut binding is flagged and the publisher chooses hold or run | The apply step of this note keeps that rule for every subsystem |
+| Tuning a sequence is a new revision warmed in shadow; no live parameter edits ([AIO-31](sequence-deployment.md)) | Configuration never edits a running program |
+| Changes to grants, limits and the level table need the administrator right and a fresh sign-in; no writer approves its own proposal ([AIO-15](command-authority.md)) | Sessions carry sign-in freshness; authority changes are their own change class |
+| The Emergency level works only for a signed-in person on the site network or at the console | Every session records how it reached the node |
+| A reboot never re-enables writes; stop switches survive a restart | A restore is treated like the hardest restart |
+| A node update stops and lists deployed revisions that fail requalification | Update and restore share one preflight |
+| The permission engine is chosen after a Cedar trial ([AIO-59](https://linear.app/aionforgelabs/issue/AIO-59/trial-cedar-as-the-nodes-permission-engine)) | This note states the identity model and adds trial cases. It does not pick the engine |
+| The platform works fully with AI off; agents reach the node only through the API | No configuration or sign-in path depends on an agent |
+| Everything for one site is open; fleet rollout and organisation-wide audit are reserved | Nothing here assumes a hub. Digests and ids are shaped so a fleet tier could collect them later |
+| Regulated compliance is designed for and certified later | The audit chain and signing leave room; no claim is made |
+| There is no rush to 1.0; surfaces stay flexible | Compatibility promises start small and are stated per format |
+
+**In scope:** entity identity, what counts as configuration, configuration as text, how a change is applied, drift, the backup bundle and restore, principals and sign-in, roles and grants as data, the audit trail as a whole, and the version policy for formats, the store and the API.
+
+**Out of scope, with the owning note:** which permission engine (AIO-59); the API and agent tool shapes (AIO-18); the write path and its bounds (AIO-15, accepted); what the site model contains (AIO-9, accepted); the requalification pass itself (AIO-64); signed updates, certificates and hardening (FS-24, no note yet); install, update mechanics and health (FS-28, no note yet); schedules (AIO-56), alarms (AIO-10) and histories (AIO-55), which each say which of their data is configuration.
+
+## Entity identity
+
+Every entity has one id for life, and nothing but the id is ever stored as a reference. The site model note set this for buildings, spaces, equipment and points. This note makes it the rule for everything the node knows.
+
+### Three kinds of identity
+
+| Kind | Form | Used for | Why |
+| --- | --- | --- | --- |
+| Minted id | A type prefix and a ULID in lower-case base 32, such as `eq_01jx…` | Things that exist in the world or that a person creates | It survives every rename, move and re-address |
+| Content digest | SHA-256 of canonical bytes | Things that never change once made: a site revision, a program revision’s source, a bundle, the vocabulary pack | Two nodes with the same digest hold the same thing |
+| Sequence number | A number that only goes up | Site revisions and audit records | Order matters and gaps must show |
+
+### The prefix register
+
+One table in the code lists every prefix. A new entity kind adds a row; a prefix is never reused for another kind.
+
+| Prefix | Entity | Set by |
+| --- | --- | --- |
+| `st_` `bd_` `sp_` `eq_` `gr_` `pt_` | Site, building, space, equipment, equipment group, point | Site model (AIO-9) |
+| `nd_` | A node: one installed box | This note |
+| `nw_` `dv_` | Driver network, field device | This note, for the driver binding tables (AIO-8) |
+| `bn_` `dp_` | Binding, deployment | This note, for sequence deployment (AIO-31) |
+| `us_` `ag_` `sv_` `ap_` | Person, agent, node service, outside application | This note |
+| `gt_` `tk_` `se_` | Grant, token, secret | This note |
+| `dr_` | Draft | This note |
+
+Schedules, alarm classes and other service entities take a prefix from their own notes and register it here. Kinds still to register before v0.2: claim, alarm, alarm rule, alarm class, fault case, work item, proposal and demand event. A series takes no prefix: it is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched station records always point at an id.
+
+### Rules
+
+- **Never derived.** An id comes from no name, address, path, file name or position in a file.
+- **Never reused.** A retired entity keeps its id and its history. Nothing is deleted.
+- **Minted anywhere.** A ULID needs no central counter, so the node, the command line tool or an engineer’s laptop can mint one offline. The node checks the form and refuses a collision.
+- **Names are labels.** A name can change at any time in one action. Two siblings with the same name are allowed and flagged, never refused.
+- **Addresses are attributes.** A BACnet object identifier, a device instance or a Modbus register belongs to the point’s address row. Re-addressing changes no id.
+- **One id in every surface.** The API, the event stream, the text files, the history store and the audit trail all use the same id. A URL may accept a name for convenience, and the node resolves it to the id before anything is stored.
+
+### Cases a name-based system gets wrong
+
+| Event | What happens |
+| --- | --- |
+| An air handler is renamed | One label changes. History, bindings, grants and saved views are untouched |
+| A point moves to another controller | Its address row changes. The point id and its history stay |
+| A controller is replaced | Its points keep their ids once a person confirms the replacement (AIO-8) |
+| Two records turn out to be one thing | One id is kept. The other is retired with a “merged into” pointer that history and audit queries follow |
+| One record turns out to be two things | The continuing thing keeps the id. The other gets a new id and a “split from” pointer |
+| A person’s email or name changes | The `us_` id is unchanged. The identity provider’s subject, not the email, links the account |
+| The node hardware is replaced | The site keeps its `st_` id. The new box gets a new `nd_` id |
+
+### Site, node and program identity
+
+The site id names the building’s configuration and history. The node id names one installed box and its keys. They are separate so a replaced box, a bench copy and a later standby pair can each be told apart.
+
+A program revision is named on the node by the SHA-256 of its CXF source bytes. The engine’s canonical content id is stored beside it, together with the engine version that computed it. The engine states that its content id tag stays at `canon1` until 1.0 and that the engine version is what separates one meaning from another. So the node never uses a bare content id as a key across an engine pin advance.
+
+## What counts as configuration
+
+The node holds four kinds of data, and each has its own home, its own change path and its own place in a backup. Mixing them is how a station file becomes opaque.
+
+| Kind | What it is | Where it lives | How it changes | In the text export | In the bundle |
+| --- | --- | --- | --- | --- | --- |
+| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, log level | One TOML file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
+| Site configuration | What the building is and what the node should do with it | Typed tables in the store, under revisions | Draft, plan, publish, apply | Yes | Yes |
+| Secrets | Device passwords, certificate keys, the identity provider’s client secret, token and password hashes | A separate encrypted table; configuration refers to a secret by its id | Written through the API by an administrator; never read back | Never. Only the reference | Yes, encrypted |
+| Operating state | Claims and the ledger, latest values, history, alarm and case state, the override register, engine snapshots, the audit trail | The store and the history files | By the node as it runs, and by operators acting within their rights | No | Yes, except engine snapshots |
+
+### The node settings file is kept small
+
+The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node check` runs the same check without starting, and the service unit runs it first.
+
+Everything else moves into site configuration, so it is revisioned, exported and restored with the site. The thin slice’s one file may name devices, points and bindings for now. From `v0.2` those sections are imported into the store and leave the file.
+
+### Sections of the site configuration
+
+| Section | Contents | Owning note |
+| --- | --- | --- |
+| `model` | Buildings, spaces, equipment, groups, point meanings, relations, site tags | AIO-9 |
+| `drivers` | Networks, devices, points and their addresses, poll classes, device profiles, enable flags | AIO-8 |
+| `command` | The allow list, limits, behaviour on loss, the level table, qualification records | AIO-15 |
+| `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |
+| `services` | Configured: alarm classes and the fault rule gate. Operated, kept here but never moving a revision: alarm rules and routes, recording policy, schedule and calendar content, snoozes and exclusions. Fault rule tuning belongs to the control section, through its deployment | AIO-10, AIO-55, AIO-16, AIO-56 |
+| `access` | People and their identity links, agents, applications, roles, grants, policies, sign-in settings | This note |
+| `node` | Site-wide settings that are not per box: site name, time zone, units of display, backup schedule | This note |
+
+### Configured or operated
+
+Some values are set by an engineer once, and others are changed by an operator in daily work. A schedule’s weekly events and a node-held setpoint are examples of the second kind.
+
+Each field is declared **configured** or **operated** in its schema. A configured field changes only through a published revision. An operated field changes directly, by a person with the right, with an audit record and its own value history. Both are in the export and the bundle. An `apply` from text never overwrites an operated field unless asked to by name, so restoring a file from last month cannot undo this week’s schedule edits.
+
+The assignment across the notes: alarm rules and routes (AIO-10), recording policy (AIO-55), schedule and calendar content (AIO-56), snoozes and exclusions (AIO-16), override registers, and node-held values and their defaults (AIO-15) are operated. Alarm classes and the fault rule gate stay configured. Rule tuning is a control change through its deployment. An operated edit never moves a site revision.
+
+## Configuration as text
+
+The store is the authority, and text is a lossless view of it that goes both ways. An engineer can keep a whole site in version control, review a change as a diff and roll it back, and the node still runs with no repository in reach.
+
+### Site revisions
+
+All site configuration shares one revision stream. The site model note’s draft and revision become the general mechanism, and the model is one section of it.
+
+- A **draft** is an open set of changes with an author and a title. One draft may touch several sections, for example a new device, its points, their meanings and their allow list entries.
+- A **site revision** is a published draft: a number that only goes up, the publisher, a summary, the node version and pin set it was checked against, and digests.
+- Each section has its own digest over its canonical JSON. The revision digest is the SHA-256 of the list of section digests. A binding can then cite the `model` digest it was decided against, and a schedule change does not move it.
+- A revision is immutable. Undo is a new draft that reverses one. There are no branches in the first release.
+
+The alternative is a stream per section. It keeps each note’s history separate, and it makes a change that spans sections impossible to publish or undo as one act. That is why one stream is recommended; it is owner question 2.
+
+### The site directory
+
+`kelva site export <dir>` writes one revision as a directory of JSON files. `kelva site plan <dir>` compares a directory with the node and prints the plan. `kelva site apply <dir>` turns the difference into a draft and publishes it through the normal path.
+
+| Property | Rule |
+| --- | --- |
+| Deterministic | The same revision always exports the same bytes: keys in a fixed order, entries sorted by id, one fixed number form, one field per line |
+| Round trip | Export then apply changes nothing. The gate tests this on every schema |
+| Schema-checked | Each file kind has a published JSON Schema generated from the node’s own types, so an editor can check a file before the node sees it |
+| Ids inside | A file’s name is a readable slug with a short id suffix, such as `ahu-3.eq_01jx2k.json`. The name carries no meaning; the id is read from the content |
+| Grouped for review | One file per equipment with its point meanings, one per device with its points, one per deployment, one each for the level table, roles and grants |
+| No secrets | A secret appears only as its `se_` id. The directory is safe to push to a shared repository |
+| Self-describing | A manifest names the format, the node version, the pin set, the base revision and every section digest |
+
+A new entity in a hand-written file needs an id. `kelva id new eq` prints one, and `kelva site fmt` fills any entry marked `"id": "new"` and rewrites the file in canonical form.
+
+JSON is recommended over YAML and TOML for the site directory. It is the syntax of the canonical document, it has no scalar that reads two ways, and its schema tooling is the most mature. TOML stays for the small node settings file, which people edit by hand on the box.
+
+Bulk point work is often done in a spreadsheet. Tabular kinds can also be exported and brought back as CSV into a draft, through the file import proposer the site model already defines.
+
+### Why the store and not the files is the authority
+
+| Option | For | Against |
+| --- | --- | --- |
+| The store is the authority, text is a view (recommended) | The workspace, the command line, an agent and a text edit all go through one draft and publish path. The node needs no repository. Operated fields and gated acts stay safe | Two places can differ until someone exports. The diff command makes that visible |
+| Files in a repository are the authority and the node follows them | Familiar to software teams. One history | Every edit in the workspace becomes drift to be reverted. A site depends on a repository being reachable. Operators’ daily edits fight the files. Promotion and qualification gates do not fit a file |
+
+This is owner question 1. A site that wants the repository to lead can still work that way by convention: export after every publish, or publish only through `apply`. A switch that forbids workspace edits belongs with fleet rollout, which is reserved.
+
+### What a file cannot do
+
+A text file states intent. It never carries an authority the node did not grant on site.
+
+- A deployment written as `active` is taken as active only where this node holds the promotion record for it. Anywhere else it arrives in shadow, and the plan says so.
+- A point on the allow list still needs its on-site test write before automation may command it.
+- The level table still needs its confirmation on site before any write.
+- A grant in a file is an authority change. It needs the administrator right and a fresh sign-in, as in the workspace.
+
+### Three kinds of drift
+
+| Drift | Example | How it is found | What the node does |
+| --- | --- | --- | --- |
+| Text behind the store | A technician enabled points in the workspace after the last export | `kelva site diff <dir>` compares section digests, then rows | Reports. A person exports or applies |
+| Field behind the configuration | A controller was replaced, an object’s units changed, an object list lost a point, a priority slot holds a foreign value | A periodic reconcile compares each device with its recorded facts, at a pace set in AIO-8 | Raises a drift finding with both values. Never rewrites configuration and never writes configuration to a controller |
+| Running state behind the revision | A driver network has not yet taken a new poll class; a deployment runs on an older binding revision | Each subsystem reports the revision it is running | Shows “in effect” beside “published” per subsystem, and alarms if they stay apart |
+
+Desired state in this design is the published revision. The node converges its own subsystems to it. It does not converge the building: a difference in the field is a finding for a person, in line with every earlier decision that the node never fights another system.
+
+## How a running node takes a change
+
+A change is checked as a whole, shown as a plan, committed in one transaction and then taken up by each subsystem at a boundary that is safe for it. The building keeps running throughout.
+
+### The steps
+
+1. **Draft.** Changes collect in a draft, from the workspace, the command line, a text apply or an agent. Nothing running is affected.
+2. **Validate.** Three passes: each row against its schema; every reference against an existing, unretired id; then whole-site rules. Whole-site rules include the level table order rule, an accepted owner for every accepted point, and no grant wider than its grantor’s own rights.
+3. **Prepare.** Each subsystem is asked whether it can take the new revision: the driver layer, the point table, command authority, the runtime, each service. A subsystem that cannot says why, and the publish is blocked.
+4. **Plan.** The node lists what will happen, by change class (next table), with the impact the site model note defines: bindings undercut, derived points changed, applicability gained or lost. The plan has a token.
+5. **Publish.** A person with the right presents the token, or an agent does for a draft of the label and additive classes only. If the head revision moved since the plan and the two touch the same rows, the publish is refused and planned again. The revision, its digests and its audit record are one transaction.
+6. **Apply.** Each subsystem takes the revision at its own boundary and reports the revision it now runs.
+7. **Confirm,** for changes that can cut off access only. See below.
+
+A dry run stops after step 4. It is the same call an agent uses to explain what a draft would do.
+
+### Change classes
+
+The publish step works out the class of each change from the rows it touches, not from the screen it came from.
+
+| Class | Examples | Takes effect | Extra bar |
+| --- | --- | --- | --- |
+| Label | Name, description, site tag, floor plan position | At once. Draft and publish are one action | None |
+| Additive | A new network, device or point; enabling a point. Any grant, role or allow list entry is Authority, never Additive | Live. The network task picks it up on its next cycle | None |
+| Read behaviour | Poll class, unit conversion, range, stale-after | At the network task’s next cycle. The point’s history marks a configuration epoch | The plan names every binding that reads the point |
+| Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
+| Control | A new binding or program revision, a deployment’s mode | Through shadow and promotion (AIO-31). Never by editing a running instance | The promotion gate |
+| Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings | At once | Administrator right and a fresh sign-in |
+| Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed |
+
+Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release.
+
+### The confirm window
+
+A reachability change can lock out the person who made it. After such a change is applied, the node waits for a confirmation from a new session that reaches it through the changed path. With no confirmation inside the window, proposed at 10 minutes, the node publishes the reverse change itself and records why.
+
+This is the only automatic rollback in the design. It undoes a change to how people reach the node, never a change to what the node commands.
+
+Node settings on the box are outside this, since they need a restart. The command line edits that file through a check, keeps the previous copy beside it, and tells the person how to put it back.
+
+### When apply fails part way
+
+Prepare exists so that apply rarely fails. When a subsystem still cannot take a revision, it stays on the one before, reports the gap and raises an alarm. Other subsystems proceed.
+
+The node does not roll the revision back on its own. A person fixes the cause or publishes the reverse draft. This matches the earlier decisions that rolling back control is a person’s act.
+
+### Rollback
+
+Rolling back is publishing a draft that reverses one or more revisions, and it goes through the same seven steps. It restores configuration. It does not restore operating state, and it does not bypass a gate: a deployment that returns to an earlier program revision is promoted again by a person.
+
+### Who may publish
+
+Publishing is a right separate from editing a draft, as the site model note sets out. Decided 2026-12-19 (owner question 3): an agent that holds the Publish right may publish a draft on its own only when every change in it is of the label or additive class. A draft that holds any read behaviour, binding basis, control, authority or reachability change is published by a person; the agent opens it, fills it, runs the plan and asks. The class is worked out by the publish step from the rows touched, so an agent cannot pick it. The earlier decisions stand: only people accept a class, and only people promote a deployment.
+
+Limits on an agent’s publish, accepted with the note: the agent stays inside its sponsor’s rights and scope, and a standalone agent (AIO-18), which has no sponsor, stays inside its own grants and still publishes only label and additive changes; the agent stop switch blocks it; the revision records the agent and its sponsor; and a site may switch agent publishing off. An additive publish can start field traffic, since enabling a point is additive; the network’s read budget bounds it, and a site that does not want it switches agent publishing off.
+
+A site may also require that the publisher is not the draft’s author, for chosen sections. The setting is off by default, because many sites have one engineer.
+
+## The backup bundle and restore
+
+One encrypted file holds everything needed to bring a site back on a clean box, and the building owner holds the key that opens it. No vendor, and no integrator who has left the project, is needed to recover a site.
+
+### What a bundle holds
+
+| Part | Configuration bundle | Full bundle |
+| --- | --- | --- |
+| Manifest: format name, site id, node version, pin set, revision number and digests, creation time, a SHA-256 per part, the audit chain head | Yes | Yes |
+| Site configuration: the head revision as its canonical documents, and the change lists of earlier revisions | Yes | Yes |
+| Operated fields and their value history | Yes | Yes |
+| Secrets | Yes | Yes |
+| The ledger: claims, grants in use, stop switch state, the override register | Yes | Yes |
+| The audit trail | Yes | Yes |
+| Alarm and case state, discovery records, qualification records | Yes | Yes |
+| History samples | No | Yes |
+| Node settings file | Reference copy | Reference copy |
+| Engine snapshots | No | No |
+
+Engine snapshots are left out on purpose. They are bound to one engine version and go stale in minutes, and the runtime host already starts an instance fresh when its snapshot is too old.
+
+The configuration bundle is small enough to take before every publish of the authority or control class and before every update. The full bundle is scheduled, and its size is set by history.
+
+### Form
+
+A bundle is one archive, encrypted as a whole with the age format to one or more recipients. The candidate implementation is the `age` crate (0.13.0, checked on crates.io, not yet tried). A short plain header in front names the format, the site id, the node version, the creation time and the SHA-256 of the encrypted part. Inside, the manifest is first, so `kelva bundle verify` with the key can check every part and report what the bundle is without restoring it.
+
+The store is copied through SQLite’s own online backup, so a bundle is a consistent point in time and taking one does not stop the node. The store is the node store: one SQLite file holding every crate’s configured and operated tables, the claim ledger and the journal. kelva-node opens it and hands each crate a transaction. History samples keep their own hot store and sealed files (AIO-55).
+
+### Who can open a bundle
+
+At first setup the node makes a **site recovery key** and shows it once, as a printable recovery sheet. The node keeps only the public half. Every bundle is encrypted to it.
+
+| Question | Answer |
+| --- | --- |
+| Who holds the recovery sheet | The building owner. Recommended as the default, and it is owner question 5 |
+| Can the integrator open bundles | Only if added as a further recipient. The list of recipients is site configuration, so it is visible and audited |
+| Can the node open its own old bundles | No. It holds no private half. A restore asks for the key |
+| What if the sheet is lost while the node runs | An administrator makes a new key. Later bundles use it. Earlier bundles stay sealed to the old key |
+| What if the sheet and the node are both lost | The bundles cannot be opened. The setup page says this plainly, and the health page shows when the sheet was last confirmed to exist |
+
+This is the opposite of a station passphrase known only to whoever commissioned the site.
+
+### Losing the way in
+
+A site can lose every administrator: people leave, and an identity provider can be misconfigured. Recovery needs presence at the box.
+
+`kelva-node recover`, run with operating system rights on the box, prints a single-use code that is valid for 60 minutes. With it a person at the local page creates one new administrator. The act is in the audit trail, raises an alarm, and tells every other administrator. It changes no claim and trips no stop switch: the building keeps running.
+
+There is no hidden account, no default password and no vendor back door. Whoever controls the box controls the node, which is already true of any system without sealed hardware.
+
+### Restore
+
+A restore is treated as the hardest kind of restart. The risk is two nodes commanding one building, or a node resuming writes against a building that moved on while it was away.
+
+1. Install the node on a clean box and choose “restore” at the setup page or with `kelva-node restore <bundle>`.
+2. Give the recovery key. The node verifies every digest before it writes anything.
+3. Preflight, the same one an update runs: the bundle’s node version is this one or an earlier one this build can convert; the store converts on a copy; deployed revisions requalify on this engine.
+4. Choose the kind of restore (table below).
+5. The node starts with the all-automation stop switch tripped and driver writes off, whatever the bundle says. Reads start.
+6. The boot sweep of the command authority note compares every claim in the ledger with the devices and lists orphans. Deployments start fresh, since snapshots are not restored.
+7. An administrator reviews the sweep and resets the stop switch, with a fresh sign-in.
+
+| Kind | For | Site id | Node id | Networks | Writes |
+| --- | --- | --- | --- | --- | --- |
+| Replace | The original box is gone | Kept | New | Enabled | Off until an administrator resets the stop |
+| Copy | A bench, a test, a training box | New | New | Disabled, and the node’s own BACnet instance cleared | Off; each network is enabled by hand |
+
+A copy gets a new site id so that two sites never share one, and so its history and audit trail can never be mistaken for the original’s. Step 5 is owner question 6.
+
+A bundle written by a newer node is refused with a typed error. The first release’s exit criteria already ask for one backup restored to a clean box. Between such tests the node re-checks each stored bundle against the digest in its header, so a damaged file is found before it is needed.
+
+### Where bundles go
+
+In the first release, to a directory on the box or a mounted volume, and by download through the API with the backup right. Pushing to an object store or a file server is a later addition. Hosted off-site retention falls under the commercial line already drawn for history.
+
+## People, agents and services
+
+Everything that acts on the node is a principal with its own id, and every act is stamped by the node from the authenticated session, never from what the request claims.
+
+### Principals
+
+| Principal | Id | How it proves itself | Notes |
+| --- | --- | --- | --- |
+| Person | `us_` | The company identity provider, or a local account | Linked to the provider by issuer and subject, never by email |
+| Agent | `ag_` | A token issued to it | Has a sponsor, an expiry and an autonomy level. Never holds more than its sponsor holds now |
+| Application | `ap_` | A token | An integration, a script, a tenant app. Occupants act through one: the application is the principal and passes the occupant as an attribute |
+| Node service | `sv_` | Minted inside the node; has no credential an outside caller could present | The runtime, the scheduler, demand response. Set in the command authority note |
+
+### Signing in
+
+| Path | Use | First release |
+| --- | --- | --- |
+| OpenID Connect to the company identity provider | The normal path where one exists (story S30) | Yes |
+| Local account on the node | Sites with no provider, isolated control networks, and the provider being unreachable | Yes |
+| SAML | Organisations whose provider offers nothing else | Recommended later; see below |
+
+The feature map lists both OpenID Connect and SAML for the first release. SAML is recommended for a later release. Most providers that speak SAML also speak OpenID Connect, a broker covers the rest, and the Rust SAML libraries are immature and bring a C XML signature library with them (`samael` 0.0.22). This is owner question 4.
+
+Local accounts are a product requirement here, not a fallback. Building control networks are often cut off from the company network on purpose, and the node must be operable when the provider cannot be reached.
+
+- No default password and no shared account.
+- Passwords are stored as Argon2id hashes. A second factor by one-time code is available and can be required by role.
+- Failed attempts slow down and then lock for a time. A lockout never blocks a stop switch for a signed-in session.
+- Passkeys are left for later. The browser standard ties them to a domain name, and many nodes are reached by address on a private network.
+
+### First boot
+
+A new node has no accounts. It opens a setup window for 60 minutes and prints a single-use setup code where only someone at the box can read it: the console and the system journal. The local page asks for the code, then creates the first administrator, the site id, the recovery key and the level table confirmation reminder. There is no trust on first use: without the code the page does nothing.
+
+When the window closes unused, the node keeps running with no accounts, reads nothing and commands nothing. `kelva-node recover` opens a new window.
+
+### Sessions
+
+A session is a row in the store with an opaque cookie. It records the principal, how they signed in, whether a second factor was used, when they last proved themselves, and how the request reached the node.
+
+- **Fresh sign-in.** Authority changes and stop switch resets need proof inside the last five minutes, as the command authority note requires.
+- **Origin.** The origin is taken from the listener a request arrived on: the site network listener, the console, or the site link. It is never taken from a header. A request through a proxy is not local unless that proxy is named in node settings. This is what makes the local-only Emergency rule enforceable.
+- **Lifetime.** An idle limit and an absolute limit, both site settings. Disabling a person ends their sessions and suspends the agents they sponsor.
+
+The node issues sessions and tokens for itself only. It never forwards a caller’s token to another service and never acts as an identity provider for anything else.
+
+### Tokens
+
+A token belongs to exactly one agent or application. Its secret is shown once and stored as a hash. It has a required expiry, a last-used time and a visible list in the workspace, and an administrator or the sponsor can revoke it at once.
+
+An agent’s effective rights are the overlap of its own grants and its sponsor’s present rights. When the sponsor loses a right, the agent loses it in the same moment (story S31). How an MCP client obtains its token is for the API and agent interface note (AIO-18); this note fixes what the token is.
+
+### Outside parties and handover
+
+An integrator and an owner both use the same node, and the integrator usually arrives first. Three rules keep that from becoming lock-in.
+
+- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8.
+- Support access is an ordinary, visible grant with an end time. There is no hidden administrator.
+- Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
+
+## Roles, grants and the permission check
+
+A role is a named set of rights, a grant gives a role or a right to a principal over a scope, and one function answers every permission question. The engine behind that function is chosen by the Cedar trial; nothing else in this note depends on the choice.
+
+### Rights
+
+The command authority note defines Read, Write with a level ceiling, and Invoke. Configuration and identity add these, each granted separately.
+
+| Right | Allows |
+| --- | --- |
+| Edit drafts | Open a draft and change it |
+| Accept | Accept a proposed class or relation (people only, decided) |
+| Publish | Publish a draft of the label, additive, read behaviour and binding basis classes. Held by an agent, it covers the label and additive classes only |
+| Promote | Move a deployment to active (people only, decided) |
+| Administer access | Change people, agents, roles, grants, policies, limits, the allow list and the level table; reset a stop switch |
+| Back up | Take and download a bundle |
+| Restore and update | Restore a bundle, install an update, run recovery steps |
+| Read audit | Read the audit trail and sign-in history |
+| Manage secrets | Write a secret. No right reads one back |
+
+### Starter roles
+
+Six built-in roles are proposed, read from the eleven personas and the roles the accepted notes already name. They are fixed and readable. Site-defined roles are proposed for after the first release. This is owner question 9.
+
+| Role | For | Holds |
+| --- | --- | --- |
+| Viewer | Owner, energy manager, data specialist | Read |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch |
+| Technician | Service technician | Operator, plus test writes and commissioning actions. Usually granted for a visit |
+| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, and binding and deployment work |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Back up, Restore and update, Manage secrets, Read audit |
+| Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
+
+The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
+
+### Grants
+
+A grant is a row of site configuration: principal or role, right, scope, and for Write a level ceiling. A scope is the site, a building or space with everything under it, an equipment class, one piece of equipment, or a point role within a class. Scopes come from the site model, so a grant follows equipment as it changes.
+
+Every grant records who gave it and when it ends. Nobody can grant what they do not hold, and nobody can change a grant that applies to themselves.
+
+### One decision function
+
+Every operation in the API’s catalog calls one function with the principal, the action, the resource and a context, and gets back allow or refuse with a stable reason code. The workspace hides what a principal may not do, but the check is always made by the node, whatever a client shows.
+
+The context carries what the write path and this note need: the level asked for, the session origin, sign-in freshness, whether a second factor was used, and the lease.
+
+Any principal can ask what it may do. “What can I do here” and “why was this refused” are ordinary read operations, for people and for agents.
+
+### What the Cedar trial needs from this note
+
+The trial ([AIO-59](https://linear.app/aionforgelabs/issue/AIO-59/trial-cedar-as-the-nodes-permission-engine)) asks whether Cedar can express role and scope rules for identity without a second mechanism. The entity model it should test:
+
+- **Principals:** Person, Agent, Application, Service. Roles are groups a principal belongs to.
+- **Resources:** a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle and AuditTrail.
+- **Actions:** the operation catalog (AIO-18), grouped by the rights above.
+
+If policies are Cedar text, they are part of the `access` section: revisioned, diffed and reviewed like the rest. That is the main argument for Cedar from this note’s side. If the trial chooses role tables, the same rows are the configuration.
+
+These cases extend the twenty in the command authority note.
+
+| # | Principal | Request | Context | Expected |
+| --- | --- | --- | --- | --- |
+| 21 | Engineer | Publish a draft that renames equipment | Engineer on the site | Allow |
+| 22 | Operator | Publish any draft | Operator role | Refuse: right |
+| 23 | Engineer | Publish a draft that adds a grant | No Administer access | Refuse: authority change |
+| 24 | Administrator | Publish a draft that adds a grant | Signed in 40 minutes ago | Refuse: fresh sign-in required |
+| 25 | Administrator | Raise their own level ceiling | Fresh sign-in | Refuse: no self-grant |
+| 26 | Agent | Publish a draft it wrote that changes a poll class | Holds Publish; read behaviour class | Refuse: class needs a person |
+| 27 | Agent | Open a draft and run its plan | Edit drafts on the site | Allow |
+| 28 | Agent | Read a point | Sponsor was disabled an hour ago | Refuse: sponsor suspended |
+| 29 | Agent | Write inside its own grant | Sponsor no longer holds Write on that equipment | Refuse: exceeds sponsor |
+| 30 | Technician, outside party | Any act | Grant ended yesterday | Refuse: grant expired |
+| 31 | Engineer | Accept a proposed class on floor 3 | Scope is the floor 2 subtree | Refuse: scope |
+| 32 | Engineer | Publish their own draft | Site requires a second person for the control section | Refuse: second person required |
+| 33 | Auditor | Read the audit trail | Auditor role | Allow, and any change is refused |
+| 34 | Operator | Download a bundle | No Back up right | Refuse: right |
+| 35 | Administrator | Restore a bundle | Session through the site link | Refuse: local only |
+| 36 | Application | Write a secret, then read it | Manage secrets | Allow the write; refuse the read for every principal |
+| 37 | Application | Invoke an occupant action for another tenant’s zone | Scope is its own tenant’s spaces | Refuse: scope |
+| 38 | Anyone | Ask what they may do on an air handler | Signed in | Allow; the answer lists rights and ceilings |
+| 39 | Agent | Publish a draft that renames equipment | Holds Publish; sponsor holds it on that equipment; label class | Allow |
+| 40 | Agent | Publish a draft that renames equipment | Agent stop switch is tripped | Refuse: agents stopped |
+
+Case 35 proposes that a restore, like the Emergency level, needs a person on the site network or at the console. Cases 28 and 29 depend on live state about another principal. The trial should say whether that sits inside the policy engine or in the function around it, as it does for bounds that depend on live values.
+
+## One audit trail
+
+The node keeps a single audit trail for every change of authority, configuration and access, in the form the command authority note set for writes. It is the node’s one journal: one append-only table owned by a small crate at the bottom of the dependency order, so every crate appends its record in the same SQLite transaction as its change (decided 2026-12-19, AIO-79). The command authority’s audit records are its command entries, the alarm service writes alarm entries, and the API event stream resumes from its one sequence number. An owner can ask who changed what, when and under whose authority, and get one answer (story S18).
+
+### What is recorded
+
+| Area | Records |
+| --- | --- |
+| Commands | As the command authority note defines: every decision on a person’s or an agent’s claim, and the life of each sequence claim |
+| Configuration | Each publish, with revision number, digests, author, publisher, the plan’s impact summary and the choices made in it; each revert by the confirm window; each operated field change |
+| Access | Sign-in and sign-out, failed attempts and lockouts, every change to people, agents, roles, grants and tokens, every use of the recovery code |
+| Lifecycle | Setup, bundle taken and downloaded, restore and its kind, update and its requalification result, each stop switch trip and reset |
+| Time | A clock step or a change of time source, since every other record leans on the clock |
+
+### One record
+
+Every record has the same envelope: a sequence number, wall time and a boot counter, the principal’s id and its display name at that moment, the session or token id, the origin, the operation name from the catalog, the ids it touched, the outcome with its reason code, and the hash of the record before it. The body is typed per operation.
+
+The record is written in the same transaction as the change. A change with no record cannot exist, and a node that cannot write a record refuses changes that raise authority and still performs those that lower it.
+
+A draft is not audited edit by edit. The draft’s own change list holds that, and the publish record points at it.
+
+### Tamper evidence
+
+The hash chain makes a removed or altered record detectable. It cannot by itself show that the newest records were cut off. So the chain head is written into every bundle’s manifest, and a site can also send it on a schedule to a system the node does not control, such as a log collector.
+
+Signing records with a node key is left room for and not built, which is the level the regulated-site decision asks for.
+
+After a restore, the chain continues from the bundle’s head with a record that names the bundle and the kind of restore. Records the lost box made after that bundle are gone, and the last head sent outside shows how many.
+
+### Reading it
+
+The trail is read through the API with the Read audit right, filtered by principal, entity, operation and time, and exported as JSON lines with the chain intact. A checker in the command line tool verifies an export off the node.
+
+The trail holds names of people. Retention and who may read it are site settings, and the note for platform security should set the defaults.
+
+## Versioning and upgrades
+
+Every format the node defines stays at revision 1 until 1.0 and records the node version that wrote it. The node version, together with the pin set it was built from, is what tells one layout or meaning from another. This is the engine’s rule applied to the node, with one addition for the data a real site holds.
+
+### The pin set
+
+A node build fixes one set of dependencies, and every revision, bundle and update record names it.
+
+| Pin | Source | Fixes |
+| --- | --- | --- |
+| Engine commit | `ENGINE_PIN`, taken from the library’s own `ENGINE_PIN` and held equal to it ([AIO-75](https://linear.app/aionforgelabs/issue/AIO-75)) | The engine version, the leverage crates as one set, the binder’s equipment index |
+| Library commit | A git dependency with an explicit revision | The fault rules and routines, their verification stamps, the point dictionaries |
+| Vocabulary pack | Follows from the engine and library pins (AIO-9) | Brick, the extension, units |
+| Protocol stacks | A revision or a published version each | Driver behaviour |
+
+The library package already exports its engine pin and its ontology pins as constants, so the node’s build can refuse a mixed set.
+
+### What changes how
+
+| Thing | Before 1.0 | At an update |
+| --- | --- | --- |
+| Exchange formats: site directory, canonical documents, bundle, audit export, device profile | Revision 1, changed in place. Each artefact names the node version that wrote it | An older artefact is converted by loading it through the store conversion below. A newer one is refused with a typed error |
+| The store | Changed in place while no site depends on it. Then one forward conversion per release | Converted once, on a copy first, inside the update. The running node only ever reads its own layout: no dual-read path |
+| Engine snapshots | Accepted only by the engine version that wrote them | Dropped. Instances start fresh, as the runtime host note sets out |
+| Verification stamps and qualification | Hold for one engine version | Requalified (AIO-64). The update stops and lists failures; a person may continue (decided) |
+| Content ids | Stored with the engine version that computed them | Recomputed. The program’s source digest is the stable key |
+| HTTP API, event stream, agent tools | Served under `/api/v0`. May change in any release, with each break named in the changelog | Clients read the node version and the OpenAPI document. At 1.0 the path becomes `/api/v1` and changes become additive within it |
+| Node settings file | Revision 1, changed in place | `kelva-node check` on the new binary reports every key it no longer accepts before the switch |
+
+### When store conversions begin
+
+The repository’s standing rule says formats change in place with no importer. That is right while every store is a developer’s or the bench’s and can be rebuilt. It cannot hold once a building’s history and audit trail live in a store.
+
+The recommendation: conversions begin with the first build installed at a real site, which the release plan puts at the `v0.6` pilot. From then each release ships one forward conversion from the release before, tested against a stored copy of that release’s fixture site. Until then nothing is converted and nothing is promised. The rule in the repository is reworded to say so. This is owner question 7.
+
+A conversion is not a second reader. The updater converts the store and then the new binary starts; no running node accepts two layouts. Updates go release by release, and the updater refuses a jump it has no chain for and names the releases in between. There is no downgrade: going back means restoring the bundle taken before the update, with the earlier binary.
+
+### One preflight for update and restore
+
+Both run the same checks before anything changes on the box: the pin set of the new build, the store conversion on a copy, the node settings check, and the requalification of every deployed revision on the new engine. The result is a list a person reads before choosing to continue. A configuration bundle is taken first, automatically.
+
+The engine’s plan has five releases, 0.13 to 0.17, that each change artefact layouts or behaviour. Each engine pin advance is therefore a full requalification pass for the node, and the node should advance the pin deliberately, with the library, not release by release.
+
+How the update itself is delivered, signed and rolled back on a failed health check belongs to the notes for platform security and node lifecycle, which do not exist yet.
+
+### What the node shows about itself
+
+One read operation returns the node version, the engine version, the library commit, the vocabulary pack digest, the store layout number, the head site revision with its digests, and the revision each subsystem is running. Every support question starts there, and an agent reads it before it reasons about the site.
+
+## With AI off and with AI on
+
+Nothing in this note needs an agent, and an agent gains no path that a person does not have. Turning AI off removes principals of one kind and changes nothing else.
+
+| Task | AI off | AI on |
+| --- | --- | --- |
+| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish label and additive changes where it holds the right; a person publishes the rest |
+| Review a change | The plan and the diff | An agent may explain the plan in words. The plan itself is built by the node |
+| Find drift | Drift findings and `kelva site diff` | An agent may sort and summarise findings and propose a draft that resolves them |
+| Access | People, roles and grants | Each agent is a principal with a sponsor, an expiry and a token, never above its sponsor |
+| Backup and restore | Scheduled bundles; restore by a person at the site | Unchanged. An agent cannot restore, update, read a secret or change access |
+| Audit | One trail | The same trail. An agent’s records name the agent and its sponsor |
+
+An agent reads the same site directory schemas a person does, which gives it a checked, typed way to propose configuration. Names and descriptions that came from field devices stay marked as untrusted text in every export an agent reads.
+
+The stop-agents switch suspends every agent token’s ability to change anything, including drafts, until an administrator resets it.
+
+## What this asks of the engine, library, ontology and drivers
+
+This note needs nothing new from the other repositories. What it relies on already exists or is already filed.
+
+| Where | Relied on | State |
+| --- | --- | --- |
+| Engine | `oce_api::ENGINE_VERSION`, to record beside every stored engine artefact | Present. The facade contract says to record it beside stored bytes |
+| Engine | The compatibility descriptor and `ContentId::parse`, to record public engine facts in a revision and compare a stored id | Present in `oce-api` |
+| Engine | The rule that revisions stay at 1 and the engine version separates meanings | Stated in the engine’s agent guide and its facade contract. The node’s rule is modelled on it |
+| Engine | Which leverage crates a host may link | Already filed as OCE-1221. They are outside the 1.0 freeze, so the node pins one commit for the set |
+| Library | `ENGINE_PIN`, `LIBRARY_COMMIT` and `ONTOLOGY_PINS` exported from the data package | Present. Used by the pin check in AIO-75 |
+| Ontology | A migration record per release, for moving a site to a new vocabulary pack | Filed as ontology issue 34, scheduled for 0.2.0 as a separate file with its own checksum |
+| Drivers | Accept certificate and key material as bytes from the node’s secret store, not only as file paths | Not checked. To be looked at when the platform security note is written |
+
+The engine team’s positions of 2026-12-19 are folded in: the engine pin comes from the library’s pin and not the engine tip; each of engine 0.13 to 0.17 needs a requalification pass; leverage crates carry no stability promise, so no node format embeds a leverage crate’s types.
+
+## Owner decisions needed
+
+Nine questions, brought one at a time as decision cards, in this order. Each answer is recorded on AIO-17, in the decision log and in this table.
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| 1 | Is the node’s store the authority for site configuration, with text as a two-way view, or are files in a repository the authority? | The store. Text export, plan and apply give review and rollback without making a site depend on a repository | Decided 2026-12-19: the store, as recommended |
+| 2 | One revision stream for all site configuration, or one per area? | One stream, with a digest per section, so a change across areas is one act and a binding can still cite the model alone | Decided 2026-12-19: one stream, as recommended |
+| 3 | May an agent publish a configuration change? | No. Agents draft and plan; a person publishes. A second-person rule is a site setting, off by default | Decided 2026-12-19: yes for the label and additive classes; a person publishes the rest. Not as recommended |
+| 4 | Which sign-in paths are in the first release? | OpenID Connect and local accounts. SAML later | Decided 2026-12-19: OpenID Connect and local accounts, as recommended |
+| 5 | Who holds the site recovery key by default? | The building owner, on a recovery sheet made at setup. Others are added as visible recipients | Decided 2026-12-19: the building owner, as recommended |
+| 6 | How does a restored node start? | With all automation stopped and driver writes off until an administrator reviews the boot sweep and resets the stop. A copy also gets a new site id and disabled networks | Decided 2026-12-19: stopped until reviewed, as recommended |
+| 7 | When do store conversions begin? | With the first build installed at a real site, planned as the `v0.6` pilot. Before that, formats change in place and stores are rebuilt | Decided 2026-12-19: from the first real site, as recommended |
+| 8 | Must an outside party’s access carry an end date? | Yes. Default 90 days, renewable, with no hidden support account | Decided 2026-12-19: yes, 90 days by default, as recommended |
+| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended |
+
+## Options rejected
+
+| Option | Why not |
+| --- | --- |
+| Names or paths as identity | A rename splits history and breaks links. This is the Niagara problem the issue starts from |
+| Ids derived from a hash of the address or name | A re-addressed controller or a renamed point would change id |
+| A repository as the authority, with the node following it | See “Why the store and not the files is the authority” |
+| YAML for the site directory | Scalars that read two ways, and several ways to write the same document, which defeats a deterministic export |
+| One file for the whole site | Every change collides in review, and a diff of 20,000 points is unreadable |
+| Secrets inside the text export, encrypted in place | One leaked key exposes every clone of the repository. References keep the export harmless |
+| Automatic rollback when a subsystem fails to apply | The node would be changing configuration on its own. Earlier decisions keep rollback a person’s act, except where access itself is at risk |
+| A bundle the node can decrypt by itself | Convenient for restore tests, and it puts the key beside the data it protects |
+| A vendor recovery account or master code | It is a back door, and it fails the security administrator’s first question |
+| Keeping every older store layout readable | A dual-read path in a node that commands equipment doubles what must be tested. One forward conversion at update is narrower |
+| A signing hub and signed configuration chains | Belongs to the reserved fleet tier, as the review of earlier work already concluded |
+
+## Follow-up work
+
+Implementation issues are cut only after the owner’s answers. Expected, by milestone:
+
+- `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
+- `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; first boot, local accounts, OpenID Connect sign-in and sessions; the audit envelope; drift findings.
+- `v0.3`: grants and roles on the chosen permission engine, after AIO-59; fresh sign-in; the confirm window.
+- `v0.5`: agent principals, sponsors and tokens.
+- `v0.6`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
+
+Handoffs to other notes: which fields are operated (AIO-56 schedules, AIO-10 alarms, AIO-55 histories, AIO-16 fault rule settings); the configuration epoch mark on a point’s history (AIO-55); how an agent client obtains its token and the `/api/v0` path (AIO-18); drift findings as an alarm source (AIO-10); delivery and signing of updates and the handling of key material (the platform security and node lifecycle notes, which are not yet opened).
+
+## Amendments after the cross-feature reviews
+
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, T), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+
+1. “A new role” is removed from the Additive class; any grant, role or allow list entry is Authority, which only a person publishes (C5; AIO-110).
+2. A standalone agent publishes only inside its own grants, and only label and additive changes (C6; AIO-114).
+3. Agent publishing can reach the field, since enabling a point is additive; the read budget bounds it and a site may switch agent publishing off (T2).
+4. The configured or operated assignment is recorded across the notes, and the services section row says which is which (DF14, T3; AIO-110).
+5. The prefix register gains the missing kinds before v0.2; pt\_ is minted at import and enable is a flag; a series is the point id plus its epoch (DF4; AIO-109).
+6. The one audit trail is the one journal in a bottom crate, written in the same transaction as every change (DF17, decided; AIO-79).
+7. The store is the node store, one SQLite file for configuration, ledger and journal; history is kept apart (loose ends; AIO-180).
+
+## Sources, and what was not checked
+
+Read for this note:
+
+- The accepted notes: [command authority](command-authority.md), [site model](site-model.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [driver binding](driver-binding.md), and the [first release plan](https://claude.ai/artifact/VNmEEA71MEEstzf9t1aaF9).
+- The [ideas carried over from earlier work](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT): plan, apply and confirm with self-revert; the setup window; the node stamping identity; no token forwarding; no hidden administrator; dated project grants.
+- The [personas and stories](https://claude.ai/artifact/HL5LKr1AcAMkoJ34BvGazE) (S04, S18, S30, S31, S32) and the [feature map](https://claude.ai/artifact/SvSS8QW3sg7jKhDRt1PeYz) (FS-19, FS-23, FS-24, FS-28).
+- The engine at commit `a6f44d6f`: its agent guide, the facade contract’s identity glossary and compatibility descriptor. The library at `15707e3`: the data package’s exported pins. The node repository at its scaffold commit.
+- crates.io on 2026-12-19, for versions only: `cedar-policy` 4.16.0, `age` 0.13.0, `openidconnect` 4.1.0, `argon2` 0.6.0, `ulid` 3.0.0, `samael` 0.0.22.
+
+Not checked:
+
+- No crate named here was built or tried. The `age` and `openidconnect` choices are candidates.
+- The statement that `samael` needs a C XML signature library is from memory of its documentation, not from a build.
+- How large a site directory and a bundle are for a real site, and how long an export, a plan and a store copy take on the target hardware.
+- Whether SQLite’s online backup holds up under the node’s write load.
+- How the protocol stacks take certificates and keys.
+- Niagara’s own backup and passphrase behaviour is described from the owner’s issue text and general knowledge, not from a source read for this note.
+- The Cedar trial has not run. The roles and cases here are inputs to it.

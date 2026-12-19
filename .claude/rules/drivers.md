@@ -5,8 +5,11 @@ paths:
 
 # kelva-drivers: the driver contract and drivers
 
-Source: the accepted driver binding note (AIO-8), the coexistence note (AIO-19) and the owner
-decisions recorded on them. If a rule here disagrees with the note or a later decision, the note
+Source: [`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
+[`driver-model.md`](../../docs/design/driver-model.md),
+[`niagara-coexistence.md`](../../docs/design/niagara-coexistence.md) (AIO-19),
+[`troubleshooting-toolbox.md`](../../docs/design/troubleshooting-toolbox.md) and the owner decisions
+recorded on them. If a rule here disagrees with the note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
 - One shape: network, device, point. One supervised tokio task per network.

@@ -1,0 +1,481 @@
+# Design note: engineering and commissioning workspace (AIO-176)
+
+Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/Hc5atZVXK5PRA9u5otm3TX). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+Status: accepted by the owner on 2026-12-19, with all six decisions answered; build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue [AIO-176](https://linear.app/aionforgelabs/issue/AIO-176).
+
+## Summary and recommendation
+
+Commissioning on a Kelva node is one job per site that ends in a handover the owner accepts in the node. Every step it uses is already designed in an accepted note; this note ties them into one job and adds four things: a point checkout that records the physical effect as well as the read-back, functional tests, a readiness board per piece of equipment, and the handover package. The recommended design, in seven points:
+
+1. **The job is a view, not a second state machine.** Readiness is computed from records the node already keeps: enabled, classified, published, allow-listed, checked out, bound, in trial or shadow, tested, live. Nobody ticks a box the node can compute. The job itself stores only its scope, its sign-offs, its waivers and its package.
+2. **Checkout per point, ordered by equipment, usable from a phone.** Each test write is the decided sequence (inspect, apply, read back, release, read back) at the Operator level. Each record adds the physical effect: judged by the node from a paired feedback point where one exists, attested by the person on site where none does (AIO-185).
+3. **Functional tests are linear scripts, not a rule engine.** Steps set, wait, expect, conform and release. Each write is a timed claim of the person who started the run. Each check is either a single-point comparison, in the same form as a fault rule gate (AIO-16), or a run of the engine’s commissioning verifier over the recorded window. A result is evidence, never a gate.
+4. **All model work goes through drafts and publish.** Work is split into drafts by work package. Bulk edit is a filter plus a change, written into a draft. Meaning fields (class, owner, relation) stay proposals until a person accepts them, as decided. Templates, naming rules and device profiles are checked text an integrator can write and carry to the next site.
+5. **The sequence editor is a drawn block canvas with the engine’s text form beside it** (owner decision), built on React Flow. Both are views of one draft; the node applies every canvas edit to the engine’s model and validates it, and block positions live outside the content id. Saving changes nothing that runs; admission, shadow and promotion are unchanged. The promotion screen shows every precondition other decisions already set, computed.
+6. **Handover is a package with a digest.** It holds the checkout records, deployments and their evidence, test runs, open items and the configuration handover checklist (AIO-17). It fixes the as-commissioned baseline. The owner’s administrator accepts it in the node, named and dated.
+7. **One `kelva` tool.** It is a client of the public API plus offline commands on files, with no private route. `kelva-node` stays the tool for the box itself.
+
+The note asks nothing new of the engine or the library. It needs three things from sibling notes: the shared shell, point display and report view from the operator workspace (AIO-175), and a listener certificate a phone accepts on the site network from node lifecycle and security (AIO-177). Six owner decisions are listed at the end, in card order.
+
+## Decisions this note inherits, and its scope
+
+These are settled and the note builds on them without reopening any.
+
+| Topic | Decided | Where |
+| --- | --- | --- |
+| Scan, record, review, enable; only enabled points are collected; device profiles | Yes | AIO-8 |
+| A replaced device suspends its bindings and automation writes until a person confirms it, and asks for a new test write | Yes | AIO-8 |
+| Classes, owners and relations are proposed then accepted; only people accept, in bulk by template; no site-defined classes | Yes | AIO-9 |
+| Model changes go through drafts and published revisions; a publish that undercuts a binding flags fault rules and shadows, and the publisher chooses hold or run for each active sequence | Yes | AIO-9 |
+| Binding by hand when the binder refuses, named and checked for kind, unit and range; bulk binding is binder-only; outputs are bound by hand in the first release | Yes | AIO-31, AIO-9 |
+| Shadow first; promotion by a named person with an accepted evidence level, a minimum shadow period and a divergence report; agents may not promote; tuning is a new revision; failure holds, a person rolls back | Yes | AIO-31 |
+| Allow list; the test write mechanics (inspect, apply, read back, release, read back); a test write before automation or an agent may command a point, people exempt | Yes | AIO-15 |
+| Automation and agents drive a direct output only where the device has a fallback or the point is flagged safe to hold | Yes | AIO-15 |
+| The test write must also show a physical effect where a feedback point exists, and recorded commissioning evidence where none does | Yes, 2026-12-19 | AIO-185 |
+| Level table shipped as 5, 8, 10, 12, 14, 15, writes off until confirmed on site; Emergency is local only; two stop switches | Yes | AIO-15 |
+| Priority slot survey before the table is confirmed; one automation owner per piece of equipment; five stages beside a station | Yes | AIO-19 |
+| The store is the authority, the site directory a two-way text view; change classes; six roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
+| A fault rule goes live after a trial and a named person, with a gate or a named waiver | Yes | AIO-16 |
+| An alarm can be set out of service, a separate right with a review date | Yes | AIO-10 |
+| First release graphics: generated pages and simple floor plans; drawn editor later | Yes | AIO-175 |
+| The workspace is React 19 with Vite, an API client with no private route | Yes | Platform outline, AIO-18 |
+
+**In scope.** Everything from an enabled point to the owner’s acceptance: classification review, templates, drafts and bulk edit, binding work, the allow list, the level table confirmation screen, point checkout, functional tests, the sequence editor, the promotion screen, the evidence package, the handover report and the `kelva` tool.
+
+**Out of scope.** The import pages themselves (scan, review, enable) are drawn in the operator workspace note (AIO-175); this note starts where they end. Programming tools for other vendors’ field controllers stay out, as the feature map chose. The deployment lifecycle rules and the test write mechanics are accepted and not touched here.
+
+## The commissioning job
+
+A commissioning job is a named scope (the whole site, a building, or a set of equipment) with a lead person, a start date and a planned handover date. Most sites have one job; a phased retrofit has one per phase, and a unit-by-unit handover beside a Niagara station (AIO-19) is a job per group of units.
+
+### What the job stores
+
+Only what the node cannot compute. Everything else is read from the records other subsystems keep.
+
+| Record | Holds | Written by |
+| --- | --- | --- |
+| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | Engineer |
+| Waiver | One stage of one piece of equipment that will not be met, with the reason, the person and a review date | Engineer |
+| Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | Engineer |
+| Package | The handover archive, its digest and the owner’s acceptance | Node builds; owner’s administrator accepts |
+
+All four live in the node store and are configuration of the site in a new commissioning section of the site revision stream (AIO-17), except the package acceptance, which is an audited act.
+
+### Seven stages
+
+The stages overlap in time: a VAV box can be in checkout while its air handler is in shadow. Order is enforced only where an accepted decision already enforces it, such as the allow list before a test write and a test write before an automation claim.
+
+1. **Connect.** Networks configured, devices scanned, reviewed and accepted, points enabled (AIO-8, AIO-19 survey and watch). Done when every device in scope is accepted and its enabled points read ok.
+2. **Model.** Points classified with templates, naming rules, tags and profiles; relations drawn; populations attested; published (AIO-9). Done when every enabled point in scope has an accepted class and owner in a published revision.
+3. **Prepare commands.** Points added to the allow list with limits and behaviour on loss; a device fallback or safe-to-hold flag for each direct output; the priority slot survey; the level table confirmed (AIO-15, AIO-19). Done when the table is confirmed and every point the job will command is on the allow list.
+4. **Check out.** A test write per allow-listed point, with the physical effect where AIO-185 requires it (this note). Done when every allow-listed point in scope has a current checkout record.
+5. **Programs.** Fault rules bound, replayed, trialled and made live (AIO-16); sequences bound, run in shadow, reviewed and promoted (AIO-31). Done per deployment.
+6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver.
+7. **Hand over.** Package built, owner accepts, the configuration handover checklist done (AIO-17). Done when the owner’s administrator accepts.
+
+### The readiness board
+
+The board is the job’s main screen: one row per piece of equipment, one column per stage, each cell computed. It filters by building, floor, system and class, and on a phone it shows one piece of equipment at a time. Three example rows:
+
+| Equipment | Connect | Model | Prepare | Check out | Programs | Test | Hand over |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| AHU-1 | Done | Done | Done | 18 of 22 | 4 rules live; SAT reset in shadow, day 5 of 7 | 1 of 3 passed | Not started |
+| VAV-2-14 | Done | Done | Done | Done | 3 rules in trial | Waived: no reheat valve | Not started |
+| VAV-2-15 | Done | 2 proposals open | Blocked: not published | Not started | Not started | Not started | Not started |
+
+A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
+
+Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”.
+
+### Equipment in commissioning
+
+Equipment under commissioning misbehaves on purpose: dampers are stroked, fans start and stop, values go out of range. Without a marker its alarms and fault cases reach operators who cannot act on them.
+
+Decided (owner, 2026-12-19, question 2): an Engineer may mark equipment “in commissioning” with an end date (default 30 days, at most 90). While marked:
+
+- its point alarms are set out of service with the end date as the review date (AIO-10). They are still evaluated and recorded, and are routed only to the job’s team;
+- its fault rules stay in trial and open no case;
+- every page that shows it, and the point display of each of its points, carries the marker.
+
+The mark ends at sign-off, by a person, or at the end date. At the end date alarms return to service and a node alarm says the date passed without a sign-off. Agents cannot set or clear the mark.
+
+## Point checkout
+
+Checkout is the test write of AIO-15 run at the scale of a building, with the physical effect recorded as AIO-185 requires. The read-back proves the controller took and released the value; it does not prove the damper moved. A checkout record holds both.
+
+### The list
+
+The node builds the checkout list from the allow list inside the job’s scope, grouped by equipment. Within one piece of equipment the order is: enables and modes, then setpoints and requests, then direct outputs. Each direct output shows its feedback point when the site model pairs one (the pairing relation of AIO-9), such as a damper command and its position feedback, or a fan start command and its status.
+
+A **direct output** is an actuator command: a position, speed or start and stop command on a valve, damper, fan, pump or compressor. Which Brick classes count is a list in the vocabulary pack, reviewed once and shipped as data (proposed; the list is not written yet).
+
+**Manual slots (amendment, 2026-12-19).** The priority slot survey before the command level table is confirmed (AIO-144, AIO-253) also records which slots people use for manual overrides at this site. Slot 8 is preselected; the commissioning person adds any other slot, with an optional exception per device whose vendor uses different slots. The list feeds the AHU-0027 override flag (fault note, amendments), and a change is recorded like any other commissioning fact. A change is treated as a rebinding of the affected points: their fault rule instances restart, and a case that clears because of the change cannot close as verified (fault note, amendments). The same holds for any binding or commissioning change: a clear that follows it is not proof of a fix.
+
+### One point
+
+1. **Values.** The node proposes test values by kind, inside the allow-list limits: for a binary point the opposite state; for a direct analog output two positions (25% and 75% of range by default); for a setpoint the present value plus and minus a step (2 °F or 1 °C by default for temperatures). The person may change them within the limits.
+2. **The write.** Inspect, apply at the Operator level with a short expiry, read back, release, read back, as decided. The record keeps the priority array before and after where the protocol has one.
+3. **The physical effect.** Judged as in the table below.
+4. **The verdict.** Passed, failed with a reason, or stopped. A failed point stays unqualified and can raise a light work item (FS-17) for the fix.
+
+| Point | Physical effect | How it is judged |
+| --- | --- | --- |
+| Setpoint, mode, enable, request | Not required by AIO-185 | Read-back only. The person may add an observation |
+| Direct output with a paired feedback point | Required | By the node: after the apply, the feedback moves toward the command and settles inside a band within a settle time, and returns after the release. Defaults: position within 10% in 120 s; status matches in 60 s; speed within 10% in 120 s. The feedback samples are kept with the record |
+| Direct output with no feedback point | Required | By the person on site, who records what they saw from a short list for the class (moved as commanded, moved partly, did not move, could not see), with an optional note and photo. Only “moved as commanded” passes |
+
+The defaults are guesses, not measurements; a site may change them per class. A feedback judgement that fails can be overridden by the person’s on-site observation, recorded as such with a reason, because feedback sensors are themselves sometimes wrong.
+
+### Many points at once
+
+Twenty VAV dampers of one class can be stroked as one step: the person picks the points, the node paces the writes inside the network’s request budget, at most 10 at once by default (site setting), and judges each from its feedback. Points without feedback cannot be batched, because each needs its own observation. The person chooses the batch, since stroking many dampers at once moves the air system.
+
+### The record
+
+The checkout record is the test write record of AIO-185, extended. One record per run, append-only; the latest passing record is the current one.
+
+| Field | Holds |
+| --- | --- |
+| Point and device | Point id; the device’s instance, vendor, model, firmware and object id at the time |
+| Who and where | The person who wrote and the witness on site (or one person doing both), the time, and each session’s origin (local or remote, per AIO-17) |
+| Write | Values, read-backs, release verified, priority array before and after |
+| Physical effect | Not required, judged by feedback (with the samples), or attested (with the observation, note and photo id) |
+| Verdict | Passed, failed with reason, stopped |
+| Job | The commissioning job it belongs to, if any |
+
+A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
+
+### Who and where
+
+A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run, and pauses the run when the witness leaves or their session stops answering. Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
+
+### On a phone
+
+The checkout page is the first page built phone-first: one piece of equipment per screen, the list in order, large controls, the live value and a feedback trace for the point under test, and the observation choices as buttons. The trace follows the workspace’s “not live” rule: when two 15 s stream heartbeats are missed, the value and trace grey out with their age, and the node does not judge feedback from a trace that is not live. It uses the operator workspace’s phone layout and point display (AIO-175). It runs over the site network, so it needs a listener certificate a phone accepts without a warning. AIO-177 proposes a small authority the node makes at first boot, limited to its own names and addresses: a phone installs it once from a QR code on the setup page, and renewals do not change it (pending that note’s owner question 2).
+
+## Functional tests
+
+A functional test puts real equipment into a condition and checks that it responds as its sequence says: step the supply air setpoint and watch discharge temperature follow, switch a zone to unoccupied and watch the box go to its minimum. On a site node the sequence under test is usually in the field controller; sometimes it is a node deployment that is already active. The test is the same in both cases.
+
+### A script, not a language
+
+A test is a script: a schema-checked text file in the site configuration, beside templates and naming rules, with an id, a revision and an author. It names the equipment class or unit it applies to and holds:
+
+- **Preconditions.** Comparisons that must hold before the start, such as outdoor air between 50 and 75 °F and the unit in occupied mode.
+- **Abort conditions.** Comparisons that stop the run at once, such as discharge air below 40 °F.
+- **A maximum duration** for the whole run.
+- **Steps**, run in order, each once.
+
+| Step | Does |
+| --- | --- |
+| set | Writes a value to a point and holds it for a time. The write is a claim at the Operator level owned by the person who started the run, ending at the end of the step or of the run, whichever comes first |
+| release | Ends one of the run’s claims |
+| wait | Waits a fixed time |
+| expect | A comparison that must become true within a time: a point, an operator, a value and a tolerance, in the same form as a fault rule gate (AIO-16) |
+| conform | Runs the engine’s commissioning verifier over the window just recorded: the sequence’s program revision fed the trended inputs, its computed outputs compared with the trended outputs within tolerances. It issues the verifier’s receipt |
+| observe | Asks the person to confirm something only eyes can see, from a short list, as in checkout |
+
+There are no branches, loops, variables or arithmetic. A test that needs them is a sequence: admitted as a program and run in shadow, which the node already knows how to verify and explain. This is what keeps functional tests from becoming a second rule engine.
+
+### A run
+
+1. A person with the Technician role or above starts a script on one unit. The node checks the preconditions, the allow list for every point the script writes, and the job’s “in commissioning” mark.
+2. The node asks the drivers for the refresh the expect and conform steps need, as the runtime host does for a deployment, so the recorded window is dense enough to judge.
+3. Steps run in order. Each result is stored as it happens.
+4. The first failed expect, any abort condition, the stop-all-automation switch or the person’s stop ends the run: every claim it holds is released at once, paced like any release, and the run is recorded as failed or stopped.
+5. At the end the run releases its claims and stores the result: each step’s verdict, the claims it made, the receipts, and the history window it judged.
+
+People are exempt from the test write rule, so a script may write a point with no checkout record. The runner warns before the start when it would, and the run record says so.
+
+The conform step needs no engine change. The verifier reads trend sources as CSV bytes; the node writes the window from history (AIO-55) into that form in memory and passes it in.
+
+### Evidence, not a gate
+
+A passing run is evidence for the handover, as a commissioning receipt is in AIO-31: it never promotes, demotes or blocks a deployment by itself. A job’s test plan may require a passing run before an Engineer signs off a piece of equipment; that is the only place a result is required, and a waiver can stand in for it.
+
+### Unattended runs
+
+Some tests only make sense when nobody is there: a morning warm-up, an unoccupied setback. Decided (owner, 2026-12-19, question 3): a run may continue with nobody watching when every set step writes a setpoint, mode, enable or request, never a direct output, and the whole run fits inside the operator override ceiling of 7 days. Any failure or stop switch ends it and releases its claims. A script with a direct output step needs a person on site, in a local session, for the whole run: the person who started it, or a witness when it was started remotely (as decided for test writes).
+
+### Starter scripts
+
+The library ships no functional tests today. The node ships a small starter set for the reference site, written in this format: supply air temperature reset response, duct static pressure reset response, VAV airflow tracking a setpoint step, VAV reheat valve response, and the occupied to unoccupied change. Whether scripts for library routines should later live in the library, beside the routine they test, is a question for the library, raised once the format is built.
+
+## Site model work
+
+The integrator spends most of a job here. Every change goes through a draft and a published revision (AIO-9, AIO-17); this section fixes how that feels at the scale of a building.
+
+### Drafts by work package
+
+A large import is many small drafts, not one: a draft per floor, per system or per template application. Each draft shows its plan before publish: the change classes it holds, the bindings it would undercut, the derived points it changes, the rules it makes applicable or not. A small draft keeps that plan readable and lets two people work at once. The workspace offers to split a draft that grows past a few hundred changes (a suggestion, not a limit).
+
+### Bulk edit
+
+Bulk edit is a filter, a field and a change, written into a draft.
+
+1. Select rows with the site model’s one filter language (AIO-9), such as every enabled point on VAV boxes of floor 2 whose name ends in DaTmp.
+2. Choose a field and a change: set a value, or rewrite a label by pattern.
+3. Preview every row’s before and after.
+4. Write the changes into a draft; the plan and publish follow as usual.
+
+Fields that carry no meaning for binding (labels, descriptions, site tags, poll class, range, stale-after, history settings) change directly in the draft. Fields that carry meaning (class, owner, relation, population) are written as proposals with the source “person, bulk edit”. They are then accepted one by one or, where a template matched, in bulk by template, as the owner decided. Bulk edit cannot accept anything.
+
+**Spreadsheets.** Integrators work in spreadsheets, so the points and equipment tables export to CSV and come back through the same draft: `kelva site export --csv` and `kelva site apply` produce a plan like any text apply. Meaning fields in a returned sheet arrive as proposals.
+
+### Templates, naming rules and profiles
+
+The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text:
+
+- **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
+- **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends. A failed check names the line.
+- **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
+- **Carried between sites.** Templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts. There is no registry or market for them in the first release.
+
+### Binding work
+
+Three screens, all on the site model note’s design:
+
+- **Coverage and worklist.** The applicability table as a worklist: which library rules bind where, and for the rest whether the gap is a missing site fact (fix it here) or a tentative library mapping (bind by hand or wait).
+- **Bulk binding.** One program over a selection of units, results grouped by decision pattern, refused units listed by reason. Bulk never binds by hand.
+- **Binding by hand.** A first-class screen, not an exception dialog, since it is the common path for some time (22 of 137 fault rules get a complete plan today). Search candidates by device fact, kind and unit; see the binder’s refusal beside the choice; the checks for kind, unit and range run before save. For an output, the screen also shows the point’s allow-list entry, its fallback or safe-to-hold flag and its checkout record, so a missing one is visible at binding time and not first at promotion.
+
+## Sequences: the editor, shadow and promotion
+
+### The site sequence editor
+
+Decided (owner, 2026-12-19, question 4, not as recommended): the first release has a drawn block editor, where a person places blocks on a canvas and wires them. It ships in v0.4 Sequences, with the text form beside it as a second view of the same draft.
+
+- **Canvas.** A drawing surface built on React Flow (`@xyflow/react`, MIT; 13.1.0, released 2026-12-10, works with React 18 and 19, so it fits the workspace’s React 19 and Vite stack). Blocks are nodes with one handle per input and output connector, and connections are edges. A palette lists the blocks the engine can author, taken from the class list in the JSON Schema oce-author publishes for its sequence wire form, searchable by CDL name and by what a block does. Selecting a block opens its parameters in the side panel, with types, units and bounds from the same schema. A connection between connectors of different types (Real, Integer, Boolean) is refused as it is drawn, so nobody draws an edge the validator would reject later. The same component, read-only and with live values, is the live logic view of AIO-31 and the graph on a phone.
+- **Text.** The oce-author text form in a code editor tab beside the canvas. A person may edit either view; both show the same draft. The validator’s findings, with their stable codes, show at their line in the text and on their block in the canvas. Saving formats to the canonical text.
+- **Vectors.** Site vectors in the engine’s vector format sit beside the source and replay at admission. They raise confidence, not the evidence level, as AIO-31 set.
+- **Diff.** Between two revisions, the engine’s structural diff, which tells “graph equal, parameters differ” from a logic change.
+- **Library programs** open read-only. “Copy to site” makes a site program that records what it was derived from; while its graph stays equal it keeps the library-derived level.
+
+**Owner direction, 2026-12-19:** “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” Site-authored routines are a first-class use of this editor, not an exception. An agent may draft one and propose it; a named person promotes it after the same evidence and shadow run as a library routine (AIO-31). Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
+
+### How the canvas edits a program
+
+The text form stays the stored source of a program revision, as AIO-31 set, so admission, the content id, binding, shadow and promotion do not change. The canvas never writes text itself. Each edit (add, delete or rename a block, connect, disconnect, set a parameter) is an operation sent to the node, which applies it to the oce-author typed model, keeps the comments the wire form drops, validates and returns the updated draft with its findings. One validator, in Rust, judges both views. The browser checks only types and required fields from the schema, for quick feedback.
+
+**Layout.** Positions carry no meaning: the engine’s model has no place for them, and moving a block must not change the content id. The node keeps a layout record beside each program (block names to positions, and the viewport), outside the content id. Moving blocks saves the layout without a new revision and without a new shadow period. Renaming a block in either view keeps its position. A program with no layout (a library routine, an import, or blocks added in the text) is laid out automatically, left to right from inputs to outputs, with dagre (`@dagrejs/dagre`, MIT). A person may then move blocks and save. elkjs was considered and left out: its licence (EPL-2.0 or GPL-3.0) does not fit the node’s MIT and Apache-2.0 licence.
+
+**Size and access.** The largest library routine sets the size the canvas must handle; whether React Flow needs to skip drawing what is off screen for it is measured when built. Every canvas action has a keyboard path, and the text tab is the full alternative for a screen reader. On a phone the canvas is read-only.
+
+**What stays out.** No composite blocks or sub-sequences drawn as one block, since the engine’s sequence is flat. No notes, colours or free drawing stored in the program. Library programs open read-only until copied to the site.
+
+Saving changes nothing that runs. Admitting makes a program revision; binding, shadow and promotion follow AIO-31 exactly. Operator graphics stay the generated pages decided for the operator workspace; this canvas is for sequences only.
+
+### Shadow and the promotion checklist
+
+The promotion screen shows the decided gate (an evidence level the site accepts, the minimum shadow period, the divergence report reviewed) and every precondition other decisions put on a writing deployment, each computed:
+
+- every output point is on the allow list, with its limits;
+- every output point has a current checkout record, with the physical effect for each direct output (AIO-185);
+- every direct output has a device fallback or a safe-to-hold flag (AIO-15);
+- the level table is confirmed for the site and the slot survey found no other writer in the deployment’s slot (AIO-15, AIO-19);
+- beside a station, the equipment’s automation owner is the node (AIO-19);
+- the equipment is not marked in commissioning, or the person promoting confirms they mean to promote during commissioning.
+
+The Promote action stays disabled, with each unmet line named, until all hold. The node enforces the same checks when the action arrives through the API, so a client that skips the screen is refused with the same reasons. Promotion remains a named person’s act with the Promote right.
+
+## The evidence package and the handover report
+
+Handover ends the job. The node builds one package from its records, the owner reads the report made from it, and the owner’s administrator accepts it in the node. The package fixes the as-commissioned baseline that later drift and conformance are read against.
+
+### What the package holds
+
+| Part | Contents | Source |
+| --- | --- | --- |
+| Manifest | Digest of every part; the site revision number and digest; engine, library and ontology pins; node version; audit chain head | AIO-17 |
+| Equipment | Each piece in scope with its readiness per stage, sign-off, waivers | This note |
+| Points | Allow list with limits, behaviour on loss and flags; every checkout record, observations and photos included | AIO-15, this note |
+| Command setup | The level table as confirmed, the slot survey result, automation owners beside a station | AIO-15, AIO-19 |
+| Deployments | Program revisions (content id, evidence level), binding revisions (hand bindings named), promotions, divergence reports, conformance receipts | AIO-31 |
+| Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
+| Functional tests | Every run with its steps, verdicts and receipts | This note |
+| Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
+| Access | The configuration handover checklist: owner’s administrator exists, recovery sheet confirmed, outside-party grants with their end dates | AIO-17 |
+
+The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing key that node lifecycle and security (AIO-177) proposes: an Ed25519 key made at first boot, whose public key is on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
+
+### The report
+
+The report is the package rendered for a person: a summary (what was commissioned, what is open), one table per equipment class, and the exceptions. It uses the operator workspace’s one report view (AIO-175), so it shows in the node and exports as JSON and CSV like every other report.
+
+Decided (owner, 2026-12-19, question 5): the package also carries the report as one self-contained HTML file that prints cleanly from any browser. An owner expects a document to file, and this gives one without PDF generation on the node, which stays with reports in FS-16 (Next). It is an addition to the operator workspace’s report view (which exports JSON whole, CSV per table and prints through a print style sheet), for the handover report alone, not a second report system.
+
+### Acceptance
+
+The owner’s administrator reads the report in the node and records one of: accepted, or accepted with exceptions (listed). The act names the person, the time and the package digest, and goes in the audit trail. After it:
+
+- every piece of equipment in scope leaves “in commissioning”;
+- the site revision in the package becomes the as-commissioned baseline;
+- outside-party administrator grants are listed for the owner to review (they keep their end dates; nothing is revoked by itself).
+
+Acceptance blocks nothing and unlocks nothing in control. Beside a Niagara station a handover can cover a group of units at a time (AIO-19, stage 5), each with its own package.
+
+### Balancing
+
+Decided (owner, 2026-12-19, question 6): no balancing workflow in the first release. Test and balance contractors use their own instruments and tools. The node accepts their report as an attached file in the package, with its digest, and the design airflows they set land in the site model as per-unit values through a draft.
+
+## The kelva command line tool
+
+The accepted notes name about a dozen commands across two binaries. This note makes them one tool with three rules:
+
+1. **`kelva` is a client of the public API**, plus offline commands that work on files. It has no private route and never opens the node store. Anything it does online, the workspace can do, and the reverse.
+2. **Its online commands are generated from the API’s operation catalog** (AIO-18), as the routes, agent tools and TypeScript client are, so they cannot drift from the API.
+3. **`kelva-node` stays the tool for the box**: start, check, recover and restore, run with operating-system rights on the node itself (AIO-17).
+
+| Group | Commands | Online or offline | From |
+| --- | --- | --- | --- |
+| Identity | `kelva id new <prefix>` | Offline | AIO-17 |
+| Site configuration | `kelva site export`, `plan`, `apply`, `diff`, `fmt`; `--csv` for the points and equipment tables | Both | AIO-17, this note |
+| Import | `kelva scan`, `kelva devices`, `kelva points enable` | Online | AIO-8 |
+| Model content | `kelva template check`, `kelva naming check`, `kelva profile check`, `kelva pack export` and `import` | Check offline; import online | This note |
+| Sequences | `kelva seq fmt`, `check`, `emit` (oce-author at the node’s engine pin); `kelva program admit`; `kelva bind`; `kelva deploy`; `kelva promote` | fmt, check and emit offline; the rest online | AIO-31 |
+| Checkout | `kelva checkout list`, `kelva checkout run` | Online, local session for run | This note |
+| Functional tests | `kelva test check` (offline), `kelva test run`, `kelva test results` | Both | This note |
+| Handover | `kelva handover build`, `kelva handover verify` (digest check, offline) | Both | This note |
+| Backup and update | `kelva bundle verify`; `kelva preflight <bundle> --to <version>`, the requalification check run from a bundle on any machine | Offline | AIO-17, AIO-64 |
+| Any operation | `kelva api <operation>` | Online | AIO-18 catalog |
+
+**Output.** Human text goes to stderr and a JSON document to stdout, with exit codes 0 (yes), 1 (no: findings or a refusal) and 2 (error), the convention the engine’s `oce` tool already uses. A script or an agent branches on stable codes.
+
+**Sign-in.** A person signs in through the browser with a device code, so the session is theirs and carries their origin. A script uses a service token (AIO-138). `kelva promote`, a test write and package acceptance need a person’s session; a service token is refused, as the rights already say.
+
+**Versions.** One static binary per platform (Linux, macOS, Windows), released with the node. It refuses with a typed error when the node’s API version or engine pin does not match what it was built for, so `kelva seq check` on a laptop judges a sequence as the node will.
+
+## With AI off and with AI on
+
+Every step of the job is complete with AI off. The commissioning assistant persona is an agent that makes the integrator faster; it gains no path a person lacks and holds no act that needs eyes on the equipment.
+
+| Stage | AI off | AI on adds | Never an agent |
+| --- | --- | --- | --- |
+| Connect | Scan, filter, profiles, review | Proposes which devices and points to import | Enabling a point, accepting a device |
+| Model | Templates, naming rules, tags, files, bulk edit | Proposes classes, owners and relations with reasons, into a draft marked as its own | Accepting a fact |
+| Prepare commands | Allow list and table by a person | Drafts allow-list limits from the site model and the library cards | Changing the allow list or the table (Authority class) |
+| Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation |
+| Programs | Binding by hand, shadow, promotion | Proposes a point for each refused input; summarises divergence | Promotion (decided) |
+| Test | Scripts by a person | Drafts a script from the sequence’s description and its I/O; explains a failed run | Starting a run |
+| Hand over | The report | Drafts the summary text, labelled as drafted by an agent and edited by a person before acceptance | Accepting the package, setting “in commissioning” |
+
+An agent’s proposals land in the proposals inbox of the operator workspace (AIO-175). The agent stop switch blocks its drafts at once (AIO-17). An agent can run the offline `kelva` checks and the dry runs the API offers, which is how it tests a script or a template before proposing it.
+
+## Screens by milestone, and what is shared
+
+The release plan needs fault rules live in v0.2, so the model and binding screens come first, before this note’s own v0.3 deadline.
+
+| Milestone | Screens and tools | Node work behind them |
+| --- | --- | --- |
+| v0.2 Watch | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
+| v0.3 Command | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
+| v0.4 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
+| v0.5 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
+| v0.6 First release | Handover report and acceptance; integrator template authoring and file packs; the `kelva` tool complete | Package builder; the HTML report; `kelva preflight` |
+
+### Shared with the operator workspace (AIO-175)
+
+This note draws no shell of its own. It uses, from the operator workspace note:
+
+- the shell, navigation and search;
+- the one point display (value, unit, quality, age, who is in control), to which this note adds two marks: “checked out” with its date, and “in commissioning”;
+- the phone layout, first used by checkout;
+- the one report view with JSON and CSV export, for checkout, test runs, coverage, divergence and the handover report;
+- the proposals inbox, where the assistant’s commissioning proposals land.
+
+The import pages (scan, review, enable) are that note’s, in v0.2.
+
+### Where the code lives
+
+The job, readiness, checkout judgement, the test runner and the package builder are one services-layer crate, proposed as `kelva-commissioning`. It reads the core crates and writes only through command authority (for test writes and test steps) and the change pipeline (for its own records). It depends on nothing above it, as the repository’s layering rule requires.
+
+## Options rejected
+
+| Option | Why not |
+| --- | --- |
+| A commissioning tracker with checkboxes people tick, as standalone commissioning software works | It copies facts the node already holds and drifts from them. A computed board cannot claim a point is checked out when the record says otherwise |
+| Checkout judged by read-back alone | Proves the controller took the value, not that anything moved. The owner decided against it (AIO-185) |
+| A test level in the level table | The table is decided. A test write is a person’s act, which is what the Operator level already is |
+| Functional tests in a scripting language with logic (Python, a rules DSL) | A second rule engine to verify, explain and audit. A linear script plus the engine’s verifier covers the tests; anything richer is a sequence |
+| Functional test results as a promotion gate | AIO-31 keeps conformance evidence out of the gate. A sign-off can require a run; the promotion gate stays as decided |
+| Checkout records that expire after a time | Nothing physical ages on a calendar. Device replacement and point changes invalidate a record; time would only make work |
+| A remote test write with nobody on site watching | The physical effect needs a person at the equipment (owner decision 1: remote writes need a local witness) |
+| A text-only sequence editor, with a read-only graph, in the first release | Owner decision 4: integrators expect to draw logic; the drawn block editor ships in v0.4 |
+| PDF generation on the node | Reports in PDF are FS-16, Next. A printable HTML file covers the handover (owner decision 5) |
+| A balancing workflow | Contractors’ own tools do it better; the node keeps their report (owner decision 6) |
+| A `kelva` tool that reads the node store directly | Breaks the one-API rule, and a CLI that bypasses rights is a back door |
+
+## What this asks of the engine, library, drivers and other notes
+
+Nothing new is asked of the engine or the library, and nothing blocks.
+
+| Who | What | Blocking? |
+| --- | --- | --- |
+| Engine | Nothing new. The sequence editor uses oce-author’s validator and its findings with spans; the conform step uses oce-verify’s tolerance mode, whose trend sources are read from bytes, so the node passes the history window in memory. The stability of these crates for a host is already asked in OCE-1221 | No |
+| Library | A question for later, not filed: whether functional test scripts for library routines belong beside the routine. Raised once the script format is built | No |
+| rusty-bacnet | The priority array before and after a test write uses the per-slot read already asked in RB-3123 | No; the record keeps what can be read |
+| Operator workspace (AIO-175) | Shell, navigation, point display with the two added marks, phone layout, report view, proposals inbox | Yes, for the screens |
+| Node lifecycle and security (AIO-177) | A listener certificate a phone accepts on the site network; a node key to sign the package | Yes for phone checkout in v0.3; no for the package |
+| Test write record (AIO-185) | The record gains the fields in “The record” above: physical effect, method, evidence, device identity, session origin | Yes, before AIO-185 is built |
+| Fault service (AIO-16) | Its gate comparison form is reused for functional test steps; the in-commissioning mark keeps rules in trial | No |
+| Alarms (AIO-10) | Out of service with a review date is reused for equipment in commissioning | No |
+| Histories (AIO-55) | A history window as CSV bytes for the verifier, and a denser refresh during a test run | No |
+| Configuration (AIO-17) | A commissioning section in the site revision stream for jobs, waivers, sign-offs and test scripts | No |
+
+## Owner decisions needed
+
+Six questions, each brought to the owner as its own decision card, in this order. This table is updated as each is answered.
+
+| # | Question | Recommendation | Why it matters | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Must the person making a test write be on site, or may a remote engineer make it while someone on site watches? | On site: a local session (site network or console), as the Emergency level defines local. Remote people prepare, watch and review | The physical effect needs eyes at the equipment and a hand near its switch. A remote write with a watcher on the phone splits the act from the witness | Decided 2026-12-19: remote, with someone on site watching (not as recommended) |
+| 2 | Should equipment carry an “in commissioning” mark that quiets its alarms and cases until handover? | Yes. Set by an Engineer with an end date (30 days default, 90 at most); alarms out of service and routed to the job team; fault rules stay in trial; ends at sign-off or the date | Without it, operators get floods they cannot act on during commissioning, and learn to ignore alarms | Decided 2026-12-19: yes, with an end date (as recommended) |
+| 3 | May a functional test run with nobody watching? | Yes, when it writes only setpoints, modes, enables and requests and fits within the 7 day override ceiling; any failure or stop switch ends it. Direct output steps need a person on site throughout | Warm-up and setback tests only make sense unattended; direct outputs are where an unwatched test can do harm | Decided 2026-12-19: yes, setpoint and mode steps only (as recommended) |
+| 4 | Is the first release’s sequence editor the text form with a read-only graph, or a drawn block editor? | Text form with the read-only graph; a drawn editor after the first release | A canvas editor is large work. The text form diffs, reviews and suits agents; the graph gives the picture Niagara users expect to read | Decided 2026-12-19: drawn block editor in v1 (not as recommended) |
+| 5 | Does the handover package carry a printable report, or JSON and CSV only until PDF reports arrive? | A self-contained printable HTML report beside the JSON and CSV | Owners file a document. HTML needs no PDF engine on the node and keeps FS-16 in Next | Decided 2026-12-19: printable HTML beside JSON and CSV (as recommended) |
+| 6 | Does a balancing workflow belong in the first release? | No. The node attaches the contractor’s report to the package and takes design airflows through a draft | Balancing contractors bring their own tools; the gaps review proposed the same | Decided 2026-12-19: no, attach the balancing report (as recommended) |
+
+After each answer: a “Decision (owner, date)” comment on AIO-176, a row in the Linear decision log, and the Status cell here.
+
+## Follow-up build issues
+
+Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this order (the checkout record is blocked by AIO-185). Proposed titles, projects and milestones:
+
+| Issue | Project | Milestone |
+| --- | --- | --- |
+| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.2 Watch |
+| Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.2 Watch |
+| Workspace: classification review, template apply, drafts, plan and publish | Web workspace | v0.2 Watch |
+| Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.2 Watch |
+| Workspace: readiness board and worklist | Web workspace | v0.2 Watch |
+| Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.3 Command |
+| Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.3 Command |
+| Workspace: point checkout on a phone | Web workspace | v0.3 Command |
+| Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.3 Command |
+| Functional test script format, check and runner | Runtime and sequences | v0.4 Sequences |
+| Promotion preconditions computed and enforced in the API | Runtime and sequences | v0.4 Sequences |
+| Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.4 Sequences |
+| Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.4 Sequences |
+| Integrator templates, naming rules and profiles as file packs | Site model | v0.4 Sequences |
+| Handover package, printable report and owner acceptance | Node platform | v0.6 First release |
+| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.2 for site commands; complete by v0.6 |
+
+The agent side needs no issue of its own: the proposals ride on AIO-158 and the agent operations already cut in API and agents.
+
+## Sources, and what was not checked
+
+Read for this note on 2026-12-19:
+
+- **Accepted notes, in full or by section:** [sequence deployment](sequence-deployment.md) (in full), [command authority](command-authority.md) (two gates, fail-safe, decisions), [configuration and identity](configuration-identity.md) (change pipeline, rights, roles, handover), [site model](site-model.md) (classification, templates, revisions, binding), [driver binding](driver-binding.md) (import, binding by hand, test write, replaced devices), [AI-optional control](ai-optional-control.md) (in full).
+- **Reviews:** the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL), in full.
+- **Linear:** AIO-176, AIO-185, AIO-175, AIO-40 and their comments; the project notes of the alarms, fault service, Niagara, API and release plan notes for their decisions.
+- **Engine at 707105d9 (development):** the design notes for the [commissioning verifier](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) (opening sections), the [authoring layer](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/authoring-layer.md) (scope, text form, validator, CLI) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (frame sources), and the oce-verify README on trend sources.
+
+Not checked:
+
+- Nothing was built, run or measured. The feedback bands and settle times, the batch size of 10 and the test value defaults are guesses to be set on the bench (Simulation bench) and at the pilot.
+- The list of Brick classes that count as direct outputs is not written.
+- Whether a phone browser on a site network accepts the node’s certificate depends on AIO-177’s node authority, which waits on that note’s owner question 2.
+- The operator workspace note (AIO-175) confirmed on 2026-12-19 that the shared pieces named here fit its draft (one mark slot on the point display, the phone sheet, the report view, the proposals inbox at v0.5); that note is not yet accepted.
+- Commissioning practice (ASHRAE Guideline 0 and Standard 202, functional test conventions) is drawn from working knowledge, not from the documents.

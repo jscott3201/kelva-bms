@@ -12,8 +12,9 @@ paths:
 
 # kelva-node and the repository tooling
 
-Source: the accepted configuration and identity note (AIO-17), node lifecycle and security note
-(AIO-177), `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
+Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
+(AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+`AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
 
 ## The node

@@ -24,6 +24,8 @@ facility operators and integrators use every day, served by the node binary.
 1. `AGENTS.md` (already loaded) and the brief for your issue.
 2. `.claude/rules/web.md`, which loads when you open the workspace: the AIO-175 operator workspace
    rules and the UI decisions behind them.
+   The notes behind them are in `docs/design/`: `operator-workspace.md` and `engineering-commissioning.md`. Read the sections your issue
+   touches; the note wins where a rule is shorter.
 3. The design theme and the persona the issue is for, as the brief names them.
 
 ## How you work

@@ -34,8 +34,8 @@ git switch -c <area>/<what-it-does> origin/development
 
 ## 3. Build
 
-- Read the path rules that load for your crate and the design note the brief names. Where the brief
-  and a rule disagree, stop and ask.
+- Read the path rules that load for your crate and the design note in `docs/design/` the brief or
+  your agent names. Where the brief, a rule and the note disagree, stop and ask.
 - Write the tests with the code, against `kelva-safety-tests`. While working, build and test only
   your crate (`cargo nextest run -p <crate>`; `npm test` in `web/`).
 - Every public item has rustdoc: what it is, units, invariants, when it fails. No `unsafe`, no
