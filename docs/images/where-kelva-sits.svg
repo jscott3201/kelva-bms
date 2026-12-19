@@ -78,7 +78,7 @@
   <text class="label" x="768" y="412" text-anchor="end">writes, only where you allow it</text>
   <rect class="card" x="40" y="438" width="880" height="72" rx="8"/>
   <text class="title" x="480" y="470.5" text-anchor="middle">The controllers you already have</text>
-  <text class="note" x="480" y="492.5" text-anchor="middle">BACnet controllers, and a BACnet or Haystack compatible BMS if there is one. They keep running their own loops.</text>
+  <text class="note" x="480" y="492.5" text-anchor="middle">BACnet controllers, and a building management system if there is one. They keep running their own loops.</text>
   <path class="line" d="M480 510V556" marker-end="url(#head)" marker-start="url(#head)"/>
   <rect class="card" x="40" y="558" width="880" height="60" rx="8"/>
   <text class="title" x="480" y="584.5" text-anchor="middle">Equipment</text>

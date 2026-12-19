@@ -169,13 +169,13 @@ So the rule for a built-in driver in the first release is the contract and the a
 
 ### Compared with drivers inside a BMS
 
-|  | A BMS with driver modules, as studied | Kelva |
+|  | The studied BMS, as the [coexistence note](bms-coexistence.md) calls it | Kelva |
 | --- | --- | --- |
 | Unit | A module inside the BMS’s own process | WebAssembly component in the node |
 | Reach | The BMS’s object model and, with granted permissions, the host | Only the channels and sinks in its manifest |
-| Framework | Driver base classes: network, device, proxy point, tuning policy, poll scheduler | One contract: network, device, point, with pacing, polling and health supplied by the node |
+| Framework | Base classes for networks, devices, points, tuning and polling | One contract: network, device, point, with pacing, polling and health supplied by the node |
 | Signing | Required, or becoming so | Required outside development mode |
-| Writes | The driver writes when a proxy point’s input changes | The driver writes only when command authority calls it |
+| Writes | The driver writes when its own copy of a point changes | The driver writes only when command authority calls it |
 
 The biggest differences are reach and writes. The author of such a module has to get polling, tuning and write behaviour right. Here the node supplies them, so a new driver is mostly a codec and a register of what its device offers.
 
@@ -206,7 +206,7 @@ Profiles are data in the site’s configuration, shareable between sites. A prof
 
 A later scan of a known device produces a difference, not an overwrite: objects added, objects gone, names or units changed. Added objects become candidates. A changed name or unit is flagged on the point and on anything bound to it. An object that is gone marks its point as missing and its quality as down; the point row stays, so history and bindings keep their reference.
 
-A BMS can renumber the objects of its BACnet export when its export table is edited. When object identifiers move but names match, the node proposes a rematch by name. It never applies one by itself.
+A BMS can renumber the objects of its BACnet export when someone edits the export. When object identifiers move but names match, the node proposes a rematch by name. It never applies one by itself.
 
 ### With AI off and with AI on
 
@@ -430,7 +430,7 @@ The same physical point can be reachable twice: directly on its controller and t
 
 Command authority’s rules apply unchanged: the site’s level table maps each node level to its own BACnet priority and is confirmed on site before any write; the node never writes into a slot that holds another writer’s value and never fights for one. The driver’s contribution is the inspect call before every first write and every release, and the read back after.
 
-A BMS commanding a point through its own proxy shows the node’s write as a changed input, and may raise an override alarm of its own. That effect is site specific and is part of the on-site test write.
+A BMS that commands the same point may show the node’s write as a changed input, and may raise an override alarm of its own. That effect is site specific and is part of the on-site test write.
 
 ## Health and offline handling
 

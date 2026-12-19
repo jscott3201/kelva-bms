@@ -313,7 +313,7 @@ At first setup the node makes a **site recovery key** and shows it once, as a pr
 | What if the sheet is lost while the node runs | An administrator makes a new key. Later bundles use it. Earlier bundles stay sealed to the old key |
 | What if the sheet and the node are both lost | The bundles cannot be opened. The setup page says this plainly, and the health page shows when the sheet was last confirmed to exist |
 
-This is the opposite of a BMS passphrase known only to whoever commissioned the site.
+This is the opposite of a passphrase known only to whoever commissioned the site.
 
 ### Losing the way in
 

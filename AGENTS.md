@@ -160,6 +160,7 @@ design note; where they disagree, the note wins and the rule is corrected.
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
 12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
     widen `deny.toml` without an issue.
-13. Do not name another vendor's product where a general term is true: write "a BACnet or Haystack
-    compatible building management system (BMS)", then "the BMS". A cited source keeps its own title,
-    and a fact that holds for one product only may name it once.
+13. Do not name another company's product, hardware or tool where a general term is true. Write
+    "building management system (BMS)", with "BACnet or Haystack compatible" where that matters, then
+    "the BMS". Do not turn a fact about one product into a fact about every BMS: say "the studied
+    BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.

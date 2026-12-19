@@ -1,10 +1,10 @@
-# Design note: running beside an existing BMS (AIO-19)
+# Design note: running beside an existing building management system (AIO-19)
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Accepted by the owner on 2026-12-19 as the baseline for running beside a BMS, with all five owner decisions answered. Design only: nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Accepted by the owner on 2026-12-19 as the baseline for running beside a building management system (BMS), with all five owner decisions answered. Design only: nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
-“The BMS” in this note is any building management system (BMS) that is compatible with BACnet or Haystack. “The studied BMS” is the one product that the note was checked against; “The studied BMS and its versions” names it.
+“The BMS” in this note is the building management system of the site, whatever the product, as long as it is compatible with BACnet or Haystack. “The studied BMS” is the one product whose documents and bench record this note draws on; “The studied BMS and its versions” names it. What the note says of the studied BMS is not known to hold for another product.
 
 ## Recommendation
 
@@ -15,7 +15,7 @@ The site already runs a BMS. The node stays outside it and treats it as three th
 3. **Survey before the level table is confirmed.** At a site with a BMS the node reads the priority arrays of commandable points before any write is allowed, shows which slots other writers already use, and refuses a level table that shares a slot with one of them.
 4. **The BMS is evidence, never authority, for the site model.** Its names, tags and references arrive as proposed facts with the BMS as their source. People accept them, as the site model note requires.
 5. **Histories are copied once, alarms are not copied.** The node backfills history from the BMS at import and then collects directly. Each system keeps its own alarms and the site chooses which one notifies people.
-6. **BACnet is the durable path.** Not every BMS serves Haystack, and where a separate module does it, an upgrade of the BMS can take it away. So the Haystack path may be missing. Nothing the node needs for control may depend on it.
+6. **BACnet is the durable path.** The Haystack path may be missing. Not every BMS serves Haystack, and the studied BMS does it with a separate module that its next major version loads only if it is signed. Nothing the node needs for control may depend on it.
 
 The overlap runs in five stages, from a passive survey to equipment handed over unit by unit. Retiring the BMS is a later feature (FS-20 migration) and is outside this note.
 
@@ -48,13 +48,15 @@ Both systems are BACnet clients of the same controllers. The node’s direct pat
 
 ## Reading the BMS
 
-The BMS is reachable two ways. Both give the BMS’s copy of a value, which carries the BMS’s own polling delay, so neither is the authority for a point the node can read on its controller.
+A BMS can be reachable two ways, and may offer only one of them. Both give the BMS’s copy of a value, which carries the BMS’s own polling delay, so neither is the authority for a point the node can read on its controller.
 
-|  | BACnet export | Haystack |
+This section describes both paths as the studied BMS offers them. Another product may differ in any detail, so the driver learns what a BMS offers from its answers and assumes none of it. The rules for both paths, at the end of the section, hold for every BMS.
+
+| In the studied BMS | BACnet export | Haystack |
 | --- | --- | --- |
 | What the BMS must have | Points added to its export by the integrator | A Haystack server, often a separate module, and a service user |
 | What the node sees | Only exported objects, as one large BACnet device | Every control point and history, tagged or not |
-| Identity of a point | Object type and instance, set by hand in the export dialog | In the studied BMS, an id built from the point’s path, such as `C.Drivers.BacnetNetwork.<device>.points.<name>` |
+| Identity of a point | Object type and instance, set by hand when it is exported | An id built from the point’s path, which names the network, the device and the point |
 | Names and structure | Object name and description | Display name, path, tags, site and equipment references where someone added them |
 | History | Only if histories were exported as trend logs | `hisRead` on the point |
 | Current values | Polling or COV, as for any device | Polling or a watch |
@@ -63,22 +65,22 @@ The BMS is reachable two ways. Both give the BMS’s copy of a value, which carr
 
 ### Through the BACnet export
 
-The export needs nothing new on the node, which is why it comes first. Three properties of it shape the design.
+The export needs nothing new on the node, which is why it comes first. Three properties of it, as found in the studied BMS, shape the design.
 
 - **It shows only what someone exported.** Each exported point is added by hand with its object type and instance number. A BMS that was never set up to serve BACnet shows only its Device object.
-- **Identity can move.** Instance numbers are chosen in the export dialog, so a re-export can renumber. The node keeps the driver binding rule: when identifiers move and names match it proposes a rematch and never applies one itself.
-- **Writes are closed unless the BMS opens them.** In the studied BMS a write to an exported point is refused unless a setting of the point opens that priority and the BMS’s BACnet user has permission on the point. The node treats the refusal as the normal case.
+- **Identity can move.** Instance numbers are chosen by the person who exports, so a re-export can renumber. The node keeps the driver binding rule: when identifiers move and names match it proposes a rematch and never applies one itself.
+- **Writes are closed unless the BMS opens them.** A write to an exported point is refused unless a setting of the point opens that priority and the BMS’s BACnet user has permission on the point. The node treats the refusal as the normal case.
 
 ### Through Haystack
 
-The Haystack path gives the whole BMS without export work, and it is the only path that carries tags and the point’s path inside the BMS. The bench record in rusty-haystack, made against the studied BMS, fixes four facts the driver must fit.
+The Haystack path gives the whole BMS without export work, and it is the only path that carries tags and the point’s path inside the BMS. The bench record in rusty-haystack, made against the studied BMS, gives four facts that the driver must be able to handle.
 
-- **HTTP Basic only.** The BMS answered a Haystack SCRAM hello with a plain 401. The node signs in with HTTP Basic as a dedicated read-only BMS user.
+- **HTTP Basic only.** The studied BMS answered a Haystack SCRAM hello with a plain 401. There the node signs in with HTTP Basic as a dedicated read-only BMS user.
 - **Self-signed certificate.** The bench needed certificate checks turned off. The node should pin the BMS’s certificate instead: a person confirms the fingerprint once, and the driver refuses any other certificate. Turning checks off is not offered.
-- **Ids can follow the path.** Renaming or moving a component in the BMS changes its id. The node stores the id and the display name, and a missing id with a matching name becomes a proposed rematch.
-- **A BMS without tags still answers.** Its Haystack module serves every control point and history as a point record with current value and history tags. Site and equipment references exist only where the integrator added them.
+- **Ids follow the path.** Renaming or moving a component in the studied BMS changes its id. The node stores the id and the display name, and a missing id with a matching name becomes a proposed rematch.
+- **A BMS without tags still answers.** The Haystack module of the studied BMS serves every control point and history as a point record with current value and history tags. Site and equipment references exist only where the integrator added them.
 
-The path is the most useful thing the BMS offers. The path of a point that stands for a controller’s point names the BMS’s network, device and point, so the node can match a BMS point to the controller point it already reads directly. That match is how names and tags from the BMS land on the direct point, and how the node spots the same physical point enabled twice.
+The path is the most useful thing the studied BMS offers. The path of a point that stands for a controller’s point names the BMS’s network, device and point. With such a path the node can match a BMS point to the controller point it already reads directly. That match is how names and tags from the BMS land on the direct point, and how the node spots the same physical point enabled twice.
 
 ### Rules for both paths
 
@@ -93,7 +95,7 @@ A controller point that both systems can command has one priority array and two 
 
 ### What the BMS does to a controller point
 
-This paragraph is from field knowledge of the studied BMS, not from a source read for this note, and is not confirmed. A bench BMS is a stretch goal (owner, 2026-12-19), so the rules below are built to be safe whether or not it holds, and it is proven per site before handover. There, a writable point resolves its sixteen inputs inside the BMS, and its BACnet proxy then writes the one resulting value to the controller at a single configured priority. An operator override in the BMS’s own tool and the BMS’s own logic therefore arrive in the same controller slot, and a BACnet client cannot tell them apart by reading the controller.
+This paragraph is from field knowledge of the studied BMS, not from a source read for this note, and is not confirmed. A bench BMS is a stretch goal (owner, 2026-12-19), so the rules below are built to be safe whether or not it holds, and it is proven per site before handover. In the studied BMS a writable point resolves its sixteen inputs inside the BMS, and the BMS then writes the one resulting value to the controller at a single configured priority. An operator override made in the BMS’s tool and the output of its logic therefore arrive in the same controller slot, and a BACnet client cannot tell them apart by reading the controller.
 
 If that holds, two things follow. The BMS occupies one slot per point, and it can be found by reading the priority array. And a node level placed above that slot silently defeats an operator override made in the BMS, which is the hazard this section is built around.
 
@@ -154,10 +156,10 @@ The owner decided on 2026-12-19 that the first release does not write through th
 
 The BMS is one more proposer in the site model. Everything it supplies arrives as a proposed fact with the BMS as its source and a reason in words, and reaches the binder, the graph or automation only after a person accepts it.
 
-| The BMS offers | It becomes | Notes |
+| What the BMS may offer | It becomes | Notes |
 | --- | --- | --- |
-| Display name and path of a point | A proposed label on the matched direct point, and input to naming rules | The path’s folders often encode building, floor and unit |
-| Path naming network, device and point | A proposed match between the BMS point and a direct controller point | Matched on device name and object name; the path carries no object identifier |
+| Display name and path of a point | A proposed label on the matched direct point, and input to naming rules | In the studied BMS the path’s folders often encode building, floor and unit |
+| Path naming network, device and point | A proposed match between the BMS point and a direct controller point | Matched on device name and object name; the path in the studied BMS carries no object identifier |
 | Haystack tags on a point | Evidence for a proposed point class, through the Haystack tag mapping proposer | Site tags never drive binding, as the site model note says |
 | `site` and `equip` records with `siteRef` and `equipRef` | Proposed building and equipment rows, and proposed point ownership | Present only where the integrator tagged the BMS |
 | Units and enumerations | Checked against the direct point’s own units | A disagreement is flagged, not resolved silently |
@@ -173,11 +175,11 @@ Three rules keep the import safe.
 
 ### What a BMS’s own tagging adds
 
-A BMS may carry tag dictionaries beside its Haystack module’s own tags. The studied BMS has one of its own, a Haystack dictionary with implied `hs:equipRef` and `hs:siteRef` relations, and a Brick dictionary since version 4.14. The vendor’s tagging paper says that the current Haystack module serves native tags for the namespaces listed in its service’s prioritized namespaces. Whether Brick tags come through that way was not checked. Where they do, they are stronger evidence than Haystack tags because the site model’s vocabulary is Brick.
+A BMS may carry tag dictionaries beside its Haystack module’s own tags. The studied BMS has three: its own native dictionary, a Haystack dictionary with implied `hs:equipRef` and `hs:siteRef` relations, and, since version 4.14, a Brick dictionary. The vendor’s tagging paper says that the current Haystack module serves native tags for the namespaces listed in its service’s prioritized namespaces. Whether Brick tags come through that way was not checked. Where they do, they are stronger evidence than Haystack tags because the site model’s vocabulary is Brick.
 
 ### A BMS backup file as a source
 
-A BMS’s configuration file holds what neither live path gives: each proxy point’s exact device address and object identifier, the links between logic blocks, the schedules, and every tag. Reading it offline puts no load on the BMS and needs no network account. It would make the BMS-to-controller match exact where the path only suggests it.
+The configuration file of the studied BMS holds what neither live path gives: the exact device address and object identifier behind each point, the links between logic blocks, the schedules, and every tag. Reading it offline puts no load on the BMS and needs no network account. It would make the BMS-to-controller match exact where the path only suggests it.
 
 It is also an undocumented vendor format that changes between releases, and parsing it is hostile-input work. The owner decided on 2026-12-19 to leave it out of the first release and to build it later as an offline import tool that produces the same proposed facts as the live paths. It is the natural base for the migration feature.
 
@@ -192,7 +194,7 @@ A site that has run a BMS for years has trend data the node’s fault rules and 
 - Backfilled samples land on the matched direct point and are marked as imported from the BMS, with the BMS’s interval and the BMS’s history id. They are never presented as the node’s own readings.
 - After the backfill the node collects directly. It does not keep copying the BMS’s history, because two copies of one trend drift apart and nobody can say which is right.
 
-The [histories note](histories.md) (AIO-55) provides one import door with three routes and leaves the choice of route and the name matching to this note. The order of preference at a site with a BMS is the Haystack history read, then exported trend logs, then a CSV file with a mapping. Haystack comes first because it reaches every history without export work and its record carries the point’s path. CSV is the route that always works, including on a BMS with no Haystack module. On every route a history is attached to a node point only through an accepted match between the BMS point and the direct point; a history with no accepted match is listed and not imported.
+The [histories note](histories.md) (AIO-55) provides one import door with three routes and leaves the choice of route and the name matching to this note. The order of preference at a site with a BMS is the Haystack history read, then exported trend logs, then a CSV file with a mapping. Haystack comes first because, in the studied BMS, it reaches every history without export work and its record carries the point’s path. CSV is the route that always works, including on a BMS with no Haystack module. On every route a history is attached to a node point only through an accepted match between the BMS point and the direct point; a history with no accepted match is listed and not imported.
 
 ### Alarms
 
@@ -200,7 +202,7 @@ Each system keeps its own alarms. The node does not read, acknowledge or clear t
 
 - Controller alarms are read by the node with a paced event query. The node does not add itself as a notification recipient, because that is a configuration write. This matches the [alarms and events note](alarms-events.md) (AIO-10).
 - Acknowledging on the node is local by default. Sending the acknowledgement to the controller is a per-network setting in the alarms note, and at a site with a BMS it stays off, because the BMS is the console of record and two systems acknowledging one alarm put both audit trails in doubt.
-- Alarms that exist only in the BMS, such as alarm extensions on proxy points, are not reachable over BACnet. The first release does not read them. The tagging paper of the studied BMS mentions alarm operations in its Haystack module; they were not examined, and reading BMS alarms is left for after the first release.
+- Alarms that exist only in the BMS, such as those it raises on its own copy of a point, may not be reachable over BACnet; in the studied BMS they are not. The first release does not read them. The tagging paper of the studied BMS mentions alarm operations in its Haystack module; they were not examined, and reading BMS alarms is left for after the first release.
 - To keep people from being paged twice, the site picks one system as the notifier for each kind of event. That routing is for the alarms note.
 
 ### Schedules
@@ -235,17 +237,17 @@ Version 4.15 is the last version 4 release and the long-term support line. Versi
 | Fact | Effect on coexistence |
 | --- | --- |
 | 4.15 is the final version 4 release, with updates through late 2028 (the same reseller FAQ gives both Q3 and Q4 2028) | 4.15 is the version the node meets for the next two years. It is the bench target |
-| Version 5 runs on the vendor’s newest controller hardware and on its supervisor software. The controller generation before it does not move to version 5 | Sites on the older hardware stay on 4.15 until they replace it. They are the sites with the strongest reason to add a node beside the BMS |
-| A version 5 controller cannot join a system whose supervisor is still on version 4; the supervisor must run the highest version | Sites will be mixed for years. The node must not assume one BMS version per site |
+| Version 5 runs on the vendor’s newest front-end hardware (the BMS’s own, not a field controller) and on its supervisor software. The generation of front-end hardware before it does not move to version 5 | Sites on the older hardware stay on 4.15 until they replace it. They are the sites with the strongest reason to add a node beside the BMS |
+| A version 5 front end cannot join a system whose supervisor is still on version 4; the supervisor must run the highest version | Sites will be mixed for years. The node must not assume one BMS version per site |
 | Every module must be signed to load in version 5, and the version 4 security manager is removed | The Haystack module is a community module. A version 5 site has Haystack only once a signed build of it for version 5 exists, which was not found |
 | Version 5 moves off Java 8 (sources disagree between Java 21 and Java 25) | Third-party modules must be rebuilt. No effect on a node outside the BMS |
-| A system must be on 4.15 before the version 5 migrator runs, and third-party modules need version 5 builds | An upgrade of the BMS is a likely moment for export tables and point paths to change. The node reruns the survey and the import comparison after one |
-| No source read says BACnet or Haystack behaviour changes in version 5 | Not evidence that it is unchanged. The export and the proxy write behaviour need a bench check on version 5 when a licence is available |
+| A system must be on 4.15 before the version 5 migrator runs, and third-party modules need version 5 builds | An upgrade of the BMS is a likely moment for exported points and point paths to change. The node reruns the survey and the import comparison after one |
+| No source read says BACnet or Haystack behaviour changes in version 5 | Not evidence that it is unchanged. The export, and the way the BMS writes to a controller, need a bench check on version 5 when a licence is available |
 
-Three design consequences follow, and they hold for any BMS.
+Three design consequences follow.
 
 1. **BACnet carries everything control needs.** Values, commands, the slot survey and the override check must all work with no Haystack path, because at some sites there may be none.
-2. **No Kelva module inside the BMS.** A module would give exact proxy addresses and a clean override signal, and it would also bind the project to one vendor’s builds, signing, licences and product generations. The node stays outside. This is a position of the note, not an owner question, and it can be reopened if a site test or a bench BMS shows the override check cannot work from outside.
+2. **No Kelva module inside the BMS.** A module would give the exact address behind each point and a clean override signal, and it would also bind the project to one vendor’s builds, signing, licences and product generations. The node stays outside. This is a position of the note, not an owner question, and it can be reopened if a site test or a bench BMS shows the override check cannot work from outside.
 3. **The BMS’s version is a recorded fact.** The node records the product and version from the Device object or the Haystack `about` record, and shows a warning when it meets a version it has not been tested against.
 
 ## With AI off and with AI on
@@ -267,7 +269,7 @@ The asks are of the protocol stacks and of the bench. They were filed on 2026-12
 
 | Ask | Of | Why |
 | --- | --- | --- |
-| Certificate pinning in the client configuration, beside the current verify on or off switch | rusty-haystack client | A BMS often ships with a self-signed certificate; the node must not turn checks off |
+| Certificate pinning in the client configuration, beside the current verify on or off switch | rusty-haystack client | The studied BMS ships with a self-signed certificate; the node must not turn checks off |
 | A paged, bounded history read with a pause point | rusty-haystack client | The one-time backfill must be paced and resumable |
 | A recorded interoperability run against the BACnet export of the studied BMS at version 4.15: object list size, segmentation, multiple-property read limits, status flags including overridden | rusty-bacnet | The export is one device with thousands of objects, which is unlike a field controller |
 | A priority array survey call that reads many points under one pacing budget and returns occupied slots per point | rusty-bacnet operations layer | Rule 2. It builds on the existing priority array read and on RB-3123 |
@@ -302,7 +304,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 **Read for this note**
 
 - The accepted notes for driver binding, command authority, sequence deployment, the site model and the first release, and the earlier study of the product named above.
-- The bench record in rusty-haystack at `bda6630` (its demo sample of a live system): the studied BMS at 4.15.3.28 with its Haystack module at 3.3.0.0, validated 2026-07-01. Nine live points were read. Point writes were not exercised there.
+- The bench record in rusty-haystack at `bda6630` (`demo/niagara_sample`): the studied BMS at 4.15.3.28 with its Haystack module at 3.3.0.0, validated 2026-07-01. Nine live points were read. Point writes were not exercised there.
 - rusty-haystack client at the same commit: `read`, `nav`, `watch_sub`, `watch_poll`, `his_read`, `point_write` and a single on or off switch for certificate checks.
 - rusty-bacnet at `f7b6df9`: the operations layer has trend reads, an alarm query and an alarm summary beside the priority array read.
 - The vendor’s tagging and relations guides and histories guide from the owner’s research folder: tag dictionaries including Brick since 4.14, implied `hs:equipRef` and `hs:siteRef` relations, history export and import between systems.
@@ -310,7 +312,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 **Not verified: handled by the stand-in, per-site tests and captures until a BMS is available**
 
-- That a BACnet proxy point in the studied BMS writes one resolved value at one configured priority, and what the default priority is.
+- That the studied BMS writes one resolved value to a controller point at one configured priority, and what the default priority is.
 - That the BMS’s overridden status is visible through the export’s status flags and through the current status that its Haystack module serves.
 - How the export assigns and keeps instance numbers across edits and upgrades.
 - How the Haystack module maps a point write’s level onto the inputs of a point in the BMS, and what permissions it needs.

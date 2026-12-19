@@ -358,7 +358,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. A fresh start keeps the deployment’s mode, as decided on AIO-7; settling time is the one warm-up field, default none, and the start-up grace lasts until Warming ends (C8).
 9. Requalification on engine update follows AIO-64: same, changed or cannot load; restart order active, fault rules, shadows; a same deployment returns to its mode on the named update confirmation, decided 2026-12-19 (G11, loose ends question 4); the update waits at most one agent lease, 60 minutes (G10; AIO-223).
 10. The on-site test write is decided, and a direct output also needs its recorded physical effect (G7, decided; AIO-185).
-11. The level list gains Request (13), and the question of the BMS’s priority is answered by the coexistence note (C10; AIO-181, AIO-19).
+11. The level list gains Request (13), and the question of which priority slot the BMS uses is answered by the coexistence note (C10; AIO-181, AIO-19).
 12. Site-written fault rules need their own vectors as well as the trial (loose ends question 3, decided; AIO-178).
 13. The records live in the node store, the one SQLite file (loose ends; AIO-180).
 

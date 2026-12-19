@@ -366,7 +366,7 @@ Each proposal is a record a person accepts or rejects in one step, and the accep
 
 One case-driven action stays out of scope here: an agent or a sequence acting on equipment because of a fault. That is a command, and it goes through the command authority under its own rules.
 
-## Three things a BMS does not usually do
+## Three things the node adds
 
 All three reuse the case lifecycle: each produces a finding with frozen, replayable evidence, and a finding becomes a case. The fault service adds a source type; it does not add three more subsystems.
 
@@ -384,7 +384,7 @@ Fault rules get the same treatment in reverse. A new revision of a rule, or a re
 
 ### Behavioural version control
 
-A BMS may say that a program’s wiring changed. It does not usually say what the change does to the building. The node can, from three parts that already exist.
+A record that a program’s wiring changed does not say what the change does to the building. The node can, from three parts that already exist.
 
 1. **Identity.** Every rule and sequence revision has a content id, and every deployment records the binding, parameters, gate and engine version it ran with.
 2. **Structural diff.** The engine’s diff crate compares two revisions and tells a retune from a change of logic.

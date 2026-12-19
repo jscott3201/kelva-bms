@@ -138,5 +138,5 @@ intentionally submitted for inclusion in this work by you, as defined in the Apa
 shall be dual licensed as above, without any additional terms or conditions.
 
 BACnet is a registered trademark of ASHRAE. The names of other products and companies are trademarks
-of their owners and are used only to describe interoperability. None of them sponsors or endorses
-Kelva.
+of their owners. This repository uses them to describe interoperability and to cite sources. Kelva is
+not affiliated with those owners or endorsed by them.
