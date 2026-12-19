@@ -49,6 +49,8 @@ pub struct QueueStatus(Arc<Counts>);
 #[derive(Debug, Default)]
 struct Counts {
     dropped: AtomicU64,
+    /// Those of them since the last record that got in.
+    dropped_at_end: AtomicU64,
     receiver_is_gone: AtomicBool,
 }
 
@@ -62,6 +64,15 @@ impl QueueStatus {
     #[must_use]
     pub fn dropped(&self) -> u64 {
         self.0.dropped.load(Ordering::Relaxed)
+    }
+
+    /// How many records were dropped since the last one that got into the queue.
+    ///
+    /// No record comes after them, so nothing in the queue tells of them. Read it when the sending end is
+    /// gone and the queue is empty: while the scan thread runs it can be a record behind.
+    #[must_use]
+    pub fn dropped_at_end(&self) -> u64 {
+        self.0.dropped_at_end.load(Ordering::Relaxed)
     }
 
     /// Whether the receiver is gone. The rule still runs then, and nobody learns what it finds.
@@ -100,8 +111,12 @@ impl FrameSink for FrameQueue {
     /// Puts the record in the queue. When the queue is full, or the receiver is gone, the record is
     /// dropped and counted.
     fn deliver(&mut self, frame: Frame) {
-        if self.sender.try_send(frame).is_err() {
-            self.status.0.dropped.fetch_add(1, Ordering::Relaxed);
+        let counts = &self.status.0;
+        if self.sender.try_send(frame).is_ok() {
+            counts.dropped_at_end.store(0, Ordering::Relaxed);
+        } else {
+            counts.dropped.fetch_add(1, Ordering::Relaxed);
+            counts.dropped_at_end.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -114,6 +129,12 @@ impl Drop for FrameReceiver {
 }
 
 impl FrameReceiver {
+    /// What becomes of the records of this queue. It stays readable when this end has gone to a thread.
+    #[must_use]
+    pub fn status(&self) -> QueueStatus {
+        self.status.clone()
+    }
+
     /// Waits for the next record.
     ///
     /// # Errors
