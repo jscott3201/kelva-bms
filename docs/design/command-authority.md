@@ -56,7 +56,7 @@ A write request names the writer, the point, the level, a value or a release, a 
 
 1. **Identify.** The API authenticates the caller. The control runtime and the scheduler carry service identities that only the node can mint.
 2. **Check the right.** The writer needs a grant for Write on this point at this level, or for Invoke on a named action. No grant, no write.
-3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a station site the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
+3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a site with a building management system (BMS) the node must be the equipment’s automation owner (AIO-19). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
 4. **Check the bounds.** Value limits, rate of change, write budget, and a lease that is present and no longer than the grant allows.
 5. **Decide against the ledger.** Is this level free on this point, held by the same writer, or held by another?
 6. **Dry run stops here** and returns the plan: the decision, the limits that applied and the predicted present value.
@@ -225,7 +225,7 @@ One list answers “what is not running on its sequence, and why”. It shows ev
 | Since and until | Start time and expiry |
 | Action | Release, extend, or take over, as the viewer’s rights allow |
 
-**Overrides made elsewhere.** The node reads the full priority array of commandable points on a slow cycle and the overridden status flag with every sample. A value at a slot the node holds no claim for is listed as an outside override with the time it was first seen. That gives “in hand since Tuesday” a start time even when the override was made at the building’s own front end or a Niagara station. The node can show these and cannot release them unless a person takes them over.
+**Overrides made elsewhere.** The node reads the full priority array of commandable points on a slow cycle and the overridden status flag with every sample. A value at a slot the node holds no claim for is listed as an outside override with the time it was first seen. That gives “in hand since Tuesday” a start time even when the override was made at the building’s own front end or BMS. The node can show these and cannot release them unless a person takes them over.
 
 **Expiry is enforced by the node.** When an override ends the node releases it and records the release. A warning event is raised before a long override expires, so the owner can extend it.
 
@@ -568,7 +568,7 @@ Not checked:
 - The BACnet standard itself. Statements about priority levels, the Timer object and the value source properties come from the driver’s documentation and the archived notes.
 - Whether `bacnet-ops` can read the value source properties from a remote device.
 - Haystack write behaviour, and the rusty-haystack code.
-- How Niagara handles override expiry today. The required end date in question 4 is proposed without that comparison.
+- How existing BMS products handle override expiry today. The required end date in question 4 is proposed without that comparison.
 - How many existing field controllers offer a Timer object or can be given a heartbeat. This decides how much question 6 costs in practice.
 - Any numbers. The default lease, budget and override durations are proposals with no measurement behind them.
 - Nothing was prototyped.

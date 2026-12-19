@@ -22,7 +22,7 @@ the site. The controllers keep running their own loops.
 | If you | Kelva is being built to | Planned for |
 | --- | --- | --- |
 | **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.2 |
-| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a Niagara station without replacing it | v0.2 |
+| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.2 over BACnet, v0.6 over Haystack |
 | **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.2 |
 | **Write control sequences** | Run a new sequence in shadow beside the control you have, compare the two, then promote it or roll it back | v0.4 |
 | **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
@@ -136,3 +136,7 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT licence](LICENSE-MIT) at your option. Unless you explicitly state otherwise, any contribution
 intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 licence,
 shall be dual licensed as above, without any additional terms or conditions.
+
+BACnet is a registered trademark of ASHRAE. The names of other products and companies are trademarks
+of their owners and are used only to describe interoperability. None of them sponsors or endorses
+Kelva.

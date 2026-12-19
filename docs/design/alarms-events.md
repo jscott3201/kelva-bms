@@ -27,7 +27,7 @@ The design rests on these accepted decisions.
 | Settled elsewhere | What it means here |
 | --- | --- |
 | Every single-site service is open (AIO-11) | The whole alarm service is open core. |
-| The node supervises existing controllers and coexists with Niagara (AIO-8, AIO-19) | Controllers keep their own alarms. The node reads them and adds its own. |
+| The node supervises existing controllers and coexists with a building management system (BMS) that is already there (AIO-8, AIO-19) | Controllers keep their own alarms. The node reads them and adds its own. |
 | No configuration writes to field devices (AIO-8) | The node does not edit a controller’s alarm setup or recipient lists. |
 | Samples carry a quality: ok, stale, bad (with its cause), down, disabled, never read; flags are kept apart from quality (AIO-8) | An alarm is never raised or cleared from a bad sample. |
 | Points and equipment have stable ids; relations such as feeds are accepted facts (AIO-9) | Alarm rules key on ids. Suppression follows accepted relations only. |
@@ -79,7 +79,7 @@ A mirrored BACnet alarm arrives with a priority of 0 to 255. A per-site table ma
 
 ### Class
 
-A class is the routing and acknowledgement policy many alarms share. It plays the part of a Niagara alarm class or a BACnet Notification Class. It holds:
+A class is the routing and acknowledgement policy many alarms share. It plays the part of an alarm class in a BMS or a BACnet Notification Class. It holds:
 
 - which transitions need acknowledgement (to active, back to normal), and whether a note is required;
 - the route: who is told first, and the escalation steps after it;
@@ -126,7 +126,7 @@ An equipment template in the site model can carry alarm rules with default limit
 
 ### Mirrored alarms
 
-Controllers at an existing site already alarm, and usually report to the Niagara station. The node shows those alarms without touching the controller’s setup. The BACnet section below gives the mechanics.
+Controllers at an existing site already alarm, and usually report to the BMS. The node shows those alarms without touching the controller’s setup. The BACnet section below gives the mechanics.
 
 Haystack and Modbus carry no alarm state. Points read over them get evaluated alarms only.
 
@@ -136,7 +136,7 @@ A service that owns a condition posts it with a stable key, and clears it itself
 
 | Owner | Conditions it posts |
 | --- | --- |
-| Drivers | Network down, device offline, device replaced and awaiting confirmation, duplicate device instance, station override state unreadable for two station read periods (AIO-19, AIO-147) |
+| Drivers | Network down, device offline, device replaced and awaiting confirmation, duplicate device instance, BMS override state unreadable for two BMS read periods (AIO-19, AIO-147) |
 | Command authority | Claim failed or refused on an active deployment, claim parked after repeated refusals, orphan priority slot found at boot, lease lapsed, either stop switch engaged |
 | Runtime host | Active sequence holding, instance parked after a second panic, instances shed under overload, fresh start after a long gap |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
@@ -173,9 +173,9 @@ No double alarms: where a point has a mirrored alarm and the site also writes an
 
 ### Acknowledging
 
-An acknowledgement made at the device, from the Niagara station or a controller display, shows on the node at the next poll as acknowledged at the device. The node cannot always know who did it and says so.
+An acknowledgement made at the device, from the BMS or a controller display, shows on the node at the next poll as acknowledged at the device. The node cannot always know who did it and says so.
 
-An acknowledgement made on the node is local by default. A per-network setting lets the node also send AcknowledgeAlarm to the controller. It is off by default because at a site with a Niagara station the station is the console of record, and a second console clearing its unacknowledged alarms would surprise its operators. When it is on, the request is a device action: one kind of entry in the command ledger, sent through the driver’s write half, which only command authority holds, with its own right, and journaled with the person’s name (AIO-15). At a site with a Niagara station it is also off for each device until it is enabled for that device. A failed device acknowledgement leaves the node’s own acknowledgement in place and shows the failure.
+An acknowledgement made on the node is local by default. A per-network setting lets the node also send AcknowledgeAlarm to the controller. It is off by default because at a site with a BMS the BMS is the console of record, and a second console clearing its unacknowledged alarms would surprise its operators. When it is on, the request is a device action: one kind of entry in the command ledger, sent through the driver’s write half, which only command authority holds, with its own right, and journaled with the person’s name (AIO-15). At a site with a BMS it is also off for each device until it is enabled for that device. A failed device acknowledgement leaves the node’s own acknowledgement in place and shows the failure.
 
 ### Serving alarms over BACnet
 
@@ -442,7 +442,7 @@ Reserved for the fleet tier, and not built in the open repository: one alarm con
 | Schedules (AIO-56) | Schedules and calendars that a route step and quiet hours can name. It posts four conditions: cannot evaluate, field schedule diverged, controller clock drift, schedule write refused. Node clock not trusted is posted once, by the node’s clock trust gate |
 | API (AIO-18) | Agreed with that note: the attention list is one read operation; the event stream resumes by journal sequence number, and the journal keeps one sequence space so a client holds one number; acknowledge, shelve and out of service are Invoke rights on named actions; a webhook body is the stream’s event shape |
 | Histories (AIO-55) | Occurrences can be drawn on a trend by subject id and time. History posts its status marks and capacity conditions to the alarm service and stores no alarms itself |
-| Beside Niagara (AIO-19) | Station-only alarms are not reachable over BACnet. Whether to read them another way is that note’s question |
+| Beside an existing BMS (AIO-19) | BMS-only alarms are not reachable over BACnet. Whether to read them another way is that note’s question |
 
 ## Owner decisions needed
 
@@ -486,13 +486,13 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 1. The bad-data quality is “bad” with its cause, not “fault”, and flags stay apart from quality (DF9, DF6; AIO-179).
 2. Alarm limits are stored in the point’s unit; the display unit is for the workspace only (DF11).
-3. Acknowledging on a device is a device action: one ledger entry kind, sent only by command authority, still off by default and per network as decided; at a Niagara site it is also off per device until enabled (C3; AIO-15).
+3. Acknowledging on a device is a device action: one ledger entry kind, sent only by command authority, still off by default and per network as decided; at a site with a BMS it is also off per device until enabled (C3; AIO-15).
 4. The journal is the node’s one journal in the bottom crate, written by each crate in the same transaction as its record; the alarm service writes alarm entries and reads the rest by sequence number, with no cursor copies (DF17, decided; AIO-79).
 5. The alarm tables live in the node store, the one SQLite file for configuration, ledger and journal; history is kept apart (loose ends).
 6. After a sample stream overflow the service re-reads the latest-value table and records the gap (DF15).
 7. Alarm rules and route steps are operated fields; alarm classes are configuration, changed through the site revision stream (DF14; AIO-17). Live rule edits stay as decided.
 8. Node clock not trusted is posted once, by the one clock trust gate, not by schedules (C2; AIO-83). Configuration drift is a posted condition from the configuration service, Low by default (loose ends; AIO-90).
-9. New posted conditions: station override state unreadable for two station read periods (G15; AIO-147), claim parked after repeated refusals (C1), history recording stopped for want of disk (DF16), either of the two stop switches engaged.
+9. New posted conditions: BMS override state unreadable for two BMS read periods (G15; AIO-147), claim parked after repeated refusals (C1), history recording stopped for want of disk (DF16), either of the two stop switches engaged.
 10. The alarm list belongs to the operator workspace, AIO-175 (gaps review; AIO-95 folded in).
 11. The boundary with the fault detection note records that both notes were accepted.
 
@@ -509,7 +509,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 - The text of the BACnet standard, Guideline 36 and ISA-18.2. The BACnet priority bands, the Guideline 36 alarm levels and suppression idea, and the alarm management thresholds are from working knowledge and should be confirmed against the documents before they are built in.
 - How many real controllers answer the event information request, and how fast. No device or simulator was queried.
-- Niagara’s behaviour when a second console acknowledges a controller alarm.
+- What an existing BMS does when a second console acknowledges a controller alarm.
 - Any size, rate or timing figure. All are estimates.
 - The licences and current versions of the candidate mail and HTTP crates.
 - The fault detection note is itself a draft, so the agreed boundary can still move with the owner’s answers on either note.

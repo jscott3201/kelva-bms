@@ -140,7 +140,7 @@ Documents say the node implements OpenADR 3, as decided. A Title 24 site pairs t
 
 ## The served BACnet Load Control object
 
-The node serves one Load Control object per demand group that a person enables for it. A Niagara station, a utility gateway or a certified third party VEN writes a requested level, a start time and a duration; the node treats the request as one more signal and reports honestly whether the loads comply. The object is off for every group until a person turns it on, since the first release serves only a Device object.
+The node serves one Load Control object per demand group that a person enables for it. An existing building management system (BMS), a utility gateway or a certified third party VEN writes a requested level, a start time and a duration; the node treats the request as one more signal and reports honestly whether the loads comply. The object is off for every group until a person turns it on, since the first release serves only a Device object.
 
 **What rusty-bacnet already does.** The object, its shed state machine, and a `LoadShedder` hook with two calls, `shed` and `stop`. The object keeps a pending or active request across a restart when given storage, and offers it again at start. The request it hands the hook carries the requested level, the matching entry of `Shed_Levels`, the start time, the duration, the duty window and the baseline. It does not carry who wrote it.
 
@@ -268,9 +268,9 @@ A strategy that writes an adjusted setpoint to the point it also reads would add
 
 The design fails toward comfort: when the node cannot tell, it releases and alarms. The cost is a possible demand peak or a missed event. The last row is the one place this is not automatic, and it is the residual risk the command authority note already carries.
 
-### Beside a Niagara station
+### Beside an existing BMS
 
-A strategy reaches only units whose automation owner is the node. At a station site before handover, the node can monitor demand, receive events and report, and the station can request a shed from the node through a Load Control object. Shedding station-owned units means writing through the station, which the first release does not do.
+A strategy reaches only units whose automation owner is the node. At a site with a BMS before handover, the node can monitor demand, receive events and report, and the BMS can request a shed from the node through a Load Control object. Shedding BMS-owned units means writing through the BMS, which the first release does not do.
 
 ## The baseline and the event result report
 
@@ -450,6 +450,6 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 - The text of Guideline 36 and of ASHRAE 135 clause 12.28. Load Control behaviour is taken from rusty-bacnet’s implementation and its comments.
 - Whether any controller at a likely pilot site exposes a demand limit level or offset point.
 - Which Brick classes fit demand values.
-- The projection formula is standard arithmetic written for this note; the Metasys equations did not come through in the page read.
+- The projection formula is standard arithmetic written for this note; the equations in the demand limiting bulletin did not come through in the page read.
 - Every default in this note (caps, 6 hours, 60 minutes, 80%, 3 minutes, 5 minutes) is a proposal with no measurement behind it.
 - Nothing was built, compiled or replayed.

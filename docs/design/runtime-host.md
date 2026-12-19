@@ -6,7 +6,7 @@ Design note for AIO-7. Accepted by the owner on 2026-12-19 as the baseline for t
 
 ## Summary and recommendation
 
-The engine is a library that turns one complete set of inputs into one set of outputs, and nothing else. It has no clock, no threads, no storage and no fail-safe. The runtime host is the part of the Kelva site node that supplies all of that: it decides when each program runs, what it is fed, where its results go, and what happens when something is lost. It is the nearest thing in Kelva to the control engine inside a Niagara station.
+The engine is a library that turns one complete set of inputs into one set of outputs, and nothing else. It has no clock, no threads, no storage and no fail-safe. The runtime host is the part of the Kelva site node that supplies all of that: it decides when each program runs, what it is fed, where its results go, and what happens when something is lost. It is the nearest thing in Kelva to the control engine inside a building management system (BMS).
 
 The recommended design, in eight points:
 

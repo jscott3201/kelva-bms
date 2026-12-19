@@ -34,7 +34,7 @@ These are settled and the note builds on them without reopening any.
 | Automation and agents drive a direct output only where the device has a fallback or the point is flagged safe to hold | Yes | AIO-15 |
 | The test write must also show a physical effect where a feedback point exists, and recorded commissioning evidence where none does | Yes, 2026-12-19 | AIO-185 |
 | Level table shipped as 7, 8, 10, 12, 13, 14, 15, writes off until confirmed on site; Emergency is local only; two stop switches | Yes | AIO-15 |
-| Priority slot survey before the table is confirmed; one automation owner per piece of equipment; five stages beside a station | Yes | AIO-19 |
+| Priority slot survey before the table is confirmed; one automation owner per piece of equipment; five stages beside a building management system (BMS) that is already there | Yes | AIO-19 |
 | The store is the authority, the site directory a two-way text view; change classes; six roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
 | A fault rule goes live after a trial and a named person, with a gate or a named waiver | Yes | AIO-16 |
 | An alarm can be set out of service, a separate right with a review date | Yes | AIO-10 |
@@ -47,7 +47,7 @@ These are settled and the note builds on them without reopening any.
 
 ## The commissioning job
 
-A commissioning job is a named scope (the whole site, a building, or a set of equipment) with a lead person, a start date and a planned handover date. Most sites have one job; a phased retrofit has one per phase, and a unit-by-unit handover beside a Niagara station (AIO-19) is a job per group of units.
+A commissioning job is a named scope (the whole site, a building, or a set of equipment) with a lead person, a start date and a planned handover date. Most sites have one job; a phased retrofit has one per phase, and a unit-by-unit handover beside an existing BMS (AIO-19) is a job per group of units.
 
 ### What the job stores
 
@@ -274,7 +274,7 @@ The promotion screen shows the decided gate (an evidence level the site accepts,
 - every output point has a current checkout record, with the physical effect for each direct output (AIO-185);
 - every direct output has a device fallback or a safe-to-hold flag (AIO-15);
 - the level table is confirmed for the site and the slot survey found no other writer in the deployment’s slot (AIO-15, AIO-19);
-- beside a station, the equipment’s automation owner is the node (AIO-19);
+- beside a BMS, the equipment’s automation owner is the node (AIO-19);
 - the equipment is not marked in commissioning, or the person promoting confirms they mean to promote during commissioning.
 
 The Promote action stays disabled, with each unmet line named, until all hold. The node enforces the same checks when the action arrives through the API, so a client that skips the screen is refused with the same reasons. Promotion remains a named person’s act with the Promote right.
@@ -290,7 +290,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Manifest | Digest of every part; the site revision number and digest; engine, library and ontology pins; node version; audit chain head | AIO-17 |
 | Equipment | Each piece in scope with its readiness per stage, sign-off, waivers | This note |
 | Points | Allow list with limits, behaviour on loss and flags; every checkout record, observations and photos included | AIO-15, this note |
-| Command setup | The level table as confirmed, the slot survey result, automation owners beside a station | AIO-15, AIO-19 |
+| Command setup | The level table as confirmed, the slot survey result, automation owners beside a BMS | AIO-15, AIO-19 |
 | Deployments | Program revisions (content id, evidence level), binding revisions (hand bindings named), promotions, divergence reports, conformance receipts | AIO-31 |
 | Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
 | Functional tests | Every run with its steps, verdicts and receipts | This note |
@@ -313,7 +313,7 @@ The owner’s administrator reads the report in the node and records one of: acc
 - the site revision in the package becomes the as-commissioned baseline;
 - outside-party administrator grants are listed for the owner to review (they keep their end dates; nothing is revoked by itself).
 
-Acceptance blocks nothing and unlocks nothing in control. Beside a Niagara station a handover can cover a group of units at a time (AIO-19, stage 5), each with its own package.
+Acceptance blocks nothing and unlocks nothing in control. Beside an existing BMS a handover can cover a group of units at a time (AIO-19, stage 5), each with its own package.
 
 ### Balancing
 
@@ -436,7 +436,7 @@ Six questions, each brought to the owner as its own decision card, in this order
 | 1 | Must the person making a test write be on site, or may a remote engineer make it while someone on site watches? | On site: a local session (site network or console), as the Emergency level defines local. Remote people prepare, watch and review | The physical effect needs eyes at the equipment and a hand near its switch. A remote write with a watcher on the phone splits the act from the witness | Decided 2026-12-19: remote, with someone on site watching (not as recommended) |
 | 2 | Should equipment carry an “in commissioning” mark that quiets its alarms and cases until handover? | Yes. Set by an Engineer with an end date (30 days default, 90 at most); alarms out of service and routed to the job team; fault rules stay in trial; ends at sign-off or the date | Without it, operators get floods they cannot act on during commissioning, and learn to ignore alarms | Decided 2026-12-19: yes, with an end date (as recommended) |
 | 3 | May a functional test run with nobody watching? | Yes, when it writes only setpoints, modes, enables and requests and fits within the 7 day override ceiling; any failure or stop switch ends it. Direct output steps need a person on site throughout | Warm-up and setback tests only make sense unattended; direct outputs are where an unwatched test can do harm | Decided 2026-12-19: yes, setpoint and mode steps only (as recommended) |
-| 4 | Is the first release’s sequence editor the text form with a read-only graph, or a drawn block editor? | Text form with the read-only graph; a drawn editor after the first release | A canvas editor is large work. The text form diffs, reviews and suits agents; the graph gives the picture Niagara users expect to read | Decided 2026-12-19: drawn block editor in v1 (not as recommended) |
+| 4 | Is the first release’s sequence editor the text form with a read-only graph, or a drawn block editor? | Text form with the read-only graph; a drawn editor after the first release | A canvas editor is large work. The text form diffs, reviews and suits agents; the graph gives the picture that engineers of building management systems expect to read | Decided 2026-12-19: drawn block editor in v1 (not as recommended) |
 | 5 | Does the handover package carry a printable report, or JSON and CSV only until PDF reports arrive? | A self-contained printable HTML report beside the JSON and CSV | Owners file a document. HTML needs no PDF engine on the node and keeps FS-16 in Next | Decided 2026-12-19: printable HTML beside JSON and CSV (as recommended) |
 | 6 | Does a balancing workflow belong in the first release? | No. The node attaches the contractor’s report to the package and takes design airflows through a draft | Balancing contractors bring their own tools; the gaps review proposed the same | Decided 2026-12-19: no, attach the balancing report (as recommended) |
 
@@ -473,7 +473,7 @@ Read for this note on 2026-12-19:
 
 - **Accepted notes, in full or by section:** [sequence deployment](sequence-deployment.md) (in full), [command authority](command-authority.md) (two gates, fail-safe, decisions), [configuration and identity](configuration-identity.md) (change pipeline, rights, roles, handover), [site model](site-model.md) (classification, templates, revisions, binding), [driver binding](driver-binding.md) (import, binding by hand, test write, replaced devices), [AI-optional control](ai-optional-control.md) (in full).
 - **Reviews:** the gaps review and the loose ends, in full.
-- **Linear:** AIO-176, AIO-185, AIO-175, AIO-40 and their comments; the project notes of the alarms, fault service, Niagara, API and release plan notes for their decisions.
+- **Linear:** AIO-176, AIO-185, AIO-175, AIO-40 and their comments; the project notes of the alarms, fault service, BMS coexistence, API and release plan notes for their decisions.
 - **Engine at 707105d9 (development):** the design notes for the [commissioning verifier](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) (opening sections), the [authoring layer](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/authoring-layer.md) (scope, text form, validator, CLI) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (frame sources), and the oce-verify README on trend sources.
 
 Not checked:

@@ -366,7 +366,7 @@ Clients are generated from the OpenAPI document. The TypeScript client is the on
 
 ## Haystack as an external interface
 
-Serving Haystack lets analytics tools that already speak it, such as SkySpark, pull a Kelva site’s data without new code. It is an adapter in `kelva-api` over the same catalog and the same decision function.
+Serving Haystack lets analytics tools that already speak it pull a Kelva site’s data without new code. It is an adapter in `kelva-api` over the same catalog and the same decision function.
 
 - **Read first.** The operations for about, read by filter, navigation, history read and watches. Tags come from the generated Haystack view of the site model (AIO-9). Encoding uses rusty-haystack’s core crate.
 - **Writes later, if at all.** Haystack’s point write has its own priority levels. Mapping them onto the node’s named levels is a design question of its own, and a write would still go through plan and commit.

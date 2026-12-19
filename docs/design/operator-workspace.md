@@ -45,7 +45,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 
 ## How the workspace is organised
 
-The workspace is organised by place, with services as lists that follow the place (decided by the owner on 2026-12-19, question 1). An operator thinks “the third floor is warm” before “I have an alarm”; a technician stands at a unit. Niagara’s device and component tree is the engineer’s view and belongs in the engineering workspace.
+The workspace is organised by place, with services as lists that follow the place (decided by the owner on 2026-12-19, question 1). An operator thinks “the third floor is warm” before “I have an alarm”; a technician stands at a unit. The device and component tree of a building management system is the engineer’s view and belongs in the engineering workspace.
 
 ### The shell
 

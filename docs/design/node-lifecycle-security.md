@@ -127,7 +127,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | Time servers | UDP 123, TCP 4460 for NTS | Set in the operating system, not the node |
 | Out | Update server | TCP 443 | A person turned update checks on (owner question 8) |
 | Out | Webhook and mail destinations | As configured | An alarm route or integration names them |
-| Out | Haystack servers, a Niagara station | TCP 443 or as configured | A Haystack source is configured |
+| Out | Haystack servers, an existing building management system (BMS) | TCP 443 or as configured | A Haystack source is configured |
 | Out | Model provider | TCP 443 | The assistant package is installed and configured (AI on) |
 | Out | DNS | UDP and TCP 53 | Any named destination above |
 
@@ -172,14 +172,14 @@ rusty-bacnet builds its BACnet/SC configuration from certificate and key bytes i
 
 Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.6, with the node as an SC node that joins a hub the site already runs, primary and failover. The node runs no hub and opens no direct-connect listener until after the first release.
 
-**Why in.** The stack already does the hard part. rusty-bacnet 0.16.0 implements SC nodes, direct connections and a hub over TLS 1.3, with hybrid post-quantum key exchange preferred by default and the standard’s required P-256 profile kept (checked in its README and transport crate). Niagara has supported SC as hub or node since 4.11 ([Tridium data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/2022-0005-BACnetSC-Data-Sheet.pdf)), so a Niagara site can already have a hub for the node to join. Most of the node’s own work is certificate handling, which the listener certificate needs anyway.
+**Why in.** The stack already does the hard part. rusty-bacnet 0.16.0 implements SC nodes, direct connections and a hub over TLS 1.3, with hybrid post-quantum key exchange preferred by default and the standard’s required P-256 profile kept (checked in its README and transport crate). At least one widely used BMS supports SC as hub or node ([vendor data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/2022-0005-BACnetSC-Data-Sheet.pdf)), so a site with a BMS can already have a hub for the node to join. Most of the node’s own work is certificate handling, which the listener certificate needs anyway.
 
 **Why a node only.** A hub makes the node part of the site’s network infrastructure: every other SC device depends on it, it needs a listener on the field side, and failover between two hubs becomes the node’s problem. That is the standby-pair question in another form, and it waits with it.
 
 **How it works.**
 
 1. An administrator adds an SC network: the hub’s address and its failover, the site authority’s certificate, and the key exchange policy (default `prefer-hybrid`, as the stack recommends; `classical-only` only for a hub confirmed to mishandle the larger first message).
-2. The node makes an SC key and a signing request. A person takes it to the site’s SC authority (for example a Niagara station’s certificate tool or the site’s own authority) and uploads the issued certificate.
+2. The node makes an SC key and a signing request. A person takes it to the site’s SC authority (for example the certificate tool of its BMS or the site’s own authority) and uploads the issued certificate.
 3. The node dials the hub. The session report (key exchange group, TLS version, peer certificate) is shown on the network’s page and kept as a device fact.
 4. Before expiry the node raises an alarm and offers a new signing request. A new certificate builds a new configuration and the network reconnects; the binding layer treats the short gap like any link loss (hold, per AIO-7).
 5. The SC network waits for a trusted clock before it dials, because certificate checks depend on it.
