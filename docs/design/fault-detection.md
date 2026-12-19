@@ -31,7 +31,7 @@ The library ships rules and their evidence. Everything that happens after a rule
 | Outputs | 53 rules have only `yFault`. The other 84 add outputs such as `yWindowValid`, `yLoadOk` or `yFailToStart` | Some outputs are evaluation gates and some are sub-verdicts. The card says which only in prose |
 | Clock | Each rule is verified at one tick: 60 s for 79 rules, 300 s for 46, and 5, 10, 30, 150 or 180 s for the remaining 12 | A rule runs at its verified tick |
 | Clock condition | 8 rules with sampled counters need a frame at every sample instant, and read NO\_EVAL for a stated time after a skipped one or a restart | Frame times must be nominal: start plus k times period |
-| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan. Both counts are at library `15707e3`; the commit the node now pins, `37b6f1f4`, has 41 eligible plans | Hand binding is the common path for now |
+| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan. Both counts are at library `15707e3`; the later commit `37b6f1f4` has 41 eligible plans | Hand binding is the common path for now |
 | Severity and category | Severity 2 for 29 rules, 3 for 106, 4 for 2; none is 1. Five categories from critical waste to protective | A base severity per rule exists |
 | Impact method | Direct measurement 18, baseline comparison 8, proxy estimate 63, qualitative only 48 | Only 18 rules could give a measured figure |
 | Impact formula | `energy_impact.runtime_estimation` is a sentence, for example a waste formula in words | Not executable |
@@ -89,7 +89,7 @@ The site model note already keeps an applicability table: the binder run for eac
 | Live | Opens cases | Pause, retune, retire |
 | Paused or retired | Not running, with a reason and a name | Resume |
 
-The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With a complete binding plan for 41 of 137 rules at the library commit the node pins, `37b6f1f4`, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
+The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With a complete binding plan for 41 of 137 rules at library `37b6f1f4`, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
 
 ### Binding
 

@@ -238,7 +238,7 @@ Three screens, all on the site model note’s design:
 
 - **Coverage and worklist.** The applicability table as a worklist: which library rules bind where, and for the rest whether the gap is a missing site fact (fix it here) or a tentative library mapping (bind by hand or wait).
 - **Bulk binding.** One program over a selection of units, results grouped by decision pattern, refused units listed by reason. Bulk never binds by hand.
-- **Binding by hand.** A first-class screen, not an exception dialog, since it is the common path for some time (41 of 137 fault rules get a complete plan at the library commit the node pins, `37b6f1f4`). Search candidates by device fact, kind and unit; see the binder’s refusal beside the choice; the checks for kind, unit and range run before save. For an output, the screen also shows the point’s allow-list entry, its fallback or safe-to-hold flag and its checkout record, so a missing one is visible at binding time and not first at promotion.
+- **Binding by hand.** A first-class screen, not an exception dialog, since it is the common path for some time (41 of 137 fault rules get a complete plan at library `37b6f1f4`). Search candidates by device fact, kind and unit; see the binder’s refusal beside the choice; the checks for kind, unit and range run before save. For an output, the screen also shows the point’s allow-list entry, its fallback or safe-to-hold flag and its checkout record, so a missing one is visible at binding time and not first at promotion.
 
 ## Sequences: the editor, shadow and promotion
 
