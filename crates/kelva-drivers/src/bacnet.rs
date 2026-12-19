@@ -72,7 +72,10 @@
 //!
 //! The call that decides whether the device is there is for one point, and that one may be silent
 //! too. The driver takes the one that speaks best: with the fewest misses, and the youngest answer. If
-//! it is silent all the same, the device is offline until the next point is asked for.
+//! it is silent all the same, the device is offline although it is there, until a probe for another
+//! point is answered. With a few silent points that is rare. With many it happens, once, before they
+//! are found.
+//!
 //! A device that answers for none of the watched points cannot be told from one that is gone, and
 //! counts as offline.
 //!

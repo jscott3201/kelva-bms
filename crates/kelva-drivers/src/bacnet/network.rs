@@ -379,8 +379,9 @@ enum Reply {
     Lost,
 }
 
-/// Reads `part` in one call, unless it is empty. When that is the last of as many misses in a row as the device may have,
-/// it asks for one more point, and the answer decides whether the device is there.
+/// Reads `part` in one call, unless it is empty. When that is the last of as many misses in a row as
+/// the device may have, it asks for one more point, and the answer decides whether the device is
+/// there.
 async fn ask<T: TransportPort + 'static>(
     board: &Board,
     connection: &Connection<T>,
