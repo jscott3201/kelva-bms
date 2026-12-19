@@ -11,8 +11,8 @@ The site model is the node’s record of what the building is: its spaces, its e
 The recommendation, in eight parts:
 
 1. **Typed tables hold the model.** The crate `kelva-model` owns tables for site, building, space, equipment, group and the meaning of each point, in the node store, the one SQLite file the node’s crates share. The graph is generated from them and can be thrown away and rebuilt.
-2. **Every fact is either proposed or accepted.** A class, an owner or a relation enters as a proposal with its source. Only an accepted fact is used for binding, for the graph and for automation.
-3. **Rules, templates and imports propose. A person accepts.** Classification works with AI off through device profiles, naming rules, equipment templates and file import. With AI on, an agent adds proposals through the same door.
+2. **Every fact is either proposed or accepted.** A class, an owner or a relation enters as a proposed fact with its source. Only an accepted fact is used for binding, for the graph and for automation.
+3. **Rules, templates and imports propose. A person accepts.** Classification works with AI off through device profiles, naming rules, equipment templates and file import. With AI on, an agent adds proposed facts through the same door.
 4. **Changes are drafted, then published** in the node’s one site revision stream (AIO-17), where the model is one section with its own digest. A revision never changes, and a record that relies on the model cites the site revision number and the model section’s digest. Running sequences and fault rules read published revisions only.
 5. **A published change never moves a binding silently.** Each binding records the facts it relied on. A revision that changes one of them marks the binding for rebinding and lists it before the publish goes through.
 6. **One pinned vocabulary pack.** Brick 1.5.0, the `oco:` extension at v0.1.0, QUDT 3.3.0 units and the binder’s equipment index ship inside the node, checked by digest. The engine pin fixes this set, so the node cannot move Brick on its own.
@@ -100,13 +100,15 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 
 Niagara identifies a point by its slot path, so a rename can break a link. Here the path is a label and the id is the reference.
 
-A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
+A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), proposed facts (`pf_`, a fact in a draft waiting for a person to accept it; an accepted fact keeps its `pf_` id as provenance) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
 
 ## Classifying imported points
 
 A scan gives thousands of points named like `AHU3.SaTmp` and little else. Classification turns each one into a class, an owner and its relations. This is the slow part of every commissioning job, so it gets the most design attention here.
 
 ### Proposed and accepted
+
+A **proposed fact** is a class, owner or relation row in a draft that waits for a person to accept or reject it. Its id is `pf_`, and an accepted fact keeps that id as its provenance. A person reviews proposed facts in the workspace's classification review (AIO-249), one at a time or in bulk by template. A proposed fact is not a proposal in the API's sense. A `pr_` proposal (AIO-18) wraps a validated plan of any change for another person to approve. The bind request's `proposals` field and its "one proposal per input" are the engine's words for candidate points, and they are not proposed facts either.
 
 Every class, owner and relation row carries a status and a source.
 
@@ -119,13 +121,13 @@ Every class, owner and relation row carries a status and a source.
 
 A proposed fact is shown in the workspace, marked as proposed. It is never sent to the binder, never written to the published graph and never used to choose a command target. Only acceptance changes that.
 
-A proposal carries its reason in words, such as “object name matches rule 14, unit is degrees Celsius”. It carries no confidence percentage. A reviewer can check a reason; a score only invites a threshold.
+A proposed fact carries its reason in words, such as “object name matches rule 14, unit is degrees Celsius”. It carries no confidence percentage. A reviewer can check a reason; a score only invites a threshold.
 
 ### The steps
 
 1. **Evidence.** The scan stores what each device offered: object name, description, object type, unit, state text, commandable or not (the `device_fact` table of AIO-8). Haystack tags and Niagara station names arrive the same way.
 2. **Narrowing.** Kind, unit and direction rule classes out before anything is guessed. A read-only analog input in degrees Celsius cannot be a command or a status. This step uses the class’s Brick ancestors (`Sensor`, `Setpoint`, `Command`, `Status`, `Alarm`, `Parameter`) and its quantity.
-3. **Proposers.** Each one writes proposals and nothing else.
+3. **Proposers.** Each one writes proposed facts and nothing else.
 4. **Review.** A person works a list grouped by equipment, accepts, corrects or rejects.
 5. **Checks at acceptance.** The class exists in the pinned vocabulary. Its kind agrees with the point’s kind and direction. Its quantity agrees with the unit. The owner exists and is accepted. A failed check blocks acceptance and says why.
 6. **Publish.** Accepted facts take effect with the next published revision.
@@ -141,7 +143,7 @@ A proposal carries its reason in words, such as “object name matches rule 14, 
 | File import | A Brick Turtle file or a spreadsheet from a previous integration | Yes |
 | Agent | All of the above plus the device facts, through the API | No |
 
-When two proposers disagree, both proposals are shown and neither wins.
+When two proposers disagree, both proposed facts are shown and neither wins.
 
 ### Equipment templates
 
@@ -159,7 +161,7 @@ Relations are the hard part. No scan says which air handler feeds which VAV box,
 
 With AI off, classification runs on profiles, templates, naming rules, tag mapping and file import, reviewed in the workspace. Nothing in the path needs a model.
 
-With AI on, an agent reads evidence and the current model through the API, and writes proposals into a draft marked with its identity. It is one more proposer. An agent may not accept: the owner decided on 2026-12-19 that only people accept.
+With AI on, an agent reads evidence and the current model through the API, and writes proposed facts into a draft marked with its identity. It is one more proposer. An agent may not accept: the owner decided on 2026-12-19 that only people accept.
 
 ## Haystack tags
 
@@ -323,7 +325,7 @@ The request bytes are built in a fixed order from one site revision’s model se
 
 Only accepted facts from a published revision go into a request. A proposed class or edge is left out entirely, so the binder sees a gap and refuses, which is the right answer.
 
-The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. Today that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan. So for a while, binding by hand is the common path.
+The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. At library `15707e3`, which this note read, that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan; the later commit `37b6f1f4` refuses 173 uses and gives 41 rules a complete plan. So for a while, binding by hand is the common path.
 
 ### Binding by hand
 
@@ -390,11 +392,11 @@ Every accepted fact can answer “why do you believe this?”: its source, its b
 
 ### Agents
 
-An agent uses the same API, through MCP. It can read the model and its history, run filters and SPARQL, read the applicability table, and write proposals into a draft that carries its identity. With AI off, none of that surface is needed and nothing else changes.
+An agent uses the same API, through MCP. It can read the model and its history, run filters and SPARQL, read the applicability table, and write proposed facts into a draft that carries its identity. With AI off, none of that surface is needed and nothing else changes.
 
 ### Rights
 
-Reading the model, editing a draft, accepting proposals and publishing are four separate rights. A site can let a junior technician classify and require a lead to publish. The rights are enforced by the permission layer under trial in AIO-59.
+Reading the model, editing a draft, accepting proposed facts and publishing are four separate rights. A site can let a junior technician classify and require a lead to publish. The rights are enforced by the permission layer under trial in AIO-59.
 
 ## What the node takes from open-building-model
 
@@ -421,7 +423,7 @@ In short: the node takes ideas and conventions and no code dependency (owner dec
 | The RDF graph as the working store | Decided against by the owner. Typed tables give checked columns, ordinary transactions and plain history; a triple store gives none of these without extra machinery |
 | A generic entity and tag table, as Haystack servers and the rusty-haystack app use | Any tag can be attached to anything, so nothing can be checked at write time. The binder needs exact classes and explicit edges, not tag sets |
 | Storing Brick class and Haystack tags side by side as two edited truths | They drift. One is stored, the other is derived |
-| Accepting a proposal automatically above a confidence score | A wrong class on a point becomes a wrong fault or a wrong command. A score cannot be reviewed; a reason can |
+| Accepting a proposed fact automatically above a confidence score | A wrong class on a point becomes a wrong fault or a wrong command. A score cannot be reviewed; a reason can |
 | Live edits with no publish step | A half-finished re-homing of 40 VAV boxes would be visible to the binder midway. Niagara works this way and relies on the integrator’s care |
 | Running a reasoner over the graph | Cost and surprise on a small device. The node writes the inverse edges it needs and keeps a class closure table |
 | Letting a site add subclass edges to the vocabulary | The binder accepts one fixed equipment index and refuses site edges by design |

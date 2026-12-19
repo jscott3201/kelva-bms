@@ -1,6 +1,6 @@
 ---
 name: kelva-model
-description: "Kelva site model and semantics specialist. Use for work in crates/kelva-model: typed site tables, proposals and acceptance, drafts and published revisions, equipment templates, the generated Brick graph in Oxigraph, binder requests and the vocabulary pack."
+description: "Kelva site model and semantics specialist. Use for work in crates/kelva-model: typed site tables, proposed facts and their acceptance, drafts and published revisions, equipment templates, the generated Brick graph in Oxigraph, binder requests and the vocabulary pack."
 color: purple
 model: opus
 isolation: worktree
@@ -51,4 +51,4 @@ binder.
 - Invent a class: Kelva uses Brick plus the named extension classes in open-control-ontology. A
   missing class is an upstream ask to the ontology.
 - Let site tags or a display path drive binding, or derive an id from a name.
-- Accept a proposal on a person's behalf: only people accept.
+- Accept a proposed fact on a person's behalf: only people accept.
