@@ -17,11 +17,11 @@ use std::time::Duration;
 
 use bacnet_ops::limits::TokenBucket;
 use kelva_base::clock::Clock;
-use kelva_base::id::PointId;
+use kelva_base::id::{DeviceId, PointId};
 use tokio::sync::Notify;
 
-pub(super) use self::call::{Call, Turn, Turns};
-pub(super) use self::reads::{Blame, Round, Which};
+pub(super) use self::call::{AllTurns, Call, Turn, Turns};
+pub(super) use self::reads::{Blame, Round, Verdict, Which};
 pub(super) use self::state::Target;
 use self::state::{Device, State, Stream, Watched, not_collected};
 use super::settings::Checked;
@@ -29,7 +29,7 @@ use super::values::ObjectAddress;
 use crate::contract::{
     Collected, CollectionState, DeviceHealth, DeviceIdentity, DeviceState, Down, DownReason,
     ExchangeLog, Failure, NetworkHealth, NetworkState, PointSource, Update, Updates, Usage,
-    WatchRefused,
+    WatchRefused, WriteBlocked,
 };
 
 pub(super) struct Board {
@@ -111,7 +111,7 @@ impl Board {
         let at = self.clock.now();
         let is_down = matches!(state.network, NetworkState::Down { .. });
         let reason = if is_down {
-            Some(DownReason::DriverFailed)
+            Some(state.device.cause(DownReason::DriverFailed))
         } else {
             state.device.lost
         };
@@ -172,6 +172,34 @@ impl Board {
         self.state().device.lost
     }
 
+    /// Whether the device is lost and the last call to it brought no answer of any kind, so that the
+    /// link may be at fault.
+    pub(super) fn is_silent(&self) -> bool {
+        let device = &self.state().device;
+        device.lost.is_some() && device.is_silent
+    }
+
+    /// Whether something may be written to `device`, by what is known now.
+    pub(super) fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
+        if device != self.settings.device {
+            return Err(WriteBlocked::UnknownDevice(device));
+        }
+        let state = self.state();
+        let is_open = matches!(state.network, NetworkState::Up | NetworkState::Degraded);
+        let device = &state.device;
+        if device.is_replaced {
+            Err(WriteBlocked::Replaced)
+        } else if !is_open {
+            Err(WriteBlocked::NotRunning)
+        } else if let Some(reason) = device.lost {
+            Err(WriteBlocked::DeviceLost(reason))
+        } else if !device.is_confirmed {
+            Err(WriteBlocked::NotConfirmed)
+        } else {
+            Ok(())
+        }
+    }
+
     /// The task opens its link.
     pub(super) fn starting(&self) {
         let at = self.clock.now();
@@ -197,7 +225,8 @@ impl Board {
         }
     }
 
-    /// The task failed. Every point is down at once, and stays so until it is read again.
+    /// The task failed. Every point is down at once, and stays so until it is read again. A device
+    /// that was replaced stays so: what failed is the node's, and says nothing of who answers there.
     pub(super) fn failed(&self, failure: Failure, next_start: Duration) {
         let at = failure.at;
         let Some(mut state) = self.running() else {
@@ -206,9 +235,14 @@ impl Board {
         state.last_failure = Some(failure);
         state.network_is(NetworkState::Down { next_start }, at);
         state.late = false;
-        state.device.forget_misses();
-        state.device_is(DeviceState::NotAsked, at);
-        state.all_down(DownReason::DriverFailed, at);
+        state.device.missed = 0;
+        state.device.is_confirmed = false;
+        if !state.device.is_replaced {
+            state.device.lost = None;
+            state.device_is(DeviceState::NotAsked, at);
+        }
+        let reason = state.device.cause(DownReason::DriverFailed);
+        state.all_down(reason, at);
     }
 
     /// The task ends for good. Every point is down and every stream ends.
@@ -218,7 +252,9 @@ impl Board {
             return;
         };
         state.network_is(NetworkState::Stopped, at);
-        state.device_is(DeviceState::NotAsked, at);
+        if !state.device.is_replaced {
+            state.device_is(DeviceState::NotAsked, at);
+        }
         state.all_down(DownReason::DriverStopped, at);
         state.points.clear();
         for stream in state.streams.values_mut() {

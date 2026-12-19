@@ -366,7 +366,7 @@ async fn a_device_that_is_replaced_and_then_silent_was_replaced_once() {
     bench.pass(60 * SECOND).await;
     other.stop_answering();
     bench.pass(120 * SECOND).await;
-    assert_eq!(bench.device().state, DeviceState::Offline);
+    assert_eq!(bench.device().state, DeviceState::Replaced);
     other.resume_answering();
     bench.pass(120 * SECOND).await;
     assert_eq!(bench.device().state, DeviceState::Replaced);

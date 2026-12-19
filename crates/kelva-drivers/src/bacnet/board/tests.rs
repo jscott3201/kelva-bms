@@ -19,6 +19,10 @@ fn device() -> DeviceId {
 }
 
 fn board(clock: &SimulatedClock) -> Board {
+    board_with(clock, Limits::default())
+}
+
+fn board_with(clock: &SimulatedClock, limits: Limits) -> Board {
     let settings = NetworkSettings {
         network: NetworkId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
         device: DeviceSettings {
@@ -26,7 +30,7 @@ fn board(clock: &SimulatedClock) -> Board {
             instance: 1001,
             address: StationAddress::Mac(vec![2, 0, 0, 0, 0, 1]),
         },
-        limits: Limits::default(),
+        limits,
     };
     Board::new(settings.check().unwrap(), clock.clock())
 }
@@ -53,6 +57,21 @@ fn failed(board: &Board, why: Why) -> Failed {
     }
 }
 
+/// A call for a poll that was answered just now, without a sample.
+fn answer(board: &Board) -> Answer {
+    Answer {
+        exchange: failed(board, Why::NoAnswer).exchange,
+        at: board.clock.now(),
+        samples: Vec::new(),
+    }
+}
+
+/// All watched points that are due.
+fn due(board: &Board) -> Vec<Target> {
+    let round = board.round(Which::All);
+    [round.sound, round.doubtful].concat()
+}
+
 #[tokio::test]
 async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_stopped() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
@@ -62,11 +81,7 @@ async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_sto
     let mut updates = board.watch(inputs(2)).unwrap();
     let targets = board.round(Which::All).sound;
     assert_eq!(targets.len(), 2);
-    let answer = Answer {
-        exchange: failed(&board, Why::NoAnswer).exchange,
-        at: board.clock.now(),
-        samples: Vec::new(),
-    };
+    let answer = answer(&board);
     let silent = failed(&board, Why::NoAnswer);
     let replaced = failed(&board, Why::WrongDevice { instance: Some(7) });
 
@@ -89,6 +104,7 @@ async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_sto
     board.answered(answer, &targets);
     board.missed(&silent, &targets, Blame::Device);
     board.missed(&replaced, &targets, Blame::Device);
+    board.proven(&silent, &targets);
     board.round_done(true);
     board.stopped();
     assert_eq!(board.health(), stopped);
@@ -111,17 +127,48 @@ fn a_device_that_left_large_calls_unanswered_is_tried_with_them_again_after_a_da
     let _updates = board.watch(inputs(10)).unwrap();
     for missed in 0..3 {
         assert_eq!(board.most_points(), MOST_POINTS, "{missed}");
-        let round = board.round(Which::All);
-        let targets = [round.sound, round.doubtful].concat();
+        let targets = due(&board);
         assert_eq!(targets.len(), 10);
-        let is_lost = board.missed(&failed(&board, Why::NoAnswer), &targets, Blame::Points);
-        assert!(!is_lost);
+        // Another call in the same round was answered.
+        board.answered(answer(&board), &[]);
+        let verdict = board.missed(&failed(&board, Why::NoAnswer), &targets, Blame::Points);
+        assert_eq!(verdict, Verdict::Missed);
     }
     assert_eq!(board.most_points(), 5);
     clock.advance(DAY - SECOND);
     assert_eq!(board.most_points(), 5);
     clock.advance(SECOND);
     assert_eq!(board.most_points(), MOST_POINTS);
+}
+
+#[test]
+fn the_last_silence_of_a_device_that_stops_says_nothing_of_the_size_of_its_calls() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let limits = Limits {
+        misses_before_offline: 1,
+        ..Limits::default()
+    };
+    for is_there in [false, true] {
+        let board = board_with(&clock, limits);
+        board.started();
+        let _updates = board.watch(inputs(10)).unwrap();
+        let targets = due(&board);
+        board.answered(answer(&board), &[]);
+        let silent = failed(&board, Why::NoAnswer);
+        let verdict = board.missed(&silent, &targets, Blame::Points);
+        assert_eq!(verdict, Verdict::Unproven);
+        assert_eq!(board.most_points(), MOST_POINTS);
+        let proof = [board.proof().unwrap()];
+        if is_there {
+            board.answered(answer(&board), &proof);
+            board.proven(&silent, &targets);
+            assert_eq!(board.most_points(), 5);
+        } else {
+            let verdict = board.missed(&silent, &proof, Blame::Device);
+            assert_eq!(verdict, Verdict::Lost);
+            assert_eq!(board.most_points(), MOST_POINTS);
+        }
+    }
 }
 
 #[test]

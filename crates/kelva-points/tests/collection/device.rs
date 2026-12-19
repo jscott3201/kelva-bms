@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
-use bacnet_types::primitives::PropertyValue;
+use bacnet_types::enums::{ErrorClass, ErrorCode, ObjectType, PropertyIdentifier};
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, NetworkId, PointId};
 use kelva_bench_device::{
@@ -45,18 +45,32 @@ struct Node {
     driver: Driver,
 }
 
-impl Node {
-    fn start() -> Self {
-        let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_800_000_000));
-        let celsius = PointUnit {
+/// A temperature in degrees Celsius.
+fn celsius() -> Accepts {
+    Accepts::Number {
+        unit: Some(PointUnit {
             unit: Unit::DegreesCelsius,
             scale: Scale::Absolute,
-        };
-        let temperature = Accepts::Number {
-            unit: Some(celsius),
-            range: Some(-40.0..=80.0),
-        };
-        let accepts = [temperature, Accepts::Boolean, Accepts::Boolean];
+        }),
+        range: Some(-40.0..=80.0),
+    }
+}
+
+impl Node {
+    fn start() -> Self {
+        let accepts = [celsius(), Accepts::Boolean, Accepts::Boolean];
+        let addresses = READ.map(|point| {
+            let object = point.object();
+            let object_type = u16::try_from(object.object_type().to_raw()).unwrap();
+            PointAddress::present_value(object_type, object.instance_number())
+        });
+        Self::collecting(accepts.into_iter().zip(addresses).collect())
+    }
+
+    /// A node that collects these points, with the ids from 1 on.
+    fn collecting(points: Vec<(Accepts, PointAddress)>) -> Self {
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_800_000_000));
+        let (accepts, addresses): (Vec<_>, Vec<_>) = points.into_iter().unzip();
         let points = (1..).zip(accepts).map(|(number, accepts)| Point {
             id: id(number),
             name: FieldText::new("A point of the simulated device"),
@@ -81,14 +95,10 @@ impl Node {
         let link = InMemoryLink::new();
         let port = link.clone();
         let driver = start_on(settings, clock.clock(), move || Ok(port.node_port())).unwrap();
-        let sources = (1..).zip(READ).map(|(number, point)| {
-            let object = point.object();
-            let object_type = u16::try_from(object.object_type().to_raw()).unwrap();
-            PointSource {
-                point: id(number),
-                device,
-                address: PointAddress::present_value(object_type, object.instance_number()),
-            }
+        let sources = (1..).zip(addresses).map(|(number, address)| PointSource {
+            point: id(number),
+            device,
+            address,
         });
         let mut updates = driver.read.watch(sources.collect()).unwrap();
         let running = Arc::clone(&collector);
@@ -337,4 +347,75 @@ async fn a_number_in_fahrenheit_never_passes_for_celsius_when_its_unit_goes_miss
     device.answer_truly();
     node.pass(5 * SECOND).await;
     assert_eq!(node.temperature(), Some(13.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_number_passes_for_celsius_only_when_the_device_says_that_this_very_value_is() {
+    let of = |object_type, property, index| PointAddress::Bacnet {
+        object_type,
+        instance: 1,
+        property,
+        index,
+    };
+    let value = PropertyIdentifier::PRESENT_VALUE.to_raw();
+    let plain = || Accepts::Number {
+        unit: None,
+        range: None,
+    };
+    let (the_loop, vendors) = (of(12, value, None), of(300, value, None));
+    let default = of(2, PropertyIdentifier::RELINQUISH_DEFAULT.to_raw(), None);
+    // The output of a loop, the relinquish default of a setpoint and a value of a vendor's own object
+    // type, each for a point in degrees Celsius and for one that declares no unit.
+    let addresses = [the_loop, default, vendors];
+    let points = addresses.map(|address| [(celsius(), address), (plain(), address)]);
+    let node = Node::collecting(points.concat());
+    let device = node.start_device(DeviceOptions::default()).await;
+    let object = |number| ObjectIdentifier::new(ObjectType::from_raw(number), 1).unwrap();
+    let is = |number, property, value| {
+        device.answer_with(object(number), property, Instead::Value(value));
+    };
+    let unit = |unit| PropertyValue::Enumerated(unit);
+    let (celsius, fahrenheit) = (unit(62), unit(64));
+    is(
+        12,
+        PropertyIdentifier::PRESENT_VALUE,
+        PropertyValue::Real(55.4),
+    );
+    is(12, PropertyIdentifier::OUTPUT_UNITS, fahrenheit);
+    is(
+        2,
+        PropertyIdentifier::RELINQUISH_DEFAULT,
+        PropertyValue::Real(13.0),
+    );
+    is(
+        300,
+        PropertyIdentifier::PRESENT_VALUE,
+        PropertyValue::Real(55.4),
+    );
+    // What the object says of another value of its own is not said of this one.
+    for number in [2, 12, 300] {
+        is(number, PropertyIdentifier::UNITS, celsius.clone());
+    }
+    node.pass(6 * SECOND).await;
+    for (number, expected) in [
+        (1, "which is not the point's unit"),
+        (3, "the unit of the value is not known"),
+        (5, "the unit of the value is not known"),
+    ] {
+        let reading = node.latest.read(id(number)).unwrap();
+        let PointState::Bad { cause, .. } = reading.state() else {
+            panic!("{number}: {reading:?}");
+        };
+        let BadCause::Unreadable(text) = cause else {
+            panic!("{number}: {cause:?}");
+        };
+        assert!(text.as_str().contains(expected), "{number}: {text:?}");
+        // Nothing depends on the unit where none is declared.
+        let plain = node.latest.read(id(number + 1)).unwrap();
+        assert_eq!(plain.quality(), Quality::Ok, "{number}");
+    }
+
+    is(12, PropertyIdentifier::OUTPUT_UNITS, celsius);
+    node.pass(5 * SECOND).await;
+    assert_eq!(node.temperature(), Some(f64::from(55.4_f32)));
 }

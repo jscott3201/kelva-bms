@@ -1,6 +1,7 @@
 //! The halves of the BACnet driver.
 
 use std::collections::BTreeMap;
+use std::panic::resume_unwind;
 use std::sync::Arc;
 
 use bacnet_ops::{Discover, InventoryOptions, PointRecord, PropertyRef, Reading};
@@ -9,6 +10,7 @@ use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::id::{DeviceId, PointId};
+use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 
 use super::board::Turn;
@@ -21,7 +23,7 @@ use crate::contract::{
     DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
     NetworkHealth, NotOffered, Operation, Outcome, Pending, PointAddress, PointSource, Principal,
     PropertyProblem, ReadHalf, ReadProblem, ReleaseOrder, Sample, ScanScope, ToolReport,
-    UnreadObject, Updates, Value, WatchRefused, WriteHalf, WriteOrder, WriteOutcome,
+    UnreadObject, Updates, Value, WatchRefused, WriteBlocked, WriteHalf, WriteOrder, WriteOutcome,
 };
 
 /// What an inventory asks the device about itself.
@@ -34,13 +36,44 @@ const FACTS: [PropertyIdentifier; 4] = [
 
 pub(super) struct Reader<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);
 
+impl<T: TransportPort + 'static> Clone for Reader<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+/// Runs `call` in a task of its own from the first poll on, and ends it when the result is not wanted
+/// any more.
+///
+/// A call holds its turn, and while a request of it is under way also the stack's one place for a
+/// request to the device. The regular reads wait for both. Whoever made the call may poll it once and
+/// then keep it, so it must not be their polling that lets go of them.
+fn apart<V, F>(call: F) -> Pending<'static, Result<V, CallError>>
+where
+    V: Send + 'static,
+    F: Future<Output = Result<V, CallError>> + Send + 'static,
+{
+    Box::pin(async move {
+        let mut task = JoinSet::new();
+        task.spawn(call);
+        match task.join_next().await {
+            Some(Ok(result)) => result,
+            // A defect of the driver shows where the call was made.
+            Some(Err(error)) if error.is_panic() => resume_unwind(error.into_panic()),
+            // The runtime is shutting down.
+            Some(Err(_)) | None => Err(CallError::NotRunning),
+        }
+    })
+}
+
 impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
     fn scan(
         &self,
         scope: ScanScope,
         cause: Cause,
     ) -> Pending<'_, Result<Vec<FoundDevice>, CallError>> {
-        Box::pin(self.scan(scope, cause))
+        let reader = self.clone();
+        apart(async move { reader.scan(scope, cause).await })
     }
 
     fn inventory(
@@ -48,7 +81,8 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
         device: DeviceId,
         cause: Cause,
     ) -> Pending<'_, Result<Inventory, CallError>> {
-        Box::pin(self.inventory(device, cause))
+        let reader = self.clone();
+        apart(async move { reader.inventory(device, cause).await })
     }
 
     fn watch(&self, points: Vec<PointSource>) -> Result<Updates, WatchRefused> {
@@ -64,8 +98,8 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
         points: &[PointId],
         cause: Cause,
     ) -> Pending<'_, Result<Vec<Sample>, CallError>> {
-        let points = points.to_vec();
-        Box::pin(async move { self.read_now(&points, cause).await })
+        let (reader, points) = (self.clone(), points.to_vec());
+        apart(async move { reader.read_now(&points, cause).await })
     }
 
     fn health(&self) -> NetworkHealth {
@@ -361,9 +395,13 @@ fn text_of(reading: Option<&Reading>, longest: usize) -> Result<DeviceText, Read
 }
 
 /// The write half, which writes nothing yet (AIO-71).
-pub(super) struct Writer;
+pub(super) struct Writer<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);
 
-impl WriteHalf for Writer {
+impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
+    fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
+        self.0.board.may_write(device)
+    }
+
     fn apply(&self, _order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>> {
         not_offered("apply")
     }

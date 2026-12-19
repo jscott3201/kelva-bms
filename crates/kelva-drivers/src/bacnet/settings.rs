@@ -55,9 +55,10 @@ pub struct DeviceSettings {
 pub struct Limits {
     /// How often each point is read, from 1 second to a day. 5 seconds by default.
     pub poll_interval: Duration,
-    /// How many requests in a row a device may miss before it is offline, at least 1. 3 by default. A
-    /// point that the device never answers for is down alone after as many. With 1, such a point
-    /// takes the device offline for a moment before it is found.
+    /// How many requests in a row a device may miss before it is offline, at least 1. 3 by default. The
+    /// last of them is for a single point, or else one more request for one follows, because the device
+    /// may be there and not answer for the points of the others. A point that the device never answers
+    /// for is down alone after as many.
     pub misses_before_offline: u32,
     /// How long to wait for an answer, from 100 milliseconds to a minute, in whole milliseconds. 3
     /// seconds by default. It is also the longest wait between two parts of an answer. A request is

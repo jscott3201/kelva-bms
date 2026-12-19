@@ -86,7 +86,8 @@ async fn whoever_looks_for_a_fault_gets_a_quarter_of_the_rate_and_collection_goe
     assert!(usage.diagnose.waited > 50 * SECOND);
     assert_eq!(usage.collection.requests, 13);
     assert_eq!(bench.read.health().late_polls, 0);
-    // The read that was given up when the survey ended is in the log as well.
+    // The read that was given up when the survey ended is in the log as well, a moment later.
+    bench.settle().await;
     let given_up = bench.exchanges().into_iter();
     let given_up: Vec<_> = given_up
         .filter(|record| record.outcome == Outcome::Abandoned)

@@ -5,6 +5,8 @@
 //! [`Board`], so a failure costs time and no points.
 
 use std::any::Any;
+use std::future::pending;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -15,10 +17,10 @@ use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use super::board::{Blame, Board, Round, Target, Which};
-use super::connection::{Connection, Why, own_text};
+use super::board::{AllTurns, Blame, Board, Round, Target, Verdict, Which};
+use super::connection::{Connection, Failed, Why, own_text};
 use super::settings::Limits;
-use crate::contract::{Cause, DownReason, Failure, FailureKind, Operation};
+use crate::contract::{Cause, Failure, FailureKind, Operation};
 
 /// The wait before the first start after a failure, and the longest one. A task that ran for as long
 /// as the longest wait begins with the first again.
@@ -168,7 +170,7 @@ fn panic_text(error: JoinError) -> String {
 /// Opens the link and reads over it until it fails. Gives the error's text.
 ///
 /// While the device is silent it also closes the link now and then and opens it again. The points
-/// and the distance between two probes stay as they are.
+/// and the distance between two probes stay as they are. No other call is cut off by that.
 async fn run<T, C>(network: Arc<Network<T>>, connect: Arc<C>) -> String
 where
     T: TransportPort + 'static,
@@ -196,24 +198,22 @@ where
         } else {
             board.started();
         }
-        tokio::select! {
+        let opened = Instant::now();
+        let end = tokio::select! {
             biased;
             () = connection.went_deaf() => return String::from("the link no longer receives"),
-            end = collect(board, &connection, &mut plan) => match end {
-                Ok(Silent) => {}
-                Err(LinkFailed(text)) => return text,
-            },
-        }
-        turns = Some(board.turns.all().await);
+            end = collect(board, &connection, &mut plan, opened) => end,
+        };
+        turns = match end {
+            Ok(all) => Some(all),
+            Err(LinkFailed(text)) => return text,
+        };
         network.close().await;
     }
 }
 
 /// The text of the error that ended the collection.
 struct LinkFailed(String);
-
-/// The device has been silent for long, and it is time to see whether a new link hears it.
-struct Silent;
 
 /// When the next reads are due.
 struct Plan {
@@ -234,28 +234,33 @@ impl Plan {
 /// Reads all watched points at every poll interval, and points that are new as soon as they come. A
 /// device that is lost is asked for one point at a growing distance, and read whole as soon as it
 /// answers.
-async fn collect<T: TransportPort + 'static>(
-    board: &Board,
+///
+/// When a lost device leaves one more probe unanswered over a link that was `opened` long ago, it is
+/// time to see whether a new link hears it. That waits until no other call is under way. The reads do
+/// not wait for that, because a call may take long: they go on over the old link, and when the device
+/// answers there, the link stays. Otherwise this ends with every turn, between two reads.
+async fn collect<'a, T: TransportPort + 'static>(
+    board: &'a Board,
     connection: &Connection<T>,
     plan: &mut Plan,
-) -> Result<Silent, LinkFailed> {
+    opened: Instant,
+) -> Result<AllTurns<'a>, LinkFailed> {
     let limits = board.settings.limits;
-    let opened = Instant::now();
+    let mut waiting = None;
     loop {
+        let all = async {
+            match &mut waiting {
+                Some(all) => Pin::as_mut(all).await,
+                None => pending().await,
+            }
+        };
         let is_due = tokio::select! {
             biased;
             () = sleep_until(plan.next) => true,
             () = board.news.notified() => false,
+            all = all => return Ok(all),
         };
-        let lost = board.lost();
-        let was_lost = lost.is_some();
-        let is_silent = matches!(
-            lost,
-            Some(DownReason::NoAnswer { .. } | DownReason::NoRoute)
-        );
-        if is_due && is_silent && opened.elapsed() >= limits.longest_probe_wait {
-            return Ok(Silent);
-        }
+        let was_lost = board.lost().is_some();
         let (which, began) = match (is_due, was_lost) {
             (true, false) => (Which::All, plan.next),
             (false, false) => (Which::Unread, Instant::now()),
@@ -277,19 +282,25 @@ async fn collect<T: TransportPort + 'static>(
             board.round_done(planned < now);
             plan.next = planned.max(now);
         }
+        let is_old = opened.elapsed() >= limits.longest_probe_wait;
+        if !(was_lost && is_old && board.is_silent()) {
+            waiting = None;
+        } else if waiting.is_none() {
+            waiting = Some(Box::pin(board.turns.all()));
+        }
     }
 }
 
 /// Reads the points once, call by call.
 ///
-/// The points whose last call was answered come first. The device may have stopped since it answered
-/// one of those calls, so the next one without an answer speaks against the device, and any more
-/// against their points.
+/// The points whose last call was answered come first. The other points wait for a proof that the
+/// device is there: an answer in this round, or else one to a call for a single point. What is not
+/// answered after that speaks against the points of the call. At least one call of them is made, and
+/// more until `due`, when the next round begins. One without an answer may end after that. No second
+/// one may, so a call that follows one has to fit with its whole timeout.
 ///
-/// The other points wait for a proof that the device is there: an answer in this round, or else one to
-/// a call for a single point of theirs. What is not answered after that is not the device's silence
-/// but speaks against the points of the call. At least one call of them is made, and more only while
-/// one without an answer ends before `due`, when the next round begins.
+/// The device may stop in the middle of a round. Whatever the calls are for, as many misses in a row
+/// as its limit are followed by a call that decides whether it is lost.
 async fn read_round<T: TransportPort + 'static>(
     board: &Board,
     connection: &Connection<T>,
@@ -298,24 +309,23 @@ async fn read_round<T: TransportPort + 'static>(
 ) -> Result<(), LinkFailed> {
     let Round { sound, doubtful } = board.round(which);
     let most_points = board.most_points();
-    let (mut is_there, mut blame) = (false, Blame::Device);
+    let mut blame = Blame::Either;
     for part in connection.calls(&sound, most_points) {
         match ask(board, connection, &part, blame).await? {
-            Reply::Answered => is_there = true,
-            Reply::Missed if is_there => blame = Blame::Points,
+            Reply::Answered | Reply::Proven => blame = Blame::Points,
             Reply::Missed => {}
             Reply::Lost => return Ok(()),
         }
     }
-    let mut rest = &doubtful[..];
-    if !is_there {
-        let Some((first, others)) = doubtful.split_first() else {
+    let mut rest = doubtful;
+    if blame == Blame::Either {
+        let Some(scout) = board.scout(&rest) else {
             return Ok(());
         };
-        rest = others;
-        if ask(board, connection, &[*first], Blame::Device).await? != Reply::Answered {
+        if ask(board, connection, &[scout], Blame::Device).await? != Reply::Answered {
             return Ok(());
         }
+        rest.retain(|target| target.point != scout.point);
     }
     let limits = &board.settings.limits;
     let limit = limits.misses_before_offline;
@@ -324,33 +334,70 @@ async fn read_round<T: TransportPort + 'static>(
     calls.extend(alone.into_iter().map(|target| vec![target]));
     // Whichever waits longest comes first, so that none is put off by others for ever.
     calls.sort_by_key(|part| part.iter().map(|target| target.last).min());
+    let mut has_missed = false;
     for (number, part) in calls.iter().enumerate() {
-        if number > 0 && Instant::now() + limits.request_timeout > due {
+        let now = Instant::now();
+        let is_over = if has_missed {
+            now + limits.request_timeout > due
+        } else {
+            now >= due
+        };
+        if number > 0 && is_over {
             break;
         }
-        if ask(board, connection, part, Blame::Points).await? == Reply::Lost {
-            break;
+        match ask(board, connection, part, Blame::Points).await? {
+            Reply::Answered => {}
+            Reply::Missed | Reply::Proven => has_missed = true,
+            Reply::Lost => break,
         }
     }
     Ok(())
 }
 
-/// What came of one call.
+/// What came of asking for some points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
     Answered,
     Missed,
+    /// Nothing usable came, and then an answer for another point: the device is there.
+    Proven,
     /// Nothing usable came, and the device is lost.
     Lost,
 }
 
-/// Reads `part` in one call and tells the board what came of it.
+/// Reads `part` in one call. When that is the last of as many misses in a row as the device may have,
+/// it asks for one more point, and the answer decides whether the device is there.
 async fn ask<T: TransportPort + 'static>(
     board: &Board,
     connection: &Connection<T>,
     part: &[Target],
     blame: Blame,
 ) -> Result<Reply, LinkFailed> {
+    let Some(failed) = call(board, connection, part).await? else {
+        return Ok(Reply::Answered);
+    };
+    match board.missed(&failed, part, blame) {
+        Verdict::Missed => return Ok(Reply::Missed),
+        Verdict::Lost => return Ok(Reply::Lost),
+        Verdict::Unproven => {}
+    }
+    let Some(proof) = board.proof() else {
+        return Ok(Reply::Missed);
+    };
+    if let Some(silent) = call(board, connection, &[proof]).await? {
+        board.missed(&silent, &[proof], Blame::Device);
+        return Ok(Reply::Lost);
+    }
+    board.proven(&failed, part);
+    Ok(Reply::Proven)
+}
+
+/// Makes one call for `part` and hands the answer to the board. Gives the failure when there is none.
+async fn call<T: TransportPort + 'static>(
+    board: &Board,
+    connection: &Connection<T>,
+    part: &[Target],
+) -> Result<Option<Failed>, LinkFailed> {
     let operation = if board.lost().is_some() {
         Operation::Probe
     } else {
@@ -360,10 +407,9 @@ async fn ask<T: TransportPort + 'static>(
     match connection.read(board, call, part).await {
         Ok(answer) => {
             board.answered(answer, part);
-            Ok(Reply::Answered)
+            Ok(None)
         }
         Err(failed) if failed.why == Why::Link => Err(LinkFailed(failed.text)),
-        Err(failed) if board.missed(&failed, part, blame) => Ok(Reply::Lost),
-        Err(_) => Ok(Reply::Missed),
+        Err(failed) => Ok(Some(failed)),
     }
 }

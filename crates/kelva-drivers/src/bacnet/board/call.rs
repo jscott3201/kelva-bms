@@ -25,6 +25,9 @@ pub(in crate::bacnet) struct Turns {
 /// The right to make one call. `None` never comes, because the turns are never closed.
 pub(in crate::bacnet) type Turn<'a> = Option<SemaphorePermit<'a>>;
 
+/// The turns of every cause. No call is under way, and none begins while this is kept.
+pub(in crate::bacnet) type AllTurns<'a> = [Turn<'a>; 3];
+
 impl Turns {
     pub(super) const fn new() -> Self {
         Self {
@@ -44,8 +47,9 @@ impl Turns {
         turns.acquire().await.ok()
     }
 
-    /// Waits until no such call runs, and lets none begin for as long as this is kept.
-    pub(in crate::bacnet) async fn all(&self) -> [Turn<'_>; 3] {
+    /// Waits until no such call runs, and lets none begin for as long as this is kept. Calls that come
+    /// later stand behind it already while it waits.
+    pub(in crate::bacnet) async fn all(&self) -> AllTurns<'_> {
         [
             self.collection.acquire().await.ok(),
             self.command_authority.acquire().await.ok(),

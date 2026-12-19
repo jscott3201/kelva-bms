@@ -34,10 +34,25 @@ pub(in crate::bacnet) struct Round {
 /// Whom a call without an answer speaks against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::bacnet) enum Blame {
-    /// The device, as far as is known.
+    /// It is not known: the device has not answered in this round, and the call was for more than one
+    /// point or not chosen to speak for the device.
+    Either,
+    /// The device: the call was for the one point that was chosen to learn whether it is there.
     Device,
     /// The points of the call: the device answered another one just before.
     Points,
+}
+
+/// What a call without an answer leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::bacnet) enum Verdict {
+    /// Nothing yet, for the device.
+    Missed,
+    /// As many misses in a row as the device may have, and they may be the points'. The next call has
+    /// to prove that the device is there.
+    Unproven,
+    /// The device is lost.
+    Lost,
 }
 
 impl Board {
@@ -67,6 +82,22 @@ impl Board {
         }
     }
 
+    /// The one of `doubtful` to ask for first in a round without an answer: the first, or the one that
+    /// speaks for the device best when one more miss would make it lost.
+    pub(in crate::bacnet) fn scout(&self, doubtful: &[Target]) -> Option<Target> {
+        let first = doubtful.first()?;
+        let state = self.state();
+        let device = &state.device;
+        let missed = device.missed.saturating_add(1);
+        let is_last = device.lost.is_none() && missed >= self.settings.limits.misses_before_offline;
+        if is_last { state.proof() } else { Some(*first) }
+    }
+
+    /// The point to ask for after a [`Verdict::Unproven`], unless none is watched any more.
+    pub(in crate::bacnet) fn proof(&self) -> Option<Target> {
+        self.state().proof()
+    }
+
     /// How many points the device is asked for in one call.
     pub(in crate::bacnet) fn most_points(&self) -> usize {
         let now = self.clock.now().monotonic();
@@ -83,10 +114,10 @@ impl Board {
         };
         let device = &mut state.device;
         device.last_answer = Some(answer.at);
-        if device.lost.is_some() {
-            device.forget_misses();
-        }
         device.missed = 0;
+        device.lost = None;
+        device.is_silent = false;
+        device.is_confirmed = true;
         device.is_replaced = false;
         state.device_is(DeviceState::Online, answer.at);
         for (target, sample) in targets.iter().zip(answer.samples) {
@@ -105,22 +136,23 @@ impl Board {
         state.settle(answer.at);
     }
 
-    /// A regular read of `targets` got nothing usable. Gives whether the device is lost.
+    /// A regular read of `targets` got nothing usable.
     ///
-    /// The device is lost after a number of misses in a row that speak against it, and at once when
-    /// another one answers. Then every point of it is down, and it may be said again at each failed
-    /// try. A point is down alone after as many misses, the last of them in a call for nothing else
-    /// while the device was there.
+    /// Every miss counts until the next answer, whatever it was for. The device is lost when there
+    /// are as many as its limit and the last one was for the one point that was to speak for it, and
+    /// at once when another device answers. Then every point of it is down, and it may be said again
+    /// at each failed try. A point is down alone after as many misses, the last of them in a call for
+    /// nothing else while the device was there.
     pub(in crate::bacnet) fn missed(
         &self,
         failed: &Failed,
         targets: &[Target],
         blame: Blame,
-    ) -> bool {
+    ) -> Verdict {
         let at = failed.at;
-        let limits = &self.settings.limits;
+        let limit = self.settings.limits.misses_before_offline;
         let Some(mut state) = self.running() else {
-            return true;
+            return Verdict::Lost;
         };
         let text = failed.text.clone();
         state.device.last_error = Some(LastError { at, text });
@@ -134,20 +166,33 @@ impl Board {
             }
         }
         let device = &mut state.device;
-        if blame == Blame::Device {
-            device.missed = device.missed.saturating_add(1);
-        }
-        let is_lost = device.lost.is_some()
-            || device.missed >= limits.misses_before_offline
-            || matches!(failed.why, Why::WrongDevice { .. });
-        if is_lost {
+        device.missed = device.missed.saturating_add(1);
+        device.is_silent = matches!(failed.why, Why::NoAnswer | Why::NoRoute);
+        let is_at_limit = device.missed >= limit;
+        let verdict = if device.lost.is_some()
+            || matches!(failed.why, Why::WrongDevice { .. })
+            || (is_at_limit && blame == Blame::Device)
+        {
             let reason = failed.why.down(device.missed);
             state.lose(reason, failed.why, at);
-        } else if blame == Blame::Points {
-            state.doubt(targets, failed.why, limits, at);
-        }
+            Verdict::Lost
+        } else if is_at_limit {
+            Verdict::Unproven
+        } else {
+            if blame == Blame::Points {
+                state.doubt(targets, failed, &self.settings.limits);
+            }
+            Verdict::Missed
+        };
         state.settle(at);
-        is_lost
+        verdict
+    }
+
+    /// The device is there after a [`Verdict::Unproven`], so `failed` speaks against its `targets`.
+    pub(in crate::bacnet) fn proven(&self, failed: &Failed, targets: &[Target]) {
+        if let Some(mut state) = self.running() {
+            state.doubt(targets, failed, &self.settings.limits);
+        }
     }
 
     /// Whether another device is in the place of the one configured and has not said which.
@@ -169,24 +214,29 @@ impl Board {
 }
 
 impl State {
-    /// Takes every point of the device down.
+    /// Takes every point of the device down. One that was replaced stays so when the other device
+    /// falls silent or fails in another way: that brings back neither the one configured nor the
+    /// right to write.
     fn lose(&mut self, reason: DownReason, why: Why, at: Moment) {
         let device = &mut self.device;
-        device.lost = Some(reason);
-        let Why::WrongDevice { instance } = why else {
-            self.device_is(DeviceState::Offline, at);
-            self.all_down(reason, at);
-            return;
-        };
-        let by = instance.map(DeviceIdentity::Bacnet);
-        if !device.is_replaced {
-            device.is_replaced = true;
-            device.replacements += 1;
-            device.last_replacement = Some(Replacement { at, by });
-        } else if let (Some(last), Some(by)) = (&mut device.last_replacement, by) {
-            last.by = Some(by);
+        if let Why::WrongDevice { instance } = why {
+            let by = instance.map(DeviceIdentity::Bacnet);
+            if !device.is_replaced {
+                device.is_replaced = true;
+                device.replacements += 1;
+                device.last_replacement = Some(Replacement { at, by });
+            } else if let (Some(last), Some(by)) = (&mut device.last_replacement, by) {
+                last.by = Some(by);
+            }
         }
-        self.device_is(DeviceState::Replaced, at);
+        let reason = device.cause(reason);
+        device.lost = Some(reason);
+        let state = if device.is_replaced {
+            DeviceState::Replaced
+        } else {
+            DeviceState::Offline
+        };
+        self.device_is(state, at);
         self.all_down(reason, at);
     }
 
@@ -196,7 +246,8 @@ impl State {
     /// for others can be whole again. A call for several tells only that one of them may be, or that
     /// the device does not answer calls that large: they are asked for one by one from now on, and
     /// the calls for points that answer are half as large.
-    fn doubt(&mut self, targets: &[Target], why: Why, limits: &Limits, at: Moment) {
+    fn doubt(&mut self, targets: &[Target], failed: &Failed, limits: &Limits) {
+        let (why, at) = (failed.why, failed.at);
         let limit = limits.misses_before_offline;
         if let [target] = targets {
             let Some((watched, sink)) = self.collecting(target) else {

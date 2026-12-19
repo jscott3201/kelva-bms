@@ -29,40 +29,50 @@
 //! # Loss and return of the device
 //!
 //! A request without a usable answer is a miss. After a number of misses in a row
-//! ([`Limits::misses_before_offline`]) the device is offline and every point of it is down at once.
+//! ([`Limits::misses_before_offline`]) the device is offline and every point of it is down at once. The
+//! last of the misses has to be in a call for one point. If it was not, because several calls of one
+//! round went unanswered, one more call for one point decides. No more calls than that are waited for,
+//! however many points there are.
+//!
 //! The driver then asks for one point, at a distance that doubles up to
 //! [`Limits::longest_probe_wait`]. When the device answers, every point is read once, and each is
 //! current again only with its own new value.
 //!
 //! A device that answers under another identity is lost at once, as [`DeviceState::Replaced`]. It is
-//! back when the one that was configured answers there again. There is no call yet by which a person
-//! confirms the new one.
+//! back when the one that was configured answers there itself, and not before: the other one may fall
+//! silent, the link may be opened anew and the driver may fail and start again. There is no call yet by
+//! which a person confirms the new one. [`WriteHalf::may_write`] tells whether a write may go.
 //!
 //! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
+//! [`WriteHalf::may_write`]: crate::contract::WriteHalf::may_write
 //!
 //! # A point that is never answered
 //!
 //! A device may answer, and yet never when a certain object is in the request, or never to a large
 //! request. The points of a call without an answer are therefore set apart from the others. They are
 //! asked for after a proof that the device is there: the answer to another call in the same round, or
-//! else to a call for a single one of them. From then on a miss counts against the points and not
-//! against the device. After [`Limits::misses_before_offline`] misses such a point is asked for by
+//! else to a call for a single point. From then on a miss speaks against the points, unless the device
+//! turns out to be lost. After [`Limits::misses_before_offline`] misses such a point is asked for by
 //! itself. If that is not answered either, the point is down alone, with the reason, and is asked for
 //! again at a distance that doubles up to [`Limits::longest_probe_wait`]. All other points are read
 //! as usual.
 //!
 //! What it costs beside the regular reads, for a number of points *n* in the call:
 //!
-//! - until the point is found, at most one more request in each round to see that the device is there,
-//!   the same call again up to the limit of misses, and then *n* calls for one point each. One that
-//!   is not answered begins only when its timeout fits before the next regular read, or as the only
-//!   one of its round, so the others are not held up by more than that one;
+//! - until the point is found, one request more after as many misses in a row as the limit, and at most
+//!   one in a round without another answer, to see that the device is there; the same call again up to
+//!   the limit of misses; and then *n* calls for one point each. At most one call that is not answered
+//!   runs into the next regular read, so the others are not held up by more than that one;
 //! - after that, one request for each such point in each longest probe wait.
 //!
 //! A device that left a call for several points unanswered until the limit is asked for half as many
-//! at a time, until a single point turns out to be the cause, the device was lost, or a day is over.
-//! A device that answers no large request so loses a few reads once a day.
+//! at a time, until a single point turns out to be the cause or a day is over. It stays so when the
+//! device is lost and returns. A device that answers no large request so loses a few reads once a day.
+//! With many points it takes about a minute until the driver has found a size that the device answers.
 //!
+//! The call that decides whether the device is there is for one point, and that one may be silent
+//! too. The driver takes the one that speaks best: with the fewest misses, read before, and not beside
+//! the others. If it is silent all the same, the device is offline until the next point is asked for.
 //! A device that answers for none of the watched points cannot be told from one that is gone, and
 //! counts as offline.
 //!
@@ -73,8 +83,9 @@
 //! streams stay. A link that hears nothing any more has failed, also when it can still send.
 //!
 //! A link may be deaf without a sign of it. So while the device is silent, the driver also closes the
-//! link and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is counted in
-//! [`NetworkHealth::reopened`] and is no failure.
+//! link after a probe and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is
+//! counted in [`NetworkHealth::reopened`] and is no failure. It cuts off no other call: the driver waits
+//! until none is under way, and goes on to ask the device over the old link meanwhile.
 //!
 //! [`NetworkHealth::reopened`]: crate::contract::NetworkHealth::reopened
 //!
@@ -82,8 +93,9 @@
 //!
 //! The stack sends one request at a time to a device. Scans, inventories and reads of a point now
 //! take turns, one call at a time for each kind of [`Cause`](crate::contract::Cause), so that however
-//! many wait, few of them stand before a regular read. A device that is lost is not asked for a point
-//! now: the call is refused at once.
+//! many wait, few of them stand before a regular read. Each runs in a task of its own until it ends or
+//! its caller drops it, so a caller that does not come back for the answer holds up nothing. A device
+//! that is lost is not asked for a point now: the call is refused at once.
 //!
 //! # Why it polls in a loop of its own
 //!
@@ -181,7 +193,7 @@ where
     let task = tokio::spawn(supervise(Arc::clone(&network), connect, stopped));
     Ok(Driver {
         read: Arc::new(Reader(Arc::clone(&network))),
-        write: Box::new(Writer),
+        write: Box::new(Writer(Arc::clone(&network))),
         diagnose: Arc::new(Diagnoser(network)),
         task: DriverTask::new(stop, task),
     })

@@ -83,7 +83,7 @@ pub enum DownReason {
     },
     /// A router on the way to the device refuses the requests, or the node knows no way to it.
     NoRoute,
-    /// Another device answers at the address.
+    /// Another device answered at the address, and the one configured has not answered since.
     Replaced,
     /// The driver failed, or its link did, and it starts again.
     DriverFailed,
@@ -112,7 +112,7 @@ impl fmt::Display for DownReason {
                 )
             }
             Self::NoRoute => f.write_str("there is no route to the device"),
-            Self::Replaced => f.write_str("another device answers at the device's address"),
+            Self::Replaced => f.write_str("another device was found at the device's address"),
             Self::DriverFailed => f.write_str("the driver failed and starts again"),
             Self::DriverStopped => f.write_str("the driver was stopped"),
         }

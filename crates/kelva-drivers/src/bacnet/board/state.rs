@@ -40,11 +40,16 @@ pub(super) struct Device {
     pub(super) last_error: Option<LastError>,
     /// Why its points are down, while it is lost.
     pub(super) lost: Option<DownReason>,
+    /// The last call to it brought no answer of any kind.
+    pub(super) is_silent: bool,
+    /// It answered a regular read since the task last started.
+    pub(super) is_confirmed: bool,
     pub(super) replacements: u64,
     pub(super) last_replacement: Option<Replacement>,
-    /// The last one that answered at its address was another device.
+    /// Another device answered at its address, and it has not answered itself since.
     pub(super) is_replaced: bool,
-    /// It left calls for many points unanswered, and answered for the same points one by one.
+    /// It left calls for many points unanswered, and answered for the same points one by one. That is
+    /// how it is made, so a loss changes nothing of it.
     pub(super) smaller: Option<Smaller>,
 }
 
@@ -109,6 +114,8 @@ impl Device {
             missed: 0,
             last_error: None,
             lost: None,
+            is_silent: false,
+            is_confirmed: false,
             replacements: 0,
             last_replacement: None,
             is_replaced: false,
@@ -116,15 +123,33 @@ impl Device {
         }
     }
 
-    /// Begins anew with what its silence said of it.
-    pub(super) const fn forget_misses(&mut self) {
-        self.missed = 0;
-        self.lost = None;
-        self.smaller = None;
+    /// Why its points are down when `reason` says so too. That another device is in its place stands
+    /// above everything else until it answers itself.
+    pub(super) const fn cause(&self, reason: DownReason) -> DownReason {
+        if self.is_replaced {
+            DownReason::Replaced
+        } else {
+            reason
+        }
     }
 }
 
 impl State {
+    /// The point to ask for when the answer, or none, decides whether the device is there.
+    ///
+    /// The device may be there and leave this one point unanswered. So it is the one that speaks for
+    /// the device best: not one that is down alone, then one with the fewest misses, then one that was
+    /// read before. Of several that are alike it is the one in the middle, because neighbours often
+    /// fall silent together, such as the inputs of one module, and the first ones are asked anyway.
+    pub(super) fn proof(&self) -> Option<Target> {
+        let rank = |one: &Watched| (one.alone.is_some(), one.missed, !one.is_read);
+        let best = self.points.values().map(rank).min()?;
+        let alike = self.points.iter().filter(|(_, one)| rank(one) == best);
+        let alike: Vec<_> = alike.collect();
+        let (point, watched) = *alike.get(alike.len() / 2)?;
+        Some(watched.target(*point))
+    }
+
     pub(super) const fn next_number(&mut self) -> u64 {
         self.last_number += 1;
         self.last_number

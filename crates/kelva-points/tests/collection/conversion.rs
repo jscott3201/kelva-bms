@@ -249,10 +249,11 @@ fn a_number_in_another_unit_than_the_points_is_bad_and_never_taken_as_it_is() {
 }
 
 #[test]
-fn a_number_whose_unit_was_asked_for_and_not_read_is_bad_where_the_point_declares_one() {
+fn a_number_whose_unit_is_not_known_is_bad_where_the_point_declares_one() {
     let error = BacnetError::Error { class: 2, code: 27 };
     let problems = [
         ReadProblem::LeftOut,
+        ReadProblem::NotAsked,
         ReadProblem::Undecodable,
         ReadProblem::WrongType { found: "a date" },
         ReadProblem::Refused(ProtocolError::Bacnet(error)),

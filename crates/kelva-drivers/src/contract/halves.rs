@@ -126,13 +126,29 @@ pub trait ReadHalf: Send + Sync {
 
 /// The half that changes a device. Command authority holds it and nothing else does.
 ///
-/// No write of anybody, and no release of one, goes to a device while another one answers in its place
-/// ([`DeviceState::Replaced`]): what was approved for the one could move something else on the other.
+/// No write of anybody, and no release of one, goes to a device while another one answers in its place:
+/// what was approved for the one could move something else on the other. [`may_write`] tells.
 ///
-/// No driver offers it yet: the calls are here so that their holder is settled from the start.
+/// No driver offers to write yet: the calls are here so that their holder is settled from the start.
 ///
-/// [`DeviceState::Replaced`]: super::DeviceState::Replaced
+/// [`may_write`]: Self::may_write
 pub trait WriteHalf: Send + Sync {
+    /// Whether something may be written to `device` now.
+    ///
+    /// This is the one question that counts before every write and every release of one, whoever asked
+    /// for it. The state in the [health](super::DeviceHealth::state) is for people to read. The right
+    /// to write needs the device that was configured to have answered a regular read since the driver's
+    /// task last started, and no more than the usual few misses since. So it is refused to a device
+    /// none of whose points is collected, and after another device answered it stays refused until the
+    /// configured one itself answers.
+    ///
+    /// It asks no device, so it knows what the last regular read brought and nothing later.
+    ///
+    /// # Errors
+    ///
+    /// [`WriteBlocked`]. Nothing may be sent then.
+    fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked>;
+
     /// Writes one approved value and reads it back. A write that times out is never sent again.
     fn apply(&self, order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>>;
 
@@ -284,6 +300,36 @@ impl fmt::Display for CallError {
 }
 
 impl Error for CallError {}
+
+/// Why nothing may be written to a device now. Its text is the driver's own and quotes no device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WriteBlocked {
+    /// The network has no such device.
+    UnknownDevice(DeviceId),
+    /// Another device answered at the device's address, and the one configured has not answered since.
+    Replaced,
+    /// The driver has no link now: it starts, waits to start again, or was stopped.
+    NotRunning,
+    /// The device is lost for this reason. Who answers at its address when it is back is not known.
+    DeviceLost(DownReason),
+    /// The device has not answered since the driver's task last started, so it is not known which one
+    /// is at its address.
+    NotConfirmed,
+}
+
+impl fmt::Display for WriteBlocked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownDevice(device) => write!(f, "the network has no device {device}"),
+            Self::Replaced => f.write_str("another device was found at the device's address"),
+            Self::NotRunning => f.write_str("the driver is not running"),
+            Self::DeviceLost(reason) => write!(f, "the device is lost: {reason}"),
+            Self::NotConfirmed => f.write_str("the device has not answered yet"),
+        }
+    }
+}
+
+impl Error for WriteBlocked {}
 
 /// Why points cannot be watched. None of those in the call are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

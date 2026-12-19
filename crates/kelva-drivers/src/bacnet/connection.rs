@@ -22,7 +22,8 @@ use super::values::{
     value_of,
 };
 use crate::contract::{
-    CallError, DownReason, ExchangeId, Operation, Outcome, ProtocolError, RawText, Sample, Via,
+    CallError, DownReason, ExchangeId, Operation, Outcome, ProtocolError, RawText, ReadProblem,
+    Sample, Via,
 };
 
 /// How long the old link has to close before it is dropped as it is.
@@ -239,10 +240,11 @@ impl<T: TransportPort + 'static> Connection<T> {
                         cut: octets.len() > LONGEST_RAW_TEXT,
                     });
                 }
+                let value = value_of(address, reading, limits.longest_text);
                 Sample {
                     point: target.point,
-                    value: value_of(address, reading, limits.longest_text),
-                    unit: unit_of(address, &readings),
+                    unit: unit_of(address, &value, &readings),
+                    value,
                     flags: flags_of(address, &readings),
                     arrived,
                     device_time: None,
@@ -254,7 +256,10 @@ impl<T: TransportPort + 'static> Connection<T> {
                 }
             })
             .collect();
-        let has_problem = |sample: &&Sample| sample.value.is_err() || sample.unit.is_err();
+        let has_problem = |sample: &&Sample| {
+            let unit = sample.unit.as_ref().err();
+            sample.value.is_err() || unit.is_some_and(|problem| *problem != ReadProblem::NotAsked)
+        };
         let problems = samples.iter().filter(has_problem).count();
         let exchange = call.end(ended, answered(problems), texts);
         Ok(Answer {

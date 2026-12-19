@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use bacnet_types::enums::ObjectType;
+use bacnet_types::enums::{ObjectType, PropertyIdentifier};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_bench_device::Point;
+use kelva_bench_device::{Instead, Point};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
     BacnetError, Collected, Covers, DeviceState, DeviceUnit, Flags, NetworkState, Operation,
@@ -333,4 +333,36 @@ async fn a_device_that_reads_one_property_at_a_time_keeps_up_with_13_points_and_
         assert_eq!(bench.device().state, DeviceState::Online);
         assert_eq!(samples(&mut updates).await.len(), usize::from(last));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_loop_gives_the_unit_of_its_output_and_a_number_without_a_known_unit_says_so() {
+    let (bench, device) = Bench::with_device().await;
+    let value = PropertyIdentifier::PRESENT_VALUE;
+    let the_loop = ObjectIdentifier::new(ObjectType::LOOP, 1).unwrap();
+    let percent = Instead::Value(PropertyValue::Enumerated(98));
+    device.answer_with(the_loop, PropertyIdentifier::OUTPUT_UNITS, percent);
+    let output = Instead::Value(PropertyValue::Real(40.0));
+    device.answer_with(the_loop, value, output.clone());
+    let vendors = ObjectIdentifier::new(ObjectType::from_raw(300), 1).unwrap();
+    device.answer_with(vendors, value, output);
+
+    let points = vec![
+        source(1, the_loop),
+        source(2, vendors),
+        source(3, Point::Freezestat.object()),
+    ];
+    let mut updates = bench.read.watch(points).unwrap();
+    bench.settle().await;
+    let found = samples(&mut updates).await;
+    let units: Vec<_> = found.iter().map(|sample| sample.unit).collect();
+    let expected = [
+        Ok(Some(DeviceUnit::Bacnet(98))),
+        Err(ReadProblem::NotAsked),
+        Ok(None),
+    ];
+    assert_eq!(units, expected);
+    assert_eq!(found[1].value, Ok(Value::Number(40.0)));
+    // Nothing that the device was asked for is missing.
+    assert_eq!(bench.exchanges()[0].outcome, Outcome::Answered);
 }

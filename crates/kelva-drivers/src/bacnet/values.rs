@@ -54,19 +54,25 @@ impl ObjectAddress {
     }
 
     /// The properties to read for one sample: the value, and with a present value the flags and, for
-    /// an object that has one, the unit. The flags and the unit speak of nothing else.
+    /// an object that names one for it, the unit. The flags and the unit speak of nothing else.
     pub(super) fn wanted(self) -> impl Iterator<Item = PropertyRef> {
         let beside = |property| PropertyRef::new(self.0.object, property);
         let flags = self
             .is_present_value()
             .then(|| beside(PropertyIdentifier::STATUS_FLAGS));
-        let unit = self.has_unit().then(|| beside(PropertyIdentifier::UNITS));
-        [Some(self.0), flags, unit].into_iter().flatten()
+        [Some(self.0), flags, self.unit()].into_iter().flatten()
     }
 
-    /// Whether the value has a unit, which the device then has to give.
-    fn has_unit(self) -> bool {
-        self.is_present_value() && UNIT_TYPES.contains(&self.0.object.object_type())
+    /// The property that names the unit of the value, where the standard says which one that is.
+    fn unit(self) -> Option<PropertyRef> {
+        let object = self.0.object;
+        let property = match object.object_type() {
+            ObjectType::LOOP => PropertyIdentifier::OUTPUT_UNITS,
+            other if UNIT_TYPES.contains(&other) => PropertyIdentifier::UNITS,
+            _ => return None,
+        };
+        self.is_present_value()
+            .then(|| PropertyRef::new(object, property))
     }
 }
 
@@ -240,16 +246,21 @@ pub(super) fn flags_of(address: ObjectAddress, readings: &[Reading]) -> Option<F
     }
 }
 
-/// The unit that the device gives for the value, or what is wrong with it. `Ok(None)` for a value
-/// whose unit is not asked for, which is any but the present value of a number.
+/// The unit that the device gives for `value`, or what is wrong with it. `Ok(None)` for a value that
+/// is not a number and so has none. A number has one, also where the driver does not ask for it.
 pub(super) fn unit_of(
     address: ObjectAddress,
+    value: &Result<Value, ReadProblem>,
     readings: &[Reading],
 ) -> Result<Option<DeviceUnit>, ReadProblem> {
-    if !address.has_unit() {
-        return Ok(None);
-    }
-    let wanted = PropertyRef::new(address.0.object, PropertyIdentifier::UNITS);
+    let Some(wanted) = address.unit() else {
+        let is_number = matches!(value, Ok(Value::Number(_)));
+        return if is_number {
+            Err(ReadProblem::NotAsked)
+        } else {
+            Ok(None)
+        };
+    };
     let sent = reading_of(wanted, readings).ok_or(ReadProblem::LeftOut)?;
     let unit = sent.value.as_ref().map_err(problem_of)?;
     match unit.decode().map_err(|_| ReadProblem::Undecodable)? {
@@ -470,9 +481,42 @@ mod tests {
 
     #[test]
     fn a_unit_that_was_asked_for_and_is_not_in_the_answer_is_a_problem() {
-        let unit = |object_type| unit_of(address(object_type), &[]);
-        assert_eq!(unit(ObjectType::ANALOG_INPUT), Err(ReadProblem::LeftOut));
-        assert_eq!(unit(ObjectType::BINARY_INPUT), Ok(None));
+        let unit = |object_type, value| unit_of(address(object_type), &Ok(value), &[]);
+        let number = Value::Number(21.5);
+        for object_type in [ObjectType::ANALOG_INPUT, ObjectType::LOOP] {
+            let unit = unit(object_type, number.clone());
+            assert_eq!(unit, Err(ReadProblem::LeftOut), "{object_type:?}");
+        }
+        assert_eq!(
+            unit(ObjectType::BINARY_INPUT, Value::Boolean(true)),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn a_number_whose_unit_nobody_asked_for_says_so_and_anything_else_has_none() {
+        let of = |object_type, property, index| PointAddress::Bacnet {
+            object_type,
+            instance: 1,
+            property,
+            index,
+        };
+        for address in [
+            // An average, an object type of a vendor, the relinquish default, a slot of the priority
+            // array, and the setpoint of a loop, which is in another unit than its output.
+            of(18, 85, None),
+            of(300, 85, None),
+            of(1, 104, None),
+            of(1, 87, Some(8)),
+            of(12, 108, None),
+        ] {
+            let checked = ObjectAddress::checked(address).unwrap();
+            let unit = |value| unit_of(checked, &value, &[]);
+            let number = unit(Ok(Value::Number(21.5)));
+            assert_eq!(number, Err(ReadProblem::NotAsked), "{address:?}");
+            assert_eq!(unit(Ok(Value::Multistate(2))), Ok(None), "{address:?}");
+            assert_eq!(unit(Err(ReadProblem::LeftOut)), Ok(None), "{address:?}");
+        }
     }
 
     #[test]
@@ -480,6 +524,7 @@ mod tests {
         let wanted = |address: PointAddress| ObjectAddress::checked(address).unwrap().wanted();
         assert_eq!(wanted(PointAddress::present_value(0, 1)).count(), 3);
         assert_eq!(wanted(PointAddress::present_value(3, 1)).count(), 2);
+        assert_eq!(wanted(PointAddress::present_value(12, 1)).count(), 3);
         let other = |property, index| PointAddress::Bacnet {
             object_type: 1,
             instance: 1,

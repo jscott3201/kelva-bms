@@ -5,8 +5,10 @@
 //! silent becomes a down mark on each of its points. It is the only place that knows both sides.
 //!
 //! It converts no number. A value is kept in the unit in which the device gave it, and a device that
-//! names another unit than the one its point declares gives a bad value and not a wrong one. So does
-//! a device that has a unit to give and does not give a readable one: it may have been set up anew.
+//! names another unit than the one its point declares gives a bad value and not a wrong one. So does a
+//! number whose unit is not known, because the device gave no readable one, as it may after it was set
+//! up anew, or because the driver does not ask for it. A point that declares no unit takes the number as
+//! it is.
 //!
 //! A down mark is told once, when the driver finds the loss. A point that is disabled and enabled
 //! again while its device is lost therefore shows as never read, and not as down, until the device
@@ -146,9 +148,9 @@ fn observation(sample: contract::Sample, unit: Option<PointUnit>) -> Observation
     }
 }
 
-/// Refuses a number in another unit than its point's, and one whose unit the device was asked for and
-/// did not give. A value that has no unit in its protocol, and a point that declares none, leave
-/// nothing to compare.
+/// Refuses a number in another unit than its point's, and one whose unit is not known, whether the
+/// device did not give it or was not asked. A value that has no unit in its protocol, and a point that
+/// declares none, leave nothing to compare.
 fn check_unit(
     value: &contract::Value,
     given: Result<Option<DeviceUnit>, ReadProblem>,

@@ -22,10 +22,10 @@ pub struct Sample {
     pub value: Result<Value, ReadProblem>,
     /// The unit that the device gives for the value.
     ///
-    /// `Ok(None)` says that it was not asked for: the protocol, or the kind of thing that was read,
-    /// gives a value without a unit of its own. An error says that the unit was asked for and did not
-    /// come, so that the unit of the value is not known. It must not be taken for the usual one: the
-    /// device may have been set up anew.
+    /// `Ok(None)` says that the value has none: it is a state or a text, or the protocol knows no units.
+    /// An error says that the value has a unit and that it is not known: it was asked for and did not
+    /// come, or the driver does not ask for it ([`ReadProblem::NotAsked`]). It must not be taken for the
+    /// usual one: the device may have been set up anew.
     pub unit: Result<Option<DeviceUnit>, ReadProblem>,
     /// The flags that the device sent with the value, exactly as it sent them, or `None` when it
     /// sent none. A flag that is not set is not the same as one that was not sent.
@@ -146,6 +146,10 @@ pub enum ReadProblem {
     Refused(ProtocolError),
     /// The answer passes over the value.
     LeftOut,
+    /// The driver does not ask for it. Only the unit of a number has this one: the driver asks where
+    /// the protocol says which property holds the unit of that very value. It is no fault of the
+    /// device.
+    NotAsked,
     /// The answer holds data that does not decode.
     Undecodable,
     /// The value is of a type that the point's address cannot have, or that no point can hold.
@@ -160,6 +164,7 @@ impl fmt::Display for ReadProblem {
         match self {
             Self::Refused(error) => write!(f, "the device refused the read: {error}"),
             Self::LeftOut => f.write_str("the device's answer left it out"),
+            Self::NotAsked => f.write_str("the driver does not ask the device for it"),
             Self::Undecodable => f.write_str("the device's answer does not decode"),
             Self::WrongType { found } => write!(f, "the device gave {found}"),
         }

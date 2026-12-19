@@ -32,8 +32,10 @@
 //! A driver finds out whether the device that answers is the one that was configured, where the
 //! protocol lets it. If it is another one, every point goes down at once with
 //! [`DownReason::Replaced`], the [health](DeviceHealth::last_replacement) names both, and no write of
-//! anybody goes there. It ends when the configured device answers again. There is no call yet by which
-//! a person confirms the new device.
+//! anybody goes there. It ends when the configured device answers again, and for no other reason: not
+//! when the other one falls silent, and not when the driver opens its link anew. There is no call yet
+//! by which a person confirms the new device. Whether a write may go is asked with
+//! [`WriteHalf::may_write`], and of nothing else.
 //!
 //! # Every request has a cause
 //!
@@ -56,7 +58,7 @@ pub use exchange::{
 pub(crate) use exchange::{Ended, ExchangeLog};
 pub use halves::{
     CallError, DiagnoseHalf, Driver, DriverTask, FrameTap, NotOffered, Pending, ReadHalf,
-    ReleaseOrder, ToolReport, WatchRefused, WriteHalf, WriteOrder, WriteOutcome,
+    ReleaseOrder, ToolReport, WatchRefused, WriteBlocked, WriteHalf, WriteOrder, WriteOutcome,
 };
 pub use health::{
     Collected, CollectionState, DeviceHealth, DeviceState, Failure, FailureKind, LastError,

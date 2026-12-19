@@ -127,9 +127,9 @@ pub struct DeviceHealth {
     pub since: Moment,
     /// When its last answer arrived, if it ever gave one since the driver started.
     pub last_answer: Option<Moment>,
-    /// How many regular reads in a row it has left unanswered. Reads that go unanswered while the
-    /// device answers others count for their points. Only the first of them in a cycle counts here too,
-    /// until the next answer.
+    /// How many regular reads in a row it has left unanswered, until its next answer to any of them.
+    /// Some may be the fault of the points that were asked for: the driver asks for one more point
+    /// before it takes the device for lost.
     pub missed: u32,
     /// The last thing that went wrong with a request to it.
     pub last_error: Option<LastError>,
@@ -157,15 +157,17 @@ pub struct Replacement {
 /// Whether a device answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceState {
-    /// Nothing was asked of it since the driver last started.
+    /// Nothing was asked of it since the driver last started, and it is not known to be replaced.
     NotAsked,
     /// It answers, or it has not yet missed as many requests as make it offline.
     Online,
     /// It does not answer. Its points are down, and the driver asks now and then whether it is back.
     Offline,
-    /// Another device answers at its address. Its points are down, and no write of anybody goes to the
-    /// address. It lasts until the configured device answers there again. There is no call yet by
-    /// which a person confirms the new device.
+    /// Another device answered at its address. Its points are down, and no write of anybody goes to the
+    /// address. It lasts until the configured device itself answers there again, also when the other
+    /// one falls silent, when the link is opened anew, and when the driver fails and starts again. There
+    /// is no call yet by which a person confirms the new device. Whoever writes asks
+    /// [`may_write`](super::WriteHalf::may_write) and does not read this.
     Replaced,
 }
 
@@ -217,7 +219,7 @@ pub enum Reason {
     NoRoute,
     /// The device is at another address now.
     Moved,
-    /// Another device answers at the address.
+    /// Another device answered at the address, and the one configured has not answered since.
     Replaced,
     /// The server ended the watch that the points were on.
     LeaseLost,
