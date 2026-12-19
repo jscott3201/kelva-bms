@@ -136,10 +136,11 @@ Two roles share the lead, and Justin carries messages between them:
   continues the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes
   no product code. Documents and the `.claude/` kits it may change directly, through the same gate,
   review and pull request. It brings decisions to Justin one at a time, each with a recommendation.
-  It keeps the issues being built current in Linear: their status, links and blockers, and text that
-  the build has shown to be wrong (owner decision, 2026-12-19). It does not reopen a recorded
-  decision there. A design question, a change of scope or a new issue goes in a short note for
-  Justin to pass to the design project.
+  It keeps the issues being built current in Linear: their status from In Progress to Done, links
+  and blockers, and text that the build has shown to be wrong (owner decision, 2026-12-19). Moving
+  an issue to Ready stays with the design project. It does not reopen a recorded decision there. A
+  design question, a change of scope or a new issue goes in a short note for Justin to pass to the
+  design project.
 
 Specialists may read Linear and never write it.
 
