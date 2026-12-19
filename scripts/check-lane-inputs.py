@@ -4,12 +4,8 @@
 scripts/ci-lanes.sh lets a change confined to prose (docs/, changelog.d/, root Markdown) skip the
 Rust and web lanes. That is safe only while no crate and no web module reads a file from outside
 its own directory: a crate that includes ../../README.md as its rustdoc would otherwise go
-unchecked when that file changes. This check refuses such an include, so the lane rules and the
-tree cannot drift apart silently.
-
-It also keeps the bench out of the node. The crates in bench/crates/ share the workspace and the
-Rust lane, but a crate in crates/ may use one for its tests only: as a dev-dependency, which never
-enters a build of the node.
+unchecked when that file changes. This check refuses such an include, and a module path that leaves
+its crate, so the lane rules and the tree cannot drift apart silently.
 
 Run with no argument it checks its own cases first, then the tree.
 """
@@ -21,10 +17,14 @@ import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 RUST_INCLUDE = re.compile(r"\binclude(?:_str|_bytes)?!\s*\(")
+# A module path in an attribute of its own or under cfg_attr. Inside an inline module rustc counts from
+# a deeper folder than this check does, which can only make the check stricter.
+RUST_MODULE_PATH = re.compile(
+    r'#\s*\[\s*(?:cfg_attr\s*\([^\]]*?)?\bpath\s*=\s*(?:r#*)?"((?:[^"\\]|\\.)*)"'
+)
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 WEB_IMPORT = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bnew\s+URL\s*\(\s*)['"](\.{1,2}/[^'"]*)['"]"""
@@ -72,29 +72,13 @@ def rust_findings(repo: Path) -> list[str]:
                             f"{source.relative_to(repo)}:{line}: includes {literal!r}, "
                             f"outside {crate.relative_to(repo)}/"
                         )
-    return found
-
-
-def bench_findings(repo: Path) -> list[str]:
-    """The dependencies through which a crate in crates/ would build with the bench."""
-    manifest = repo / "Cargo.toml"
-    shared = {}
-    if manifest.is_file():
-        workspace = tomllib.loads(manifest.read_text(encoding="utf-8")).get("workspace", {})
-        shared = workspace.get("dependencies", {})
-    found = []
-    for manifest in sorted(repo.glob("crates/*/Cargo.toml")):
-        package = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        for table in [package, *package.get("target", {}).values()]:
-            for kind in ("dependencies", "build-dependencies"):
-                for name, spec in table.get(kind, {}).items():
-                    base = manifest.parent
-                    if isinstance(spec, dict) and spec.get("workspace"):
-                        spec, base = shared.get(name), repo
-                    if not isinstance(spec, dict) or "path" not in spec:
-                        continue
-                    if inside(base / spec["path"], repo / "bench"):
-                        found.append(f"{manifest.relative_to(repo)}: {name!r} in [{kind}]")
+            for match in RUST_MODULE_PATH.finditer(text):
+                if not inside(source.parent / match.group(1), crate):
+                    line = text.count("\n", 0, match.start()) + 1
+                    found.append(
+                        f"{source.relative_to(repo)}:{line}: takes a module from "
+                        f"{match.group(1)!r}, outside {crate.relative_to(repo)}/"
+                    )
     return found
 
 
@@ -140,22 +124,21 @@ def self_test() -> list[str]:
         "crates/e/tests/flows/main.rs": ('include!("../../../../docs/x.rs");\n', True),
         "bench/crates/a/src/lib.rs": ('#![doc = include_str!("../../../../README.md")]\n', True),
         "bench/crates/b/tests/flows/main.rs": ('include!("../../src/points.rs");\n', False),
-        "Cargo.toml": (
-            '[workspace.dependencies]\n'
-            'bench-a = { path = "bench/crates/a" }\nf = { path = "crates/f" }\n',
-            False,
-        ),
-        "crates/f/Cargo.toml": ('[dependencies]\na = { path = "../../bench/crates/a" }\n', True),
-        "crates/g/Cargo.toml": ('[build-dependencies]\nbench-a.workspace = true\n', True),
-        "crates/h/Cargo.toml": (
-            '[target."cfg(unix)".dependencies]\nbench-a = { workspace = true }\n',
+        "crates/f/src/lib.rs": (
+            '#[path = "../../../bench/crates/a/src/points.rs"]\nmod points;\n',
             True,
         ),
-        "crates/i/Cargo.toml": (
-            '[dependencies]\nf.workspace = true\ntokio = "1"\n'
-            '[dev-dependencies]\nbench-a.workspace = true\n',
+        "crates/g/src/lib.rs": (
+            '#[cfg_attr(any(unix, test), path = r"../../a/src/lib.rs")]\nmod a;\n',
+            True,
+        ),
+        "crates/h/src/lib.rs": ('#[path = "/etc/points.rs"]\nmod points;\n', True),
+        "crates/i/src/lib.rs": (
+            '#[cfg(test)]\n#[path = "tests/input.rs"]\nmod input_tests;\n',
             False,
         ),
+        "bench/crates/c/tests/flows/main.rs": ('#[path = "../support.rs"]\nmod support;\n', False),
+        "bench/crates/d/src/lib.rs": ('#[path = "../../a/src/lib.rs"]\nmod a;\n', True),
         "web/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),
         "web/src/b.ts": ("import { x } from './x';\nimport y from '../vite.config';\n", False),
         "guide/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),
@@ -169,7 +152,7 @@ def self_test() -> list[str]:
             file = root / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(content, encoding="utf-8")
-        findings = rust_findings(root) + web_findings(root) + bench_findings(root)
+        findings = rust_findings(root) + web_findings(root)
         for path, (_, refused) in cases.items():
             hit = any(f.startswith(path + ":") for f in findings)
             if hit != refused:
@@ -197,13 +180,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    findings = bench_findings(repo)
-    if findings:
-        print("FAIL: the node would build with a crate of the bench:", file=sys.stderr)
-        print("\n".join(findings), file=sys.stderr)
-        print("Use it for tests only, under [dev-dependencies].", file=sys.stderr)
-        return 1
-    print("Lane inputs stay inside their lanes, and the bench out of the node's build.")
+    print("Lane inputs stay inside their lanes.")
     return 0
 
 

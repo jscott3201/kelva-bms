@@ -15,7 +15,7 @@ pub const ACTIVE: PropertyValue = PropertyValue::Enumerated(1);
 pub const INACTIVE: PropertyValue = PropertyValue::Enumerated(0);
 
 /// What the supply air temperature reads, and what its setpoint falls back to, at start.
-const SUPPLY_AIR_CELSIUS: f32 = 13.0;
+pub(crate) const SUPPLY_AIR_CELSIUS: f32 = 13.0;
 
 /// One point of the simulated controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,9 +63,7 @@ impl Point {
             Self::SupplyFanCommand => {
                 Box::new(BinaryOutputObject::new(instance, "Supply fan command")?)
             }
-            Self::SupplyFanStatus => {
-                Box::new(BinaryInputObject::new(instance, "Supply fan status")?)
-            }
+            Self::SupplyFanStatus => open_contact(instance, "Supply fan status")?,
             Self::SupplyAirTemperature => {
                 let mut input =
                     AnalogInputObject::new(instance, "Supply air temperature", celsius)?;
@@ -78,7 +76,15 @@ impl Point {
                 setpoint.set_relinquish_default(SUPPLY_AIR_CELSIUS)?;
                 Box::new(setpoint)
             }
-            Self::Freezestat => Box::new(BinaryInputObject::new(instance, "Freezestat")?),
+            Self::Freezestat => open_contact(instance, "Freezestat")?,
         })
     }
+}
+
+/// A binary input whose contact is open. The object keeps the contact's state apart from its
+/// present value, and reads it again when a client has taken it out of service and puts it back.
+fn open_contact(instance: u32, name: &str) -> Result<Box<dyn BACnetObject>, Error> {
+    let mut input = BinaryInputObject::new(instance, name)?;
+    input.set_physical_input(false);
+    Ok(Box::new(input))
 }

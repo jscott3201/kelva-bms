@@ -58,13 +58,16 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
   part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
   web module that reads a file outside its own directory, which would let a prose-only change skip
-  the lane that reads it. The same script refuses a node crate that builds with a bench crate
-  other than for its tests. When you add a top-level path, add a rule and a self-test case for it.
+  the lane that reads it. When you add a top-level path, add a rule and a self-test case for it.
 - **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads the
   manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
   library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
   it cannot read it.
-- **Parallel Rust jobs.** Lint (the engine pin, format, Clippy, rustdoc, cargo-deny) and test
+- **Bench containment.**
+  [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
+  `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
+  allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
+- **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc, cargo-deny) and test
   (nextest, doctests) run on separate runners with separate caches: check builds and test builds do
   not share artefacts, so one cache would hold both and evict sooner.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by

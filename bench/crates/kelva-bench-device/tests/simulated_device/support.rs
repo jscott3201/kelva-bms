@@ -78,17 +78,31 @@ impl<T: TransportPort + 'static> Client<T> {
         priority: u8,
         value: PropertyValue,
     ) -> Result<(), Error> {
+        let property = PropertyIdentifier::PRESENT_VALUE;
+        self.write_property(point.object(), property, value, Some(priority))
+            .await
+    }
+
+    /// Takes a point out of service, so that a client decides its value, or puts it back.
+    pub async fn put_out_of_service(&self, point: Point, out: bool) {
+        let property = PropertyIdentifier::OUT_OF_SERVICE;
+        let value = PropertyValue::Boolean(out);
+        let write = self.write_property(point.object(), property, value, None);
+        write.await.unwrap();
+    }
+
+    pub async fn write_property(
+        &self,
+        object: ObjectIdentifier,
+        property: PropertyIdentifier,
+        value: PropertyValue,
+        priority: Option<u8>,
+    ) -> Result<(), Error> {
         let mut encoded = BytesMut::new();
         encode_property_value(&mut encoded, &value)?;
+        let (to, encoded) = (&self.device_mac, encoded.to_vec());
         self.bacnet
-            .write_property(
-                &self.device_mac,
-                point.object(),
-                PropertyIdentifier::PRESENT_VALUE,
-                None,
-                encoded.to_vec(),
-                Some(priority),
-            )
+            .write_property(to, object, property, None, encoded, priority)
             .await
     }
 }

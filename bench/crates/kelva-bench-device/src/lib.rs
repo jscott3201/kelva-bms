@@ -20,7 +20,7 @@
 //!
 //! This is the first part of the simulation bench (`docs/design/simulation-bench.md`, AIO-212).
 //! It has no plant model, and it is a development dependency only: nothing in `crates/` may build
-//! with it, which `scripts/check-lane-inputs.py` checks.
+//! with it, which `scripts/check-bench-containment.py` checks.
 
 mod controller;
 mod device;

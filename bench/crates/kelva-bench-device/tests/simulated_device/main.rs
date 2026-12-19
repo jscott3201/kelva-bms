@@ -4,6 +4,7 @@
 
 mod clock;
 mod loopback_udp;
+mod points;
 mod priorities;
 mod scenario;
 mod script;

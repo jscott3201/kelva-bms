@@ -4,7 +4,6 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bacnet_objects::clock::ClockReader;
 use bacnet_objects::device_identity::{DeviceIdentity, build_database_with_extra};
@@ -16,11 +15,11 @@ use bacnet_transport::loopback::LoopbackTransport;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::Error;
 use bacnet_types::primitives::PropertyValue;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::controller::{Controller, Reply, Request};
-use crate::link::ScriptedLink;
+use crate::link::{ScriptedLink, Traffic};
 use crate::point::Point;
 
 /// The vendor id the device reports. ASHRAE keeps it for itself, so no product has it.
@@ -59,7 +58,7 @@ impl Default for DeviceOptions {
 pub struct SimulatedDevice {
     requests: mpsc::Sender<Request>,
     controller: JoinHandle<Result<(), Error>>,
-    answering: Arc<AtomicBool>,
+    traffic: watch::Sender<Traffic>,
     mac: Vec<u8>,
 }
 
@@ -101,8 +100,8 @@ impl SimulatedDevice {
             device: identity,
             ..ServerConfig::default()
         };
-        let answering = Arc::new(AtomicBool::new(true));
-        let link = ScriptedLink::new(transport, Arc::clone(&answering));
+        let (traffic, link_traffic) = watch::channel(Traffic::Both);
+        let link = ScriptedLink::new(transport, link_traffic);
         // The server's own clock would be the system's, so it starts without one and takes the
         // test's. No client knows the device's address yet.
         let server = BACnetServer::start_clockless(config, database, link)
@@ -120,7 +119,7 @@ impl SimulatedDevice {
         Ok(Self {
             requests,
             controller,
-            answering,
+            traffic,
             mac,
         })
     }
@@ -139,11 +138,15 @@ impl SimulatedDevice {
 
     /// Makes the sensor behind an input read `value`.
     ///
+    /// A client may take an input out of service and write a value of its own. When it puts the
+    /// input back, the point reads its sensor again, within a tenth of a second.
+    ///
     /// # Errors
     ///
     /// - [`DeviceError::FollowsCommand`] for the fan status: see [`Self::hold_fan_status_off`].
     /// - [`DeviceError::Bacnet`] for a commandable point, which [`Self::write_slot`] writes, and
-    ///   for a value the point cannot hold: another type, NaN or an infinity.
+    ///   for a value the point cannot hold: another type, NaN or an infinity. Also while a client
+    ///   has the point out of service: the sensor keeps what it read before.
     pub async fn set_value(&self, point: Point, value: PropertyValue) -> Result<(), DeviceError> {
         if point == Point::SupplyFanStatus {
             return Err(DeviceError::FollowsCommand);
@@ -183,6 +186,11 @@ impl SimulatedDevice {
     ///
     /// Every priority from 1 to 16 is open here, also the ones the node itself never writes: a
     /// life safety system at 1 is a case the node must meet.
+    ///
+    /// The slot holds the value of another system, but not its name: the device serves the value
+    /// source properties of every commandable point, and there this write comes from the device
+    /// itself. The stack knows no other source for a local write. To tell writers apart by their
+    /// source, write from a second client instead, over UDP.
     ///
     /// # Errors
     ///
@@ -226,15 +234,27 @@ impl SimulatedDevice {
         self.read(point, PropertyIdentifier::PRESENT_VALUE).await
     }
 
-    /// Cuts the device off the network. From now on no request reaches it and nothing it sends
-    /// arrives, and it keeps running: it holds its values and slots, and the script still works.
+    /// Cuts the device off the network. No request reaches it and nothing it sends arrives, and it
+    /// keeps running: it holds its values and slots, and the script still works.
+    ///
+    /// A request is lost when the device's link takes it up, not when the client sends it. One
+    /// that still waits for the link when [`Self::resume_answering`] runs arrives after all, so a
+    /// test that needs it lost lets the request time out first.
     pub fn stop_answering(&self) {
-        self.answering.store(false, Ordering::Release);
+        self.traffic.send_replace(Traffic::Neither);
     }
 
-    /// Ends [`Self::stop_answering`]. What was sent in between is lost.
+    /// Loses everything the device sends, and only that: a request still reaches it and takes
+    /// effect, while the client waits for an answer that never comes. A write that timed out may
+    /// have landed, and this is the device that shows it.
+    pub fn lose_answers(&self) {
+        self.traffic.send_replace(Traffic::Inbound);
+    }
+
+    /// Ends [`Self::stop_answering`] and [`Self::lose_answers`]. What was lost stays lost, and a
+    /// request that the link had not taken up yet arrives.
     pub fn resume_answering(&self) {
-        self.answering.store(true, Ordering::Release);
+        self.traffic.send_replace(Traffic::Both);
     }
 
     /// Stops the device and waits until it has let go of its link.

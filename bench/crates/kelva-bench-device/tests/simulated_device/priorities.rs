@@ -102,3 +102,23 @@ async fn an_input_has_no_slots_to_read_or_write() {
         assert_eq!(client.read(point).await.unwrap(), before);
     }
 }
+#[tokio::test(start_paused = true)]
+async fn the_value_source_of_a_scripted_write_is_the_device_itself() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let point = Point::SupplyFanCommand;
+    client.write(point, 8, ACTIVE).await.unwrap();
+    device.write_slot(point, 5, ACTIVE).await.unwrap();
+
+    let source_of = async |priority| {
+        let property = PropertyIdentifier::VALUE_SOURCE_ARRAY;
+        let (to, object) = (&client.device_mac, point.object());
+        let read = client
+            .bacnet
+            .read_property(to, object, property, Some(priority));
+        read.await.unwrap().property_value
+    };
+    // Choice 1, an object reference: object type 8, instance 1001.
+    assert_eq!(source_of(5).await, [0x1E, 0x1C, 2, 0, 3, 0xE9, 0x1F]);
+    // Choice 2, an address: the local network, station 1.
+    assert_eq!(source_of(8).await, [0x2E, 0x21, 0, 0x61, 1, 0x2F]);
+}

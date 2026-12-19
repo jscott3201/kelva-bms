@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use bacnet_types::primitives::PropertyValue;
-use kelva_bench_device::scenario::{END, START_PROOF_TIME, supply_fan_fails_to_start};
+use kelva_bench_device::scenario::{
+    END, FAN_COMMANDED_AT, FAN_PROVES_AT, START_PROOF_TIME, supply_fan_fails_to_start,
+};
 use kelva_bench_device::{ACTIVE, DeviceOptions, INACTIVE, Point};
 use tokio::time::{Instant, sleep_until};
 
@@ -97,6 +99,19 @@ async fn the_failure_outlasts_the_start_proof_time_once_and_then_ends() {
     let lasted = failing[failing.len() - 1].at - failing[0].at;
     assert!(lasted > START_PROOF_TIME, "{lasted:?}");
     assert!(!before.is_empty() && after.len() > 1, "{trace:#?}");
+}
+
+#[test]
+fn the_start_proof_time_is_the_librarys() {
+    // AHU-0039 in the library's vectors: the failure to start is sustained for 15 s.
+    assert_eq!(START_PROOF_TIME, Duration::from_secs(15));
+}
+
+#[test]
+fn no_step_of_the_scenario_falls_on_a_step_of_the_rule() {
+    for at in [FAN_COMMANDED_AT, FAN_PROVES_AT] {
+        assert_ne!(at.as_millis() % STEP.as_millis(), 0, "{at:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

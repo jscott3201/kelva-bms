@@ -144,6 +144,23 @@ async fn a_command_sent_to_a_silent_device_never_reaches_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_write_takes_effect_although_its_client_times_out() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let fan = Point::SupplyFanCommand;
+    device.lose_answers();
+    let asked = Instant::now();
+    let outcome = client.write(fan, 8, ACTIVE).await;
+    assert!(went_unanswered(&outcome), "{outcome:?}");
+    assert_eq!(asked.elapsed(), REQUEST_TIMEOUT);
+    assert_eq!(device.priority_array(fan).await.unwrap()[7], ACTIVE);
+    assert!(went_unanswered(&client.read(fan).await));
+
+    device.resume_answering();
+    assert_eq!(client.read(fan).await.unwrap(), ACTIVE);
+    assert_eq!(client.read(Point::SupplyFanStatus).await.unwrap(), ACTIVE);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_device_that_comes_back_shows_what_changed_while_it_was_silent() {
     let (device, client) = start(DeviceOptions::default()).await;
     let point = Point::SupplyAirTemperature;
@@ -169,7 +186,7 @@ async fn next_freezestat(notifications: &mut broadcast::Receiver<CovEvent>) -> V
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_subscriber_hears_of_each_change_unless_the_device_is_silent() {
+async fn a_subscriber_hears_of_each_change_unless_what_the_device_sends_is_lost() {
     // Application tag 9 (enumerated), one octet.
     const ENCODED_ACTIVE: [u8; 2] = [0x91, 1];
     const ENCODED_INACTIVE: [u8; 2] = [0x91, 0];
@@ -188,14 +205,19 @@ async fn a_subscriber_hears_of_each_change_unless_the_device_is_silent() {
     device.set_value(point, ACTIVE).await.unwrap();
     assert_eq!(next_freezestat(&mut notifications).await, ENCODED_ACTIVE);
 
-    device.stop_answering();
-    device.set_value(point, INACTIVE).await.unwrap();
-    let heard = timeout(Duration::from_secs(60), notifications.recv()).await;
-    assert!(heard.is_err(), "{heard:?}");
+    for lose in [
+        SimulatedDevice::stop_answering,
+        SimulatedDevice::lose_answers,
+    ] {
+        lose(&device);
+        device.set_value(point, INACTIVE).await.unwrap();
+        let heard = timeout(Duration::from_secs(30), notifications.recv()).await;
+        assert!(heard.is_err(), "{heard:?}");
 
-    device.resume_answering();
-    device.set_value(point, ACTIVE).await.unwrap();
-    assert_eq!(next_freezestat(&mut notifications).await, ENCODED_ACTIVE);
+        device.resume_answering();
+        device.set_value(point, ACTIVE).await.unwrap();
+        assert_eq!(next_freezestat(&mut notifications).await, ENCODED_ACTIVE);
+    }
 }
 
 #[tokio::test(start_paused = true)]

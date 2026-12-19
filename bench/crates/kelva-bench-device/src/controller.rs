@@ -1,19 +1,21 @@
-//! The task that owns the device: it serves the script's requests and runs the fan.
+//! The task that owns the device: it serves the script's requests, runs the fan and reads the
+//! temperature sensor.
 
 use std::time::Duration;
 
 use bacnet_device_core::write::local::LocalCommandSource;
 use bacnet_server::server::BACnetServer;
-use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use bacnet_types::error::Error;
 use bacnet_types::primitives::PropertyValue;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
 use crate::link::ScriptedLink;
-use crate::point::Point;
+use crate::point::{Point, SUPPLY_AIR_CELSIUS};
 
-/// How often the controller reads its own fan command, as a field controller's program does.
+/// How often the controller reads its fan command and its sensor, as a field controller's program
+/// does.
 const SCAN_PERIOD: Duration = Duration::from_millis(100);
 
 /// Where the answer to a script request goes.
@@ -51,6 +53,9 @@ pub(crate) struct Controller {
     fan_proves: bool,
     /// Whether the script holds the fan status off.
     status_held_off: bool,
+    /// What the supply air temperature sensor reads, also while a client has the point out of
+    /// service.
+    supply_air: PropertyValue,
 }
 
 impl Controller {
@@ -60,12 +65,13 @@ impl Controller {
             server,
             fan_proves: false,
             status_held_off: false,
+            supply_air: PropertyValue::Real(SUPPLY_AIR_CELSIUS),
         }
     }
 
     /// Runs the device until the script lets go of it, then stops the server.
     ///
-    /// Fails, and stops the server at once, when the server refuses the fan status.
+    /// Fails, and stops the server at once, when a scan cannot reach one of its points.
     pub(crate) async fn run(mut self, mut requests: mpsc::Receiver<Request>) -> Result<(), Error> {
         let mut scan = tokio::time::interval(SCAN_PERIOD);
         scan.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -78,7 +84,7 @@ impl Controller {
                     None => break Ok(()),
                 },
                 _ = scan.tick() => {
-                    if let Err(error) = self.follow_command().await {
+                    if let Err(error) = self.scan().await {
                         break Err(error);
                     }
                 }
@@ -96,7 +102,13 @@ impl Controller {
                 reply,
             } => {
                 let object = point.object();
-                let set = self.server.set_present_value_local(&object, value).await;
+                let set = self
+                    .server
+                    .set_present_value_local(&object, value.clone())
+                    .await;
+                if set.is_ok() && point == Point::SupplyAirTemperature {
+                    self.supply_air = value;
+                }
                 let _ = reply.send(set);
             }
             Request::HoldFanStatusOff { held, reply } => {
@@ -129,6 +141,11 @@ impl Controller {
         }
     }
 
+    async fn scan(&mut self) -> Result<(), Error> {
+        self.follow_command().await?;
+        self.follow_sensor().await
+    }
+
     /// Makes the fan status agree with the fan command, unless the script holds it off.
     async fn follow_command(&mut self) -> Result<(), Error> {
         let command = Point::SupplyFanCommand.object();
@@ -139,5 +156,24 @@ impl Controller {
             self.fan_proves = runs;
         }
         Ok(())
+    }
+
+    /// Makes the supply air temperature read its sensor again once a client has put the point back
+    /// in service. An analog input object keeps no sensor value of its own, so the controller does.
+    async fn follow_sensor(&mut self) -> Result<(), Error> {
+        let input = Point::SupplyAirTemperature.object();
+        let property = PropertyIdentifier::PRESENT_VALUE;
+        if self.server.read_local(&input, property, None).await? == self.supply_air {
+            return Ok(());
+        }
+        let sensor = self.supply_air.clone();
+        let set = self.server.set_present_value_local(&input, sensor).await;
+        // The refusal of a point that is out of service: its value is the client's until then.
+        let out_of_service =
+            Error::protocol(ErrorClass::PROPERTY, ErrorCode::WRITE_ACCESS_DENIED).remote();
+        match set {
+            Err(refused) if refused.remote() == out_of_service => Ok(()),
+            set => set,
+        }
     }
 }
