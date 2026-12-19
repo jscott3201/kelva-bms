@@ -16,7 +16,7 @@ The recommended design, in eight points:
 4. **Hold is the only reaction the host chooses by itself.** If an input is not good enough and the binding does not name a substitute, the host does not run the frame. It never invents a value. A held sequence stops renewing its claims, and command authority’s per-point setting decides what the equipment does.
 5. **Time is counted, not read.** Each frame gets the time `start + k × period`, driven by the monotonic clock. Wall clock steps cannot reach a program. Missed frames are never replayed.
 6. **Outputs leave as data.** After an accepted frame the outputs go to command authority as lease renewals (active sequence), to the divergence recorder (shadow) or to the fault service (fault rule). A frame is never run twice to retry a delivery.
-7. **State is saved on a timer and trusted only when fresh.** Engine snapshots are written with a signed envelope. After a restart an instance continues from its snapshot only if the gap is short; otherwise it starts fresh and says so.
+7. **State is saved on a timer and trusted only when fresh.** Engine snapshots are written with a signed envelope, to memory on a timer and to flash no more often than a daily write budget allows. After a restart an instance continues from its snapshot only if the gap is short; otherwise it starts fresh and says so.
 8. **A fault stays inside its instance.** A refused frame, a numeric fault or a panic parks one instance. Only a hung scan thread takes the process down, and the supervisor restarts it.
 
 The engine already offers almost everything this needs. The note asks it for four small things, listed near the end, two of which are already open issues.
@@ -142,7 +142,7 @@ So the host counts frames:
 
 - Each run of an instance has a start, recorded once in its run record as a UTC instant and a model time.
 - Frame `k` is due when the monotonic clock reads `start + k × period`, and the program is told exactly that time, whatever the scan thread’s lateness was.
-- The wall clock is used only to label results for history and audit. A step in the wall clock, from a time sync or a person, changes labels and nothing else. A frame record carries both its nominal instant and its wall label, so history and replay can align on the instant the program saw.
+- The wall clock is used only to label results for history and audit. A step in the wall clock, from a time sync or a person, changes labels and nothing else, with one exception: a forward jump that the monotonic clock did not see is treated as lost time (see below). A frame record carries both its nominal instant and its wall label, so history and replay can align on the instant the program saw.
 
 Whether model time starts at zero or follows the calendar is a property of the program revision. Most programs only measure durations and run from zero. A program that uses a calendar-dependent class needs calendar time, and the note lists that as a point to check with the engine before the first such program is deployed.
 
@@ -158,7 +158,17 @@ Missed frames are never replayed. The engine’s documentation says the same in 
 
 Frame continuity is an ordinary Boolean input, true when no scheduled frame was missed since the previous one. The engine’s owner has already decided that a host supplies it (engine issue #1239). Programs that care, such as a fault rule counting over a window, declare the input; programs that do not are unaffected.
 
-Gaps are measured on a clock that keeps counting while the machine is suspended, so a suspended virtual machine is seen as a gap and not as an instant.
+Gaps are measured on the boot clock, which nobody sets and which keeps counting while the operating system is suspended. A suspended machine is seen as a gap and not as an instant.
+
+**Lost time.** A hypervisor can pause a virtual machine, and then no clock inside it counts: after an hour’s pause every age would read a few seconds. The node finds such a pause when the wall clock is corrected. The clock port compares how far the two clocks moved, and when wall time went forward by more than a limit that the boot clock did not see, it reports *time lost*, with the amount. The limit is a site setting, 2 seconds by default. A person who sets the clock forward triggers it too, which errs on the safe side. A step back is not lost time; the existing clock event covers it. Lost time is a gap everywhere (decided 2026-12-19, AIO-361; built in AIO-405):
+
+- Every latest value is stale until it is read again. Its age is unknown, so it is not usable.
+- The frame tracker starts again and the next frame reads not continuous. An instance starts fresh when the loss is longer than its continuation limit.
+- Every lease and timed override also carries a wall-clock end, and ends at whichever comes first. A pause can shorten a lease and never lengthens one.
+- Alarm delays start again from the next read.
+- The journal records a clock event with the amount.
+
+**A virtual machine must be able to tell.** A pause is found only if something corrects the guest’s wall clock afterwards. On a virtual machine the install profile adds a time reference from the host (the KVM clock `ptp_kvm` as a chrony `refclock`, or the hypervisor’s guest time service) and lets chrony step the clock at any time (`makestep 1 -1`; AIO-406). The node checks for that profile when it starts on a virtual machine. Without it the node refuses automation writes, from programs and from agents, raises a High node alarm, and shows the clock as unproven. Reading goes on, and so do a person’s writes. A site setting lifts the refusal only with a named approver, and that is journaled (decided 2026-12-19, owner).
 
 ## How the host consumes driver values
 
@@ -243,7 +253,14 @@ A durable snapshot also needs every stateful block in the program to have a stab
 
 ### What the host stores
 
-One row per snapshot, in the node store (the one SQLite file the node’s crates share), written by the state writer thread:
+Snapshots are kept in two tiers, both written by the state writer thread (decided 2026-12-19, AIO-393):
+
+| Tier | Where | Written | Survives |
+| --- | --- | --- | --- |
+| Memory | A file system in memory, under `/run/kelva` | On the timer below | A restart of the process, not of the machine |
+| Flash | The node store, the one SQLite file the node’s crates share | At every orderly stop, and between stops as often as the daily write budget allows | A power cut |
+
+Both tiers hold the same record:
 
 | Field | Why |
 | --- | --- |
@@ -251,29 +268,42 @@ One row per snapshot, in the node store (the one SQLite file the node’s crates
 | Engine version (three numbers) and node build | Tells before decoding which snapshots this build will refuse |
 | Frame number, model time, UTC at capture, the run’s start | Places the snapshot on the run’s time base and gives its age |
 | A generation counter per deployment | Only the newest is ever restored |
-| The engine’s bytes, unchanged | Never edited or migrated |
+| The engine’s bytes, compressed with zstd at level 3 | Never edited or migrated: they restore to exactly the bytes the engine gave. The decompressed size is capped at 64 MiB, the engine’s own limit |
 | A keyed hash over all of the above | Detects a mixed-up or altered row |
 
 The key lives in the node’s key store. This protects against corruption and mix-ups, not against someone with full control of the machine; nothing on the box can.
 
-The scan thread takes the snapshot between two frames and passes the bytes to the state writer. It does not wait for the disk.
+The scan thread takes the snapshot between two frames and passes the bytes to the state writer, which compresses, seals and stores them. It does not wait for the disk.
 
 ### How often
 
-| Instance | Proposed interval | Also |
+The timer writes the memory tier. The last column names what also writes the flash tier.
+
+| Instance | Interval in memory | Also, to flash |
 | --- | --- | --- |
 | Active sequence | 60 s | Before promotion, rollback and planned shutdown |
 | Shadow sequence | 60 s | Before promotion and planned shutdown |
 | Fault rule | 15 min | Before planned shutdown |
 
-The intervals are a trade against flash wear and are configuration. Snapshot size has not been measured; the engine’s benchmarks do not report it. This is a named gap, and a measurement is one of the engine asks.
+Between orderly stops the flash tier is written at the slowest interval that the daily write budget sets for the node’s own load. The node works that interval out and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
+
+Sizes, as the engine measured them at its commit `377524cf`, which is newer than the one this node pins:
+
+| | Median | Mean | Largest |
+| --- | --- | --- | --- |
+| Fault rules, as captured | 10.0 KB | 26.6 KB | 544 KB |
+| Fault rules, compressed | 1.1 KB | 4.0 KB | 106 KB |
+| Guideline 36 programs, as captured | 19.7 KB | 51.6 KB | 483 KB |
+| Guideline 36 programs, compressed | 1.7 KB | 3.9 KB | 39 KB |
+
+Five fault rules stay large when compressed, at 53 to 106 KB, and get a longer interval: HW-0011, VFD-0004, AHU-0022, VAV-0005 and SYS-0006. There is no figure for an air handler controller yet. The sizes at the pinned library, on 64-bit ARM, are AIO-398.
 
 ### Start-up
 
 The order follows the restore procedure in the engine’s host documentation.
 
 1. Nothing is written to equipment. Command authority holds sequence claims in its start-up grace period and has not yet renewed anything.
-2. For each deployment the loader reads the newest snapshot row and verifies its hash, deployment, revisions, engine version and age before decoding anything.
+2. For each deployment the loader reads the newest snapshot of the two tiers and verifies its hash, deployment, revisions, engine version and age before decoding anything.
 3. It builds a fresh engine from the exact program revision and restores the state before any frame runs.
 4. The instance enters Warming and waits for real inputs. Stored input values are not trusted; the drivers must deliver fresh samples.
 5. The first frame’s time is the snapshot’s model time plus the real time that has passed, placed on the run’s frame grid. The frame-continuity input is false.
@@ -288,7 +318,7 @@ State that is too old is worse than no state: a controller would resume with an 
 | Situation | What the instance does |
 | --- | --- |
 | Snapshot age plus downtime is inside the limit | Restores and continues, with one long step and continuity false |
-| Outside the limit, or no valid snapshot | Starts fresh |
+| Outside the limit, or no valid snapshot | Starts fresh. After a power cut only the flash tier is left, so this is the usual case when its interval is longer than the limit |
 | The wall clock cannot be trusted after the restart, so the downtime is unknown | Starts fresh. One clock trust gate (AIO-83) decides whether the clock is trusted. Command authority releases leased claims in the same case, except Schedule claims, which hold 60 minutes (AIO-56) |
 | The engine version changed in a node update | Starts fresh. Every snapshot is refused by version; this is the requalification pass of the deployment note. Instances restart in order: active sequences, then fault rules, then shadows, each keeping its time anchor. Decided 2026-12-19 (AIO-64): a requalified active sequence whose vectors and last-day replay give the same outputs returns to active once warmed, with the named person’s update confirmation as the act; any changed output sends it to shadow |
 
@@ -296,7 +326,7 @@ A fresh start of an active sequence is recorded and raised as an event, because 
 
 ### Planned shutdown
 
-Scheduling stops, every instance is snapshotted, the writer flushes, and command authority releases automation claims at its own pace, as its note describes.
+Scheduling stops, every instance is snapshotted, the writer flushes them to the flash tier, and command authority releases automation claims at its own pace, as its note describes.
 
 ## Resource limits on ARM
 
@@ -310,7 +340,7 @@ No hardware has been chosen (AIO-21). This section assumes a 64-bit ARM board wi
 | An accepted frame through the position-indexed entry allocates nothing | Engine tests, run on every pull request | Two documented exceptions: a sort block wider than 64 inputs, and a frame that emits more warnings than any before it |
 | The engine is built and tested natively on 64-bit ARM Linux on every pull request, and results match x86-64 bit for bit on the tested set | Engine CI | Linux only. macOS is a development convenience, not a deployment target |
 | Loading a 400 KiB controller takes about 2.6 ms | Engine benchmarks, same machine | Measured before a later ingest change that added roughly 10 percent |
-| Memory per instance, snapshot size, snapshot cost | Not measured anywhere | Unknown |
+| Memory per instance, snapshot size, snapshot cost | Engine benchmarks, and the engine lead’s table of 2026-12-19 (see “How often” and the amendments at the end) | Not measured on a board. The sizes do not depend on the machine; the times do |
 
 ### Rules
 
@@ -322,7 +352,7 @@ No hardware has been chosen (AIO-21). This section assumes a 64-bit ARM board wi
 
 **No allocation on the scan path.** Input copies, output batches and the due list use buffers sized at admission. Capture mode is the stated exception.
 
-**Storage wear.** Snapshots are the runtime’s only regular writes. They are batched into one transaction per second at most, and the intervals above are the control. As a rough guide only, with an assumed 4 KB per instance, 200 active sequences at 60 seconds write about 1.2 GB a day and 2,000 fault rules at 15 minutes about 0.8 GB a day. That is acceptable on industrial eMMC and poor on a consumer SD card, which is one input to AIO-21.
+**Storage wear.** The node has a daily write budget, which snapshots share with history and the journal: 1 GB of logical writes a day for the smallest class of box (AIO-393). Snapshots on their timers alone would break it. Compressed, 2,000 fault rules at 15 minutes are about 0.8 GB a day, and 200 sequences at 60 seconds about 1.1 GB a day, which is a low estimate because many of the measured programs are parts of a controller. Uncompressed they are 5.1 and 14.9 GB. So the timers write to memory, and the budget sets how often flash is written. A deployment that would break the budget is refused at admission, like one that breaks the processor or memory budget.
 
 **Scheduling class.** The scan threads run at normal priority by default. With one-second periods and leases three periods long, the node does not need a real-time kernel. A raised priority is a configuration option for a busy board, not a requirement.
 
@@ -346,8 +376,9 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 | The output queue is full | The batch is dropped and counted. The frame is not run again | A missed renewal |
 | Command authority refuses a claim for bounds | Shown as a deployment fault. Repeated refusals park the instance | The refused value is never written |
 | Snapshot storage fails | Snapshots stop and an alarm is raised. Frames continue from memory | Nothing now; the next restart starts fresh |
-| The wall clock steps | Nothing. Scheduling and model time use the monotonic clock | Nothing |
+| The wall clock steps, back or within the lost time limit | Nothing. Scheduling and model time use the monotonic clock | Nothing |
 | The machine is suspended and resumes | Seen as a gap. Short: continue with continuity false. Long: start fresh | Leases will have lapsed |
+| The hypervisor pauses the machine and resumes it | Not seen until the wall clock is corrected; then it is lost time. Values are stale until read again and the frame is not continuous. A loss longer than the continuation limit: start fresh | Leases end at the wall-clock end they carry. On a virtual machine without the clock profile, automation writes are refused from the start |
 | Memory runs out | Admission refuses before this point. If it happens anyway the process aborts and is restarted | As for a restart |
 | The node loses power | Nothing can be done until it is back. Command authority’s note covers this as the hard stop | Values stay in their priority slots until restart |
 
@@ -408,7 +439,7 @@ What this asks of other platform notes:
 - **AIO-15, command authority:** nothing changes in the accepted note. The lease length (three periods, at least ten seconds) and the shape of the output batch stay proposals until implementation.
 - **AIO-31, sequence deployment:** carry the period, the continuation limit, the settling time and the “always starts fresh” mark on the deployment record.
 - **AIO-16, fault detection:** accept substitution and continuity flags with each fault output.
-- **AIO-21, hardware:** storage must tolerate about 2 GB of snapshot writes a day at design load, pending measurement.
+- **AIO-21, hardware:** storage must tolerate the daily write budget of its class, 1 GB of logical writes a day on the smallest (AIO-393).
 
 ## Owner decisions needed
 
@@ -469,7 +500,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 11. Settling time is the one warm-up field; command authority’s grace lasts until Warming ends (C8).
 12. Requalification restart order and kept time anchor; a requalified active sequence with the same outputs writes again once warmed, on the update confirmation, and a changed one goes to shadow (decided 2026-12-19, loose ends question 4; AIO-64, built in AIO-223).
 13. Fault rule deployments may also run at 150, 180 or 300 s (amendment agreed with AIO-16 and recorded on AIO-7; it had not been written into this note).
-14. Snapshots live in the one node store SQLite file (loose ends; AIO-79).
+14. Snapshots live in the one node store SQLite file (loose ends; AIO-79). Since the afternoon of 2026-12-19 that is the flash tier; see the last section of amendments.
 
 ### Amendments after the engine team’s review
 
@@ -483,6 +514,14 @@ Made on 2026-12-19 from the engine lead’s review, checked against engine `7071
 - **Content ids and digests.** Confirming a mapping family in the library (procedure merged as library #297; 41 of its 137 rules have an eligible binding plan at library `37b6f1f4`, up from 22 at `15707e3`) changes bundle digests, not content ids. Neither is the key: deployments key on the program key, the SHA-256 of the CXF source, as above.
 - **No stored previous time (engine development, 19 December).** No engine block stores a previous time any more. No output and no content id moves, but the snapshot layout changes, so the advance to the library release that carries engine 0.13.0 (AIO-283) refuses every older snapshot by version and each instance starts fresh, as the update row above already says. Nothing else in this note changes (AIO-196).
 
+### Amendments on lost time and snapshot tiers
+
+Made on 2026-12-19 in the text above, from the accepted notes on units, locale and time and on the performance budget (AIO-393), and from the engine lead’s reply of the same day. Owner decisions are marked where they stand.
+
+- **A hypervisor pause** is found by the wall clock and is lost time. The note said before that a paused virtual machine is seen as a gap; that holds only when the operating system itself suspends (AIO-361, AIO-405, AIO-406).
+- **The frame clock.** Frames are stamped from the boot clock, with its offset to UTC fixed once per process, so a settable clock never reaches a frame’s time. Reading the time again after a loss is not enough: the engine lead’s simulation showed that a continuous frame can still be reported after a lost one. Every restart and every loss starts a new frame tracker (AIO-195).
+- **Two snapshot tiers and compression** replace one tier on the timer, and measured sizes replace the assumed 4 KB, which was too low by far. The 381,071 B controller in the section above is a cooling-only terminal unit. Engine #1261 and #1262 are planned for engine 0.14.0 without a date, and nothing here waits for them (AIO-196).
+
 ## Sources, and what was not checked
 
 Read for this note, in `open-control-engine` at `a6f44d6f`: the host responsibilities, complete-frame contract, execution profile, state compatibility, architecture, benchmarks and roadmap documents, the facade’s public surface, and open issues #1190, #1239, #1241 and #1028. Also the accepted command authority and sequence deployment notes, the platform outline, and the boundary proposed by the driver binding thread.
@@ -490,8 +529,8 @@ Read for this note, in `open-control-engine` at `a6f44d6f`: the host responsibil
 Not checked:
 
 - Nothing was compiled or run. Every engine figure is the engine’s own published observation on an Apple M5.
-- No measurement exists on ARM hardware for frame time, memory or snapshot size. The budgets in this note are rules to be given numbers, not numbers.
-- The 4 KB snapshot size used for the wear estimate is an assumption.
+- No measurement exists on ARM hardware for frame time or memory. The performance budget (AIO-393) gives the budgets in this note their numbers.
+- The daily write figures are the engine lead’s arithmetic on measured sizes, not a measurement of a running node.
 - Which engine classes depend on absolute model time was not traced in the code.
 - Whether every library bundle states one required clock step was not confirmed; the schema shows a clock step on vectors and witnesses.
 - systemd is assumed as the service manager; no other was considered.

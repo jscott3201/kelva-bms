@@ -294,7 +294,7 @@ The toolbox is a part of the engineering workspace (AIO-176), with one piece in 
 
 ### The kelva tool
 
-The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. The box tool `kelva-node` keeps one small command over the console socket for when the HTTPS listener itself is the fault: driver task states and the last health events.
+The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.2, is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.3, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
 
 ### MCP, with AI on
 

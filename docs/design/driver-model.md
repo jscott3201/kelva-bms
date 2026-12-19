@@ -109,7 +109,7 @@ A driver is a protocol brain that the node lends I/O, time and a request budget 
 
 ### One intake
 
-Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the node’s receive time, boot counter and sequence number, replaces the latest entry and puts the sample on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
+Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the boot counter and a sequence number beside the receive time the sample brings, replaces the latest entry and puts the sample on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
 
 ### API-fed networks
 

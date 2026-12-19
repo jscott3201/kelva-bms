@@ -79,6 +79,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/var/lib/kelva/updates/` | Staged releases and their signed metadata; the pre-update store copy during the health window | No |
 | `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box; origin “console” | No |
+| `/run/kelva/`, a file system in memory | The memory tier of the instance snapshots (AIO-196) | No |
 
 Logs go to the system journal only. The node writes no log files of its own.
 
@@ -88,7 +89,7 @@ The node opens two network listeners and one local socket, and needs no outbound
 
 ### Interface roles
 
-Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with two, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). The node never routes between them, and the package warns at install when the operating system has IP forwarding on.
+Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with two, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). Until a person has set the roles on such a box, at the console with `kelva setup` or in `node.toml`, the HTTPS listener opens on none of its interfaces (decided 2026-12-19, owner; AIO-264). The node never routes between them, and the package warns at install when the operating system has IP forwarding on.
 
 Roles also fix origin. A request on a management listener has origin “site network”; on the console socket, “console”. The site link (FS-29, later) will be a third listener with its own origin, so Emergency and fresh sign-in rules keep working when it arrives.
 
@@ -97,7 +98,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
 | HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always |
-| Console socket | Unix socket | The box only | The `kelva` tool, setup, recovery | Always |
+| Console socket | Unix socket, mode `0660`, owner `root`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
 
@@ -282,7 +283,7 @@ An administrator can make a support bundle from the workspace or the `kelva` too
 
 The operating system keeps the clock; the node reads how well it is kept. The install guide configures chrony, with NTS (authenticated time) where the site’s source offers it, and the site’s own time servers otherwise. The node never sets the system clock itself.
 
-The node reads the kernel’s sync state and error estimate into clock trust (AIO-83): trusted when synchronised within a bound, untrusted otherwise. Boards with no battery-backed clock start untrusted until the first sync, so schedules hold and then release as decided (AIO-56), and the BACnet/SC network waits before it dials. Frames run on the monotonic clock regardless (AIO-7). A step of the clock or a change of time source is an audit record (AIO-17). Serving time to field devices stays opt-in per device (decided).
+The node reads the kernel’s sync state and error estimate into clock trust (AIO-83): trusted when synchronised within a bound, untrusted otherwise. Boards with no battery-backed clock start untrusted until the first sync, so schedules hold and then release as decided (AIO-56), and the BACnet/SC network waits before it dials. Frames run on the monotonic clock regardless (AIO-7). A step of the clock or a change of time source is an audit record (AIO-17). On a virtual machine the install profile also gives chrony a time reference from the host, and without it the node refuses automation writes: the runtime host note, “Late and missed frames”, has the rule (AIO-405, AIO-406). Serving time to field devices stays opt-in per device (decided).
 
 ## Sign-in when the identity provider is down
 
@@ -412,7 +413,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.3), AIO-271 (v0.4), AIO-272 (v0.5, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.6), AIO-277 (BACnet/SC, in Kelva drivers) and AIO-279 (business). By milestone:
 
-- **v0.2 Watch:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there).
+- **v0.2 Watch:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
 - **v0.3 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
 - **v0.4 Sequences:** the update path with preflight, start-up grace and health window, cut with the AIO-64 build issue after the loose ends card on shadow periods.
 - **v0.5 Agents:** the agent drain on update, with AIO-157.

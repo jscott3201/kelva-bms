@@ -14,9 +14,13 @@ wins: tell the lead so this file is corrected.
 
 - A point has a stable id (`pt_` + ULID); its protocol address lives in the driver's tables.
 - A sample carries value, quality (ok, stale, bad, down, disabled, never read), device flags,
-  source time, monotonic age, via and reason. A point is "never read" until its first sample.
-  Source time is the node's receive time with the boot counter and a sequence number; the device's
-  own time is for logs only. "Fault" is a device flag and a fault rule's answer, never a quality.
+  source time, monotonic age, via and reason. A point is "never read" until its first sample, or
+  "down" once its device does not answer.
+  Source time is the node's receive time with the boot counter and a sequence number: the time the
+  answer arrived, from the clock port. The device's own time is for logs only. "Fault" is a device
+  flag and a fault rule's answer, never a quality.
+- Only a point whose quality is ok holds a value to act on. The last good value stays visible beside
+  any other quality, with its own age, until the point is disabled.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
 
@@ -34,6 +38,7 @@ wins: tell the lead so this file is corrected.
 
 ## Ending a write
 
+- Each lease and timed override has a monotonic end and a wall-clock end, and ends at the first.
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. Modbus
   restores only if the value is still ours.
 - A timed-out write is never replayed.

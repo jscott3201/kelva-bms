@@ -307,7 +307,7 @@ Claims and their end times are in the ledger, so they survive a restart. On star
 
 1. Each claim is checked against its device. A claim whose write never landed is deleted. A claim whose slot holds another value is recorded as replaced.
 2. A claim that expired while the node was down is released.
-3. If the node’s clock cannot be trusted after the restart, every leased claim is released, except Schedule claims: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, sequences start fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). Within one run leases are timed by the monotonic clock, so a clock step can shorten a lease and never extend one.
+3. If the node’s clock cannot be trusted after the restart, every leased claim is released, except Schedule claims: they follow the schedule service’s decided rule, hold for 60 minutes and then release (AIO-56). One clock trust gate (AIO-83) answers “is the clock trusted” for every service. While it is not, sequences start fresh (AIO-7) and demand response treats the clock as “cannot tell” and releases (AIO-58). Within one run leases are timed by the monotonic clock. Each lease and timed override also carries a wall-clock end, and it ends at whichever comes first. A clock step, or a pause of the virtual machine that no clock inside it counted, can so shorten a lease and never extend one (AIO-405).
 4. A priority slot that holds a value in the node’s levels, with no claim in the ledger, is an orphan from an earlier install. It is listed for a person and never released automatically.
 
 ### Standing claims from sequences

@@ -38,6 +38,10 @@ later decision, the note wins: tell the lead so this file is corrected.
   A frame is never re-run to retry delivery. The runtime never calls a driver.
 - After a gap, continue inside a per-deployment limit (5 min sequences, 60 min fault rules), else a
   fresh start with an event. A panic rebuilds once from the snapshot; a second parks.
+- Snapshots go to memory on a timer, and to flash at an orderly stop and as often as the daily write
+  budget allows. They are compressed and restore to exactly the engine's bytes.
+- When wall time jumps forward and the boot clock did not see it, time was lost, as after a
+  hypervisor pause: the frame tracker starts again and the next frame is not continuous.
 - Shedding order under load: shadows, then fault rules, never an active sequence; report what was
   shed.
 

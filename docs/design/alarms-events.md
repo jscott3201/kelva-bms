@@ -395,7 +395,8 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | Device returns with the same conditions | Same occurrences continue; no re-notification |
 | Node restarts while alarms are active | Same occurrences; nothing resent; delays restart from zero |
 | Node restarts with messages queued | Each delivered once more at most, with the same delivery id |
-| Clock steps back or forward an hour | Delays unaffected; order unchanged; jump journaled |
+| Clock steps back an hour | Delays unaffected; order unchanged; jump journaled |
+| Clock jumps forward by more than the lost time limit (2 s by default) and the boot clock did not see it | Lost time: every point is stale until read again, and delays start again from the next read; order unchanged; the amount journaled (AIO-405) |
 | Enable condition turns false while active | Alarm goes to suppressed with the cause; occurrence ends as suppressed, not as normal |
 | Shelf ends with the condition still active | Returns unacknowledged and notifies |
 | Acknowledge arrives after the occurrence ended and a new one began | Applies to the occurrence named, not the new one |

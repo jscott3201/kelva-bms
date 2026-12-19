@@ -323,7 +323,7 @@ Decided (owner, 2026-12-19, question 6): no balancing workflow in the first rele
 
 The accepted notes name about a dozen commands across two binaries. This note makes them one tool with three rules:
 
-1. **`kelva` is a client of the public API**, plus offline commands that work on files. It has no private route and never opens the node store. Anything it does online, the workspace can do, and the reverse.
+1. **`kelva` is a client of the public API**, plus offline commands that work on files. It has no private route and never opens the node store. Anything it does online, the workspace can do, and the reverse. The two commands at the box, `kelva setup` and `kelva console`, use the console socket, because they must work before the HTTPS listener does.
 2. **Its online commands are generated from the API’s operation catalog** (AIO-18), as the routes, agent tools and TypeScript client are, so they cannot drift from the API.
 3. **`kelva-node` stays the tool for the box**: start, check, recover and restore, run with operating-system rights on the node itself (AIO-17).
 
@@ -338,9 +338,13 @@ The accepted notes name about a dozen commands across two binaries. This note ma
 | Functional tests | `kelva test check` (offline), `kelva test run`, `kelva test results` | Both | This note |
 | Handover | `kelva handover build`, `kelva handover verify` (digest check, offline) | Both | This note |
 | Backup and update | `kelva bundle verify`; `kelva preflight <bundle> --to <version>`, the requalification check run from a bundle on any machine | Offline | AIO-17, AIO-64 |
+| At the box | `kelva setup`, the network part of first setup; `kelva console`, a live status screen that only reads | Console socket | AIO-390, AIO-391 |
+| Diagnostics | `kelva diag trace`, `health`, `exchanges`, `run` and `capture`; `kelva diag watch`, a live screen, at v0.3 | Online; `decode` and `open-pcap` offline | AIO-301, AIO-392 |
 | Any operation | `kelva api <operation>` | Online | AIO-18 catalog |
 
 **Output.** Human text goes to stderr and a JSON document to stdout, with exit codes 0 (yes), 1 (no: findings or a refusal) and 2 (error), the convention the engine’s `oce` tool already uses. A script or an agent branches on stable codes.
+
+**Terminal screens.** Three commands open a full screen: `kelva setup`, `kelva console` and `kelva diag watch` (decided 2026-12-19, owner; AIO-388). They live in `kelva-cli` behind a `tui` feature that is on by default, so `kelva-node` gains no terminal crate. A screen never writes to equipment. Each has a twin in plain text or JSON, which a pipe or a script gets in place of the screen. Text that came from a device goes through one sanitiser, so that no control sequence reaches the terminal (AIO-389). A screen works at 80 by 24 characters over a serial line, obeys `NO_COLOR`, and gives the terminal back as it was, after a panic too.
 
 **Sign-in.** A person signs in through the browser with a device code, so the session is theirs and carries their origin. A script uses a service token (AIO-138). `kelva promote`, a test write and package acceptance need a person’s session; a service token is refused, as the rights already say.
 
