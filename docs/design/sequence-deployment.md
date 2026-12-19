@@ -1,6 +1,6 @@
 # Sequence deployment design note (FS-09, AIO-31)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/9NP1bFUeYK5h8qgcGyWgQG). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all seven owner decisions answered that day. Design only; nothing here was built or run. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where this note and a later accepted note differed, the section “Amendments after the cross-feature reviews” lists the change and its source.
 
@@ -64,9 +64,9 @@ Admission turns bytes into an immutable **program revision**. The node:
 1. Checks the bytes against the registry row: file set, lengths, digests.
 2. Loads the CXF in a throwaway engine instance and recomputes the content id. It must equal the id requested.
 3. For a library bundle, replays the bundle’s vectors and mutants on the node’s own engine. Every scenario passes, every mutant is caught, and there are no load warnings.
-4. Stores the revision under its program key, the SHA-256 of its CXF source, with the source, the CXF, the content id and engine version as attributes, provenance, the receipt, and the engine’s I/O inventory and semantic records.
+4. Stores the revision under its program key, the SHA-256 of its CXF source, with the source, the CXF, the content id and engine version as attributes, provenance, the receipt, and the engine’s I/O inventory and semantic records. For a library bundle it also stores the card, the vectors and the mutants, so the revision can be requalified and its severity and timers read after the library has moved on.
 
-A revision is never edited. A site sequence with no vectors is admitted with the evidence it has, and its evidence level says so (see “Evidence levels”).
+A revision is never edited. A library advance adds revisions and never removes or stops an admitted revision or a running deployment; moving a deployment to a new revision is its own publish. A site sequence with no vectors is admitted with the evidence it has, and its evidence level says so (see “Evidence levels”).
 
 ### 3. Bind
 
@@ -119,7 +119,7 @@ Five records, all in the node store, the one SQLite file the node’s crates sha
 | Record | Holds | Identity | Changes when |
 | --- | --- | --- | --- |
 | Program | A name, a kind (sequence or fault rule), the library bundle id if it has one | Node-local id | Renamed or retired |
-| Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision |
+| Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts; for a library bundle its card, vectors and mutants | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision |
 | Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision |
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
 | Deployment record | Promotions, rollbacks, holds and state snapshots. No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
@@ -346,7 +346,7 @@ All eight are filed as of 2026-12-19. The four platform issues are AIO-61 to AIO
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C, G), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed. Where this note, the first of the set, differed from a later accepted note, the later note’s decided behaviour now stands here too.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF) and the loose ends doc. No owner decision of this note was changed. Where this note, the first of the set, differed from a later accepted note, the later note’s decided behaviour now stands here too.
 
 1. The header no longer reads “first draft”; the boundary with command authority is settled, and command authority wins where the two differ (DF12, C10).
 2. Program revisions are keyed by the program key, the SHA-256 of the CXF source; content id and engine version are attributes (DF1).
@@ -385,7 +385,7 @@ Read for this note, on 2026-12-19:
 
 - Engine at `a6f44d6f`: [host responsibilities](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md), [compiled-schedule blob](https://github.com/jscott3201/open-control-engine/blob/development/docs/compiled-schedule-blob.md), [state continuation](https://github.com/jscott3201/open-control-engine/blob/development/docs/state-compatibility.md), [status and roadmap](https://github.com/jscott3201/open-control-engine/blob/development/docs/status-and-roadmap.md), the design notes for [Brick binding](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/brick-binding.md), [the registry index](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/registry-index.md), [structural diff](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/diff.md), [commissioning](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/commissioning.md) and [replay](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/replay.md) (the last two in part), and the READMEs of the leverage crates.
 - Library at `15707e3`: [the bundle contract](https://github.com/jscott3201/open-control-library/blob/development/SCHEMA.md) (identity, the verified bar, binding evidence), [the handoff boundaries](https://github.com/jscott3201/open-control-library/blob/development/Handoff.md), and `registry.json`.
-- Project documents: the [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f), the [archive findings](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT), the [demand response deep dive](https://claude.ai/artifact/3LfpgXZCGV88ozk3kGW1QM), and the Linear decision log.
+- Project documents: the platform outline, the archive findings, the demand response deep dive, and the Linear decision log.
 
 Not checked:
 

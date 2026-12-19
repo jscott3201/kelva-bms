@@ -1,6 +1,6 @@
 # Kelva fault detection service design note (AIO-16)
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/6pi5CraGvcVFipj2FdL1AN). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built, run or measured. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -12,7 +12,7 @@ The fault service is the crate `kelva-faults`. It turns the library’s 137 faul
 2. **Every frame gets one of three answers: fault, clear or not evaluated.** Not evaluated is a first-class result with a reason. It is never shown as healthy. The library says this on every card, and the host is the only place it can be enforced.
 3. **The card’s gate becomes a recorded gate.** All 137 cards state a precondition in prose that the host must enforce. A rule goes live only with a gate a person recorded for it, or a named waiver.
 4. **A rule earns the right to open cases.** It runs over recorded history, then silently on live data, and a named person makes it live after reading the trial report.
-5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
+5. **A case carries a fault from finding to proof of repair.** One case per rule and equipment, or per point for a rule that runs per point, with frozen evidence, the playbook, a work item and a re-test receipt produced by the same rule.
 6. **Grouping uses only what the library declares**: clusters, suppression lists and sensor adjudication. The service infers no causes in the first release.
 7. **Impact figures are honest about their basis.** A kilowatt or cost figure appears only where it is computed from measured points. Otherwise the case shows the card’s published range, labelled as a population estimate.
 
@@ -31,7 +31,7 @@ The library ships rules and their evidence. Everything that happens after a rule
 | Outputs | 53 rules have only `yFault`. The other 84 add outputs such as `yWindowValid`, `yLoadOk` or `yFailToStart` | Some outputs are evaluation gates and some are sub-verdicts. The card says which only in prose |
 | Clock | Each rule is verified at one tick: 60 s for 79 rules, 300 s for 46, and 5, 10, 30, 150 or 180 s for the remaining 12 | A rule runs at its verified tick |
 | Clock condition | 8 rules with sampled counters need a frame at every sample instant, and read NO\_EVAL for a stated time after a skipped one or a restart | Frame times must be nominal: start plus k times period |
-| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan | Hand binding is the common path for now |
+| Binding | 30 rules have every input confirmed (ahu 7, hw 5, vav 5, pmp 4, chw 2, fpb 2, tower 2, erv 1, fcu 1, rtu 1). 22 have an eligible binder plan. Both counts are at library `15707e3`; the later commit `37b6f1f4` has 41 eligible plans | Hand binding is the common path for now |
 | Severity and category | Severity 2 for 29 rules, 3 for 106, 4 for 2; none is 1. Five categories from critical waste to protective | A base severity per rule exists |
 | Impact method | Direct measurement 18, baseline comparison 8, proxy estimate 63, qualitative only 48 | Only 18 rules could give a measured figure |
 | Impact formula | `energy_impact.runtime_estimation` is a sentence, for example a waste formula in words | Not executable |
@@ -89,7 +89,7 @@ The site model note already keeps an applicability table: the binder run for eac
 | Live | Opens cases | Pause, retune, retire |
 | Paused or retired | Not running, with a reason and a name | Resume |
 
-The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With 30 of 137 rules fully confirmed today, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
+The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With a complete binding plan for 41 of 137 rules at library `37b6f1f4`, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
 
 ### Binding
 
@@ -105,7 +105,7 @@ An integrator enables rules by family and equipment template, not one row at a t
 
 ### Site-written fault rules
 
-A fault rule written on site, by a person or drafted by an agent, enters the node the way a site sequence does and then follows every rule of this note (AIO-178; [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL)).
+A fault rule written on site, by a person or drafted by an agent, enters the node the way a site sequence does and then follows every rule of this note (AIO-178; loose ends doc).
 
 1. **Source.** Written in the engine’s authoring text form; the node emits CXF with the pinned engine and keys it by the program key.
 2. **Shape.** The same outputs as a library rule: the fault output and optionally a window-valid output. It never writes equipment. It declares its inputs and a tick from the periods the host accepts for fault rules.
@@ -130,7 +130,7 @@ A rule’s evidence holds at one clock step, so the deployment takes its period 
 
 ### The engine pin
 
-The engine side’s position is that a host takes its engine commit from the library’s `ENGINE_PIN`, because every rule’s stamp holds for one engine version. The library is verified on engine 0.12.0 at `2fc24871`. The Kelva repository’s `ENGINE_PIN` currently names `a6f44d6f`, the engine’s development tip at 0.13.0. Before the thin slice runs a library rule, the Kelva pin should move to the library’s pin, and the pin check should hold the two equal. AIO-75 tracks the change and blocks the two thin-slice issues that run a rule.
+The engine side’s position is that a host takes its engine commit from the library’s `ENGINE_PIN`, because every rule’s stamp holds for one engine version. The library is verified on engine 0.12.0 at `2fc24871`. The Kelva repository’s `ENGINE_PIN` names the same commit, and the gate’s pin check holds the two equal (AIO-75), so neither moves without the other.
 
 ### Three answers per frame
 
@@ -207,7 +207,7 @@ A rule that is live keeps its trial report, and the same figures keep accumulati
 
 ## Episodes and the fault case
 
-A case is one fault on one piece of equipment, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
+A case is one rule's finding on one piece of equipment, or on one point for a rule that runs per point, from first detection to proof of repair. It is the unit of work that passes between the operator, the technician, the engineer and the owner.
 
 ### From answers to episodes
 
@@ -218,7 +218,7 @@ An episode is a continuous stretch of fault answers. Two details keep episodes f
 
 ### One case per rule and equipment
 
-The first episode of a live rule on a piece of equipment opens a case. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
+The first episode of a live rule on a piece of equipment opens a case. For a rule that runs per point, the point takes the place of the equipment here. Later episodes of the same rule on the same equipment join that case while it is open, and for a recurrence window after it closes, proposed as 30 days. A case therefore shows a history: how many episodes, how many hours in fault, when it last recurred. That history is what separates a nuisance from a failure.
 
 ### States
 
@@ -231,7 +231,7 @@ The first episode of a live rule on a piece of equipment opens a case. Later epi
 | Fix claimed | Someone states the repair is done, with a note | Technician, or the maintenance system through the API |
 | Re-test | The rule must now show clear under conditions that exercise it | The service, by itself |
 | Closed, verified | The re-test passed; a receipt is attached | The service |
-| Closed, unverified | A person closed it without a passing re-test, with a reason | A person with the right |
+| Closed, unverified | A person closed it without a passing re-test, with a reason; “rule replaced” is one (see the amendment after library #209) | A person with the right |
 | Dismissed | Judged a false alarm, a known condition or a duplicate, with a reason | A person with the right |
 | Snoozed | Set aside until a date, with a reason | A person with the right |
 
@@ -282,7 +282,7 @@ No ranking of causes by learned statistics, no automatic root cause across unrel
 
 ### Severity
 
-A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today, which fits a supervisory node: life safety is not its job. Three things may change a case’s severity, each recorded.
+A case’s severity starts from the card: 1 critical, 2 high, 3 warning, 4 info. No rule in the library is severity 1 today. Library #209 adds the first, the fail-to-start rules for fans. Severity 1 here means critical equipment, as in the alarms note; life safety is still not a supervisory node's job. Three things may change a case’s severity, each recorded.
 
 - **A site override per rule or per equipment**, set by a person: a severity 3 fault on the operating theatre air handler may be a 2.
 - **Escalation by time**: a case that stays unacknowledged or in fault beyond a site-set time moves up one level, once.
@@ -465,7 +465,7 @@ Seven questions, each brought as its own decision card in this order. The table 
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF), the [gaps review](https://claude.ai/artifact/BDn4QzQ1PpideQpi53xe1n) and the [loose ends doc](https://claude.ai/artifact/PDYJ5xU1rA8XmkcKzU4ihL). No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), the gaps review and the loose ends doc. No owner decision of this note was changed.
 
 1. Program revisions are keyed by the program key, the SHA-256 of the CXF source; content id and engine version are attributes of what ran (DF1; AIO-17).
 2. Case evidence cites the program key, the binding revision’s bn\_ id, and the site revision number with the model section’s digest (DF2, DF3).
@@ -487,6 +487,20 @@ The node’s Demand, Agent, Request, Sequence and Schedule claims never count. S
 **A change to the manual slot list is a rebinding (2026-12-19, recorded on library #309).** It changes what the input means, so it is never applied to a running instance: each affected point starts a new instance. If an added slot is already occupied, the timer starts at that frame, and earlier time does not count. If a removed slot clears the flag while the override is still there, the open case does not close as verified: it stays open, or a person closes it as unverified with a reason. Where a device supports them, `Value_Source_Array` (per slot) and `Value_Source` (the value in effect) may be shown beside the case as evidence, never used for the flag.
 
 **For every rule, a clear after a binding or commissioning change is not proof of a fix.** Re-test evidence counts only from frames evaluated under the binding and commissioning facts that were in force when the case opened. If those facts change while a case is open, re-test restarts under the new instance, or a person closes the case as unverified with a reason.
+
+**A case belongs to a rule as the library publishes it, not to a physical fault (2026-12-19, after library #209).** Today AHU-0039 covers both directions of supply fan proof (fails to start, runs unbidden) at 15 s each way with one severity, and FPB-0001 and FCU-0006 do the same for their fans at 60 s each way. Library #209 will split all three into a fail-to-start rule (15 s, severity 1) and a fail-to-stop rule (60 s, severity 3). It will publish an old-to-new map that names each replaced rule's successors and what of the old rule each one covers. So:
+
+- **Key.** A case is keyed by the rule's bundle id and the instance's subject: the equipment, or the point for a rule that runs one instance per point, such as AHU-0027. The node never keys a case on a direction or a sub-fault from a rule's diagnostic outputs (`yFailToStart`, `yUnexpectedRun`). It keeps them as evidence. Until the split, one AHU-0039 case on a fan covers both directions, and its evidence shows which flag was true.
+- **Severity and timers.** A case's starting severity, its timers and its playbook are read from the card of the program revision that ran. The card is stored with the revision. A site's severity override is a site setting stored against the bundle id (or the equipment), as above.
+- **The old rule stays on the node.** A library advance adds revisions. It never removes or stops an admitted revision or a running deployment (sequence deployment note, "Admit" and the record table). Each revision keeps its source, CXF, card, vectors and receipts, so a replaced rule can keep running and be requalified. If an engine advance marks it changed, it goes to trial like any changed fault rule. If it cannot load, it stops. Either way it opens and extends no cases until a person makes it live again, its open cases stay open and say why, and the coverage report shows what it watched as not watched.
+- **Nothing it watched goes unwatched by default.** A replaced rule keeps running on that equipment until its live successors there cover everything it watched, by the library's map, or a person records that a part is left unwatched, with a reason. Then it stops there. If the map does not say what a successor covers, the node assumes that no single successor covers everything. While only the fail-to-start successor is live on a fan, the old rule still watches for a fan that runs unbidden. The coverage report shows each part as watched by a successor, watched by the replaced rule, or not watched by a person's choice. For that time one fan can have two open cases, the old rule's and a successor's. That is the price of never leaving a direction unwatched.
+- **A successor that keeps the bundle id** is a new revision of the same rule (see "The catalogue"). Its open cases carry on, and a re-test in progress restarts under the new revision, as for a binding change. If the map says the revision no longer covers part of what the old revision watched, the old revision keeps running beside it for that part, as above. A case whose evidence shows a condition the new revision does not cover cannot close as verified under it. A person closes it, unverified, with a reason.
+- **A successor with a new bundle id** is a new rule on that equipment. It needs its own binding, gate or waiver, trial and named person before it opens cases (owner decisions 1 and 2).
+- **What is offered to a successor.** When a person prepares a successor for a piece of equipment, the node offers what the replaced rule had there. The binding is offered as a hand binding for each input whose name and meaning the map carries over, and the binder's own plan is shown beside it. A binding is never swapped silently. The gate or waiver is offered, because the card's precondition may have changed. Retuned parameters are offered where the map says the parameter carries over (the AHU-0039 card tells belt-drive sites to raise `start_proof_time`). A per-rule severity override is offered for each successor. Nothing is copied without that person accepting it. The trial runs as for any new rule, using history replay where history allows.
+- **Closing the replaced rule's cases.** Only a person closes them, under owner decision 3, and they stay open by default. When a step makes the replaced rule stop on a piece of equipment, the node lists that rule's open cases there. The person taking the step picks any to close, each as closed unverified, with that person as the actor and "rule replaced" as the reason. Enabling rules in bulk never closes a case. A case left open stays on the list, marked "rule replaced", until a person closes it. An open case never closes because its rule was replaced, just as it never closes because its rule stopped evaluating. The old case's history stays on it and is linked from the successors' cases, never merged into them. A successor opens its own case on its own first episode.
+- **Alarms.** After the split the library has its first severity 1 rules (fail to start). The fail-to-stop rules move to severity 3, so a fail-to-stop case no longer posts an alarm under the default site setting (severity 1 and 2). AHU-0039's unexpected-run direction posts one today at severity 2. A site that wants it posted sets that per rule.
+
+The thin slice drives the fail-to-start direction, whose 15 s does not change with the split. Its tests assert on the frame answer, not on severity or the stop timer, and its event stores `yFailToStart` and `yUnexpectedRun` as values (AIO-70).
 
 ## What was and was not verified
 

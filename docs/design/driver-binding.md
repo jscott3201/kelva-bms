@@ -1,6 +1,6 @@
 # Driver binding in the Kelva site node
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/PQLf6AcT2YV7k8JCDzoXv8). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue [AIO-8](https://linear.app/aionforgelabs/issue/AIO-8/design-note-driver-binding). Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
@@ -361,7 +361,7 @@ A binding is checked when it is made: the point’s kind must fit, its unit must
 
 The engine and library review of 2026-12-19 sets what the binder can do today, and the binding workflow is designed for it.
 
-- **Fault rules.** 30 of the library’s 137 fault rules have every input confirmed, and 22 have an eligible plan. The binder refuses 203 input uses. For most rules a person binds inputs by hand for some time, so the manual path is a first-class screen with search by device fact, kind and unit, not an exception dialog.
+- **Fault rules.** At library `15707e3`, 30 of the library’s 137 fault rules have every input confirmed, 22 have an eligible plan, and the binder refuses 203 input uses. The later commit `37b6f1f4` has 41 eligible plans (see below). For most rules a person binds inputs by hand for some time, so the manual path is a first-class screen with search by device fact, kind and unit, not an exception dialog.
 - **Outputs.** Output records carry a name and sometimes a unit. Every output binding in the first host version is made by a person, checked for kind, unit and commandability, and still needs the on-site test write.
 - **Routine inputs.** Most of the nine unconfirmed routine inputs look like software values, with probably only two temperatures as site points. A program input may therefore bind to a host-published point or a fixed site value as well as a field point; the binding record says which.
 - **Digests move.** Confirming a mapping in the library changes bundle bytes, so registry hashes and subject digests change while content ids do not. A binding refers to the program revision by its program key, the SHA-256 of its CXF source (AIO-17), with the content id as an attribute, and a manual binding is offered for replacement, never silently replaced, when the binder later decides that input.
@@ -542,7 +542,7 @@ Each question went to the owner as one decision card with the recommendation, on
 
 ## Amendments after the cross-feature reviews
 
-Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the [command and safety review](https://claude.ai/artifact/FvJxtCsisKcMEqiJDaK5fC) (C), the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) (DF) and the boundary items both reviews agreed. No owner decision of this note was changed.
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C), the data flow review (DF) and the boundary items both reviews agreed. No owner decision of this note was changed.
 
 1. pt\_ ids are minted at import; enable is a flag (DF4; AIO-109, AIO-201).
 2. Three point source kinds in one id space: field, published (AIO-194) and writable node-held (AIO-165). Host outputs and host-provided inputs are published points (boundary items; DF13).
@@ -559,8 +559,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 Made on 2026-12-19 from the engine lead’s review, checked against engine `707105d9` and library `86cc2ac`.
 
-- **Bind request rows.** Engine #1237 merged: an `oce/bind/v1` source row is now `[id, path, digest]`, and the earlier row with a commit is refused as malformed. The library’s pin (`2fc24871`, engine 0.12.0) predates it, so the node sees the new row only after a library pin advance (AIO-75). Engine #1245 (schema and valid and invalid fixtures for a host-written request) is next in the engine queue; the node does not write its request encoder until it lands, then tests against those fixtures (AIO-204). How a host-provided input with no building point appears in a request is still open on the engine side.
-- **Mapping confirmation.** Library #297 merged the procedure for confirming mappings one family at a time. The first air handler step is projected to take rules with an eligible plan from 22 to about 42. Each step changes bundle digests but not content ids; after a library advance the node re-runs the binder, and where a hand binding now has a binder plan it shows both for a person to choose. It never swaps a hand binding silently.
+- **Bind request rows.** Engine #1237 is done (merged as #1254): an `oce/bind/v1` source row is now `[id, path, digest]`, and the earlier row with a commit is refused as malformed. The library’s pin (`2fc24871`, engine 0.12.0) predates it, so the node sees the new row only after the advance to the library release that carries engine 0.13.0 (AIO-283). Engine #1245 (schema and valid and invalid fixtures for a host-written request) is next in the engine queue; the node does not write its request encoder until it lands, then tests against those fixtures (AIO-204). How a host-provided input with no building point appears in a request is still open on the engine side.
+- **Mapping confirmation.** Library #297 merged the procedure for confirming mappings one family at a time. At library `37b6f1f4`, 41 of its 137 rules have an eligible binding plan, up from 22 at `15707e3`. Each step changes bundle digests but not content ids; after a library advance the node re-runs the binder, and where a hand binding now has a binder plan it shows both for a person to choose. It never swaps a hand binding silently.
 - **Occupancy.** Library review: AHU-0018 and AHU-0026 expect the host-evaluated schedule, not Brick’s effective occupied command (which includes overrides), so that input stays provisional and is bound to the node’s schedule point by hand. Time to next occupied stays positive while occupied (owner decision on AIO-56).
 
 ## Sources, and what was not checked
@@ -584,4 +584,4 @@ Not checked:
 - The text of the BACnet standard. Clause numbers quoted in the stack’s comments were not compared with it.
 - For the plugin design pass: wasmtime is at 51.0.2 on crates.io (2026-12-17). Nothing was prototyped. Not checked: the current state of the WASI socket and async interfaces, wasmtime’s size and speed on ARM node hardware, and the details of Niagara’s driver framework beyond what the Niagara study recorded.
 
-Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), [rusty-haystack review](https://claude.ai/artifact/8zU34yhXpUz3KrSMCHz1Vq), [platform outline](https://claude.ai/artifact/4W1XH5eHv1eJrvSL9FnK6f), [ideas from archived prior work](https://claude.ai/artifact/6GsZWftDPMccKRzdd6h9jT).
+Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), rusty-haystack review, platform outline, ideas from archived prior work.

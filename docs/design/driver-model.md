@@ -1,6 +1,6 @@
 # Kelva design note: a common model for drivers and every way data moves in and out
 
-Exported on 2026-12-19 from the accepted note (https://claude.ai/artifact/AtBwZWJaiPEfQqLMCa32mL). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
 ## Summary and recommendation
 
@@ -29,13 +29,13 @@ These are settled and are not reopened here.
 | One shape: network, device, point; read half and write half; write half held only by command authority | [Driver binding (AIO-8)](driver-binding.md) | The model widens this contract; it does not replace it |
 | Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow, loader after three drivers | AIO-8, owner decision 6 | Every rule here must hold for a plugin too |
 | BACnet first, Haystack in the first release, Modbus after its stack refresh, oBIX dropped | Decision log | Modbus is the second implementation, not a v1 driver |
-| Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) | Every protocol maps into this one set |
+| Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
 | Haystack served read-only after the first release; node serves a minimal BACnet device in v1 | AIO-18, AIO-8 | Both are serving surfaces in the egress model |
 | No listener beyond HTTPS on the management interface and BACnet/IP on the field interface; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
-| Ontology = Brick plus named extension modules; a references module for protocol references | [Ontology use review](https://claude.ai/artifact/EcgsDMrbw8WyFb1wtKVrgR), ontology #38 | A protocol’s address becomes an RDF reference through that module |
+| Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
 
 In scope: the paths data takes in and out of the node, the common driver contract and manifest, capabilities, collection and write models, the diagnostics seam, egress, conformance, how a new protocol is added, and how the three stacks fit. Out of scope: the tools of the integrator toolbox (its own note), the plugin loader build, and serving protocols in detail.
 
@@ -172,7 +172,7 @@ The typed address tables of AIO-8 stay for compiled-in drivers; their schema is 
 
 ### Planned devices and points
 
-An integrator usually has the points list before the devices are on the network. Import therefore accepts a plan as well as a scan, and the two meet in one match step owned by kelva-drivers (closing gap G6 of the [integrator walk-through](https://claude.ai/artifact/MUc4Dh3krWyLuMJqqKEWSD)).
+An integrator usually has the points list before the devices are on the network. Import therefore accepts a plan as well as a scan, and the two meet in one match step owned by kelva-drivers (closing gap G6 of the integrator walk-through).
 
 - **Plan sources are declared in the manifest.** Every driver accepts a CSV whose columns come from its address schema. A driver may add its protocol’s own engineering format: BACnet EDE files (the BACnet Interest Group Europe exchange format, with its state text and unit text files), a Modbus register map, later a KNX ETS project export. rusty-bacnet has no EDE reader today; the node reads it as untrusted input with bounded size, refusing a row with a typed reason and keeping the rest.
 - **A plan creates rows in a new lifecycle state, planned**, before candidate. Planned points get their pt\_ id at plan import, as scanned points do at scan import (AIO-8 amended), so equipment, bindings, alarm rules and checkout lists can be drafted against them. A planned point causes no traffic.
@@ -388,7 +388,7 @@ One more line comes from the planned points section: a new issue for plan import
 
 Design only; nothing was compiled, run or measured. Read on 2026-12-19:
 
-- The accepted notes: [driver binding](driver-binding.md) in full, the [data flow review](https://claude.ai/artifact/T1Fi9yyf3fPgiWT9SpSQTp) in full, and the API and agents note (AIO-18) by section (seams, stream, webhooks, Haystack). Project notes for alarms, histories, demand response, Niagara coexistence, commissioning, node lifecycle, site model and ontology use.
+- The accepted notes: [driver binding](driver-binding.md) in full, the data flow review in full, and the API and agents note (AIO-18) by section (seams, stream, webhooks, Haystack). Project notes for alarms, histories, demand response, Niagara coexistence, commissioning, node lifecycle, site model and ontology use.
 - Linear: the Kelva drivers project’s issues and AIO-68 and AIO-84 in full.
 - Code: rusty-bacnet f7b6df9 (bacnet-ops, bacnet-ops-core, bacnet-tool, bacnet-mcp, bacnet-cli, bacnet-client, bacnet-transport module headers and types), rusty-modbus 70c8e50 (crate headers, simulator, CLI), rusty-haystack bda6630 (client operations and Transport trait), kelva d72aaa5 (kelva-drivers placeholder, simulation bench note).
 - crates.io, 2026-12-19: rumqttc 0.25.1 (Apache-2.0), async-opcua 0.20.0 (MPL-2.0), knxkit 0.1.3 (EPL-2.0 or GPL-3.0), sparkplug-rs 0.5.1, wasmtime and wasmtime-wasi 51.0.2 (wasmtime-wasi offers p2 and p3 interfaces; MSRV 1.97.0).
