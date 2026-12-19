@@ -1,4 +1,34 @@
 //! The control runtime: hosts engine instances for fault rules and sequences.
 //!
-//! This crate is a placeholder: its design is settled in the runtime host note (AIO-7) and its first code arrives with the
-//! thin-slice issues. Nothing here is a stable surface before 1.0.
+//! Today it runs one fault rule of the library on one piece of equipment:
+//!
+//! 1. [`rule`]: a rule as the library ships it, loaded and checked once.
+//! 2. [`binding`]: which point feeds which input of the rule, and what each input demands of it.
+//! 3. [`instance`]: the rule running. It decides which frame is due, checks the inputs at the gate
+//!    and runs the program. It takes the time from its caller and never waits.
+//! 4. [`continuity`]: whether a frame follows the one before it. When it does not, the program
+//!    starts fresh.
+//! 5. [`scan`]: the thread that waits for each frame and runs it.
+//! 6. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
+//!
+//! The runtime reads values from the latest-value table and never calls a driver. It writes to no
+//! equipment: a fault rule has no way to.
+//!
+//! Shadow and active sequences, snapshots, shedding and several scan threads are not here yet.
+//!
+//! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and for the answers
+//! the fault detection note, `docs/design/fault-detection.md` (AIO-16). Nothing here is a stable
+//! surface before 1.0.
+
+pub mod binding;
+pub mod continuity;
+pub mod frame;
+mod gate;
+pub mod instance;
+pub mod period;
+pub mod rule;
+pub mod scan;
+pub mod sink;
+
+#[cfg(test)]
+mod made_up_rule;
