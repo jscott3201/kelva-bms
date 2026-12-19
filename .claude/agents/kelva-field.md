@@ -25,7 +25,7 @@ and the bench run against.
 
 ## Your paths
 
-- You own `crates/kelva-drivers` and the simulated devices of the bench.
+- You own `crates/kelva-drivers` and the simulated devices of the bench, in `bench/crates/`.
 - You may add a dependency your crate needs to the root `Cargo.toml` and `Cargo.lock`.
 - Everything else belongs to another lane (`docs/agents/README.md`). If the issue needs a change
   there that it does not name, stop and tell the lead.

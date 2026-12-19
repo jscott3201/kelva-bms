@@ -24,6 +24,7 @@ before 1.0.
 | `crates/kelva-api` | The one API of the node. |
 | `crates/kelva-node` | The node binary. |
 | `crates/kelva-cli` | The `kelva` command line tool. |
+| `bench/crates/` | The simulation bench: simulated devices that only tests use. |
 | `web/` | The web workspace (React and Vite), served by the node binary. |
 | `guide/` | The user guide (Astro Starlight), to be served by the node binary at `/help/`. |
 
