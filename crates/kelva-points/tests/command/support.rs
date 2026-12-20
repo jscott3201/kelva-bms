@@ -1,6 +1,6 @@
 //! A building with one device, a node that comes and goes, and the node's file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::future::pending;
 use std::path::PathBuf;
@@ -160,6 +160,17 @@ impl Folder {
         self.0.join("node.db")
     }
 
+    /// How many changes the log of the file holds. The last page of each says how large the file is then.
+    fn changes(&self) -> usize {
+        let log = fs::read(self.0.join("node.db-wal")).unwrap();
+        let number = |at: usize| u32::from_be_bytes(log[at..at + 4].try_into().unwrap());
+        let length = 24 + usize::try_from(number(8)).unwrap();
+        let pages = (32..log.len()).step_by(length);
+        // What is left of an older log has other numbers.
+        let pages = pages.filter(|page| log[page + 8..page + 16] == log[16..24]);
+        pages.filter(|page| number(page + 4) > 0).count()
+    }
+
     /// Moves the file and what belongs to it away, or back.
     fn carry(&self, is_back: bool) {
         for name in ["node.db", "node.db-wal", "node.db-shm"] {
@@ -285,12 +296,15 @@ impl Site {
         let halt = Arc::new(Mutex::new(None));
         let more_losses = Arc::new(AtomicU64::new(0));
         let read_backs = Arc::new(Mutex::new(ReadBacks::default()));
+        let released = Arc::new(Mutex::new(BTreeSet::new()));
         let device = Halting {
             device: write,
             halt: Arc::clone(&halt),
             more_losses: Arc::clone(&more_losses),
             clock: self.clock.clock(),
             read_backs: Arc::clone(&read_backs),
+            wire: Arc::clone(&self.wire),
+            released: Arc::clone(&released),
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
@@ -305,6 +319,7 @@ impl Site {
             read,
             more_losses,
             read_backs,
+            released,
             halt,
             path,
             driver: task,
@@ -379,7 +394,12 @@ impl Site {
     }
 
     pub async fn release(&self, node: &Node, claim: ClaimId) -> Result<Claim, ReleaseRefused> {
-        self.finish(node.commands.release(end_of(claim))).await
+        self.finish(node.release(claim)).await
+    }
+
+    /// How many changes of its file the node has made since it was opened for the first time.
+    pub fn changes(&self) -> usize {
+        self.folder.changes()
     }
 
     /// The claim as it is now.
@@ -493,6 +513,7 @@ pub struct Node {
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,
     read_backs: Arc<Mutex<ReadBacks>>,
+    released: Arc<Mutex<BTreeSet<ClaimId>>>,
     halt: Arc<Mutex<Option<Halt>>>,
     path: JoinHandle<()>,
     driver: DriverTask,
@@ -500,6 +521,16 @@ pub struct Node {
 }
 
 impl Node {
+    /// Asks for the release of `claim`. From now on its end is in the ledger before the device is asked for
+    /// anything new.
+    pub fn release(
+        &self,
+        claim: ClaimId,
+    ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
+        self.released.lock().unwrap().insert(claim);
+        self.commands.release(end_of(claim))
+    }
+
     /// Lets the command path go no further than `halt`. A crash comes next.
     pub fn halt(&self, halt: Halt) {
         *self.halt.lock().unwrap() = Some(halt);
@@ -578,9 +609,16 @@ struct Halting {
     more_losses: Arc<AtomicU64>,
     clock: Clock,
     read_backs: Arc<Mutex<ReadBacks>>,
+    wire: Arc<Wire>,
+    /// The claims that somebody has asked to release.
+    released: Arc<Mutex<BTreeSet<ClaimId>>>,
 }
 
 impl Halting {
+    fn asks_anew(&self, own: Option<ClaimId>) {
+        self.wire.asks_anew(&self.released.lock().unwrap(), own);
+    }
+
     /// What is read of a device that was away says nothing of the writes from before.
     fn is_away(&self, is_away: bool) {
         if is_away {
@@ -648,6 +686,7 @@ impl WriteHalf for Halting {
     }
 
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
+        self.asks_anew(Some(order.claim));
         let (claim, place) = (order.claim.to_string(), order.place.to_string());
         let call = self.around(Halt::BeforeWrite, Halt::AfterWrite, || {
             self.device.apply(order)
@@ -672,6 +711,7 @@ impl WriteHalf for Halting {
     }
 
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {
+        self.asks_anew(None);
         let place = order.place.to_string();
         let call = self.around(Halt::BeforeRelease, Halt::AfterRelease, || {
             self.device.release(order)
@@ -691,6 +731,7 @@ impl WriteHalf for Halting {
     }
 
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
+        self.asks_anew(None);
         let name = place.to_string();
         let call = self.device.inspect(place);
         let read_backs = Arc::clone(&self.read_backs);

@@ -57,7 +57,6 @@ fn while_a_call_does_not_come_back_nothing_waits_for_it_and_no_claim_is_made() {
         let refused = ledger.commit(vec![claim(2, 2)]).await;
         assert_eq!(refused, Err(ChangeError::NotStored(disk::no_answer())));
         let error = Err(LedgerError::Store(disk::no_answer()));
-        assert_eq!(ledger.by_id(claim(3, 3).id).await, error);
         assert_eq!(ledger.by_key(&claim(3, 3).key.unwrap()).await, error);
         let took = began.elapsed();
         assert!(took < Duration::from_millis(500), "{took:?}");
@@ -73,10 +72,10 @@ fn while_a_call_does_not_come_back_nothing_waits_for_it_and_no_claim_is_made() {
             ledger.retry().await;
         }
         assert_eq!(
-            ledger.by_id(claim(1, 1).id).await,
+            ledger.view().claim(claim(1, 1).id),
             Ok(Some(over(claim(1, 1))))
         );
-        assert_eq!(ledger.by_id(claim(2, 2).id).await, Ok(None));
+        assert_eq!(ledger.view().claim(claim(2, 2).id), Ok(None));
         ledger.commit(vec![claim(2, 2)]).await.unwrap();
         // This one never does.
         std::mem::forget(hang(&mut ledger).await);
@@ -135,7 +134,7 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
         ledger.retry().await;
         assert_eq!(states(), ["pending", "over"]);
         assert!(ledger.view().shown(first.id).unwrap().is_recorded);
-        assert_eq!(ledger.by_id(later.id).await, Ok(Some(not_made)));
+        assert_eq!(ledger.view().claim(later.id), Ok(Some(not_made)));
     });
 }
 

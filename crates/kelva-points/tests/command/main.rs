@@ -16,5 +16,6 @@ mod refusals;
 mod slow_disk;
 mod storage;
 mod support;
+mod waiting_releases;
 mod wire;
 mod write_and_release;

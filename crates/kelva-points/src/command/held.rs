@@ -220,19 +220,21 @@ impl Held {
     }
 
     /// Decides the end of the claim that this one took the place of, if it is `id` and may still come back.
-    /// Gives it as it stands now, and as the ledger has it until then.
+    /// Gives it as it stands now, and how the ledger has it until then if that is new.
     pub(super) fn end_earlier(
         &mut self,
         id: ClaimId,
         by: Writer,
         reason: Option<FieldText>,
         now: Moment,
-    ) -> Option<(Claim, Claim)> {
+    ) -> Option<(Claim, Option<Claim>)> {
         let earlier = self.earlier.as_mut().filter(|earlier| earlier.id == id)?;
-        if earlier.ending.is_none() {
+        let is_new = earlier.ending.is_none();
+        if is_new {
             end(earlier, EndCause::Released, Some(by), reason, now);
         }
-        Some((earlier.clone(), replaced(earlier, &self.claim)))
+        let row = is_new.then(|| replaced(earlier, &self.claim));
+        Some((earlier.clone(), row))
     }
 
     /// Ends the claim when its time is over. Gives whether anything changed.

@@ -8,7 +8,7 @@ use kelva_points::command::{
 };
 
 use crate::support::{
-    FAN, Halt, MINUTE, Node, SECOND, Site, boot, id, lasting, set, settings, turn,
+    FAN, Halt, MINUTE, Node, SECOND, Site, boot, end_of, id, lasting, set, settings, turn,
 };
 
 /// The code with which a write is refused.
@@ -54,7 +54,7 @@ async fn one_row_that_cannot_be_read_keeps_no_other_claim_from_its_end_and_is_le
             sequence: row.row,
             column: "unit",
         };
-        let refused = site.release(&node, damaged.id).await;
+        let refused = site.finish(node.commands.release(end_of(damaged.id))).await;
         assert_eq!(refused, Err(ReleaseRefused::Ledger(unreadable)));
         let again = site.claim(&node, set(&format!("set-{run}"), 21.0)).await;
         assert_eq!(again.outcome, Outcome::Applied);
@@ -109,6 +109,29 @@ async fn a_claim_whose_row_before_is_gone_ends_in_time_and_its_point_is_left_to_
         refused.starts_with("earlier_claim_unreadable: "),
         "{refused}"
     );
+}
+
+/// The request may have been carried out, and to ask again with the same key never tells.
+#[tokio::test(start_paused = true)]
+async fn a_key_in_a_row_that_cannot_be_read_is_refused_for_good_and_a_new_one_goes_through() {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 20.0)).await;
+    site.release(&node, claim.id).await.unwrap();
+    assert_eq!(site.edit_ledger("UPDATE points_claim SET unit = 'X'"), 1);
+    let text = format!(
+        "earlier_claim_unreadable: the key belongs to the claim in row {} of the ledger, which cannot be read, \
+         so nobody knows whether it is for this request: a new key makes a new one",
+        site.number_of(claim.id)
+    );
+    for _ in 0..2 {
+        assert_eq!(refusal(&site, &node, set("a", 20.0)).await, text);
+    }
+    assert_eq!(node.commands.storage_error(), None);
+    assert_eq!(site.sent(), (1, 1));
+    let next = site.claim(&node, set("b", 20.0)).await;
+    assert_eq!(next.outcome, Outcome::Applied);
+    // Each request is in the ledger, and no key of another claim with it.
+    assert_eq!(site.rows().len(), 4);
 }
 
 #[tokio::test(start_paused = true)]

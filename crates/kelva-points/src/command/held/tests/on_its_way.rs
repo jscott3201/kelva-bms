@@ -333,13 +333,14 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
     assert!(held.end_earlier(claim(3).id, person(), None, now).is_none());
     assert!(held.end_earlier(claim(2).id, person(), None, now).is_none());
     let (ending, row) = held.end_earlier(earlier.id, person(), None, now).unwrap();
+    let row = row.unwrap();
     assert!(matches!(ending.state, ClaimState::Ending { .. }));
     assert_eq!(row.state, ClaimState::Over(EndCause::Replaced));
     assert_eq!(row.ending, ending.ending);
     assert_eq!(ending.ending.as_ref().unwrap().by, Some(person()));
     // Whoever comes second changes nothing.
     let again = held.end_earlier(earlier.id, person(), None, after(13 * MINUTE));
-    assert_eq!(again, Some((ending.clone(), row.clone())));
+    assert_eq!(again, Some((ending.clone(), None)));
 
     let before = levels(&[(SLOT, Some(18.0))]);
     let restarted = Held::resumed(

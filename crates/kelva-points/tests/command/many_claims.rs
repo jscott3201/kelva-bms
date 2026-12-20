@@ -15,14 +15,14 @@ use crate::support::{
 };
 
 /// A device with the setpoint and some mode selectors.
-struct Selectors {
-    site: Site,
+pub struct Selectors {
+    pub site: Site,
     objects: Vec<ObjectIdentifier>,
 }
 
 impl Selectors {
     /// As many points as `count`, with the ids from 1 on. The first is the setpoint.
-    async fn new(count: u8) -> Self {
+    pub async fn new(count: u8) -> Self {
         let site = Site::new().await;
         let mut objects = vec![SETPOINT.object()];
         for number in 2..=count {
@@ -33,7 +33,7 @@ impl Selectors {
     }
 
     /// Starts a node that may write all of them.
-    async fn start_node(&self) -> Node {
+    pub async fn start_node(&self) -> Node {
         let selectors = (2..).zip(&self.objects[1..]).map(|(number, _)| Point {
             id: id(number),
             accepts: Accepts::Multistate { range: Some(1..=4) },
@@ -48,7 +48,7 @@ impl Selectors {
     }
 
     /// Chooses the state 3 for the selector with the id `number`, until `end`.
-    async fn choose(&self, node: &Node, number: u8, end: AskedEnd) {
+    pub async fn choose(&self, node: &Node, number: u8, end: AskedEnd) {
         let choose = WriteRequest {
             point: id(number),
             value: Value::Multistate(3),

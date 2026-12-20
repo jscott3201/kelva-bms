@@ -1,6 +1,6 @@
 //! The link between the node and the device, and what has to hold for each request that writes on it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,6 +17,7 @@ use bacnet_types::error::Error;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::id::ClaimId;
 use kelva_bench_device::{NodePort, SimulatedDevice};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use tokio::sync::mpsc;
@@ -145,6 +146,26 @@ impl Wire {
     /// What `ask` finds in the ledger.
     pub fn in_ledger<T>(&self, ask: impl FnOnce(&Connection) -> T) -> T {
         ask(self.line().ledger.as_ref().unwrap())
+    }
+
+    /// The node is about to ask the device for something new: to write for its claim `own`, or anything else. Each
+    /// of `released` is a claim whose release waits for nothing but that moment, so its end is in the ledger. Only
+    /// the claim that is being written ends after that.
+    pub fn asks_anew(&self, released: &BTreeSet<ClaimId>, own: Option<ClaimId>) {
+        let mut line = self.line();
+        if line.storage_fails {
+            return;
+        }
+        for claim in released.iter().filter(|claim| own != Some(**claim)) {
+            let state = "SELECT state FROM points_claim WHERE claim = ?1";
+            let ledger = line.ledger.as_ref().unwrap();
+            let state = ledger.query_row(state, [claim.to_string()], |row| row.get(0));
+            let state: String = state.optional().unwrap().unwrap_or_default();
+            if ["pending", "unconfirmed", "applied", "shadowed"].contains(&&*state) {
+                let wrong = format!("{claim} is {state} in the ledger, and its release waits");
+                line.wrong.push(wrong);
+            }
+        }
     }
 
     pub fn storage_fails(&self, fails: bool) {

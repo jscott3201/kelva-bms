@@ -352,6 +352,11 @@ pub struct Refused {
     pub rule: Refusal,
     /// What was found and what is allowed, in the node's own words. It quotes no text from outside.
     pub text: String,
+    /// After how long nothing of the node stands in the way of the same request any more, where that is known: for
+    /// some that are refused by [`EarlierClaimOpen`](Refusal::EarlierClaimOpen). Ask again then, with a new key.
+    ///
+    /// It counts from the answer to the request and is not stored. So a claim that is looked up has none.
+    pub try_again_in: Option<Duration>,
 }
 
 /// The rule that refused a write. **Nothing was sent that writes.**
@@ -389,6 +394,10 @@ pub enum Refusal {
     ReasonNotPlain,
     /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
     /// the node left there is not known, and nobody ends it.
+    ///
+    /// Or the key of the request belongs to a row that cannot be read, so that nobody knows whether the request was
+    /// carried out already. To ask again with the same key never helps. A new key is safe: while a claim in such a
+    /// row is open, nothing is written to its point.
     EarlierClaimUnreadable,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,
@@ -402,7 +411,8 @@ pub enum Refusal {
     /// The device cannot be asked now, or it did not answer when its slot was to be read.
     DeviceUnreachable,
     /// An earlier claim on the point is still open, and it is not known yet what it left in its slot. Or
-    /// something that was sent for it may still land and come over a new value. The text says for how long.
+    /// something that was sent for it may still land and come over a new value.
+    /// [`try_again_in`](Refused::try_again_in) and the text say for how long.
     EarlierClaimOpen,
     /// The device has the point in another unit than the node.
     DeviceUnitDiffers,

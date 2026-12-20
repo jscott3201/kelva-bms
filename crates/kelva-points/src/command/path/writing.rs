@@ -17,6 +17,7 @@ use crate::command::handle::Answer;
 use crate::command::held::{Held, refuse, replaced};
 use crate::command::ledger::{is_same_request, normal_end, normal_text, to_the_microsecond};
 use crate::command::request::WriteRequest;
+use crate::command::settings::LedgerError;
 use crate::command::verdict::{from_device, slot_of, to_device};
 use crate::sample::Value;
 
@@ -31,8 +32,9 @@ impl CommandPath {
     /// Carries out one request to its end.
     pub(super) async fn write(&mut self, request: WriteRequest) -> Answer {
         let now = self.clock.now();
-        let known = match self.ledger.by_key(&request.key).await {
-            Ok(known) => known,
+        let (known, unreadable) = match self.ledger.by_key(&request.key).await {
+            Ok(known) => (known, None),
+            Err(LedgerError::Unreadable { sequence, .. }) => (None, Some(sequence)),
             // The same request may have been carried out already.
             Err(error) => {
                 let text = format!("the ledger cannot be read: {error}");
@@ -47,10 +49,20 @@ impl CommandPath {
             let text = "the operating system gives no random numbers for an id";
             return unrecorded(refused(Refusal::StorageFailed, text));
         };
-        if is_another {
-            claim.key = None;
+        let why = if let Some(row) = unreadable {
+            let text = format!(
+                "the key belongs to the claim in row {row} of the ledger, which cannot be read, so nobody \
+                 knows whether it is for this request: a new key makes a new one"
+            );
+            Some(refused(Refusal::EarlierClaimUnreadable, text))
+        } else if is_another {
             let text = "the key belongs to another request";
-            let why = refused(Refusal::KeyOfAnotherRequest, text);
+            Some(refused(Refusal::KeyOfAnotherRequest, text))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            claim.key = None;
             return self.not_made(claim, None, why).await;
         }
         let allowed = self.spots.get(&request.point);
@@ -136,10 +148,7 @@ impl CommandPath {
             return Err(refused(Refusal::PointMoved, text));
         }
         if self.is_unsettled(request) {
-            return Err(refused(
-                Refusal::EarlierClaimOpen,
-                self.why_unsettled(point),
-            ));
+            return Err(self.why_unsettled(point));
         }
         Ok(Target { place, slot, value })
     }
@@ -173,14 +182,14 @@ impl CommandPath {
         held.is_some_and(|held| !held.is_in_force() || held.may_change_until().is_some())
     }
 
-    fn why_unsettled(&self, point: PointId) -> String {
+    fn why_unsettled(&self, point: PointId) -> Refused {
         let spot = self.spots.get(&point);
         let held = spot.and_then(|spot| spot.held.as_ref());
         let now = self.clock.now().monotonic();
         let wait = held
             .and_then(Held::may_change_until)
             .and_then(|until| until.checked_duration_since(now));
-        match wait {
+        let text = match wait {
             Some(wait) => {
                 // A part of a second counts as one.
                 let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
@@ -194,6 +203,10 @@ impl CommandPath {
                      in its slot"
                     .to_owned()
             }
+        };
+        Refused {
+            try_again_in: wait,
+            ..refused(Refusal::EarlierClaimOpen, text)
         }
     }
 
@@ -257,10 +270,17 @@ impl CommandPath {
             deadline: ends,
         };
         let id = claim.id;
+        // A release of the earlier claim may wait too. If this write never lands, that one is not to come back.
+        if let Some(spot) = self.spots.get_mut(&point) {
+            spot.held = Some(Held::new(claim.clone(), earlier));
+        }
+        self.decide_releases().await;
         let result = self.device.apply(order).await;
 
         let now = self.clock.now();
-        let held = Held::new(claim.clone(), earlier);
+        let Some(held) = self.take_held(point) else {
+            return claim.into();
+        };
         let (step, levels) = match result {
             Ok(report) => {
                 // The driver has just read the slots, also when the read after the write got lost.
@@ -284,15 +304,26 @@ impl CommandPath {
 
     /// Refuses a request that nothing was sent for, and records that. `earlier` is the claim on the point
     /// that the ledger may have as over by now.
-    async fn not_made(&mut self, mut claim: Claim, earlier: Option<Claim>, why: Refused) -> Answer {
+    async fn not_made(
+        &mut self,
+        mut claim: Claim,
+        earlier: Option<Claim>,
+        mut why: Refused,
+    ) -> Answer {
         // Nothing was tried to be stored then either.
         if !self.ledger.has_room() {
             return unrecorded(why);
         }
+        // It counts from now, so it is for this answer alone.
+        let wait = why.try_again_in.take();
         refuse(&mut claim, why);
         let rows = earlier.into_iter().chain([claim.clone()]).collect();
         self.record(rows).await;
-        self.shown(claim).into()
+        let mut claim = self.shown(claim);
+        if let Outcome::Refused(why) = &mut claim.outcome {
+            why.try_again_in = wait;
+        }
+        claim.into()
     }
 }
 

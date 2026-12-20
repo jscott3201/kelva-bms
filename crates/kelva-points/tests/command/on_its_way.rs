@@ -27,7 +27,39 @@ async fn refused_for_seconds(site: &Site, node: &Node, key: &str) -> u64 {
     };
     assert_eq!(why.rule.code(), "earlier_claim_open");
     let (_, again) = why.text.split_once("try again in ").expect(&why.text);
-    again.split_once(" s").expect(again).0.parse().unwrap()
+    let seconds = again.split_once(" s").expect(again).0.parse().unwrap();
+    let more = Duration::from_secs(seconds).checked_sub(why.try_again_in.unwrap());
+    assert!(more.is_some_and(|more| more < SECOND), "{why:?}");
+    seconds
+}
+
+/// The time counts from the answer, so nobody finds it in the ledger later.
+#[tokio::test(start_paused = true)]
+async fn after_the_time_that_a_refusal_names_the_same_request_goes_through() {
+    let (site, node) = Site::with_node().await;
+    site.wire.round_to(Some(0.5));
+    site.claim(&node, set("a", 21.25)).await;
+    site.pass(SECOND * 13 / 10).await;
+    let refused = site.write(&node, set("b", 24.0)).await;
+    let Outcome::Refused(why) = &refused.outcome else {
+        panic!("{refused:?}");
+    };
+    let wait = why.try_again_in.unwrap();
+    assert!(wait > 4 * SECOND && wait < 5 * SECOND, "{wait:?}");
+    let claim = refused.claim.unwrap();
+    assert_eq!(claim.outcome, refused.outcome);
+    let stored = site.look_up(&node, claim.id).await;
+    let again = site.write(&node, set("b", 24.0)).await;
+    assert_eq!(again.claim, Some(stored.clone()));
+    let Outcome::Refused(later) = &stored.outcome else {
+        panic!("{stored:?}");
+    };
+    assert_eq!((later.rule, &later.text), (why.rule, &why.text));
+    assert_eq!(later.try_again_in, None);
+
+    site.pass(wait).await;
+    let next = site.claim(&node, set("c", 24.0)).await;
+    assert_eq!(next.state, ClaimState::Applied);
 }
 
 #[tokio::test(start_paused = true)]
