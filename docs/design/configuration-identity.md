@@ -127,7 +127,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 ### The node settings file is kept small
 
-The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node check` runs the same check without starting, and the service unit runs it first.
+The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node --check <file>` runs the same check without starting (in `v0.1`, AIO-450), and the service unit runs it first.
 
 Everything else moves into site configuration, so it is revisioned, exported and restored with the site. The thin slice’s one file may name devices, points and bindings for now. From `v0.2` those sections are imported into the store and leave the file.
 
@@ -559,7 +559,7 @@ The library package already exports its engine pin and its ontology pins as cons
 | Verification stamps and qualification | Hold for one engine version | Requalified (AIO-64). The update stops and lists failures; a person may continue (decided) |
 | Content ids | Stored with the engine version that computed them | Recomputed. The program’s source digest is the stable key |
 | HTTP API, event stream, agent tools | Served under `/api/v0`. May change in any release, with each break named in the changelog | Clients read the node version and the OpenAPI document. At 1.0 the path becomes `/api/v1` and changes become additive within it |
-| Node settings file | Revision 1, changed in place | `kelva-node check` on the new binary reports every key it no longer accepts before the switch |
+| Node settings file | Revision 1, changed in place | `kelva-node --check <file>` on the new binary reports every key it no longer accepts before the switch |
 
 ### When store conversions begin
 
