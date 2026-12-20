@@ -107,6 +107,56 @@ fn files_that_come_back_are_the_same_files() {
     assert_eq!(notes(&folder), ["before", "after", "also"]);
 }
 
+/// A node that did not end, or a tool that somebody left open, still has the log that was deleted. Its index
+/// counts pages that are not in the new one, and what a new node stored would go behind that gap.
+#[test]
+fn a_start_beside_a_process_that_still_has_the_lost_log_is_refused() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    write(&mut writer, "one").unwrap();
+    let other = other(&folder, "PRAGMA wal_checkpoint(PASSIVE)");
+    assert_eq!(notes_of(&other).unwrap(), ["one"]);
+    drop((store, writer));
+    // With its log at the path it is in nobody's way.
+    let (store, mut writer) = open(&folder);
+    write(&mut writer, "two").unwrap();
+    other
+        .execute_batch("PRAGMA wal_checkpoint(PASSIVE)")
+        .unwrap();
+    drop((store, writer));
+
+    remove(&folder.log());
+    for _ in 0..2 {
+        let refused = Store::open(&folder.file()).map(drop);
+        assert_eq!(refused, Err(StoreError::Gone));
+    }
+    drop(other);
+    let (_store, mut writer) = open(&folder);
+    write(&mut writer, "three").unwrap();
+    let left = folder.as_after_a_kill();
+    assert_eq!(notes(&left), ["one", "two", "three"]);
+}
+
+/// SQLite writes a log from its beginning again and leaves the rest, or cuts it off. Both are in order.
+#[test]
+fn a_start_beside_a_process_whose_log_was_emptied_is_not_refused() {
+    let folder = Folder::new();
+    let process = other(&folder, &the_nodes());
+    for empties in ["RESTART", "TRUNCATE"] {
+        let (store, mut writer) = open(&folder);
+        for _ in 0..5 {
+            write(&mut writer, "one").unwrap();
+        }
+        let empties = format!("PRAGMA wal_checkpoint({empties})");
+        process.execute_batch(&empties).unwrap();
+        drop((store, writer));
+        drop(open(&folder));
+        write(&mut open(&folder).1, "two").unwrap();
+        drop(open(&folder));
+    }
+    assert_eq!(notes(&folder).len(), 12);
+}
+
 /// The files of a store stay the same whatever the others do, so that a whole day of other crates' work does
 /// not look like a loss.
 #[test]

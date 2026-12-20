@@ -85,31 +85,200 @@ fn what_a_change_reads_stays_so_until_it_has_written() {
 fn a_change_that_the_disk_has_no_room_for_is_not_stored() {
     let folder = Folder::new();
     let (_store, mut writer) = open(&folder);
-    let full = writer.change(|transaction| {
-        let pages: i64 = transaction.pragma_query_value(None, "page_count", |row| row.get(0))?;
-        transaction.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))?;
-        insert(transaction, &"long ".repeat(10_000))
-    });
+    let full = writer.change(fill_the_disk);
     assert_eq!(full, Err(ChangeError::NotStored(StoreError::Full)));
     assert_eq!(notes(&folder), [""; 0]);
 }
 
-/// The same error of the last step, and once the change is there and once it is not.
+/// What a closure can do that ends its transaction, with `one` written before that and `two` after it, and
+/// the error of the change or the reading. Without one the closure has swallowed it.
+type Ends = (
+    &'static str,
+    fn(&Transaction<'_>) -> Result<(), StoreError>,
+    Option<StoreError>,
+);
+
+const ENDS: [Ends; 7] = [
+    (
+        "the disk is full",
+        |transaction| {
+            let full = fill_the_disk(transaction);
+            assert!(insert(transaction, "two").is_err());
+            full
+        },
+        Some(StoreError::Full),
+    ),
+    (
+        "the disk is full and nobody says so",
+        |transaction| {
+            assert_eq!(fill_the_disk(transaction), Err(StoreError::Full));
+            assert!(insert(transaction, "two").is_err());
+            Ok(())
+        },
+        None,
+    ),
+    (
+        "a row that is there already",
+        |transaction| {
+            let again = "INSERT OR ROLLBACK INTO base_note VALUES (1, 'again')";
+            assert!(transaction.execute_batch(again).is_err());
+            assert!(insert(transaction, "two").is_err());
+            Err(StoreError::NoTable)
+        },
+        Some(StoreError::NoTable),
+    ),
+    (
+        "a commit",
+        |transaction| {
+            assert!(transaction.execute_batch("COMMIT").is_err());
+            assert!(insert(transaction, "two").is_err());
+            Err(StoreError::NoTable)
+        },
+        Some(StoreError::NoTable),
+    ),
+    (
+        "a commit and nobody says so",
+        |transaction| {
+            assert!(transaction.execute_batch("COMMIT").is_err());
+            Ok(())
+        },
+        None,
+    ),
+    (
+        "another transaction",
+        |transaction| {
+            transaction.execute_batch("ROLLBACK; BEGIN")?;
+            insert(transaction, "two")
+        },
+        None,
+    ),
+    (
+        "another transaction that is committed",
+        |transaction| {
+            transaction.execute_batch("ROLLBACK; BEGIN")?;
+            insert(transaction, "two")?;
+            assert!(transaction.execute_batch("COMMIT").is_err());
+            Ok(())
+        },
+        None,
+    ),
+];
+
+fn fill_the_disk(transaction: &Transaction<'_>) -> Result<(), StoreError> {
+    let pages: i64 = transaction.pragma_query_value(None, "page_count", |row| row.get(0))?;
+    transaction.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))?;
+    insert(transaction, &"long ".repeat(10_000))
+}
+
+fn ended() -> StoreError {
+    StoreError::Sqlite("the transaction ended before everything in it was done".to_owned())
+}
+
+/// What a reading commits is not stored, and the next change is.
+fn assert_stores_only_changes(writer: &mut Writer, next: &str) {
+    let read = writer.read(|moment| {
+        insert(moment, "by a reading")?;
+        assert!(moment.execute_batch("COMMIT").is_err());
+        assert!(insert(moment, "after a reading").is_err());
+        Ok(())
+    });
+    assert_eq!(read, Err(ended()));
+    assert_eq!(write(writer, next), Ok(()));
+}
+
 #[test]
-fn when_the_last_step_fails_nobody_knows_whether_the_change_is_stored() {
+fn when_the_transaction_ends_inside_a_change_nothing_of_the_change_is_stored() {
+    for (what, ends, error) in ENDS {
+        let folder = Folder::new();
+        let (_store, mut writer) = open(&folder);
+        write(&mut writer, "before").unwrap();
+        let changed = writer.change(|transaction| {
+            insert(transaction, "one")?;
+            ends(transaction)
+        });
+        let error = error.unwrap_or_else(ended);
+        assert_eq!(changed, Err(ChangeError::NotStored(error)), "{what}");
+        assert_eq!(notes(&folder.as_after_a_kill()), ["before"], "{what}");
+        assert_stores_only_changes(&mut writer, "next");
+        assert_eq!(notes(&folder), ["before", "next"], "{what}");
+    }
+}
+
+#[test]
+fn when_the_transaction_ends_inside_a_reading_nothing_that_it_wrote_is_stored() {
+    for (what, ends, error) in ENDS {
+        let folder = Folder::new();
+        let (_store, mut writer) = open(&folder);
+        write(&mut writer, "before").unwrap();
+        let read = writer.read(|moment| {
+            insert(moment, "one")?;
+            ends(moment)
+        });
+        assert_eq!(read, Err(error.unwrap_or_else(ended)), "{what}");
+        assert_eq!(notes(&folder.as_after_a_kill()), ["before"], "{what}");
+        assert_stores_only_changes(&mut writer, "next");
+        assert_eq!(notes(&folder), ["before", "next"], "{what}");
+    }
+}
+
+#[test]
+fn a_defect_after_the_transaction_has_ended_stores_nothing_either() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    for ends in ["SELECT 1", "COMMIT", "ROLLBACK", "ROLLBACK; BEGIN"] {
+        let died = catch_unwind(AssertUnwindSafe(|| {
+            writer.change(|transaction| -> Result<(), StoreError> {
+                insert(transaction, "one")?;
+                let _ = transaction.execute_batch(ends);
+                let _ = insert(transaction, "two");
+                panic!("a defect");
+            })
+        }));
+        assert!(died.is_err());
+        assert_eq!(notes(&folder), [""; 0], "{ends}");
+    }
+    assert_stores_only_changes(&mut writer, "next");
+    assert_eq!(notes(&folder), ["next"]);
+}
+
+/// SQLite takes back a single statement or a savepoint and goes on with the transaction.
+#[test]
+fn an_error_that_a_change_gets_over_does_not_end_it() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let changed = writer.change(|transaction| {
+        insert(transaction, "one")?;
+        assert!(insert(transaction, "").is_err());
+        transaction.execute_batch("SAVEPOINT half")?;
+        insert(transaction, "half")?;
+        transaction.execute_batch("ROLLBACK TO half; RELEASE half")?;
+        insert(transaction, "two")
+    });
+    assert_eq!(changed, Ok(()));
+    assert_eq!(notes(&folder), ["one", "two"]);
+}
+
+/// The same answer, and once the change is there after a kill and once it is not.
+#[test]
+fn a_change_of_which_nobody_knows_can_be_there_and_can_be_lost() {
     for is_there in [true, false] {
         let folder = Folder::new();
         let (_store, mut writer) = open(&folder);
+        // So that the table is there without the log.
+        drop(other(&folder, "PRAGMA wal_checkpoint(PASSIVE)"));
+        let away = folder.0.join("away");
         let changed = writer.change(|transaction| {
             insert(transaction, "one")?;
-            let ends = if is_there { "COMMIT" } else { "ROLLBACK" };
-            Ok::<_, StoreError>(transaction.execute_batch(ends)?)
+            Ok::<_, StoreError>(fs::rename(folder.log(), &away)?)
         });
-        assert!(
-            matches!(changed, Err(ChangeError::NotKnown(StoreError::Sqlite(_)))),
-            "{changed:?}"
-        );
-        assert_eq!(notes(&folder).len(), usize::from(is_there));
+        assert_eq!(changed, Err(ChangeError::NotKnown(StoreError::Gone)));
+        // A reading finds it in both cases.
+        assert_eq!(writer.read(|moment| notes_of(moment)).unwrap(), ["one"]);
+        if is_there {
+            fs::rename(away, folder.log()).unwrap();
+        }
+        let left = notes(&folder.as_after_a_kill());
+        assert_eq!(left.len(), usize::from(is_there));
     }
 }
 
@@ -127,7 +296,7 @@ fn a_change_whose_last_step_fails_does_not_stand_in_the_way_of_the_next() {
         Ok::<_, StoreError>(transaction.execute_batch(points_nowhere)?)
     });
     assert!(matches!(changed, Err(ChangeError::NotKnown(_))));
-    write(&mut writer, "two").unwrap();
+    assert_stores_only_changes(&mut writer, "two");
     assert_eq!(notes(&folder), ["two"]);
 }
 
@@ -148,6 +317,9 @@ fn a_reading_is_of_one_moment_and_keeps_nothing_that_it_writes() {
     assert_eq!(wrote, Err(StoreError::ReadOnly));
     let own = writer.read(|_| Err::<(), _>(StoreError::NoTable));
     assert_eq!(own, Err(StoreError::NoTable));
+    // After this every statement would see another moment.
+    let ends = writer.read(|moment| Ok::<_, StoreError>(moment.execute_batch("COMMIT")?));
+    assert_eq!(ends, Err(ended()));
     write(&mut writer, "four").unwrap();
     assert_eq!(notes(&folder), ["one", "two", "four"]);
 }

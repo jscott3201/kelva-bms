@@ -7,7 +7,12 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use super::StoreError;
+use super::{StoreError, while_busy};
+
+/// The bytes that the format of SQLite's write-ahead log gives to its header, and to that of each page in
+/// it.
+const LOG_HEADER: u64 = 32;
+const PAGE_HEADER: u64 = 24;
 
 /// Which files a store is bound to: the database, the write-ahead log, where a change is until it is moved
 /// into the database, and the index of the log, which also holds the locks between processes.
@@ -55,6 +60,36 @@ impl Files {
             log,
             index,
         })
+    }
+
+    /// Looks whether the log is the one that its index tells of.
+    ///
+    /// The index belongs to everybody who has the database open. When the log was deleted, and another
+    /// process still has the old one and the index open, SQLite makes a new log and takes the index as it
+    /// is. What it then stores goes behind a gap in the new log, and no start after that finds it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Gone`] when the log is too short for the pages that the index counts. A longer one is
+    /// usual: it is written from its beginning again and again.
+    pub(super) fn check_log(&self, connection: &Connection) -> Result<(), StoreError> {
+        // It moves nothing into the database: the pages could be those of another log.
+        let count = "PRAGMA wal_checkpoint(NOOP)";
+        let count = || connection.query_row(count, [], |row| Ok((row.get(0)?, row.get(1)?)));
+        // SQLite does not wait here for another connection that is changing the index.
+        let pages: i64 = while_busy(|| match count()? {
+            (false, pages) => Ok(pages),
+            (true, _) => Err(StoreError::Busy),
+        })?;
+        let size: i64 = connection.pragma_query_value(None, "page_size", |row| row.get(0))?;
+        // SQLite writes a page first and counts it then, so the length that is asked for later is enough.
+        let length = fs::metadata(&self.log)?.len();
+        // It gives -1 for a database without a log.
+        let (pages, size) = (pages.max(0).unsigned_abs(), size.unsigned_abs());
+        if pages > 0 && length < LOG_HEADER + pages * (PAGE_HEADER + size) {
+            return Err(StoreError::Gone);
+        }
+        Ok(())
     }
 
     pub(super) fn path(&self) -> &Path {

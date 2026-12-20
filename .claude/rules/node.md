@@ -27,6 +27,8 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   boot clock (AIO-405).
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
+- `kelva-base` also has the node store. Whoever starts the node opens it once; a crate changes its own
+  tables only through `Writer::change`, and a change of which it says "not known" sends nothing.
 
 ## The command line tool
 

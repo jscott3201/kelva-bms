@@ -53,7 +53,7 @@ pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// What SQLite keeps in the header of the file as the number of the program that it belongs to: `Klva`.
 pub const APPLICATION_ID: i32 = i32::from_be_bytes(*b"Klva");
 
-/// How long the switch to the write-ahead log waits before it is tried again.
+/// How long a statement that SQLite does not wait with waits before it is tried again.
 const PAUSE: Duration = Duration::from_millis(10);
 
 /// The most bytes of an error's own text that are kept.
@@ -103,7 +103,8 @@ impl Store {
     ///
     /// [`StoreError::OtherProgram`] when the file is a database of another program, and
     /// [`StoreError::ReadOnly`] when it may not be written to. Nothing was changed then.
-    /// [`StoreError::Gone`] when a file was replaced meanwhile, or since this process opened it.
+    /// [`StoreError::Gone`] when a file was replaced meanwhile, or since this process opened it, and when
+    /// another process still has a log open that is no longer at its path.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         // Held until the end, so that of two that come together the second finds the first.
         let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -140,7 +141,7 @@ impl Store {
             make_tables(&mut connection, shapes)?;
         }
         files.check()?;
-        Ok(Writer::new(connection, self.clone()))
+        Writer::new(connection, self.clone())
     }
 }
 
@@ -170,6 +171,7 @@ impl Shared {
         let is_new = is_new(&connection.unchecked_transaction()?)?;
         settle(&connection)?;
         let files = Files::of(&connection, path, database)?;
+        files.check_log(&connection)?;
         if is_new {
             make_it_the_nodes(&mut connection)?;
         }
@@ -199,6 +201,9 @@ impl Drop for Shared {
 /// The file is opened for reading only. So this makes no file and no table and changes nothing that is
 /// stored, also when it is the last to close. Beside the file it makes the log and its index when they are
 /// not there.
+///
+/// End each reading soon, a statement as well as a transaction: for as long as one goes on, the log is not
+/// emptied, and it grows with every change.
 ///
 /// # Errors
 ///
@@ -331,22 +336,27 @@ fn settle(connection: &Connection) -> Result<(), StoreError> {
 ///
 /// For this one statement SQLite does not wait for another connection that is writing: it answers "busy"
 /// at once. On the first start several crates open the same new file together, so the waiting is done
-/// here, for as long as any other statement waits.
+/// here.
 fn use_write_ahead_log(connection: &Connection) -> Result<String, StoreError> {
     let switch = || connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0));
     connection.busy_timeout(Duration::ZERO)?;
+    let mode = while_busy(|| Ok(switch()?));
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    mode
+}
+
+/// Does `what` again and again while it is "busy", for as long as any statement waits.
+fn while_busy<T>(mut what: impl FnMut() -> Result<T, StoreError>) -> Result<T, StoreError> {
     let mut tries = BUSY_TIMEOUT.as_millis() / PAUSE.as_millis();
-    let mode = loop {
-        match switch().map_err(StoreError::from) {
+    loop {
+        match what() {
             Err(StoreError::Busy) if tries > 0 => {
                 tries -= 1;
                 thread::sleep(PAUSE);
             }
-            mode => break mode,
+            done => return done,
         }
-    };
-    connection.busy_timeout(BUSY_TIMEOUT)?;
-    mode
+    }
 }
 
 fn set(connection: &Connection, name: &'static str, value: i64) -> Result<(), StoreError> {
@@ -380,7 +390,8 @@ pub enum StoreError {
     ///
     /// Not only the next changes are lost. What was stored before is in the log until it is moved into the
     /// database, so everything since that was last done may be missing too. When the very same files come
-    /// back, all of it is there again. Otherwise start the node again: it takes what is at the path then.
+    /// back, all of it is there again. Otherwise start the node again: it takes what is at the path then, once
+    /// no other process has the old files open.
     Gone,
     /// The file is a database of another program, or of a node before it gave the file
     /// [its number](APPLICATION_ID). Nothing was changed.

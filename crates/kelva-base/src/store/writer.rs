@@ -2,6 +2,8 @@
 
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::{Connection, DEFAULT_NAME, Transaction, TransactionBehavior, TransactionState};
 
@@ -13,13 +15,76 @@ use super::{Store, StoreError};
 #[derive(Debug)]
 pub struct Writer {
     connection: Connection,
+    ends: Arc<Ends>,
     /// Below the connection, so that it closes after it.
     store: Store,
 }
 
+/// How the transaction of a closure ends: not before the closure does, and stored only by [`Writer`].
+///
+/// SQLite ends it by itself when the disk is full or cannot be read, and tells only the statement that met
+/// the error. Every later statement of the closure would be a change of its own then, and stored at once.
+#[derive(Debug, Default)]
+struct Ends {
+    /// Whether SQLite may store anything. Only the last step of a change opens this.
+    may_store: AtomicBool,
+    /// Whether a transaction was rolled back since the closure began.
+    rolled_back: AtomicBool,
+}
+
+impl Ends {
+    /// Makes SQLite ask before everything that `connection` stores, and say what it rolls back.
+    fn of(connection: &mut Connection) -> rusqlite::Result<Arc<Self>> {
+        let ends = Arc::new(Self::default());
+        let asked = Arc::clone(&ends);
+        // True refuses, and SQLite rolls the transaction back.
+        connection.commit_hook(Some(move || !asked.may_store.load(Ordering::Relaxed)))?;
+        let told = Arc::clone(&ends);
+        connection.rollback_hook(Some(move || {
+            told.rolled_back.store(true, Ordering::Relaxed);
+        }))?;
+        Ok(ends)
+    }
+
+    /// Runs `closure` with a transaction that has just begun.
+    ///
+    /// # Errors
+    ///
+    /// That of the closure. When the closure says that all is well and the transaction is not the one that
+    /// it was given any more, an error that says so.
+    fn run<T, E: From<StoreError>>(
+        &self,
+        transaction: &Transaction<'_>,
+        closure: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.rolled_back.store(false, Ordering::Relaxed);
+        let done = closure(transaction)?;
+        // The end of one that has written nothing is not told.
+        if self.rolled_back.load(Ordering::Relaxed) || transaction.is_autocommit() {
+            let ended = "the transaction ended before everything in it was done";
+            return Err(StoreError::Sqlite(ended.to_owned()).into());
+        }
+        Ok(done)
+    }
+
+    /// The last step of a change.
+    fn store(&self, transaction: Transaction<'_>) -> rusqlite::Result<()> {
+        self.may_store.store(true, Ordering::Relaxed);
+        let stored = transaction.commit();
+        self.may_store.store(false, Ordering::Relaxed);
+        stored
+    }
+}
+
 impl Writer {
-    pub(super) fn new(connection: Connection, store: Store) -> Self {
-        Self { connection, store }
+    /// `connection` has its settings and its tables: from here on it stores nothing but changes.
+    pub(super) fn new(mut connection: Connection, store: Store) -> Result<Self, StoreError> {
+        let ends = Ends::of(&mut connection)?;
+        Ok(Self {
+            connection,
+            ends,
+            store,
+        })
     }
 
     /// Makes everything that `change` does with the transaction one change, which is stored as a whole or
@@ -27,6 +92,9 @@ impl Writer {
     ///
     /// `Ok` is the only answer after which the change is stored. It is on the disk then, in the file at the
     /// path, and the next start finds it. Waits up to five seconds for another connection that is writing.
+    ///
+    /// SQLite can end the transaction while `change` runs, as it does when the disk is full. Nothing of the
+    /// change is stored then, whatever `change` does after that and also when it gives `Ok`.
     ///
     /// # Errors
     ///
@@ -43,10 +111,11 @@ impl Writer {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| not_begun(error.into()))?;
-        let changed = change(&transaction).map_err(ChangeError::NotStored)?;
-        let committed = transaction.commit().map_err(StoreError::from);
+        let changed = self.ends.run(&transaction, change);
+        let changed = changed.map_err(ChangeError::NotStored)?;
+        let stored = self.ends.store(transaction).map_err(StoreError::from);
         // It went into the files that the connection has open, wherever they are now.
-        let is_at_the_path = committed.and_then(|()| self.store.0.files.check());
+        let is_at_the_path = stored.and_then(|()| self.store.0.files.check());
         is_at_the_path.map_err(ChangeError::NotKnown)?;
         Ok(changed)
     }
@@ -64,7 +133,7 @@ impl Writer {
         read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         let moment = self.connection.transaction().map_err(StoreError::from)?;
-        let found = read(&moment)?;
+        let found = self.ends.run(&moment, read)?;
         let state = moment.transaction_state(DEFAULT_NAME);
         if state.map_err(StoreError::from)? == TransactionState::Write {
             return Err(StoreError::ReadOnly.into());
@@ -92,8 +161,11 @@ pub enum ChangeError<E> {
     /// there as a whole, or not at all.
     ///
     /// So do nothing that only a stored change allows. To try it again is safe when the new change looks
-    /// first whether the old one is there. A full disk often shows itself only here, because SQLite writes a
-    /// small change in the last step.
+    /// first whether the old one is there. Look only there, inside the closure of a new
+    /// [change](Writer::change), and not with [`Writer::read`], which can still find it in files that nobody
+    /// opens again.
+    ///
+    /// A full disk often shows itself only here, because SQLite writes a small change in the last step.
     NotKnown(StoreError),
 }
 
