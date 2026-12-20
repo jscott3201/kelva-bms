@@ -4,7 +4,7 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-426). This file
 
 Accepted by the owner on 2026-12-19. Four of the six owner questions are answered; question 2 (reply codes) was deferred and is open, and question 6 (class quiet hours and High alarms) followed the build lead’s review and is open.
 
-**Since acceptance.** Question 2 (reply codes) stays open and is to be asked again before v0.8 Sequences, when rotas are built. Milestones were renamed on 2026-12-20: the rest of notification lands in v0.7 Notify, and rotas, web push and the morning brief in v0.8 Sequences; “v0.4” in the owner answers below is the old name. Amended after the build lead’s review on 2026-12-20: a delivery id is unique per recipient, step, repeat and channel and cannot be guessed; only returned to normal and mirrored normal send “cleared”; in commissioning keeps notifying the job’s team; notification is a module of `kelva-alarms`; timers wait on the monotonic clock; the outbox has a cap and drops lowest priority first; every route ends in a role of last resort; each build issue carries its own test rows. [alarms-events.md](alarms-events.md) still describes routes and delivery as first written; where it differs from this note, this note is the later one and wins.
+**Since acceptance.** Question 2 (reply codes) stays open and is to be asked again before v0.10 Sequences, when rotas are built. Milestones were renamed on 2026-12-20: the rest of notification lands in v0.9 Notify, and rotas, web push and the morning brief in v0.10 Sequences; “v0.4” in the owner answers below is the old name. Amended after the build lead’s review on 2026-12-20: a delivery id is unique per recipient, step, repeat and channel and cannot be guessed; only returned to normal and mirrored normal send “cleared”; in commissioning keeps notifying the job’s team; notification is a module of `kelva-alarms`; timers wait on the monotonic clock; the outbox has a cap and drops lowest priority first; every route ends in a role of last resort; each build issue carries its own test rows. [alarms-events.md](alarms-events.md) still describes routes and delivery as first written; where it differs from this note, this note is the later one and wins.
 
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
 
@@ -43,7 +43,7 @@ This note covers notification in feature set FS-12 and the morning brief of stor
 
 ### What this note changes
 
-The alarm note said on-call rotas would not be built in the first release. They are now built in, at v0.8 Sequences (owner question 1, decided for the milestone then called v0.4). SMS, voice, chat and paging stay behind a webhook, as the alarm note said (owner question 3, decided); web push is the one new channel the node sends itself. It also moves the emailed morning brief from “Next” into v0.8 Sequences (owner question 5).
+The alarm note said on-call rotas would not be built in the first release. They are now built in, at v0.10 Sequences (owner question 1, decided for the milestone then called v0.4). SMS, voice, chat and paging stay behind a webhook, as the alarm note said (owner question 3, decided); web push is the one new channel the node sends itself. It also moves the emailed morning brief from “Next” into v0.10 Sequences (owner question 5).
 
 ### The seam with alarm handling
 
@@ -122,12 +122,12 @@ Every channel is a destination of the one outbox, and every outbound connection 
 
 | Channel | First release | How | Limits |
 | --- | --- | --- | --- |
-| Workspace | v0.3 Watch | The attention list, a counter in the header and a toast. An office console session (R8) may also sound a tone for Critical and High until acknowledged | Truth. Needs a session |
-| Web push | v0.8 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
-| Email | v0.7 Notify | The site’s mail relay over STARTTLS or TLS, plain text with a link | No acknowledgement by reply. No tracking pixel |
-| Webhook | v0.7 Notify | HTTPS POST of the stream’s event shape, signed over body and timestamp | As the alarm note set |
-| Paging or messaging service | v0.7 Notify | A webhook destination the site points at the service it already runs, which then sends SMS, calls or chat messages | That service owns its own delivery, replies and receipts |
-| Work item | v0.7 Notify | A class may open a light work item | Owned by alarm handling |
+| Workspace | v0.5 Watch | The attention list, a counter in the header and a toast. An office console session (R8) may also sound a tone for Critical and High until acknowledged | Truth. Needs a session |
+| Web push | v0.10 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
+| Email | v0.9 Notify | The site’s mail relay over STARTTLS or TLS, plain text with a link | No acknowledgement by reply. No tracking pixel |
+| Webhook | v0.9 Notify | HTTPS POST of the stream’s event shape, signed over body and timestamp | As the alarm note set |
+| Paging or messaging service | v0.9 Notify | A webhook destination the site points at the service it already runs, which then sends SMS, calls or chat messages | That service owns its own delivery, replies and receipts |
+| Work item | v0.9 Notify | A class may open a light work item | Owned by alarm handling |
 | SMS, voice, chat sent by the node | No | Decided 2026-12-19: webhook only |  |
 
 ### Paging and messaging services
@@ -257,7 +257,7 @@ The morning brief is the “since you were last here” summary of the operator 
 - **Channel.** Email, in full form, by default. A short form by push says “3 new, 1 Critical” and links to the Now page.
 - **Data leaving the site.** The AI paragraph sends the brief’s rows to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
 
-The brief is sent outside the workspace from v0.8 Sequences, by email or push as each person chooses (owner question 5, decided 2026-12-19).
+The brief is sent outside the workspace from v0.10 Sequences, by email or push as each person chooses (owner question 5, decided 2026-12-19).
 
 ## Delivery, receipts and what happens when things fail
 
@@ -448,12 +448,12 @@ One at a time, each with a recommendation.
 
 | # | Question | Recommendation | Status | Answer |
 | --- | --- | --- | --- | --- |
-| 1 | Build on-call rotas into the node in the first release? | Yes, at v0.4 (now v0.8 Sequences): weekly handoff or a schedule, cover, a 7-day look-ahead alarm. A paging service stays reachable by webhook | Decided | Decided 2026-12-19: built in at v0.4, as recommended |
-| 2 | May a reply code by SMS, chat or voice pause escalation, where nobody can reach the node from outside? | Yes, at v0.4: by outbound polling only, one 30-minute pause per occurrence (15 for Critical), never an acknowledgement | Open | Deferred 2026-12-19 (decide later): v0.4 ships without reply codes; providers are send-only; B11 is not cut |
-| 3 | Build SMS, voice and chat in, or keep them behind a webhook? | Build them in at v0.4 as provider profiles: data files, the site’s own account, one pinned host each | Decided | Decided 2026-12-19: webhook only, not as recommended. SMS, voice and chat go through the site’s paging or messaging service; the webhook names the recipient and carries a short\_text field |
+| 1 | Build on-call rotas into the node in the first release? | Yes, at v0.4 (now v0.10 Sequences): weekly handoff or a schedule, cover, a 7-day look-ahead alarm. A paging service stays reachable by webhook | Decided | Decided 2026-12-19: built in at v0.4, as recommended |
+| 2 | May a reply code by SMS, chat or voice pause escalation, where nobody can reach the node from outside? | Yes, at v0.4 (now v0.9 Notify): by outbound polling only, one 30-minute pause per occurrence (15 for Critical), never an acknowledgement | Open | Deferred 2026-12-19 (decide later): v0.4 ships without reply codes; providers are send-only; B11 is not cut |
+| 3 | Build SMS, voice and chat in, or keep them behind a webhook? | Build them in at v0.4 (now v0.9 Notify) as provider profiles: data files, the site’s own account, one pinned host each | Decided | Decided 2026-12-19: webhook only, not as recommended. SMS, voice and chat go through the site’s paging or messaging service; the webhook names the recipient and carries a short\_text field |
 | 4 | How much alarm detail leaves the site by default? | Full form by email and webhook, short form by web push and in the webhook’s short\_text field, and a minimal form any site can choose per channel | Decided | Decided 2026-12-19: as recommended |
-| 5 | Send the morning brief outside the workspace in the first release? | Yes, at v0.4 (now v0.8 Sequences), by email or push, chosen per person; the factual summary always, the AI paragraph only where AI is on | Decided | Decided 2026-12-19: as recommended |
-| 6 | May class quiet hours hold a High alarm for a whole night? | Yes: the class author chose it, and the route’s last resort still applies | Open | To ask before v0.7 Notify is Ready |
+| 5 | Send the morning brief outside the workspace in the first release? | Yes, at v0.4 (now v0.10 Sequences), by email or push, chosen per person; the factual summary always, the AI paragraph only where AI is on | Decided | Decided 2026-12-19: as recommended |
+| 6 | May class quiet hours hold a High alarm for a whole night? | Yes: the class author chose it, and the route’s last resort still applies | Open | To ask before v0.9 Notify is Ready |
 
 ## Gaps
 
@@ -476,18 +476,18 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 
 | Id | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| B1 | Notification planner on the journal: cursor, escalation due times, subscriptions, the seam entries (AIO-427) | Site services | v0.7 Notify |
-| B2 | Recipients: persons, roles, “responsible for”, route filters by place, equipment and priority (AIO-428) | Site services | v0.7 Notify |
-| B3 | Per-recipient rendering: catalogues, full, short and minimal forms, short-form length, pseudo-locale test (AIO-429) | Site services | v0.7 Notify |
-| B4 | Contact methods with verification, contact plans, personal quiet hours, mutes (AIO-430); the preferences page (AIO-524) | Site services and Web workspace | v0.7 Notify |
-| B5 | Receipts, fallback by person and by step, the notification timeline read and “who was told” on the alarm page (AIO-431) | Site services | v0.7 Notify |
-| B6 | Digests: held, flood, rate, subscription (AIO-432) | Site services | v0.7 Notify |
-| B7 | Phone alarm page and remembered phone sessions | Web workspace and Node platform | v0.7 Notify |
-| B8 | On-call rotas: handoff rules, cover, look-ahead, “who is on call”, Now page line (question 1; AIO-434) | Site services | v0.8 Sequences |
+| B1 | Notification planner on the journal: cursor, escalation due times, subscriptions, the seam entries (AIO-427) | Site services | v0.9 Notify |
+| B2 | Recipients: persons, roles, “responsible for”, route filters by place, equipment and priority (AIO-428) | Site services | v0.9 Notify |
+| B3 | Per-recipient rendering: catalogues, full, short and minimal forms, short-form length, pseudo-locale test (AIO-429) | Site services | v0.9 Notify |
+| B4 | Contact methods with verification, contact plans, personal quiet hours, mutes (AIO-430); the preferences page (AIO-524) | Site services and Web workspace | v0.9 Notify |
+| B5 | Receipts, fallback by person and by step, the notification timeline read and “who was told” on the alarm page (AIO-431) | Site services | v0.9 Notify |
+| B6 | Digests: held, flood, rate, subscription (AIO-432) | Site services | v0.9 Notify |
+| B7 | Phone alarm page and remembered phone sessions | Web workspace and Node platform | v0.9 Notify |
+| B8 | On-call rotas: handoff rules, cover, look-ahead, “who is on call”, Now page line (question 1; AIO-434) | Site services | v0.10 Sequences |
 | B9 | Not cut: SMS, voice and chat stay behind a webhook (question 3). The recipient handle and short\_text field are part of B5 | Site services | None |
-| B10 | Web push: VAPID keys, device subscriptions, service worker (AIO-435) | Site services and Web workspace | v0.8 Sequences |
+| B10 | Web push: VAPID keys, device subscriptions, service worker (AIO-435) | Site services and Web workspace | v0.10 Sequences |
 | B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
-| B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.8 Sequences |
+| B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.10 Sequences |
 
 The bench scenarios that were B13 now sit with the issue each tests, in the table above.
 

@@ -67,7 +67,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   and never changes an alarm on its own. Acknowledging needs a signed-in session.
 - Only alarms escalate. Everything else is a subscription told once or folded into a digest.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
-  step runs. Rotas are built in (v0.8 Sequences).
+  step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
   only through a service the site runs, by webhook (owner, 2026-12-19). All outbound traffic goes
   through the one egress guard.

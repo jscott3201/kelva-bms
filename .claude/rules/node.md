@@ -107,7 +107,7 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   data runs as `kelva`. The node asks through `/var/lib/kelva/updates/request`, whose grammar names no path, and
   reads the result as untrusted text. Which stop keeps claims, one row per reason, is under "Supervising the parts" below.
   `/var/lib/kelva` is root-owned; the updater's limits act
-  (v0.3) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
+  (v0.4) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
   addresses, time servers and SSH stay with the host.
 
 ## Supervising the parts
