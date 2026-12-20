@@ -6,7 +6,8 @@ use kelva_points::point::{Kind, PointUnit, Scale};
 use kelva_points::sample::{Arrival, BadCause, DeviceFlags, Value, Via};
 use kelva_points::table::{LastValue, PointState, Quality, Reading};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{UntrustedText, Utc, millis};
 
@@ -125,12 +126,23 @@ pub(crate) struct UnitAnswer {
 
 /// Whether the number is a reading or a difference between two. 10 degrees Celsius are 50 degrees Fahrenheit
 /// as a reading and 18 as a difference.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[schemars(rename = "Scale")]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ScaleAnswer {
     Absolute,
     Difference,
+}
+
+/// From its name alone. The derived one takes `{"absolute": null}` too.
+impl<'de> Deserialize<'de> for ScaleAnswer {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match &*String::deserialize(deserializer)? {
+            "absolute" => Ok(Self::Absolute),
+            "difference" => Ok(Self::Difference),
+            _ => Err(D::Error::custom("no scale has this name")),
+        }
+    }
 }
 
 /// Why a value was refused.

@@ -40,12 +40,12 @@ async fn a_head_may_have_this_many_bytes_and_headers_and_no_more() {
         let answer = api.send(request).await;
         assert_eq!(answer.status, status);
         if status == 431 {
-            assert_eq!(answer.code(), "head-too-large");
+            assert_eq!(answer.code(), "head_too_large");
         }
     }
     let long = "y".repeat(head_bytes);
     let answer = api.send(get(&format!("/api/v0/points?{long}"))).await;
-    assert_eq!(answer.code(), "head-too-large");
+    assert_eq!(answer.code(), "head_too_large");
 
     for (count, status) in [(head_fields - 1, 200), (head_fields, 431)] {
         let lines = "X: y\r\n".repeat(count);
@@ -149,25 +149,25 @@ async fn a_body_may_be_this_long_and_no_longer() {
     assert_eq!(api.send(change(&body(most))).await.status, 200);
     assert_eq!(building.rows().len(), 1);
     let answer = api.send(change(&body(most + 1))).await;
-    assert_eq!((answer.status, &*answer.code()), (413, "body-too-large"));
+    assert_eq!((answer.status, &*answer.code()), (413, "body_too_large"));
 
     // It says how long it is and sends nothing. The answer does not wait for it.
     let huge = head(&format!("Content-Length: {}", u64::MAX / 2));
     let began = Instant::now();
-    assert_eq!(api.send(huge).await.code(), "body-too-large");
+    assert_eq!(api.send(huge).await.code(), "body_too_large");
     assert!(began.elapsed() < Duration::from_secs(1));
 
     // It does not say how long it is.
     let piece = format!("1000\r\n{}\r\n", " ".repeat(0x1000));
     let pieces = head("Transfer-Encoding: chunked") + &piece.repeat(1000);
-    assert_eq!(api.send(pieces).await.code(), "body-too-large");
+    assert_eq!(api.send(pieces).await.code(), "body_too_large");
     assert_eq!(building.rows().len(), 1);
 
     // Reading takes no body, and a long one is refused there too.
     let read = format!(
         "GET /api/v0/points HTTP/1.1\r\nHost: localhost:{PORT}\r\nContent-Length: 1000000\r\n\r\n"
     );
-    assert_eq!(api.send(read).await.code(), "body-too-large");
+    assert_eq!(api.send(read).await.code(), "body_too_large");
 }
 
 #[tokio::test(start_paused = true)]
@@ -178,7 +178,7 @@ async fn a_body_has_this_long_to_arrive() {
     whole.truncate(whole.len() - 1);
     let began = Instant::now();
     let answer = api.send(&whole).await;
-    assert_eq!((answer.status, &*answer.code()), (408, "body-too-slow"));
+    assert_eq!((answer.status, &*answer.code()), (408, "body_too_slow"));
     let most = Limits::default().body_time;
     assert!((most..most + Duration::from_millis(2)).contains(&began.elapsed()));
 
@@ -208,6 +208,9 @@ async fn a_body_that_is_not_the_right_json_changes_nothing() {
     let command = turn(true).to_string();
     let twice = command.replacen('{', r#"{"by": "Eve", "#, 1);
     let secret = command.replacen('{', r#"{"secret-name": 1, "#, 1);
+    // The parts of a command in their order, and those of a release.
+    let listed =
+        r#"[{"kind": "boolean", "boolean": true}, "operator", "Ada", "Filter change", null]"#;
     let inside = command.replacen(r#""boolean":true"#, r#""boolean":true,"secret-name":1"#, 1);
     assert_ne!(inside, command);
     for body in [
@@ -226,6 +229,8 @@ async fn a_body_that_is_not_the_right_json_changes_nothing() {
         " ",
         "null",
         "[]",
+        listed,
+        r#"["Ada", null]"#,
         "1.5",
         "{}",
         &deep("[", "]"),
@@ -240,14 +245,14 @@ async fn a_body_that_is_not_the_right_json_changes_nothing() {
             let shown: String = body.chars().take(200).collect();
             assert_eq!(
                 (answer.status, &*answer.code()),
-                (400, "invalid-body"),
+                (400, "invalid_body"),
                 "{shown}"
             );
             assert!(!answer.json().to_string().contains("secret-name"));
         }
     }
     let answer = api.send(change(b"{\"by\": \"\xff\xfe\"}")).await;
-    assert_eq!(answer.code(), "invalid-body");
+    assert_eq!(answer.code(), "invalid_body");
     assert_eq!(building.rows(), ["applied"]);
     assert_eq!(building.sent(), (1, 0));
 }
@@ -279,7 +284,7 @@ async fn a_number_that_is_none_or_too_large_is_no_json() {
         );
         assert_eq!(
             api_code(&mut node, request).await,
-            "invalid-body",
+            "invalid_body",
             "{number}"
         );
     }

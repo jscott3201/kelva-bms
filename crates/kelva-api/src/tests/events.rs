@@ -341,7 +341,7 @@ async fn an_event_that_the_node_does_not_have_is_no_place_to_go_on_from() {
         let answer = api.get(&format!("/api/v0/events?after={after}")).await;
         assert_eq!(
             (answer.status, &*answer.code()),
-            (409, "unknown-event"),
+            (409, "unknown_event"),
             "{after}"
         );
     }
@@ -354,7 +354,7 @@ async fn an_event_that_the_node_does_not_have_is_no_place_to_go_on_from() {
         "18446744073709551616",
     ] {
         let answer = api.get(&format!("/api/v0/events?after={after}")).await;
-        assert_eq!(answer.code(), "invalid-parameter", "{after}");
+        assert_eq!(answer.code(), "invalid_parameter", "{after}");
         assert_eq!(answer.json()["field"], "after");
     }
 }
@@ -373,7 +373,7 @@ async fn a_store_that_was_replaced_by_an_older_copy_is_noticed() {
     let mut api = Api::new(&other);
     let after = old.as_str().unwrap();
     let answer = api.get(&format!("/api/v0/events?after={after}")).await;
-    assert_eq!(answer.code(), "unknown-event");
+    assert_eq!(answer.code(), "unknown_event");
     // The number alone cannot tell the two from each other, as its description says.
     assert_eq!(list(&mut api, "after=3").await["events"], json!([]));
 }
@@ -391,7 +391,7 @@ async fn an_event_that_cannot_be_read_is_named_and_the_others_can_be_got() {
     assert_eq!(page["events"].as_array().unwrap().len(), 1);
     assert_eq!(page["more"], true);
     let answer = api.get("/api/v0/events?after=1").await;
-    assert_eq!((answer.status, &*answer.code()), (500, "unreadable-event"));
+    assert_eq!((answer.status, &*answer.code()), (500, "unreadable_event"));
     let problem = answer.json();
     assert_eq!(problem["sequence"], 2);
     for word in ["nonsense", "inputs", "column"] {
@@ -411,7 +411,7 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
     let answer = api.get("/api/v0/events").await;
     assert_eq!(
         (answer.status, &*answer.code()),
-        (503, "events-unavailable")
+        (503, "events_unavailable")
     );
     assert_eq!(answer.header("retry-after"), Some("1"));
     let said = String::from_utf8(answer.body).unwrap().to_lowercase();
@@ -466,7 +466,7 @@ async fn a_disk_that_hangs_keeps_no_point_from_a_caller() {
     let hanging = api.app.events.hang().await;
     let began = tokio::time::Instant::now();
     let answer = api.get("/api/v0/events").await;
-    assert_eq!(answer.code(), "events-unavailable");
+    assert_eq!(answer.code(), "events_unavailable");
     assert_eq!(began.elapsed(), Limits::default().store_time);
     assert_eq!(api.get("/api/v0/points").await.status, 200);
     assert!(began.elapsed() < Limits::default().store_time + Duration::from_millis(100));

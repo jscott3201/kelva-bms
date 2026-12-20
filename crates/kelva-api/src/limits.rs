@@ -7,9 +7,10 @@
 //! - of the streams, with as many slow ones as there may be. One lasts as long as it takes a message within
 //!   [`slow_reader`](Limits::slow_reader).
 //! - of everything, with as many requests as there may be connections, each for a long page that it takes
-//!   slowly. One lasts for [`request_time`](Limits::request_time), and the program can ask again.
-//!
-//! - of commands, with as many as the node takes in a minute. Releasing and reading go on.
+//!   slowly. One lasts for [`request_time`](Limits::request_time), and the program can ask again. This is the one
+//!   thing that keeps a release out.
+//! - of commands, with as many as the node takes in a minute. Commands that wait hold few connections, so releasing
+//!   and reading go on.
 //!
 //! That is accepted for version 0.1, which is for the simulator. Shares and rates for each caller come with
 //! sign-in.
@@ -56,6 +57,8 @@ pub(crate) struct Limits {
     pub(crate) store_time: Duration,
     /// How long a command waits until the one before it is done.
     pub(crate) turn_time: Duration,
+    /// How many commands wait for that at once. Each holds one of the `connections`, so it is far below that number.
+    pub(crate) waiting_commands: usize,
     /// How long a caller waits for what came of its change. The change goes on after that, and nobody knows yet
     /// how it ends. It is twice as long as a driver may take for one write. With the times for the head, the body
     /// and the turn it is shorter than [`request_time`](Self::request_time), so every caller gets its answer.
@@ -97,6 +100,7 @@ impl Default for Limits {
             connections: 128,
             store_time: Duration::from_secs(8),
             turn_time: Duration::from_secs(5),
+            waiting_commands: 8,
             change_time: Duration::from_secs(30),
             streams: 8,
             stream_points: 2000,

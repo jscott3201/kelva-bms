@@ -536,7 +536,7 @@
         "description": "Why a stream ends.",
         "oneOf": [
           {
-            "const": "too-slow",
+            "const": "too_slow",
             "description": "The client did not take a message for 10 seconds.",
             "type": "string"
           },
@@ -546,7 +546,7 @@
             "type": "string"
           },
           {
-            "const": "points-stopped",
+            "const": "points_stopped",
             "description": "The node has not read the points for 5 seconds, or does not read them any more. It is a defect of the\nnode.",
             "type": "string"
           }
@@ -555,31 +555,32 @@
       "Code": {
         "description": "Why. The list is closed, and a code keeps its meaning.",
         "enum": [
-          "no-such-operation",
-          "method-not-allowed",
-          "foreign-host",
-          "foreign-origin",
-          "head-too-large",
-          "body-too-large",
-          "body-too-slow",
-          "not-json",
-          "invalid-body",
-          "invalid-id",
-          "unknown-parameter",
-          "invalid-parameter",
-          "unknown-point",
-          "unknown-event",
-          "unreadable-event",
-          "events-unavailable",
-          "too-many-connections",
-          "too-many-streams",
-          "too-many-points",
-          "invalid-idempotency-key",
-          "too-many-commands",
-          "unknown-claim",
-          "unreadable-claim",
-          "claims-unavailable",
-          "outcome-unknown",
+          "no_such_operation",
+          "method_not_allowed",
+          "foreign_host",
+          "foreign_origin",
+          "head_too_large",
+          "body_too_large",
+          "body_too_slow",
+          "not_json",
+          "invalid_body",
+          "invalid_id",
+          "unknown_parameter",
+          "invalid_parameter",
+          "unknown_point",
+          "unknown_event",
+          "unreadable_event",
+          "events_unavailable",
+          "too_many_connections",
+          "too_many_streams",
+          "too_many_points",
+          "invalid_idempotency_key",
+          "too_many_commands",
+          "unknown_claim",
+          "unreadable_claim",
+          "claims_unavailable",
+          "outcome_unknown",
+          "command_path_ended",
           "internal",
           "key_of_another_request",
           "level_table_not_confirmed",
@@ -1730,7 +1731,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a change that the ledger was or could be asked for: the key to ask again with."
+            "description": "For a change that the ledger was or could be asked for: the key to use if you ask again. When there is a\n`claim` whose `outcome` is `unknown`, read the claim instead."
           },
           "claim": {
             "anyOf": [
@@ -1768,7 +1769,7 @@
           },
           "sent_to_device": {
             "$ref": "#/components/schemas/Sent",
-            "description": "Whether something that writes went out to a device. It speaks of this request, and of an earlier one with\nthe same key only when there is a `claim`."
+            "description": "Whether something that writes went out to a device. With a `claim` it speaks of that claim, and else of this\nrequest alone. An earlier request with the same key may have sent its value when there is no `claim`, and when\nthe `code` is `key_of_another_request`."
           },
           "sequence": {
             "description": "The number of the event that cannot be read. Ask for the events after it to go on without it.",
@@ -2828,7 +2829,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind."
+            "description": "- `unknown_parameter`: The operation does not take this parameter.\n- `invalid_id`: The id is not one of this kind."
           },
           "403": {
             "content": {
@@ -2838,20 +2839,20 @@
                 }
               }
             },
-            "description": "- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `foreign_origin`: The request comes from a foreign web page."
           },
           "404": {
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "unknown-claim": {
+                  "unknown_claim": {
                     "value": {
-                      "code": "unknown-claim",
+                      "code": "unknown_claim",
                       "detail": "The id has the right form, and no claim has it.",
                       "sent_to_device": "no",
                       "status": 404,
                       "title": "The node has no such claim",
-                      "type": "https://kelva.example/errors/unknown-claim"
+                      "type": "https://kelva.example/errors/unknown_claim"
                     }
                   }
                 },
@@ -2860,7 +2861,7 @@
                 }
               }
             },
-            "description": "- `unknown-claim`: The node has no such claim."
+            "description": "- `unknown_claim`: The node has no such claim."
           },
           "413": {
             "content": {
@@ -2870,7 +2871,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "421": {
             "content": {
@@ -2880,7 +2881,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "431": {
             "content": {
@@ -2890,7 +2891,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -2900,7 +2901,7 @@
                 }
               }
             },
-            "description": "- `unreadable-claim`: The claim cannot be read.\n- `internal`: The node failed to answer."
+            "description": "- `unreadable_claim`: The claim cannot be read.\n- `internal`: The node failed to answer."
           },
           "503": {
             "content": {
@@ -2910,7 +2911,7 @@
                 }
               }
             },
-            "description": "- `claims-unavailable`: The claims cannot be read now.\n- `too-many-connections`: Too many connections are open."
+            "description": "- `claims_unavailable`: The claims cannot be read now.\n- `too_many_connections`: Too many connections are open."
           }
         },
         "summary": "Read what came of a command and how its claim stands now",
@@ -2919,7 +2920,7 @@
     },
     "/api/v0/claims/{id}/release": {
       "post": {
-        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nA release is never held back. It counts for no limit on commands, needs no reason, and works while the node takes no new writes. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
+        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
         "operationId": "claims.release",
         "parameters": [
           {
@@ -3030,7 +3031,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind.\n- `invalid-body`: The body is not what the operation takes."
+            "description": "- `unknown_parameter`: The operation does not take this parameter.\n- `invalid_id`: The id is not one of this kind.\n- `invalid_body`: The body is not what the operation takes."
           },
           "403": {
             "content": {
@@ -3040,7 +3041,7 @@
                 }
               }
             },
-            "description": "- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `foreign_origin`: The request comes from a foreign web page."
           },
           "404": {
             "content": {
@@ -3050,7 +3051,7 @@
                 }
               }
             },
-            "description": "- `unknown-claim`: The node has no such claim."
+            "description": "- `unknown_claim`: The node has no such claim."
           },
           "408": {
             "content": {
@@ -3060,7 +3061,7 @@
                 }
               }
             },
-            "description": "- `body-too-slow`: The body of the request took too long."
+            "description": "- `body_too_slow`: The body of the request took too long."
           },
           "413": {
             "content": {
@@ -3070,7 +3071,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "415": {
             "content": {
@@ -3080,7 +3081,7 @@
                 }
               }
             },
-            "description": "- `not-json`: A change is sent as application/json."
+            "description": "- `not_json`: A change is sent as application/json."
           },
           "421": {
             "content": {
@@ -3090,7 +3091,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "431": {
             "content": {
@@ -3100,7 +3101,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -3110,7 +3111,7 @@
                 }
               }
             },
-            "description": "- `unreadable-claim`: The claim cannot be read.\n- `internal`: The node failed to answer."
+            "description": "- `unreadable_claim`: The claim cannot be read.\n- `command_path_ended`: The node cannot write or release until it starts again.\n- `internal`: The node failed to answer."
           },
           "503": {
             "content": {
@@ -3120,7 +3121,7 @@
                 }
               }
             },
-            "description": "- `claims-unavailable`: The claims cannot be read now.\n- `too-many-connections`: Too many connections are open."
+            "description": "- `claims_unavailable`: The claims cannot be read now.\n- `too_many_connections`: Too many connections are open."
           },
           "504": {
             "content": {
@@ -3130,7 +3131,7 @@
                 }
               }
             },
-            "description": "- `outcome-unknown`: Nobody knows yet what came of the change."
+            "description": "- `outcome_unknown`: Nobody knows yet what came of the change."
           }
         },
         "summary": "Let a point go before the end of its claim",
@@ -3291,7 +3292,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-parameter`: The parameter cannot have this value."
+            "description": "- `unknown_parameter`: The operation does not take this parameter.\n- `invalid_parameter`: The parameter cannot have this value."
           },
           "403": {
             "content": {
@@ -3301,20 +3302,20 @@
                 }
               }
             },
-            "description": "- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `foreign_origin`: The request comes from a foreign web page."
           },
           "409": {
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "unknown-event": {
+                  "unknown_event": {
                     "value": {
-                      "code": "unknown-event",
+                      "code": "unknown_event",
                       "detail": "The events here are not those that the number or id is from. Start again from 0: the events would never come otherwise.",
                       "sent_to_device": "no",
                       "status": 409,
                       "title": "The node does not have the event to go on from",
-                      "type": "https://kelva.example/errors/unknown-event"
+                      "type": "https://kelva.example/errors/unknown_event"
                     }
                   }
                 },
@@ -3323,7 +3324,7 @@
                 }
               }
             },
-            "description": "- `unknown-event`: The node does not have the event to go on from."
+            "description": "- `unknown_event`: The node does not have the event to go on from."
           },
           "413": {
             "content": {
@@ -3333,7 +3334,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "421": {
             "content": {
@@ -3343,7 +3344,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "431": {
             "content": {
@@ -3353,7 +3354,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -3363,7 +3364,7 @@
                 }
               }
             },
-            "description": "- `unreadable-event`: The next event cannot be read.\n- `internal`: The node failed to answer."
+            "description": "- `unreadable_event`: The next event cannot be read.\n- `internal`: The node failed to answer."
           },
           "503": {
             "content": {
@@ -3373,7 +3374,7 @@
                 }
               }
             },
-            "description": "- `events-unavailable`: The events cannot be read now.\n- `too-many-connections`: Too many connections are open."
+            "description": "- `events_unavailable`: The events cannot be read now.\n- `too_many_connections`: Too many connections are open."
           }
         },
         "summary": "List the fault events, oldest first",
@@ -3480,29 +3481,29 @@
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "invalid-parameter": {
+                  "invalid_parameter": {
                     "value": {
                       "allowed": {
                         "max": 500,
                         "min": 1
                       },
-                      "code": "invalid-parameter",
+                      "code": "invalid_parameter",
                       "detail": "The length of a page is a whole number in this range.",
                       "field": "limit",
                       "sent_to_device": "no",
                       "status": 400,
                       "title": "The parameter cannot have this value",
-                      "type": "https://kelva.example/errors/invalid-parameter"
+                      "type": "https://kelva.example/errors/invalid_parameter"
                     }
                   },
-                  "unknown-parameter": {
+                  "unknown_parameter": {
                     "value": {
-                      "code": "unknown-parameter",
+                      "code": "unknown_parameter",
                       "detail": "The query can have: after, limit.",
                       "sent_to_device": "no",
                       "status": 400,
                       "title": "The operation does not take this parameter",
-                      "type": "https://kelva.example/errors/unknown-parameter"
+                      "type": "https://kelva.example/errors/unknown_parameter"
                     }
                   }
                 },
@@ -3511,7 +3512,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-parameter`: The parameter cannot have this value."
+            "description": "- `unknown_parameter`: The operation does not take this parameter.\n- `invalid_parameter`: The parameter cannot have this value."
           },
           "403": {
             "content": {
@@ -3521,7 +3522,7 @@
                 }
               }
             },
-            "description": "- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `foreign_origin`: The request comes from a foreign web page."
           },
           "413": {
             "content": {
@@ -3531,7 +3532,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "421": {
             "content": {
@@ -3541,7 +3542,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "431": {
             "content": {
@@ -3551,7 +3552,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -3571,7 +3572,7 @@
                 }
               }
             },
-            "description": "- `too-many-connections`: Too many connections are open."
+            "description": "- `too_many_connections`: Too many connections are open."
           }
         },
         "summary": "List the points with what is known of them",
@@ -3639,14 +3640,14 @@
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "invalid-id": {
+                  "invalid_id": {
                     "value": {
-                      "code": "invalid-id",
+                      "code": "invalid_id",
                       "detail": "An id is 29 bytes long (a two-letter prefix, `_` and 26 characters), not 3.",
                       "sent_to_device": "no",
                       "status": 400,
                       "title": "The id is not one of this kind",
-                      "type": "https://kelva.example/errors/invalid-id"
+                      "type": "https://kelva.example/errors/invalid_id"
                     }
                   }
                 },
@@ -3655,7 +3656,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind."
+            "description": "- `unknown_parameter`: The operation does not take this parameter.\n- `invalid_id`: The id is not one of this kind."
           },
           "403": {
             "content": {
@@ -3665,20 +3666,20 @@
                 }
               }
             },
-            "description": "- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `foreign_origin`: The request comes from a foreign web page."
           },
           "404": {
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "unknown-point": {
+                  "unknown_point": {
                     "value": {
-                      "code": "unknown-point",
+                      "code": "unknown_point",
                       "detail": "The id has the right form, and no point has it.",
                       "sent_to_device": "no",
                       "status": 404,
                       "title": "The node has no such point",
-                      "type": "https://kelva.example/errors/unknown-point"
+                      "type": "https://kelva.example/errors/unknown_point"
                     }
                   }
                 },
@@ -3687,7 +3688,7 @@
                 }
               }
             },
-            "description": "- `unknown-point`: The node has no such point."
+            "description": "- `unknown_point`: The node has no such point."
           },
           "413": {
             "content": {
@@ -3697,7 +3698,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "421": {
             "content": {
@@ -3707,7 +3708,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "431": {
             "content": {
@@ -3717,7 +3718,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -3737,7 +3738,7 @@
                 }
               }
             },
-            "description": "- `too-many-connections`: Too many connections are open."
+            "description": "- `too_many_connections`: Too many connections are open."
           }
         },
         "summary": "Read what is known of one point",
@@ -3746,7 +3747,7 @@
     },
     "/api/v0/points/{id}/commands": {
       "post": {
-        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value is in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): nothing was sent. **The write failed** (502): the value is not in force. **Nobody knows** (504, `outcome-unknown`): the value may be in force or come into force. Read the claim, or ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then. The key with another body is refused. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
+        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
         "operationId": "points.command",
         "parameters": [
           {
@@ -3868,7 +3869,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind.\n- `invalid-idempotency-key`: A command needs one Idempotency-Key.\n- `invalid-body`: The body is not what the operation takes."
+            "description": "- `unknown_parameter`: The operation does not take this parameter.\n- `invalid_id`: The id is not one of this kind.\n- `invalid_idempotency_key`: A command needs one Idempotency-Key.\n- `invalid_body`: The body is not what the operation takes."
           },
           "403": {
             "content": {
@@ -3878,7 +3879,7 @@
                 }
               }
             },
-            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
           },
           "408": {
             "content": {
@@ -3888,7 +3889,7 @@
                 }
               }
             },
-            "description": "- `body-too-slow`: The body of the request took too long."
+            "description": "- `body_too_slow`: The body of the request took too long."
           },
           "409": {
             "content": {
@@ -3908,7 +3909,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "415": {
             "content": {
@@ -3918,7 +3919,7 @@
                 }
               }
             },
-            "description": "- `not-json`: A change is sent as application/json."
+            "description": "- `not_json`: A change is sent as application/json."
           },
           "421": {
             "content": {
@@ -3928,7 +3929,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "422": {
             "content": {
@@ -3998,16 +3999,16 @@
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "too-many-commands": {
+                  "too_many_commands": {
                     "value": {
                       "ask_again_with": "same_key",
-                      "code": "too-many-commands",
-                      "detail": "The node takes 2 commands in a minute, from all callers together, so the ledger was not asked for this one. It says nothing of an earlier request with the same key. Reading and releasing go on.",
+                      "code": "too_many_commands",
+                      "detail": "The node takes 2 commands in a minute, from all callers together, so the ledger was not asked for this one. An earlier request with the same key may have sent its value all the same.",
                       "retry_after_s": 60,
                       "sent_to_device": "no",
                       "status": 429,
                       "title": "The node takes no command now",
-                      "type": "https://kelva.example/errors/too-many-commands"
+                      "type": "https://kelva.example/errors/too_many_commands"
                     }
                   }
                 },
@@ -4016,7 +4017,7 @@
                 }
               }
             },
-            "description": "- `too-many-commands`: The node takes no command now."
+            "description": "- `too_many_commands`: The node takes no command now."
           },
           "431": {
             "content": {
@@ -4026,7 +4027,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -4036,7 +4037,7 @@
                 }
               }
             },
-            "description": "- `internal`: The node failed to answer."
+            "description": "- `command_path_ended`: The node cannot write or release until it starts again.\n- `internal`: The node failed to answer."
           },
           "502": {
             "content": {
@@ -4056,13 +4057,13 @@
                 }
               }
             },
-            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `too-many-connections`: Too many connections are open."
+            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `too_many_connections`: Too many connections are open."
           },
           "504": {
             "content": {
               "application/problem+json": {
                 "examples": {
-                  "outcome-unknown": {
+                  "outcome_unknown": {
                     "value": {
                       "ask_again_with": "same_key",
                       "claim": {
@@ -4108,13 +4109,12 @@
                           }
                         }
                       },
-                      "code": "outcome-unknown",
+                      "code": "outcome_unknown",
                       "detail": "The write went out or may have, and the device did not say what came of it. It counts as in force. Read the claim until its outcome is known.",
-                      "retry_after_s": 1,
                       "sent_to_device": "yes",
                       "status": 504,
                       "title": "Nobody knows yet what came of the change",
-                      "type": "https://kelva.example/errors/outcome-unknown"
+                      "type": "https://kelva.example/errors/outcome_unknown"
                     }
                   }
                 },
@@ -4123,7 +4123,7 @@
                 }
               }
             },
-            "description": "- `outcome-unknown`: Nobody knows yet what came of the change."
+            "description": "- `outcome_unknown`: Nobody knows yet what came of the change."
           }
         },
         "summary": "Write one value to a point for a time, and get the claim of it",
@@ -4191,7 +4191,7 @@
                 }
               }
             },
-            "description": "- `unknown-parameter`: The operation does not take this parameter."
+            "description": "- `unknown_parameter`: The operation does not take this parameter."
           },
           "403": {
             "content": {
@@ -4201,7 +4201,7 @@
                 }
               }
             },
-            "description": "- `foreign-origin`: The request comes from a foreign web page."
+            "description": "- `foreign_origin`: The request comes from a foreign web page."
           },
           "413": {
             "content": {
@@ -4211,7 +4211,7 @@
                 }
               }
             },
-            "description": "- `body-too-large`: The body of the request is too large."
+            "description": "- `body_too_large`: The body of the request is too large."
           },
           "421": {
             "content": {
@@ -4221,7 +4221,7 @@
                 }
               }
             },
-            "description": "- `foreign-host`: The request is for another host."
+            "description": "- `foreign_host`: The request is for another host."
           },
           "431": {
             "content": {
@@ -4231,7 +4231,7 @@
                 }
               }
             },
-            "description": "- `head-too-large`: The head of the request is too large."
+            "description": "- `head_too_large`: The head of the request is too large."
           },
           "500": {
             "content": {
@@ -4251,7 +4251,7 @@
                 }
               }
             },
-            "description": "- `too-many-points`: The node has more points than a stream carries."
+            "description": "- `too_many_points`: The node has more points than a stream carries."
           },
           "503": {
             "content": {
@@ -4261,7 +4261,7 @@
                 }
               }
             },
-            "description": "- `too-many-streams`: Too many streams are open.\n- `too-many-connections`: Too many connections are open."
+            "description": "- `too_many_streams`: Too many streams are open.\n- `too_many_connections`: Too many connections are open."
           }
         },
         "summary": "Follow the points, the rules and the fault events",

@@ -154,7 +154,7 @@ pub(crate) struct Closing {
 
 /// Why a stream ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum ClosingCode {
     /// The client did not take a message for 10 seconds.
     TooSlow,

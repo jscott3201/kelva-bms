@@ -79,7 +79,7 @@ async fn commands_have_a_limit_and_releases_have_none() {
         assert_eq!(answer.status, 429);
         assert_eq!(
             answer.problem(),
-            says("too-many-commands", "no", "same_key")
+            says("too_many_commands", "no", "same_key")
         );
         let wait = answer.json()["retry_after_s"].as_u64().unwrap();
         let left = 60 - began.elapsed().as_secs();
@@ -111,7 +111,7 @@ async fn a_command_over_the_limit_is_told_at_once_and_waits_for_no_turn() {
     sleep(SECOND / 10).await;
     let began = Instant::now();
     let answer = node.command(FAN, "b", &turn(true)).await;
-    assert_eq!(answer.code(), "too-many-commands");
+    assert_eq!(answer.code(), "too_many_commands");
     assert!(began.elapsed() < SECOND / 10);
     building.device.answer_truly();
     assert_eq!(first.await.unwrap().status, 200);
@@ -133,12 +133,52 @@ async fn commands_that_wait_for_their_turn_together_keep_to_the_limit_too() {
     for command in commands {
         let answer = command.await.unwrap();
         if answer.status != 200 {
-            assert_eq!(answer.code(), "too-many-commands");
+            assert_eq!(answer.code(), "too_many_commands");
             refused += 1;
         }
     }
     assert_eq!(refused, 3);
     assert_eq!(building.rows().len(), 2);
+}
+
+/// Each command that waits holds a connection, and all of them come at once.
+#[tokio::test(start_paused = true)]
+async fn commands_that_wait_leave_connections_for_a_release() {
+    let (building, mut node) = Building::with_node().await;
+    node.serve_with(Limits::default(), 1000);
+    let claim = node.set("a", 21.0).await;
+    building.device.answer_after(SECOND / 2);
+    let began = Instant::now();
+    let connections = Limits::default().connections;
+    let commands: Vec<_> = (0..connections)
+        .map(|number| {
+            let path = commands_of(point(FAN));
+            let request = post(&path, Some(&format!("fan-{number}")), &turn(true));
+            node.api.begin(request)
+        })
+        .collect();
+    sleep(SECOND / 10).await;
+    // One is on its way to the device, and eight wait. The others hold nothing any more.
+    let (told, waiting): (Vec<_>, Vec<_>) = commands
+        .into_iter()
+        .partition(|command| command.is_finished());
+    assert_eq!(waiting.len(), 9);
+    for answer in told {
+        let answer = answer.await.unwrap();
+        let expected = says("too_many_commands", "no", "same_key");
+        assert_eq!(answer.problem(), expected);
+    }
+    let answer = node.release(&claim).await;
+    assert_eq!(answer.json()["state"]["is"], "over");
+    assert!(began.elapsed() < 5 * SECOND);
+    // Those that got no turn are not in the ledger, and there is room again.
+    building.device.answer_truly();
+    for answer in waiting {
+        answer.await.unwrap();
+    }
+    assert!(building.rows().len() <= 10);
+    let answer = node.command(AIR, "later", &to(21.0)).await;
+    assert_eq!(answer.code(), "point_not_allowed");
 }
 
 #[tokio::test(start_paused = true)]
@@ -195,7 +235,7 @@ async fn a_release_waits_for_one_command_at_most() {
     // One command and the release were done by then. Those that got no turn in time were never asked for.
     assert!((1..10).contains(&done), "{answers:?}");
     let others = answers.iter().filter(|answer| *answer != "done");
-    assert!({ others }.all(|answer| answer == "too-many-commands"));
+    assert!({ others }.all(|answer| answer == "too_many_commands"));
     assert_eq!(building.rows().len(), 1 + done);
     // Nor do they count for the minute: with the first one of all they would be eleven.
     for number in done + 1..11 {
@@ -205,7 +245,7 @@ async fn a_release_waits_for_one_command_at_most() {
         assert_eq!(answer.code(), "point_not_allowed");
     }
     let answer = node.command(AIR, "last", &to(21.0)).await;
-    assert_eq!(answer.code(), "too-many-commands");
+    assert_eq!(answer.code(), "too_many_commands");
 }
 
 /// The turn of a command ends with it, and not with its caller.

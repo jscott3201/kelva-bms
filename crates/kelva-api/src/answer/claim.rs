@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::point::ValueAnswer;
 use super::{UntrustedText, Utc, millis};
-use crate::problem::{sentence, words};
+use crate::problem::{sentence, with_short_numbers, words};
 
 /// Types that are written as the ledger spells them.
 macro_rules! spelled {
@@ -293,7 +293,7 @@ impl From<&Outcome> for OutcomeAnswer {
             },
             Outcome::Failed(why) => Self::Failed {
                 cause: CauseName(why.cause),
-                detail: sentence(&why.text),
+                detail: sentence(with_short_numbers(&why.text)),
             },
         }
     }

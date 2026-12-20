@@ -243,6 +243,25 @@ async fn a_device_that_is_silent_or_another_one_gets_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_number_with_hundreds_of_digits_is_told_in_a_few() {
+    let (building, mut node) = Building::with_node().await;
+    for (number, told) in [
+        (1e300, "1e300"),
+        (5e-324, "5e-324"),
+        (-1.5e25, "-1.5e25"),
+        (30.000_000_000_000_004, "30.000000000000004"),
+    ] {
+        let answer = node.command(SETPOINT, told, &to(number)).await;
+        check(&answer, Refusal::OutOfRange);
+        let expected = format!("{told} is not between 10 and 30.");
+        assert_eq!(answer.json()["detail"], *expected);
+        assert_eq!(answer.json()["claim"]["outcome"]["detail"], *expected);
+        assert_eq!(answer.json()["claim"]["value"]["number"], number);
+    }
+    assert_eq!(building.sent(), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_unit_that_is_another_one_on_the_device_is_refused() {
     let (building, mut node) = Building::with_node().await;
     // Degrees Fahrenheit.
@@ -373,7 +392,8 @@ async fn a_disk_that_fails_lets_nothing_be_sent_and_the_same_key_works_afterward
     assert_eq!(building.sent(), (2, 0));
 }
 
-const SAYS_NOTHING: &str = "It says nothing of an earlier request with the same key.";
+const SAYS_NOTHING: &str =
+    "An earlier request with the same key may have sent its value all the same.";
 
 /// The ledger holds so many rows that it could not store, and then it records no more refusals.
 #[tokio::test(start_paused = true)]

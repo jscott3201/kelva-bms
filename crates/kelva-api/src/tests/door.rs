@@ -145,13 +145,13 @@ async fn a_name_that_leads_here_and_is_not_ours_is_refused() {
         "localhost:8470, attacker.example",
         "localhost:8470/",
     ] {
-        tried.refused(&host(name), "foreign-host").await;
+        tried.refused(&host(name), "foreign_host").await;
     }
-    tried.refused("", "foreign-host").await;
+    tried.refused("", "foreign_host").await;
     let two = host("localhost:8470") + &host("localhost:8470");
-    tried.refused(&two, "foreign-host").await;
+    tried.refused(&two, "foreign_host").await;
     let two = host("localhost:8470") + &host("attacker.example");
-    tried.refused(&two, "foreign-host").await;
+    tried.refused(&two, "foreign_host").await;
     tried.nothing_came_in().await;
 }
 
@@ -169,16 +169,16 @@ async fn a_request_line_that_names_another_host_is_refused() {
             let target = format!("http://{authority}{path}");
             let request = change(&target, &headers, &body);
             let answer = tried.node.api.send(request).await;
-            assert_eq!(answer.code(), "foreign-host", "{target}");
+            assert_eq!(answer.code(), "foreign_host", "{target}");
         }
     }
     let api = &mut tried.node.api;
     let tunnel =
         format!("CONNECT attacker.example:443 HTTP/1.1\r\nHost: localhost:{PORT}\r\n{JSON}\r\n");
-    assert_eq!(api.send(tunnel).await.code(), "foreign-host");
+    assert_eq!(api.send(tunnel).await.code(), "foreign_host");
     // The oldest HTTP has no Host header, and names nobody.
     let old = "GET /api/v0/points HTTP/1.0\r\n\r\n";
-    assert_eq!(api.send(old).await.code(), "foreign-host");
+    assert_eq!(api.send(old).await.code(), "foreign_host");
 
     let own = format!(
         "GET http://localhost:{PORT}/api/v0/points HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n"
@@ -208,7 +208,7 @@ async fn a_page_from_somewhere_else_is_refused() {
         "http://localhost:8470, http://attacker.example",
     ] {
         let headers = format!("{ours}Origin: {origin}\r\n");
-        tried.refused(&headers, "foreign-origin").await;
+        tried.refused(&headers, "foreign_origin").await;
     }
     for lines in [
         "Origin: http://localhost:8470\r\nOrigin: http://attacker.example\r\n",
@@ -220,7 +220,7 @@ async fn a_page_from_somewhere_else_is_refused() {
         "Origin: http://localhost:8470\r\nSec-Fetch-Site: cross-site\r\n",
     ] {
         let headers = format!("{ours}{lines}");
-        tried.refused(&headers, "foreign-origin").await;
+        tried.refused(&headers, "foreign_origin").await;
     }
     tried.nothing_came_in().await;
 }
@@ -249,7 +249,7 @@ async fn a_change_that_is_not_sent_as_json_is_refused_before_anybody_reads_it() 
             let answer = tried.node.api.send(request).await;
             assert_eq!(
                 (answer.status, &*answer.code()),
-                (415, "not-json"),
+                (415, "not_json"),
                 "{target} {kind}"
             );
         }
@@ -259,7 +259,7 @@ async fn a_change_that_is_not_sent_as_json_is_refused_before_anybody_reads_it() 
         for (target, _) in tried.changes() {
             let request = format!("{method} {target} HTTP/1.1\r\n{ours}\r\n");
             let answer = tried.node.api.send(request).await;
-            assert_eq!(answer.code(), "not-json", "{method}");
+            assert_eq!(answer.code(), "not_json", "{method}");
         }
     }
     tried.nothing_came_in().await;

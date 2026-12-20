@@ -194,10 +194,10 @@ A refusal is a JSON document with a `code` that stays the same, and a `detail` f
 
 ```json
 {
-  "type": "https://kelva.example/errors/unknown-point",
+  "type": "https://kelva.example/errors/unknown_point",
   "title": "The node has no such point",
   "status": 404,
-  "code": "unknown-point",
+  "code": "unknown_point",
   "detail": "The id has the right form, and no point has it.",
   "sent_to_device": "no"
 }
@@ -206,8 +206,8 @@ A refusal is a JSON document with a `code` that stays the same, and a `detail` f
 `sent_to_device` says whether a write went to a device: `no`, `yes` or `unknown`. It is always `no` for an
 operation that reads.
 
-`foreign-host` means that the address in the request is not the node's own. Use `127.0.0.1` or
-`localhost` with the port. `foreign-origin` means that a web page from somewhere else made the request,
+`foreign_host` means that the address in the request is not the node's own. Use `127.0.0.1` or
+`localhost` with the port. `foreign_origin` means that a web page from somewhere else made the request,
 and the node answers none of those.
 
 Two refusals have no document:
@@ -217,7 +217,7 @@ Two refusals have no document:
 
 ## What the node can carry
 
-At most 8 streams and 128 connections are open at once. `too-many-streams` and `too-many-connections` say
+At most 8 streams and 128 connections are open at once. `too_many_streams` and `too_many_connections` say
 that there is no room. A request that is no stream lasts 60 seconds at most.
 
 These limits are for all programs together. One program on the same machine can use them up and keep

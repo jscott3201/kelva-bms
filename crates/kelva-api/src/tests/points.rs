@@ -288,7 +288,7 @@ async fn an_id_that_is_not_one_of_a_point_is_refused() {
     assert_eq!(answer.json()["id"], id);
 
     let nowhere = api.get(&format!("/api/v0/points/{}", point(NOWHERE))).await;
-    assert_eq!((nowhere.status, &*nowhere.code()), (404, "unknown-point"));
+    assert_eq!((nowhere.status, &*nowhere.code()), (404, "unknown_point"));
 
     for wrong in [
         // The id of a piece of equipment, and one that differs in its case alone.
@@ -307,7 +307,7 @@ async fn an_id_that_is_not_one_of_a_point_is_refused() {
         "x".repeat(10_000),
     ] {
         let answer = api.get(&format!("/api/v0/points/{wrong}")).await;
-        assert_eq!((answer.status, &*answer.code()), (400, "invalid-id"));
+        assert_eq!((answer.status, &*answer.code()), (400, "invalid_id"));
         let said = String::from_utf8(answer.body).unwrap();
         for sent in ["etc", "OR 1", "xxx"] {
             assert!(!said.contains(sent), "{said}");
@@ -321,31 +321,31 @@ async fn a_query_is_taken_word_for_word_or_refused() {
     let mut api = Api::new(&site);
     let equipment = equipment(1);
     for (query, code, field) in [
-        ("limit=0", "invalid-parameter", "limit"),
-        ("limit=501", "invalid-parameter", "limit"),
-        ("limit=", "invalid-parameter", "limit"),
-        ("limit", "invalid-parameter", "limit"),
-        ("limit=-1", "invalid-parameter", "limit"),
-        ("limit=%2B5", "invalid-parameter", "limit"),
-        ("limit=5.0", "invalid-parameter", "limit"),
-        ("limit=1e2", "invalid-parameter", "limit"),
-        ("limit=NaN", "invalid-parameter", "limit"),
-        ("limit=Infinity", "invalid-parameter", "limit"),
-        ("limit=%D9%A5", "invalid-parameter", "limit"),
+        ("limit=0", "invalid_parameter", "limit"),
+        ("limit=501", "invalid_parameter", "limit"),
+        ("limit=", "invalid_parameter", "limit"),
+        ("limit", "invalid_parameter", "limit"),
+        ("limit=-1", "invalid_parameter", "limit"),
+        ("limit=%2B5", "invalid_parameter", "limit"),
+        ("limit=5.0", "invalid_parameter", "limit"),
+        ("limit=1e2", "invalid_parameter", "limit"),
+        ("limit=NaN", "invalid_parameter", "limit"),
+        ("limit=Infinity", "invalid_parameter", "limit"),
+        ("limit=%D9%A5", "invalid_parameter", "limit"),
         (
             "limit=99999999999999999999999",
-            "invalid-parameter",
+            "invalid_parameter",
             "limit",
         ),
-        ("limit=5&limit=5", "invalid-parameter", "limit"),
-        ("after=5", "invalid-parameter", "after"),
-        ("after=", "invalid-parameter", "after"),
-        (&format!("after={equipment}"), "invalid-parameter", "after"),
-        ("after=%FF", "invalid-parameter", "after"),
-        ("Limit=5", "unknown-parameter", ""),
-        ("quality=ok", "unknown-parameter", ""),
-        ("=", "unknown-parameter", ""),
-        ("limit=5&secret-name=7", "unknown-parameter", ""),
+        ("limit=5&limit=5", "invalid_parameter", "limit"),
+        ("after=5", "invalid_parameter", "after"),
+        ("after=", "invalid_parameter", "after"),
+        (&format!("after={equipment}"), "invalid_parameter", "after"),
+        ("after=%FF", "invalid_parameter", "after"),
+        ("Limit=5", "unknown_parameter", ""),
+        ("quality=ok", "unknown_parameter", ""),
+        ("=", "unknown_parameter", ""),
+        ("limit=5&secret-name=7", "unknown_parameter", ""),
     ] {
         let answer = api.get(&format!("/api/v0/points?{query}")).await;
         assert_eq!((answer.status, &*answer.code()), (400, code), "{query}");
@@ -364,7 +364,7 @@ async fn a_query_is_taken_word_for_word_or_refused() {
         "/api/v0/stream?points=all".to_owned(),
         "/api/v0/events?before=3".to_owned(),
     ] {
-        assert_eq!(api.get(&path).await.code(), "unknown-parameter", "{path}");
+        assert_eq!(api.get(&path).await.code(), "unknown_parameter", "{path}");
     }
 }
 

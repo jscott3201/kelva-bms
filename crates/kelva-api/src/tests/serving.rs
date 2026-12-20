@@ -200,7 +200,7 @@ async fn when_every_connection_is_in_use_the_next_one_is_told() {
     let answer = Answer::parse(&bytes);
     assert_eq!(
         (answer.status, &*answer.code()),
-        (503, "too-many-connections")
+        (503, "too_many_connections")
     );
     assert_eq!(answer.header("retry-after"), Some("1"));
     super::document::check("get", "/api/v0/points", &answer);

@@ -8,6 +8,8 @@
 //!   without asking the ledger.
 //! - **One command at a time.** The command path does one thing after the other. Commands wait for their turn
 //!   here, so at most one of them stands before a release. A release never waits here, and counts for no limit.
+//! - **A few commands that wait.** Each holds a connection. If all could wait, no connection would be left for a
+//!   release.
 //!
 //! A caller that hangs up takes nothing back that the command path has. One that still waits here for its turn
 //! does, and so does one that waits when the node stops: the ledger never hears of it.
@@ -20,8 +22,8 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_points::command::{
-    Answer, BootId, Claim, Commands, Outcome, Refusal, Refused, ReleaseRefused, ReleaseRequest,
-    Sent, WriteRequest,
+    Answer, BootId, Claim, ClaimState, Commands, Outcome, Refusal, Refused, ReleaseRefused,
+    ReleaseRequest, Sent, WriteRequest,
 };
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{sleep, timeout};
@@ -44,6 +46,8 @@ pub(crate) struct Changes {
     clock: Clock,
     /// The commands that the command path was given in the last minute.
     count: Mutex<Count>,
+    /// The places of the commands that wait for their turn.
+    places: Semaphore,
     /// The turn of the one command that the command path has.
     turn: Arc<Semaphore>,
     /// The turn of the one question to the ledger on the disk. One that hangs holds one thread, and not one for
@@ -70,6 +74,7 @@ impl Changes {
                 most: usize::try_from(commands_per_minute.get()).unwrap_or(usize::MAX),
                 taken: VecDeque::new(),
             }),
+            places: Semaphore::new(limits.waiting_commands),
             turn: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(1)),
             limits,
@@ -84,6 +89,9 @@ impl Changes {
     /// When it was refused, when it failed, and when nobody can say. These three are never mixed up.
     pub(crate) async fn write(&self, request: WriteRequest) -> Result<ClaimAnswer, Problem> {
         self.has_room(Count::wait)?;
+        let Ok(place) = self.places.try_acquire() else {
+            return Err(not_asked("Too many commands wait already"));
+        };
         let mut stopping = self.stopping.clone();
         let turn = Arc::clone(&self.turn).acquire_owned();
         let turn = tokio::select! {
@@ -96,6 +104,7 @@ impl Changes {
         let Ok(Ok(turn)) = turn else {
             return Err(not_asked("A command before this one takes long"));
         };
+        drop(place);
         // Others had their turn since.
         self.has_room(Count::take)?;
         let asked = self.clock.now().monotonic();
@@ -139,13 +148,12 @@ impl Changes {
             Some(Ok(claim)) => Ok(self.show(&claim)),
             Some(Err(ReleaseRefused::UnknownClaim(_))) => Err(unknown_claim()),
             Some(Err(ReleaseRefused::Ledger(error))) => Err(Problem::ledger(&error)),
-            Some(Err(ReleaseRefused::TooManyWaiting | ReleaseRefused::Stopped)) | None => {
-                Err(Problem::outcome_unknown(
-                    "The node did not hear in time how far the release got. Ask again: a claim can be released as often as you like.",
-                    Sent::Unknown,
-                    None,
-                ))
-            }
+            Some(Err(ReleaseRefused::Stopped)) => Err(Problem::command_path_ended()),
+            Some(Err(ReleaseRefused::TooManyWaiting)) | None => Err(Problem::outcome_unknown(
+                "The node did not hear in time how far the release got. Ask again: a claim can be released as often as you like.",
+                Sent::Unknown,
+                None,
+            )),
         }
     }
 
@@ -267,16 +275,18 @@ impl Changes {
                 Err(Problem::refused(&why, shown, is_free, wait))
             }
             (Outcome::Failed(why), shown) => Err(Problem::failed(&why, sent, shown)),
-            (_, shown @ Some(_)) => Err(Problem::outcome_unknown(
-                "The write went out or may have, and the device did not say what came of it. It counts as in force. Read the claim until its outcome is known.",
-                sent,
-                shown,
-            )),
-            (_, None) => Err(Problem::outcome_unknown(
-                "The command path of the node ended before it answered. Ask again with the same key when the node runs: nothing is written twice.",
-                sent,
-                None,
-            )),
+            (_, shown @ Some(_)) => {
+                let has_an_end = claim.as_ref().is_some_and(|claim| {
+                    matches!(claim.state, ClaimState::Ending { .. } | ClaimState::Over(_))
+                });
+                let detail = if has_an_end {
+                    "The write went out or may have, and the device did not say what came of it. The claim has been ended since, and `state` says how far that is. Read the claim until it is over."
+                } else {
+                    "The write went out or may have, and the device did not say what came of it. It counts as in force. Read the claim until its outcome is known."
+                };
+                Err(Problem::outcome_unknown(detail, sent, shown))
+            }
+            (_, None) => Err(Problem::command_path_ended()),
         }
     }
 

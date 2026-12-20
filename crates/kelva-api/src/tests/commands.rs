@@ -1,5 +1,6 @@
 //! One write for a person, through the API, the command path, the ledger and the driver to a simulated device.
 
+mod bodies;
 mod letting_go;
 mod refusals;
 mod same_key;
@@ -129,7 +130,7 @@ async fn an_end_can_be_a_time_with_any_offset() {
     for time in ["2027-01-15", "2027-01-15T11:00:00", "tomorrow", ""] {
         let body = with(turn(true), "/ends", json!({"at": time}));
         let answer = node.command(FAN, "b", &body).await;
-        assert_eq!(answer.code(), "invalid-body", "{time}");
+        assert_eq!(answer.code(), "invalid_body", "{time}");
     }
 }
 
@@ -160,7 +161,7 @@ async fn the_text_of_a_person_comes_back_as_data_and_never_in_a_sentence() {
     for name in ["", " ", "A\nda", "Ada\u{0}", &"n".repeat(257)] {
         let body = with(to(21.0), "/by", json!(name));
         let answer = node.command(SETPOINT, "c", &body).await;
-        assert_eq!(answer.code(), "invalid-body", "{name:?}");
+        assert_eq!(answer.code(), "invalid_body", "{name:?}");
         assert_eq!(answer.json()["field"], "by");
     }
 }
@@ -177,7 +178,7 @@ async fn an_unknown_unit_or_level_is_no_body_of_a_command() {
     ] {
         let body = with(to(21.0), pointer, json!(value));
         let answer = node.command(SETPOINT, "a", &body).await;
-        assert_eq!(answer.code(), "invalid-body", "{pointer} {value}");
+        assert_eq!(answer.code(), "invalid_body", "{pointer} {value}");
         assert_eq!(answer.json().get("field").unwrap_or(&Json::Null), &field);
     }
     assert_eq!(building.rows().len(), 0);
@@ -195,24 +196,24 @@ async fn a_path_names_one_point_or_one_claim() {
     for id in wrong_points {
         let path = format!("/api/v0/points/{id}/commands");
         let answer = node.api.post(&path, Some("b"), &to(21.0)).await;
-        assert_eq!(answer.code(), "invalid-id", "{id}");
+        assert_eq!(answer.code(), "invalid_id", "{id}");
     }
     for id in wrong_claims {
         let path = format!("/api/v0/claims/{id}");
-        assert_eq!(node.api.get(&path).await.code(), "invalid-id", "{id}");
+        assert_eq!(node.api.get(&path).await.code(), "invalid_id", "{id}");
         let path = format!("{path}/release");
         let answer = node.api.post(&path, None, &json!({"by": "Ada"})).await;
-        assert_eq!(answer.code(), "invalid-id", "{id}");
+        assert_eq!(answer.code(), "invalid_id", "{id}");
     }
     for path in [
         format!("/api/v0/points/{point}/commands?dry=1"),
         format!("/api/v0/claims/{claim}/release?force=1"),
     ] {
         let answer = node.api.post(&path, Some("c"), &to(21.0)).await;
-        assert_eq!(answer.code(), "unknown-parameter");
+        assert_eq!(answer.code(), "unknown_parameter");
     }
     let path = format!("/api/v0/claims/{claim}?after=1");
-    assert_eq!(node.api.get(&path).await.code(), "unknown-parameter");
+    assert_eq!(node.api.get(&path).await.code(), "unknown_parameter");
     // One with its letters written as percent signs is the same id.
     let path = format!("/api/v0/claims/%63{}", &claim[1..]);
     assert_eq!(node.api.get(&path).await.json()["id"], claim);
@@ -224,9 +225,9 @@ async fn a_claim_that_is_not_there_is_not_found_and_not_released() {
     let (building, mut node) = Building::with_node().await;
     let nobodys = json!({"id": nobodys_claim()});
     let answer = node.api.get(&path_of(&nobodys)).await;
-    assert_eq!((answer.status, &*answer.code()), (404, "unknown-claim"));
+    assert_eq!((answer.status, &*answer.code()), (404, "unknown_claim"));
     let answer = node.release(&nobodys).await;
-    assert_eq!((answer.status, &*answer.code()), (404, "unknown-claim"));
+    assert_eq!((answer.status, &*answer.code()), (404, "unknown_claim"));
     assert_eq!(building.sent(), (0, 0));
 }
 
@@ -243,7 +244,7 @@ async fn while_the_ledger_cannot_be_read_only_claims_that_are_over_cannot() {
     let answer = node.api.get(&path_of(&over)).await;
     assert_eq!(
         (answer.status, &*answer.code()),
-        (503, "claims-unavailable")
+        (503, "claims_unavailable")
     );
     assert!(began.elapsed() >= Limits::default().store_time);
     drop(hanging);
@@ -257,7 +258,7 @@ async fn while_the_ledger_cannot_be_read_only_claims_that_are_over_cannot() {
     ] {
         assert_eq!(
             (answer.status, &*answer.code()),
-            (503, "claims-unavailable")
+            (503, "claims_unavailable")
         );
         let said = answer.json().to_string();
         assert!(!said.contains("points_claim"), "{said}");
@@ -276,7 +277,7 @@ async fn a_claim_whose_row_is_damaged_is_told_from_one_that_is_not_there() {
         node.api.get(&path_of(&claim)).await,
         node.release(&claim).await,
     ] {
-        assert_eq!((answer.status, &*answer.code()), (500, "unreadable-claim"));
+        assert_eq!((answer.status, &*answer.code()), (500, "unreadable_claim"));
         let said = answer.json().to_string();
         assert!(!said.contains("points_claim"), "{said}");
     }

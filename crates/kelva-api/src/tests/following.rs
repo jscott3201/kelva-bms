@@ -263,7 +263,7 @@ async fn when_the_points_are_no_longer_read_it_ends_instead_of_saying_that_all_h
         }
         let began = Instant::now();
         let closing = follower.expect("closing").await;
-        assert_eq!(closing, json!({"code": "points-stopped"}));
+        assert_eq!(closing, json!({"code": "points_stopped"}));
         assert_eq!(follower.next().await, None);
         assert!(began.elapsed() <= Limits::default().silent_after);
     }
@@ -282,7 +282,7 @@ async fn when_reading_the_points_hangs_it_ends_too() {
     follower.expect("snapshot").await;
     let began = Instant::now();
     let closing = follower.expect_after_heartbeats("closing").await;
-    assert_eq!(closing, json!({"code": "points-stopped"}));
+    assert_eq!(closing, json!({"code": "points_stopped"}));
     assert!(began.elapsed() <= Limits::default().silent_after + Duration::from_millis(50));
 }
 
@@ -338,7 +338,7 @@ async fn a_reader_that_is_too_slow_learns_why_and_holds_nobody_else_up() {
     };
     assert_eq!(
         (&*last.event, last.data),
-        ("closing", json!({"code": "too-slow"}))
+        ("closing", json!({"code": "too_slow"}))
     );
     assert_eq!(slow.next().await, None);
     drop(other);
@@ -408,7 +408,7 @@ async fn only_so_many_are_open_and_one_that_ends_makes_room() {
         open.push(follower);
     }
     let answer = api.get("/api/v0/stream").await;
-    assert_eq!((answer.status, &*answer.code()), (503, "too-many-streams"));
+    assert_eq!((answer.status, &*answer.code()), (503, "too_many_streams"));
     assert_eq!(answer.header("retry-after"), Some("1"));
     // Reading goes on.
     assert_eq!(api.get("/api/v0/points").await.status, 200);
@@ -456,7 +456,7 @@ async fn a_node_with_more_points_than_a_stream_carries_has_none() {
         assert_eq!(&head, format!("HTTP/1.1 {status}").as_bytes());
         if status == 501 {
             let answer = api.get("/api/v0/stream").await;
-            assert_eq!(answer.code(), "too-many-points");
+            assert_eq!(answer.code(), "too_many_points");
         }
     }
 }

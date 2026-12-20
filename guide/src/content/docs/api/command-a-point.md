@@ -76,10 +76,16 @@ alike:
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
-| 200 | The value is in its slot on the device. | Nothing. `outcome` is `applied`, or `shadowed` when a stronger level is in control. `by_priority` says which. |
+| 200 | The node read the value in its slot on the device. | Look at `state`. After a repeat with the same key the claim may be `over` already. |
 | 504 or 500 | **Nobody knows.** The value may be in force, or come into force. | Read the claim until `outcome` is known. If there is no claim in the answer, send the same command with the **same key**. |
-| 502 | The write failed. The value is not in force. | Read `detail`. Send the command with a new key if you still want it. |
-| Any other | The command was refused. Nothing was sent to the device. | Read `detail` and `ask_again_with`. |
+| 502 | The write failed. Its value is not in force. | Read `detail`. Send the command with a new key if you still want it. |
+| Any other | This request was refused, and it sent nothing to the device. | Read `detail` and `ask_again_with`. |
+
+With the status 200, `outcome` is `applied`, or `shadowed` when a stronger level is in control. `by_priority`
+says which one.
+
+A refusal speaks only of the request that it answers. An earlier one with the same key may have sent its value.
+That holds for `key_of_another_request` too.
 
 Read a claim by its id, as often as you like:
 
@@ -93,7 +99,11 @@ that was `applied` in the morning can be `over` at noon.
 ### Ask again without writing twice
 
 A command with the same key and the same body is never written twice, also after a restart of the node. You get
-the claim as it stands then. So after a lost connection, send the same command with the same key.
+the claim as it stands then, which can be `over`. So after a lost connection, send the same command with the same
+key.
+
+Once you have a claim, read that. Do not send the command again to see how it went: each one counts for the
+minute.
 
 When something is refused, `ask_again_with` says which key comes next:
 
@@ -124,6 +134,9 @@ then what the equipment does, or the device's own default.
 
    `ending` is a success that is not over yet. Read the claim until it is `over`.
 
+When the status is 504, nobody knows how far the release got. Send it again. With 500 and `command_path_ended` the
+node releases nothing, and no claim ends, until the node starts again.
+
 You can add a `reason`, and need not. You can release a claim as often as you like, and it needs no key. When
 somebody else has written to the slot since, the node leaves that value alone, and `cause` is
 `replaced_by_another_writer`.
@@ -131,7 +144,7 @@ somebody else has written to the slot since, the node leaves that value alone, a
 ## If a command is refused
 
 The refusal is a JSON document, as for [every other request](/api/read-points-and-follow-the-stream/#if-a-request-is-refused).
-The codes with an underscore come from the node's record of claims:
+For example:
 
 ```json
 {
@@ -154,9 +167,12 @@ It has the `claim` too, which is left out here. These are the codes that you may
 | `held_by_another_system` | The slot holds a value that the node did not write. The node never overwrites it. |
 | `earlier_claim_open` | An earlier write on the point may still land. Wait for `retry_after_s`, then use a new key. |
 | `device_unreachable` | The device does not answer. Nothing was sent, and nothing is sent later. |
-| `too-many-commands` | The node took as many commands as it may in a minute, or another command takes long. |
+| `too_many_commands` | The node took as many commands as it may in a minute, or others are still waiting. |
 
-The node takes 30 commands in a minute from all programs together, unless its settings say otherwise. A release
-never counts, and is never held back by this limit.
+The node takes 30 commands in a minute from all programs together, unless its settings say otherwise. It sends
+one at a time. At most 8 wait for that, each for 5 seconds at most.
+
+None of this holds a release back. One thing can: programs that are slow to send or to read, when they hold all
+128 connections. The release gets `too_many_connections` then. Send it again.
 
 The file `crates/kelva-api/openapi.json` in the repository describes every code.

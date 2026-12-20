@@ -18,7 +18,9 @@ async fn a_lost_answer_is_unknown_until_reading_the_claim_gives_the_outcome() {
     building.device.answer_truly();
     let answer = answer.await.unwrap();
     assert_eq!(answer.status, 504);
-    assert_eq!(answer.problem(), says("outcome-unknown", "yes", "same_key"));
+    assert_eq!(answer.problem(), says("outcome_unknown", "yes", "same_key"));
+    // There is a claim to read. Nothing asks for the command again every second.
+    assert_eq!(answer.header("retry-after"), None);
     let claim = answer.json()["claim"].clone();
     assert_eq!(claim["outcome"], json!({"is": "unknown"}));
     assert_eq!(claim["state"], json!({"is": "unconfirmed"}));
@@ -30,7 +32,7 @@ async fn a_lost_answer_is_unknown_until_reading_the_claim_gives_the_outcome() {
     let now = node.look_up(&claim).await;
     assert_eq!(now["outcome"], json!({"is": "unknown"}));
     let again = node.command(SETPOINT, "a", &to(21.0)).await;
-    assert_eq!(again.problem(), says("outcome-unknown", "yes", "same_key"));
+    assert_eq!(again.problem(), says("outcome_unknown", "yes", "same_key"));
     assert_eq!(again.json()["claim"]["id"], claim["id"]);
 
     building.device.resume_answering();
@@ -46,6 +48,34 @@ async fn a_lost_answer_is_unknown_until_reading_the_claim_gives_the_outcome() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_key_of_an_unknown_write_that_is_ending_does_not_say_that_it_is_in_force() {
+    let (building, mut node) = Building::with_node().await;
+    building.device.answer_after(SECOND / 2);
+    let request = post(&commands_of(point(SETPOINT)), Some("a"), &to(21.0));
+    let answer = node.api.begin(request);
+    building.until_sent(1).await;
+    building.device.lose_answers();
+    building.device.answer_truly();
+    let unknown = answer.await.unwrap().json();
+    let detail = |problem: &Json| problem["detail"].as_str().unwrap().to_owned();
+    assert!(detail(&unknown).contains("It counts as in force"));
+    let released = node.release(&unknown["claim"]).await;
+    assert_eq!(released.json()["state"]["is"], "ending");
+
+    let again = node.command(SETPOINT, "a", &to(21.0)).await;
+    assert_eq!(again.problem(), says("outcome_unknown", "yes", "same_key"));
+    let again = again.json();
+    assert_eq!(again["claim"]["state"]["is"], "ending");
+    assert!(!detail(&again).contains("in force"), "{again}");
+    assert!(detail(&again).contains("until it is over"), "{again}");
+    building.device.resume_answering();
+    sleep(120 * SECOND).await;
+    let now = node.look_up(&unknown["claim"]).await;
+    assert_eq!(now["state"]["is"], "over");
+    assert_eq!(building.degrees().await, None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_write_that_never_landed_has_failed_and_is_no_refusal() {
     let (building, mut node) = Building::with_node().await;
     building.device.answer_after(SECOND / 2);
@@ -55,7 +85,7 @@ async fn a_write_that_never_landed_has_failed_and_is_no_refusal() {
     building.device.stop_answering();
     building.device.answer_truly();
     let answer = answer.await.unwrap();
-    assert_eq!(answer.problem(), says("outcome-unknown", "yes", "same_key"));
+    assert_eq!(answer.problem(), says("outcome_unknown", "yes", "same_key"));
     let claim = answer.json()["claim"].clone();
     // The simulated device took the write before it fell silent. With its slot emptied, the node finds what it
     // would find had the request been lost on its way.
@@ -109,18 +139,17 @@ async fn without_the_command_path_nobody_knows_and_nothing_is_a_success() {
     let (building, mut node) = Building::with_node().await;
     let claim = node.set("a", 21.0).await;
     node.end_the_path().await;
-    let answer = node.command(SETPOINT, "b", &to(22.0)).await;
-    assert_eq!(answer.status, 504);
-    assert_eq!(
-        answer.problem(),
-        says("outcome-unknown", "unknown", "same_key")
-    );
-    let answer = node.release(&claim).await;
-    assert_eq!(answer.status, 504);
-    assert_eq!(
-        answer.problem(),
-        says("outcome-unknown", "unknown", "same_key")
-    );
+    let ended = says("command_path_ended", "unknown", "same_key");
+    for answer in [
+        node.command(SETPOINT, "b", &to(22.0)).await,
+        node.release(&claim).await,
+    ] {
+        assert_eq!((answer.status, answer.problem()), (500, ended.clone()));
+        // Nobody knows when the node starts again.
+        assert_eq!(answer.header("retry-after"), None);
+        let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+        assert!(detail.contains("releases nothing"), "{detail}");
+    }
     assert_eq!(building.sent(), (1, 0));
     assert_eq!(
         node.look_up(&claim).await["state"],
@@ -139,7 +168,7 @@ async fn a_change_without_an_answer_is_cut_off_before_its_connection_is() {
     let answer = api.post(&path, Some("a"), &turn(true)).await;
     assert_eq!(
         answer.problem(),
-        says("outcome-unknown", "unknown", "same_key")
+        says("outcome_unknown", "unknown", "same_key")
     );
     assert_eq!(began.elapsed().as_secs(), limits.change_time.as_secs());
     let longest = limits.head_time + limits.body_time + limits.turn_time + limits.change_time;
@@ -149,7 +178,7 @@ async fn a_change_without_an_answer_is_cut_off_before_its_connection_is() {
     let answer = api.post(&path, None, &json!({"by": "Ada"})).await;
     assert_eq!(
         answer.problem(),
-        says("outcome-unknown", "unknown", "same_key")
+        says("outcome_unknown", "unknown", "same_key")
     );
 }
 
@@ -170,7 +199,7 @@ async fn a_node_that_stops_tells_who_releases_that_nobody_knows_and_goes_on_rele
     let answer = answer.await.unwrap();
     assert_eq!(
         answer.problem(),
-        says("outcome-unknown", "unknown", "same_key")
+        says("outcome_unknown", "unknown", "same_key")
     );
     assert!(began.elapsed() < Limits::default().stop_time);
     building.device.answer_truly();
@@ -198,12 +227,12 @@ async fn a_node_that_stops_hands_on_no_command_that_still_waits() {
         let answer = waiting.await.unwrap();
         assert_eq!(
             answer.problem(),
-            says("too-many-commands", "no", "same_key")
+            says("too_many_commands", "no", "same_key")
         );
         assert!(began.elapsed() < SECOND);
     }
     let first = commands.remove(0).await.unwrap();
-    assert_eq!(first.problem()[0], "outcome-unknown");
+    assert_eq!(first.problem()[0], "outcome_unknown");
     sleep(20 * SECOND).await;
     assert_eq!(building.rows(), ["applied"]);
 }
@@ -240,7 +269,7 @@ async fn a_node_that_stops_tells_its_callers_that_nobody_knows_and_goes_on_writi
     let answer = answer.await.unwrap();
     assert_eq!(
         answer.problem(),
-        says("outcome-unknown", "unknown", "same_key")
+        says("outcome_unknown", "unknown", "same_key")
     );
     // It is told in time, and nothing of the API waits for the command any more.
     assert!(began.elapsed() < Limits::default().stop_time);

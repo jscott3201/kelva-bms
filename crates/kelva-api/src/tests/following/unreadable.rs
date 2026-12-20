@@ -279,6 +279,6 @@ async fn a_damaged_part_of_the_file_keeps_no_later_event_from_anybody() {
     let refused = api.get("/api/v0/events?after=99").await;
     assert_eq!(
         (refused.status, &*refused.code()),
-        (503, "events-unavailable")
+        (503, "events_unavailable")
     );
 }

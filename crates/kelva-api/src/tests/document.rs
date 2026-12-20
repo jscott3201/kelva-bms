@@ -17,6 +17,7 @@ use crate::catalog::{Effect, FOR_ANY_REQUEST, Method, OPERATIONS, Operation};
 use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS, PAGE};
 use crate::openapi::{Examples, document};
 use crate::problem::{Code, Problem};
+use crate::stream::message::KINDS;
 
 /// Set this to write the document anew instead of comparing it.
 const WRITE: &str = "KELVA_WRITE_OPENAPI";
@@ -50,10 +51,15 @@ const fn name_of(method: Method) -> &'static str {
 
 /// Checks that the document allows this body in a `POST` to `path`.
 pub fn check_body(path: &str, body: &Value) {
+    assert_eq!(wrong_in_body(path, body), None, "{path}");
+}
+
+/// What the document does not allow in this body of a `POST` to `path`.
+pub fn wrong_in_body(path: &str, body: &Value) -> Option<String> {
     let operation = operation_at("post", path);
     let described = &plain()["paths"][operation.path]["post"]["requestBody"];
     let schema = &described["content"]["application/json"]["schema"];
-    assert_eq!(wrong(body, schema, plain()), None, "{path}");
+    wrong(body, schema, plain())
 }
 
 /// Checks that the document allows this answer to a request with this method to `path`.
@@ -115,17 +121,17 @@ async fn every_operation_has_its_route_and_no_other_method_gets_in() {
                 "{method} {path} HTTP/1.1\r\nHost: localhost:{PORT}\r\nContent-Type: application/json\r\n\r\n"
             );
             let answer = api.send(request).await;
-            assert_eq!(answer.code(), "method-not-allowed", "{method} {path}");
+            assert_eq!(answer.code(), "method_not_allowed", "{method} {path}");
             assert_eq!(answer.header("allow"), Some(allowed));
         }
         if own == "POST" {
             // It gets as far as the operation, which wants a body.
             let answer = api.send(post(&path, Some("a"), &json!({}))).await;
-            assert_eq!(answer.code(), "invalid-body", "{path}");
+            assert_eq!(answer.code(), "invalid_body", "{path}");
             continue;
         }
         if operation.path.contains("/claims/") {
-            assert_eq!(api.get(&path).await.code(), "unknown-claim");
+            assert_eq!(api.get(&path).await.code(), "unknown_claim");
             continue;
         }
         let head = format!("HEAD {path} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
@@ -162,7 +168,7 @@ async fn what_is_not_in_the_list_is_not_there() {
         "*".to_owned(),
     ] {
         let answer = api.send(get(&path)).await;
-        assert_eq!(answer.code(), "no-such-operation", "{path}");
+        assert_eq!(answer.code(), "no_such_operation", "{path}");
         assert_eq!(answer.status, 404);
     }
 }
@@ -201,6 +207,33 @@ fn codes_are_unique_and_every_one_can_be_met() {
     let declared = declared.chain(FOR_ANY_REQUEST).chain(&elsewhere);
     let declared: BTreeSet<_> = declared.copied().collect();
     assert_eq!(declared, Code::ALL.iter().copied().collect());
+}
+
+/// Codes, and everything else that a program compares an answer with.
+#[test]
+fn every_constant_has_small_letters_digits_and_underscores_alone() {
+    fn constants<'a>(of: &'a Value, found: &mut BTreeSet<&'a str>) {
+        for (name, part) in of.as_object().into_iter().flatten() {
+            match name.as_str() {
+                "const" => found.extend(part.as_str()),
+                "enum" => found.extend(part.as_array().unwrap().iter().filter_map(Value::as_str)),
+                _ => constants(part, found),
+            }
+        }
+        for part in of.as_array().into_iter().flatten() {
+            constants(part, found);
+        }
+    }
+    let mut found = BTreeSet::new();
+    constants(plain(), &mut found);
+    for name in ["outcome_unknown", "earlier_claim_open", "points_stopped"] {
+        assert!(found.contains(name), "{name}");
+    }
+    found.extend(KINDS.iter().map(|(name, _)| *name));
+    for name in found {
+        let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        assert!(!name.is_empty() && name.chars().all(is_plain), "{name}");
+    }
 }
 
 #[test]

@@ -19,8 +19,8 @@ macro_rules! codes {
         /// Why a request was refused, could not be answered or did not do what was asked. The list is closed,
         /// and a code is never used again for another reason.
         ///
-        /// A code with an underscore in it is one of the ledger, spelled as the ledger spells it: the
-        /// [rule](Refusal) that refused a write, or the [cause](EndCause) for which a write failed.
+        /// Those of the ledger are spelled as the ledger spells them: the [rule](Refusal) that refused a write, and
+        /// the [cause](EndCause) for which a write failed. The others follow that spelling, with underscores.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Code {
             $($(#[$doc])+ $name,)+
@@ -59,58 +59,61 @@ macro_rules! codes {
 
 codes! {
     /// The API has nothing at this path.
-    NoSuchOperation = "no-such-operation", 404, "There is no operation at this path";
+    NoSuchOperation = "no_such_operation", 404, "There is no operation at this path";
     /// The path takes another method.
-    MethodNotAllowed = "method-not-allowed", 405, "The path does not take this method";
+    MethodNotAllowed = "method_not_allowed", 405, "The path does not take this method";
     /// The request names a host that is not this node. A web page can make a name of its own lead here.
-    ForeignHost = "foreign-host", 421, "The request is for another host";
+    ForeignHost = "foreign_host", 421, "The request is for another host";
     /// A web page that the node did not serve sent the request.
-    ForeignOrigin = "foreign-origin", 403, "The request comes from a foreign web page";
+    ForeignOrigin = "foreign_origin", 403, "The request comes from a foreign web page";
     /// The target and the headers of the request are too long.
-    HeadTooLarge = "head-too-large", 431, "The head of the request is too large";
+    HeadTooLarge = "head_too_large", 431, "The head of the request is too large";
     /// The body of the request is too long.
-    BodyTooLarge = "body-too-large", 413, "The body of the request is too large";
+    BodyTooLarge = "body_too_large", 413, "The body of the request is too large";
     /// The body of the request did not arrive in time.
-    BodyTooSlow = "body-too-slow", 408, "The body of the request took too long";
+    BodyTooSlow = "body_too_slow", 408, "The body of the request took too long";
     /// A change is not sent as `application/json`.
-    NotJson = "not-json", 415, "A change is sent as application/json";
+    NotJson = "not_json", 415, "A change is sent as application/json";
     /// The body is not the JSON that the operation takes.
-    InvalidBody = "invalid-body", 400, "The body is not what the operation takes";
+    InvalidBody = "invalid_body", 400, "The body is not what the operation takes";
     /// The id in the path is not an id of the kind that the operation takes.
-    InvalidId = "invalid-id", 400, "The id is not one of this kind";
+    InvalidId = "invalid_id", 400, "The id is not one of this kind";
     /// The query has a parameter that the operation does not take. Ignoring it would answer another
     /// question than the one asked.
-    UnknownParameter = "unknown-parameter", 400, "The operation does not take this parameter";
+    UnknownParameter = "unknown_parameter", 400, "The operation does not take this parameter";
     /// A parameter of the query has a value that it cannot have.
-    InvalidParameter = "invalid-parameter", 400, "The parameter cannot have this value";
+    InvalidParameter = "invalid_parameter", 400, "The parameter cannot have this value";
     /// The node has no point with this id.
-    UnknownPoint = "unknown-point", 404, "The node has no such point";
+    UnknownPoint = "unknown_point", 404, "The node has no such point";
     /// The event to go on from is not one of this node's. Its store was replaced, or the event is of
     /// another node.
-    UnknownEvent = "unknown-event", 409, "The node does not have the event to go on from";
+    UnknownEvent = "unknown_event", 409, "The node does not have the event to go on from";
     /// The next event is there and cannot be read.
-    UnreadableEvent = "unreadable-event", 500, "The next event cannot be read";
+    UnreadableEvent = "unreadable_event", 500, "The next event cannot be read";
     /// The events cannot be read at the moment.
-    EventsUnavailable = "events-unavailable", 503, "The events cannot be read now";
+    EventsUnavailable = "events_unavailable", 503, "The events cannot be read now";
     /// Too many connections are open, and every one of them is in use.
-    TooManyConnections = "too-many-connections", 503, "Too many connections are open";
+    TooManyConnections = "too_many_connections", 503, "Too many connections are open";
     /// Too many streams are open.
-    TooManyStreams = "too-many-streams", 503, "Too many streams are open";
+    TooManyStreams = "too_many_streams", 503, "Too many streams are open";
     /// The node has more points than one stream carries, and a stream cannot leave any out yet.
-    TooManyPoints = "too-many-points", 501, "The node has more points than a stream carries";
+    TooManyPoints = "too_many_points", 501, "The node has more points than a stream carries";
     /// A command does not have one key of its own.
-    InvalidIdempotencyKey = "invalid-idempotency-key", 400, "A command needs one Idempotency-Key";
-    /// More commands came in a minute than the node takes, or one before this takes too long. The ledger was not
-    /// asked.
-    TooManyCommands = "too-many-commands", 429, "The node takes no command now";
+    InvalidIdempotencyKey = "invalid_idempotency_key", 400, "A command needs one Idempotency-Key";
+    /// More commands came in a minute than the node takes, too many wait already, or one before this takes too
+    /// long. The ledger was not asked.
+    TooManyCommands = "too_many_commands", 429, "The node takes no command now";
     /// The ledger has no claim with this id.
-    UnknownClaim = "unknown-claim", 404, "The node has no such claim";
+    UnknownClaim = "unknown_claim", 404, "The node has no such claim";
     /// The ledger has this claim, and something in it is not what the node writes.
-    UnreadableClaim = "unreadable-claim", 500, "The claim cannot be read";
+    UnreadableClaim = "unreadable_claim", 500, "The claim cannot be read";
     /// The ledger cannot be read at the moment.
-    ClaimsUnavailable = "claims-unavailable", 503, "The claims cannot be read now";
+    ClaimsUnavailable = "claims_unavailable", 503, "The claims cannot be read now";
     /// A change was asked for, and nobody can say what came of it. It may be in force or come into force.
-    OutcomeUnknown = "outcome-unknown", 504, "Nobody knows yet what came of the change";
+    OutcomeUnknown = "outcome_unknown", 504, "Nobody knows yet what came of the change";
+    /// The command path has ended, which is a defect of the node. Nothing is written or released until the node
+    /// starts again, and nobody knows how far this change got.
+    CommandPathEnded = "command_path_ended", 500, "The node cannot write or release until it starts again";
     /// A defect of the node.
     Internal = "internal", 500, "The node failed to answer";
 
@@ -264,10 +267,12 @@ pub(crate) struct Document {
     code: Code,
     /// What was wrong this time. It is for a person: go by the code. It never repeats a text that was sent.
     detail: Cow<'static, str>,
-    /// Whether something that writes went out to a device. It speaks of this request, and of an earlier one with
-    /// the same key only when there is a `claim`.
+    /// Whether something that writes went out to a device. With a `claim` it speaks of that claim, and else of this
+    /// request alone. An earlier request with the same key may have sent its value when there is no `claim`, and when
+    /// the `code` is `key_of_another_request`.
     sent_to_device: SentName,
-    /// For a change that the ledger was or could be asked for: the key to ask again with.
+    /// For a change that the ledger was or could be asked for: the key to use if you ask again. When there is a
+    /// `claim` whose `outcome` is `unknown`, read the claim instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     ask_again_with: Option<AskAgainWith>,
     /// In how many seconds it makes sense to ask again. The header `Retry-After` says the same.
@@ -350,9 +355,7 @@ impl Problem {
 
     /// A command that the ledger was not asked for, and why not.
     pub(crate) fn too_many_commands(why: &str, wait: Duration) -> Self {
-        let detail = format!(
-            "{why}, so the ledger was not asked for this one. {SAYS_NOTHING} Reading and releasing go on."
-        );
+        let detail = format!("{why}, so the ledger was not asked for this one. {SAYS_NOTHING}");
         let mut problem = Self::new(Code::TooManyCommands, detail);
         problem.0.ask_again_with = Some(AskAgainWith::SameKey);
         problem.0.retry_after_s = Some(whole_seconds(wait).max(1));
@@ -368,7 +371,7 @@ impl Problem {
         wait: Option<u64>,
     ) -> Self {
         let mut detail = sentence(words(why));
-        if claim.is_none() {
+        if claim.is_none() || why.rule == Refusal::KeyOfAnotherRequest {
             detail.push(' ');
             detail.push_str(SAYS_NOTHING);
         }
@@ -385,14 +388,17 @@ impl Problem {
 
     /// A write that was sent or may have been, and is not in force.
     pub(crate) fn failed(why: &Failed, sent: Sent, claim: Option<ClaimAnswer>) -> Self {
-        let mut problem = Self::new(Code::of_failure(why.cause), sentence(&why.text));
+        let mut problem = Self::new(
+            Code::of_failure(why.cause),
+            sentence(with_short_numbers(&why.text)),
+        );
         problem.0.sent_to_device = SentName(sent);
         problem.0.ask_again_with = Some(AskAgainWith::NewKey);
         problem.0.claim = claim;
         problem
     }
 
-    /// A change of which nobody can say what came of it.
+    /// A change of which nobody can say what came of it. Whoever gets a claim reads that, and asks for nothing again.
     pub(crate) fn outcome_unknown(
         detail: impl Into<Cow<'static, str>>,
         sent: Sent,
@@ -401,8 +407,17 @@ impl Problem {
         let mut problem = Self::new(Code::OutcomeUnknown, detail);
         problem.0.sent_to_device = SentName(sent);
         problem.0.ask_again_with = Some(AskAgainWith::SameKey);
-        problem.0.retry_after_s = Some(1);
+        problem.0.retry_after_s = claim.is_none().then_some(1);
         problem.0.claim = claim;
+        problem
+    }
+
+    /// A change that the command path did not answer, because it has ended. Nobody knows when the node starts again.
+    pub(crate) fn command_path_ended() -> Self {
+        let detail = "Nobody knows how far this request got. Until the node starts again it writes nothing and releases nothing, and no claim ends at its time. Ask again after that.";
+        let mut problem = Self::new(Code::CommandPathEnded, detail);
+        problem.0.sent_to_device = SentName(Sent::Unknown);
+        problem.0.ask_again_with = Some(AskAgainWith::SameKey);
         problem
     }
 
@@ -460,19 +475,35 @@ impl Problem {
 /// The media type of a problem document.
 pub(crate) const PROBLEM_JSON: &str = "application/problem+json";
 
-/// For a command that the ledger did not look for.
-const SAYS_NOTHING: &str = "It says nothing of an earlier request with the same key.";
+/// For a refusal that tells nothing of the request that had the key first.
+const SAYS_NOTHING: &str =
+    "An earlier request with the same key may have sent its value all the same.";
 
 /// The words of the ledger for why it refused a write. Those of the disk do not leave the node: they can hold a
 /// path or a statement.
-pub(crate) fn words(why: &Refused) -> &str {
+pub(crate) fn words(why: &Refused) -> Cow<'_, str> {
     match why.rule {
         Refusal::StorageFailed => {
-            "the ledger cannot store it or look for its key, so nothing was sent"
+            "the ledger cannot store it or look for its key, so nothing was sent".into()
         }
-        Refusal::StorageNotKnown => "nobody knows whether the claim is stored, so nothing was sent",
-        _ => &why.text,
+        Refusal::StorageNotKnown => {
+            "nobody knows whether the claim is stored, so nothing was sent".into()
+        }
+        _ => with_short_numbers(&why.text).into(),
     }
+}
+
+/// The ledger writes every digit of a number, which can be hundreds. Here a long one has an exponent, and is still
+/// the same number.
+pub(crate) fn with_short_numbers(text: &str) -> String {
+    let words = text.split(' ').map(|word| {
+        let number = word.trim_end_matches([',', '.']);
+        match number.parse::<f64>() {
+            Ok(value) if number.len() > 20 => format!("{value:e}{}", &word[number.len()..]).into(),
+            _ => Cow::Borrowed(word),
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// The words of an error of ours, as a sentence. None of them repeats the text that it is about.
@@ -500,5 +531,31 @@ impl IntoResponse for Problem {
             headers.insert(header::RETRY_AFTER, seconds.into());
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_number_is_made_shorter_and_stays_the_same_number() {
+        let digits = format!("1{}", "0".repeat(30));
+        let text = format!("Slot 8 holds {digits}, and {digits} is over -{digits}.");
+        let short = "Slot 8 holds 1e30, and 1e30 is over -1e30.";
+        assert_eq!(with_short_numbers(&text), short);
+        for same in [
+            "",
+            "Slot 8 holds 21.5, and the node has no claim there",
+            "a word of more than 20 letters: counterrevolutionaries",
+            "0.30000000000000004  is  between",
+        ] {
+            assert_eq!(with_short_numbers(same), same);
+        }
+        for number in [f64::MAX, f64::MIN_POSITIVE, 1.0 / 3e9] {
+            let short = with_short_numbers(&number.to_string());
+            assert!(short.len() < 25, "{short}");
+            assert_eq!(short.parse(), Ok(number));
+        }
     }
 }

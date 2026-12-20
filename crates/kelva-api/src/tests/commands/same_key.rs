@@ -39,6 +39,9 @@ async fn the_key_with_another_body_is_refused() {
         assert_eq!(answer.status, 422);
         let expected = says("key_of_another_request", "no", "new_key");
         assert_eq!(answer.problem(), expected, "{body}");
+        // `no` is for the request that was refused. The first one with the key did send its value.
+        let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+        assert!(detail.contains("may have sent its value"), "{detail}");
     }
     assert_eq!(building.degrees().await, Some(21.0));
     assert_eq!(building.sent(), (1, 0));
@@ -92,7 +95,7 @@ async fn a_caller_that_got_no_answer_in_time_can_ask_again() {
     node.serve_with(limits, 30);
     let cut_off = node.command(SETPOINT, "a", &to(21.0)).await;
     assert_eq!(cut_off.status, 504);
-    let expected = says("outcome-unknown", "unknown", "same_key");
+    let expected = says("outcome_unknown", "unknown", "same_key");
     assert_eq!(cut_off.problem(), expected);
     assert!(cut_off.json().get("claim").is_none());
     // It went on, and is written once.
@@ -136,7 +139,7 @@ async fn a_node_that_dies_in_the_middle_of_a_write_says_afterwards_what_came_of_
     building.device.answer_truly();
     // The command path was gone before it knew more.
     let answer = answer.await.unwrap();
-    let expected = says("outcome-unknown", "unknown", "same_key");
+    let expected = says("command_path_ended", "unknown", "same_key");
     assert_eq!(answer.problem(), expected);
 
     let mut node = building.start(settings()).await;
@@ -166,7 +169,7 @@ async fn a_command_needs_one_key_that_can_be_one() {
         let code = answer.code();
         assert_eq!(
             (answer.status, &*code),
-            (400, "invalid-idempotency-key"),
+            (400, "invalid_idempotency_key"),
             "{lines}"
         );
     }
