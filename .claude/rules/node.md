@@ -16,6 +16,7 @@ paths:
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+[`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
 
@@ -39,7 +40,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
-  at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic.
+  at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic. `kelva-node` gains no
+  terminal crates. Ratatui comes in with `default-features = false` and crossterm only; each screen
+  has `TestBackend` snapshot tests at 80 by 24 and a wide size, and a test that it and its plain
+  twin show the same facts.
 
 ## The node
 
