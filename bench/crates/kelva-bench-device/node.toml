@@ -1,8 +1,9 @@
 # The node's configuration file for the simulated device, as `kelva-bench-device` runs it with no
-# options: device 1001 at 127.0.0.1:47809. For the simulator only, never for a building.
+# options: device 1001 at 127.0.0.1:47809. For the simulator only, never for a building: its ids
+# belong to this file, and no two sites may share an id.
 #
-# Every address is on loopback, so the node talks to this machine alone. The guide page "Run the node
-# against the simulated device" uses this file.
+# Every address is on loopback, so the node sends to this machine alone. The guide page "Run the
+# node against the simulated device" uses this file.
 
 [network]
 id = "nw_01ma9z4tz53qze118fdv5nw37v"
@@ -79,8 +80,10 @@ schedule = 15
 [allow_list]
 points = ["pt_01ma9z4tzak7618tgq5xwq8cvj"]
 
+# Put the store in a folder of your own, as an absolute path, never in one that other users share.
+# The guide page writes a copy of this file with the store in the repository's target folder.
 [store]
-path = "/tmp/kelva-simulator/node.db"
+path = "/replace/with/a/folder/of/yours/node.db"
 
 [api]
 address = "127.0.0.1:8470"

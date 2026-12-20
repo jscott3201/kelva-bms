@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
+use std::str::FromStr;
 
 use crate::echo::echo;
 
@@ -78,16 +79,19 @@ impl fmt::Display for Refused {
 pub const USAGE: &str = "\
 Usage: kelva-bench-device [--port <port>] [--instance <instance>]
 
-Runs the simulated BACnet device of the Kelva bench: one supply fan controller, on 127.0.0.1
-only. It is for tests and the guide. Nothing beyond this machine can reach it.
+Runs the simulated BACnet device of the Kelva bench: one supply fan controller. It is for tests
+and the guide. It binds 127.0.0.1 and answers only what this machine sends there.
 
   --port <port>          UDP port on 127.0.0.1, from 0 to 65535. 0 takes a free one.
                          Default: 47809
   --instance <instance>  Device instance, from 0 to 4194302. Default: 1001
   -h, --help             Print this and exit
 
-Exit codes: 0 after a stop that was asked for, 1 when the device does not start or fails,
-2 when the command line is wrong.
+Ctrl+C or SIGTERM stops the device. A second one, a second or more later, ends the program at
+once.
+
+Exit codes: 0 after a stop that was asked for, 1 when the device does not start, fails or ends
+by itself, or a second signal ends the program, 2 when the command line is wrong.
 ";
 
 /// Reads the command line, without the program's own name. `--port 1` and `--port=1` are the same.
@@ -108,12 +112,12 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Asked, Ref
             "--help" | "-h" if inline.is_none() => return Ok(Asked::Help),
             PORT => {
                 let value = value_of(PORT, inline, &mut arguments)?;
-                let parsed = value.parse().map_err(|_| Refused::Port(echo(&value)))?;
+                let parsed = whole(&value).ok_or_else(|| Refused::Port(echo(&value)))?;
                 once(&mut port, PORT, parsed)?;
             }
             INSTANCE => {
                 let value = value_of(INSTANCE, inline, &mut arguments)?;
-                let parsed = value.parse().ok().filter(|it| *it <= MAX_INSTANCE);
+                let parsed = whole(&value).filter(|it| *it <= MAX_INSTANCE);
                 let parsed = parsed.ok_or_else(|| Refused::Instance(echo(&value)))?;
                 once(&mut instance, INSTANCE, parsed)?;
             }
@@ -139,6 +143,12 @@ fn value_of(
             None => Err(Refused::Missing(option)),
         },
     }
+}
+
+/// `value` as a whole number, written in the digits 0 to 9 alone: no sign, no space.
+fn whole<T: FromStr>(value: &str) -> Option<T> {
+    let digits = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| value.parse().ok()).flatten()
 }
 
 fn once<T>(slot: &mut Option<T>, option: &'static str, value: T) -> Result<(), Refused> {
@@ -188,19 +198,25 @@ mod tests {
     /// Each refusal names what was wrong, and what was given only as far as it is safe to print.
     #[test]
     fn a_wrong_command_line_is_refused_with_what_was_wrong() {
-        let cases: [(&[&str], Refused); 13] = [
+        let cases: [(&[&str], Refused); 16] = [
             (&["--port"], Refused::Missing(PORT)),
             (&["--instance"], Refused::Missing(INSTANCE)),
             (&["--port", "65536"], Refused::Port("\"65536\"".into())),
             (&["--port", "-1"], Refused::Port("\"-1\"".into())),
             (&["--port", ""], Refused::Port("\"\"".into())),
             (&["--port", " 47809"], Refused::Port("\" 47809\"".into())),
+            (&["--port", "+47809"], Refused::Port("\"+47809\"".into())),
+            (&["--port=+0"], Refused::Port("\"+0\"".into())),
             (&["--port=x"], Refused::Port("\"x\"".into())),
             (
                 &["--instance", "4194303"],
                 Refused::Instance("\"4194303\"".into()),
             ),
             (&["--instance", "1.5"], Refused::Instance("\"1.5\"".into())),
+            (
+                &["--instance", "+1001"],
+                Refused::Instance("\"+1001\"".into()),
+            ),
             (&["--port", "1", "--port", "2"], Refused::Twice(PORT)),
             (
                 &["--address", "10.0.0.5:47808"],
@@ -281,6 +297,17 @@ mod tests {
         );
         assert_eq!(shipped("[level_table]", "confirmed"), "false");
         assert!(!SHIPPED_FILE.contains("confirmed_by"));
+    }
+
+    /// The store is the node's own state: a folder that every user of the machine may write, such
+    /// as the temporary one, would let another user put a store of their own in its place.
+    #[test]
+    fn the_shipped_file_puts_the_store_in_no_folder_that_other_users_share() {
+        let store = shipped("[store]", "path");
+        assert!(store.starts_with("\"/"), "an absolute path: {store}");
+        for shared in ["\"/tmp/", "\"/var/tmp/", "\"/dev/shm/", "\"/private/tmp/"] {
+            assert!(!store.starts_with(shared), "{store}");
+        }
     }
 
     #[cfg(unix)]

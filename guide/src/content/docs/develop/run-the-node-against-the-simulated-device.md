@@ -8,7 +8,8 @@ the node work: a value from the device, a fault on the stream, a command in slot
 
 :::caution[For the simulator only]
 There is no sign-in yet, so this version is for the simulated device and not for a real building. Every
-address on this page is on loopback, which only programs on the same machine can reach.
+address on this page is on loopback. The device and the node's API answer only programs on the same
+machine.
 :::
 
 ## Before you start
@@ -44,7 +45,7 @@ terminal:
 
 ## Start the device
 
-1. In the first terminal, start the device:
+1. Start the device in the first terminal:
 
    ```bash
    cargo run -p kelva-bench-device
@@ -59,32 +60,36 @@ terminal:
    points:
      binary-output 1  Supply fan command               inactive               slots in use: none
      binary-input 1   Supply fan status                inactive               follows the fan command
+     analog-input 1   Supply air temperature           13.0 degrees Celsius
+     analog-value 1   Supply air temperature setpoint  13.0 degrees Celsius   slots in use: none
+     binary-input 2   Freezestat                       inactive
    ```
 
 Leave the device running. To see its options, such as another port, run
-`cargo run -p kelva-bench-device -- --help`.
+`cargo run -p kelva-bench-device -- --help`. If you give it another `--port` or `--instance`, use the
+same in `[device]` of the node's file: the port in `address`, and the number in `instance`.
 
 ## Write and check the configuration file
 
 The repository has a configuration file for this device, `bench/crates/kelva-bench-device/node.toml`. Its
 addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127.0.0.1:47810` and the API at
-`127.0.0.1:8470`. Its store is `/tmp/kelva-simulator/node.db`.
+`127.0.0.1:8470`. Its ids are for the simulator only: two sites must never share an id.
 
-1. In the second terminal, make a folder for the node's file and store:
+1. Make a folder for the node's file and store in the second terminal. This one is in the repository's
+   `target` folder, which Git ignores:
 
    ```bash
-   FOLDER=/tmp/kelva-simulator
+   FOLDER="$PWD/target/kelva-simulator"
    mkdir -p "$FOLDER"
    ```
 
-2. Copy the file into it:
+2. Write a copy of the file into that folder, with the store in it:
 
    ```bash
-   cp bench/crates/kelva-bench-device/node.toml "$FOLDER/node.toml"
+   sed "s|^path = .*|path = \"$FOLDER/node.db\"|" bench/crates/kelva-bench-device/node.toml > "$FOLDER/node.toml"
    ```
 
-3. Open `node.toml` in that folder with an editor. If you chose another folder, set `path` in `[store]` to
-   the file `node.db` in it, as an absolute path.
+3. Open `node.toml` in that folder with an editor.
 4. Confirm the level table, so that the node may write to the simulated device. Replace the line
    `confirmed = false` with these three, with your name and the time:
 
@@ -119,7 +124,7 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
 **What this changes in the building:** the node reads the three points of the simulated device each
 5 seconds. It writes nothing by itself.
 
-1. In the second terminal, start the node:
+1. Start the node in the second terminal:
 
    ```bash
    target/debug/kelva-node --config "$FOLDER/node.toml"
@@ -132,7 +137,7 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
 
 ## Read a point
 
-1. In the fourth terminal, list the points:
+1. List the points in the fourth terminal:
 
    ```bash
    curl http://127.0.0.1:8470/api/v0/points
@@ -167,7 +172,7 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
 The node runs one fault rule, AHU-0039. It reports a fault when the fan is commanded on and does not prove
 for 15 seconds.
 
-1. In the third terminal, open the stream, and keep only its fault events:
+1. Open the fault events of the stream in the third terminal:
 
    ```bash
    curl -sN http://127.0.0.1:8470/api/v0/stream | grep --line-buffered -A1 '^event: fault_event'
@@ -183,7 +188,7 @@ for 15 seconds.
 **What this changes in the building:** the fan of the simulated device starts. The node writes at the level
 `operator`, which is priority 8 in this file. To undo it, [release the command](#release-the-command).
 
-1. In the fourth terminal, command the fan on for one hour:
+1. Command the fan on for one hour in the fourth terminal:
 
    ```bash
    KEY=$(uuidgen)
@@ -199,27 +204,31 @@ for 15 seconds.
      }'
    ```
 
-2. Look for `"outcome":{"is":"applied"}` and `"priority":8` in the answer. Keep its `id`, which begins with
-   `cl_`.
-3. In the first terminal, type `show`. The node's value is in slot 8, and the fan proves:
+2. Look for `"outcome":{"is":"applied"}` and `"priority":8` in the answer.
+3. Note the `id` of the answer, which begins with `cl_`. You release the command with it.
+4. Type `show` in the first terminal. The node's value is in slot 8, and the fan proves:
 
    ```text
    points:
      binary-output 1  Supply fan command               active                 slots in use: 8 active
      binary-input 1   Supply fan status                active                 follows the fan command
+     analog-input 1   Supply air temperature           13.0 degrees Celsius
+     analog-value 1   Supply air temperature setpoint  13.0 degrees Celsius   slots in use: none
+     binary-input 2   Freezestat                       inactive
    ```
 
-4. Type `fail`. The fan status goes off, and the command stays on.
-5. Watch the third terminal. Within about 20 seconds a fault event arrives:
+5. Type `fail`. The fan status goes off, and the command stays on.
+6. Watch the third terminal. Within about 25 seconds a fault event arrives:
 
    ```text
    event: fault_event
    data: {"at":"2026-12-20T14:57:43.380776Z","now":{"is":"known","answer":{"says":"fault", ...
    ```
 
-   The rule waits 15 seconds for the fan to prove, and it runs each 5 seconds.
+   The node reads the fan status each 5 seconds. The rule waits 15 seconds for the fan to prove, and it
+   runs each 5 seconds.
 
-6. In the first terminal, type `recover`. The fan proves again. Within about 5 seconds the third terminal
+7. Type `recover` in the first terminal. The fan proves again. Within about 5 seconds the third terminal
    shows an event whose answer `says` `clear`.
 
 [Command a point and release it](/api/command-a-point/) explains the answer of a command.
@@ -229,7 +238,7 @@ for 15 seconds.
 **What this changes in the building:** the node empties slot 8. The fan command falls back to `inactive`, the
 default of the device, and the fan stops.
 
-1. In the fourth terminal, set `CLAIM` to the `id` of your claim:
+1. Set `CLAIM` to the `id` of your claim in the fourth terminal:
 
    ```bash
    CLAIM=cl_01ma9z9p75r3njtz9kk3tsrty8
@@ -244,11 +253,11 @@ default of the device, and the fan stops.
    ```
 
 3. Look for `"state":{"is":"over","cause":"released"}` in the answer.
-4. In the first terminal, type `show`. The fan command is `inactive`, with `slots in use: none`.
+4. Type `show` in the first terminal. The fan command is `inactive`, with `slots in use: none`.
 
 ## Stop the node and the device
 
-1. In the second terminal, press Ctrl+C.
+1. Press Ctrl+C in the second terminal.
 2. Wait for the line `the node has stopped`. It ends with `claims_left=0`: the node holds nothing on the
    device.
 3. Read the exit code of the node:
@@ -260,7 +269,7 @@ default of the device, and the fan stops.
    `0` means that every part stopped in order and nothing is left on the device.
    [Run the node and stop it](/configure/run-and-stop-the-node/#exit-codes) lists the others.
 
-4. In the first terminal, type `stop`. The device says `The simulated device has stopped.` The stream in the
+4. Type `stop` in the first terminal. The device says `The simulated device has stopped.` The stream in the
    third terminal has ended with the node.
 
 If you stop the node while it still holds the fan, it releases the claim before it ends.
