@@ -44,9 +44,9 @@ AFL 3.0 allows Haxall to run in Kelva’s CI with no change to Kelva’s `MIT OR
 | --- | --- | --- |
 | 1 Copyright grant | Reproduce, modify and distribute, under any licence that does not contradict AFL | Running and packaging it is allowed |
 | 3 Source code | The Licensor must provide source with each copy it distributes | A duty on SkyFoundry, not on Kelva |
+| 4 Exclusions | No use of the licensor’s name or trademarks to promote derived products without permission | Kelva names Haxall only to say what the bench runs, never to promote |
 | 5 External deployment | Making the work usable by others over a network counts as distribution | A CI container only Kelva’s jobs reach is internal use. A public bench service would be distribution, which AFL allows |
 | 6 Attribution | Keep notices in the source of any derivative work, and mark it as modified | Kelva runs it unmodified, so nothing to mark. A bench image keeps Haxall’s `LICENSE` |
-| 4 Exclusions | No use of the licensor’s name or trademarks to promote derived products without permission | Kelva names Haxall only to say what the bench runs, never to promote |
 | 10 Termination for patent action | The licence ends for anyone who sues claiming that OSI-certified software under such a licence infringes a patent | No effect unless Kelva brings such a suit |
 
 The FSF counts AFL 3.0 as incompatible with the GPL. That does not matter here: nothing GPL is combined with it, and Kelva only talks to it over HTTP.
@@ -113,7 +113,7 @@ The bench seeds Haxall from the same site fixture that drives its BACnet devices
 5. **Writable points.** Points the node commands carry `writable` and `curTracksWrite`, so a `pointWrite` shows up in `curVal` and the node’s read-back has something to check. The bench writes some levels itself, as a second user, to play another writer.
 6. **Sign-in accounts.** The seed adds an `op` user for read-only driver tests and an `admin` user for write tests, each with a generated password set through `passwordSet`.
 
-The device double contract from the driver model maps onto Haxall and a small fault proxy like this:
+The device double contract from the driver model maps onto Haxall and the bench’s fault logic like this:
 
 | Device double ability | How the bench does it with Haxall |
 | --- | --- |
@@ -124,9 +124,9 @@ The device double contract from the driver model maps onto Haxall and a small fa
 | Restart | Restart the container: watches and sessions are lost |
 | Be replaced by another device at the same address | Swap in a database seeded with different ids behind the same URL |
 | Move | Serve it on another port or host name |
-| Go silent, answer slowly | The fault proxy holds or delays responses |
-| Refuse a subscription, report a full table | The fault proxy answers `watchSub` with an error grid; Haxall itself sets no watch limit that was found |
-| Apply a write, then time out | The fault proxy forwards `pointWrite` and drops the reply |
+| Go silent, answer slowly | The fault logic holds or delays responses |
+| Refuse a subscription, report a full table | The fault logic answers `watchSub` with an error grid; Haxall itself sets no watch limit that was found |
+| Apply a write, then time out | The fault logic forwards `pointWrite` and drops the reply |
 
 The fault logic lives in `bench/crates` and is written once. In the per-PR lane it runs in process, behind rusty-haystack’s `Transport` trait, and reads the injected clock port, so holding or delaying a reply happens on the bench’s paused clock with no socket in between. In the nightly lane the same logic sits in a small TCP forwarder in front of Haxall, on wall time.
 
@@ -156,7 +156,7 @@ Haxall is the reference for what a Haystack server says on the wire, and the ben
 | Lane | Server | Clock | When | Proves |
 | --- | --- | --- | --- | --- |
 | Kit, per PR | A Rust Haystack double in `bench/crates`, answering from recorded Haxall exchanges, with the fault logic in process behind the client’s `Transport` trait | The bench’s paused clock, in lockstep | Every PR that touches the driver | The driver’s logic: silence rules, quality mapping, write model, recovery, on a repeatable trace |
-| Oracle, nightly | Pinned Haxall in a container, behind the same fault logic as a TCP forwarder | Wall time | Nightly on x86-64 and ARM, by hand, and on a Haxall or rusty-haystack pin advance | The driver works against a real server, and the double still matches that server |
+| Oracle, nightly | Pinned Haxall in a container, behind the same fault logic as an HTTP forwarder (it reads each request so it can answer `watchSub` with an error grid or drop a `pointWrite` reply) | Wall time | Nightly on x86-64 and ARM, by hand, and on a Haxall or rusty-haystack pin advance | The driver works against a real server, and the double still matches that server |
 
 How the oracle keeps the double honest:
 
@@ -190,7 +190,7 @@ Haxall proves that the Kelva driver speaks Haystack 4 the way its reference serv
 | --- | --- | --- |
 | Wire format, op shapes, error grids | Proves it, against the reference shapes | Shows vendor deviations |
 | SCRAM sign-in, sessions, roles | Proves SCRAM and the read-only versus write account split | Shows HTTP Basic (common on BMS Haystack add-ons), TLS with site certificates, and lockout policies |
-| Watches, leases, restart recovery | Proves it, repeatably, with the fault proxy | Shows real lease limits, watch caps and slow polls under load |
+| Watches, leases, restart recovery | Proves it, repeatably, with the fault logic | Shows real lease limits, watch caps and slow polls under load |
 | Status mapping | Proves the ten standard `CurStatus` values | Shows how each vendor maps its own field statuses (for example BACnet reliability under the BMS) onto them |
 | Priority-array writes | Proves the 17-level array, `who` and level 8 duration | Shows vendors that map levels to their own priority arrays or refuse some levels |
 | History pull | Proves ranges, time zones, daylight saving, duplicates | Shows gaps, very long ranges, and vendor paging or limits |
@@ -210,7 +210,7 @@ Four build issues and three owner questions follow from this note. The Haystack 
 | --- | --- | --- | --- |
 | HX1 | Haxall oracle lane: image from the pinned release ZIP on a pinned Temurin JRE, `HAXALL_PIN`, a nightly `bench-haystack` gate part on x86-64 and ARM; record start-up time and memory | v0.5 | HX2, HX4 |
 | HX2 | Haystack seed from the bench fixture (Zinc via `commit`), history backfill via `hisWrite`, and live values from the adapter via transient `commit`; `op` and `admin` accounts | v0.5 | HX4 |
-| HX3 | Haystack fault logic (in process per PR, a TCP forwarder nightly) and replay double in `bench/crates`, with the recorder and compare step for the nightly run | v0.5 | HX4 |
+| HX3 | Haystack fault logic (in process per PR, an HTTP forwarder nightly) and replay double in `bench/crates`, with the recorder and compare step for the nightly run | v0.5 | HX4 |
 | HX4 | Haystack scenarios in the driver conformance kit (the table above) and the `CurStatus` mapping golden | v0.6 | AIO-193 acceptance |
 
 Also: a comment on AIO-60 carrying H1 to H5 for rusty-haystack, and an amendment to the accepted bench note adding the Haystack lane, made in [simulation-bench.md](simulation-bench.md) when this note landed.
