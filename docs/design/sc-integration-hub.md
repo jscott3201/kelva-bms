@@ -1,6 +1,6 @@
 # Design note: the BACnet/SC integration hub
 
-Status: all five owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Design only: nothing here is built, and every count
+Status: all five owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. The stack state of each ask was added the same day. Design only: nothing here is built, and every count
 and timing is a starting value for the bench to confirm. It changes nothing in the first release.
 
 A BACnet/SC network in the node either **joins** a hub the site already runs (AIO-277, the first
@@ -138,13 +138,19 @@ rate and the absent-peer alarm delay sit with the BACnet network settings.
 
 ## Asks of rusty-bacnet
 
-| # | Ask | Why |
-| --- | --- | --- |
-| 1 | Attach the device's own SC port to a hub in the same process, with the hub function rows (Y14, Y15, Y17) | No loopback dial; honest Network Port rows. The stack plans this ("lent hub") |
-| 2 | On an NPDU the hub relays to that attached port, the hub's verified binding (UUID, enrolment, leaf digest) as the request's principal | Per-peer authorization of writes to served objects; today a relayed request carries none |
-| 3 | Revocation lists on the hub's accept side, with the policies already agreed for the dialling side | One chain rule on both sides |
-| 4 | A bounded record of refused requests per source (Y23) | The network page lists refused peers and why |
-| 5 | Session facts with the peer leaf's digest and end date, and the negotiated key exchange group | Renewal alarms; the hybrid precondition |
+The stack's lead checked each ask against its code on 2026-12-20; two are built, two half built and
+one sits in an open issue.
+
+| # | Ask | Why | Stack state (2026-12-20) |
+| --- | --- | --- | --- |
+| 1 | Attach the device's own SC port to a hub in the same process, with the hub function rows (Y14, Y15, Y17) | No loopback dial; honest Network Port rows | Half built: the rows exist; the in-process attachment is rusty-bacnet #3176, later, after a design note and security review |
+| 2 | On an NPDU the hub relays to that attached port, the hub's verified binding (UUID, enrolment, leaf digest) as the request's principal | Per-peer authorization of writes to served objects; today a relayed request carries none | Not built. Waits on ask 1, because over TLS a hub has no standard way to say who sent a frame; part of #3176 |
+| 3 | Revocation lists on the hub's accept side, with the policies already agreed for the dialling side | One chain rule on both sides | In #3167's decision, with tests for both sides (0.18.0) |
+| 4 | A bounded record of refused requests per source (Y23) | The network page lists refused peers and why | Built: a 16-entry ring per source with cause and time, read as the port property or through a public trait |
+| 5 | Session facts with the peer leaf's digest and end date, and the negotiated key exchange group | Renewal alarms; the hybrid precondition | Half built: the key exchange group is in `sessions()`; digest and end date are #3177 (0.18.0), which also tests that a path after the hub address keeps working |
+
+Because ask 2 waits on ask 1, served objects stay read-only on a hosted network (owner question 4)
+until #3176 lands.
 
 ## Owner questions
 
