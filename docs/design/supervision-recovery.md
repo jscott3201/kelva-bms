@@ -258,6 +258,11 @@ A restricted start trips Stop all automation before anything that could act:
    the workspace serve, people's claims are honoured, and a High node alarm names the crashes and every claim the sweep
    could not release. A person who has read the cause clears the stop in the usual way, which writes `cleared`.
 
+Amended 2026-12-20 ([sc-integration-hub.md](sc-integration-hub.md)): a hosted BACnet/SC hub is that network's
+transport, so a restricted start brings it up with the driver write half in step 4, before that network's release
+sweep. A hub that cannot start leaves those claims on the abandoned-release path, and the alarm names the cause. A
+planned restart of the hub for an enrolment change does not count toward parking it.
+
 **Loops that never reach the sweep.** Some crash loops end before step 4, and in them no claim is released. A BACnet
 priority slot does not expire by itself (command authority, "The node loses power or crashes"), so the last automated
 write stays on the equipment for the length of the loop:

@@ -6,6 +6,8 @@ Accepted by the owner on 2026-12-19, with the one owner question answered as rec
 
 **Since acceptance.** The four changes listed under “Changes the accepted notes would need” are made: [node-lifecycle-security.md](node-lifecycle-security.md) holds the interface roles rule, and the configuration, toolbox and commissioning notes name `kelva setup` and `kelva console`. On 2026-12-20 the owner moved the screens to v0.12 First release (setup and console) and v0.7 Commission (`diag watch`), as the phasing below says. The release sweep of 2026-12-20 brought the node lifecycle, toolbox and commissioning notes in line with those milestones. Until v0.12, when the HTTPS listener itself is the fault, the box has only the service manager’s status and the system log.
 
+**Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner): `kelva setup` gains a certificates step after the Version step that records the listener's source and the crypto profile as pending for the first Administrator to confirm on the web page; `kelva console` gains a read-only Certificates pane; `kelva authority` gets its own laptop screens under the same rules. Rule 1 is unchanged by it.
+
 ## Verdict
 
 Ratatui fits Kelva in a small, specific place: **full-screen terminal screens in the `kelva` tool for the moments when a person is at the box or on SSH and the web workspace is not reachable yet, or is the thing that is broken.** That is first setup on the box and a live node status screen, with a live diagnostics view later. It does not fit as a second operator or engineering interface: the web workspace stays the one place people operate and commission, and the plain `kelva` commands with JSON output stay the scripting and agent surface.
@@ -55,7 +57,7 @@ The troubleshooting toolbox note already decided that `bacnet tui` stays a lapto
 
 Proposed as design-lead calls and accepted with the note.
 
-1. **No writes to equipment from a terminal screen.** The console origin may use the Emergency level, so a screen that offers a write would be a new command surface with weaker review. Writes stay in the workspace and in deliberate `kelva` commands. The setup screen writes node settings only.
+1. **No writes to equipment from a terminal screen.** The console origin may use the Emergency level, so a screen that offers a write would be a new command surface with weaker review. Writes stay in the workspace and in deliberate `kelva` commands. The setup screen writes node settings only. *Amended by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20):* the setup screen's Version step may also start a switch to a newer release, and only while the store holds no published configuration, so no equipment is bound and no claim exists; no other screen starts an update act.
 2. **Every screen has a plain twin.** Each screen is a view of catalog operations that also exist as plain commands with JSON output, so a screen reader user, a script or an agent gets the same facts. The screen opens only when stdout is a terminal and the person asked for it; `--plain` and a non-terminal stdout give the command’s usual output: its JSON document on stdout and its text on stderr. Terminal UIs read badly with screen readers (a grid, not a stream; redraws re-announce text), so the plain twin is the accessible path, not a fallback.
 3. **Field text is hostile.** The node already cleans field text at intake (`FieldText` in `kelva-points`: capped at 256 bytes, control characters, separators, bidi marks, zero-width characters and tags replaced). The screen cleans every string again before it is drawn, because text from peers, the API and the socket reaches it too, and it uses the same rule set: the character classes move to `kelva-base`, which both `kelva-points` and `kelva-cli` already depend on, so there is one list. On a screen a cleaned string is capped at 256 bytes and cut with a marker to fit its cell. Untrusted text is shown as data, in its own field or after a label, never inside a sentence the node writes.
 4. **It works on a serial console.** 80 by 24, no mouse, ASCII borders available, colour off under `NO_COLOR` or a dumb terminal, and the terminal restored on any exit, panic included.
@@ -84,13 +86,28 @@ Proposed as design-lead calls and accepted with the note.
 - **Troubleshooting toolbox:** the “one small command over the console socket” becomes `kelva console`, with `kelva console --plain` as its text form.
 - **Engineering and commissioning (AIO-176), the kelva tool table:** add `kelva setup`, `kelva console` and later `kelva diag watch`, with the rules above.
 
+## Version step and Updates pane
+
+Added by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20). The certificates step and pane
+are in [`certificate-tooling.md`](certificate-tooling.md); this section holds only the release parts.
+
+- **`kelva setup` steps:** interface roles, then **Version**, then certificates, then the address, setup code,
+  fingerprint and QR code. The Version step first asks "check for a newer release now?" and contacts nothing before
+  the answer (lifecycle note, question 8); on no or an unreachable index it shows the installed version and moves on.
+  It is the one terminal screen that may start a switch (rule 1 as amended), and only while the store holds no
+  published configuration, so no equipment is bound and no claim exists.
+- **`kelva console` Updates pane**, beside the Certificates pane: the running build and channel, the waiting
+  release, the six update stages (Find, Get, Verify, Preflight, Apply, Watch), the health window checklist and the
+  updater's last result. Read only: update acts stay plain commands (`kelva update …`), which are its plain twin.
+- **`kelva release` on a laptop:** a picker screen over the signed index; `kelva release list --json` is its twin.
+
 ## Phasing
 
 | Milestone | What |
 | --- | --- |
 | v0.4 Serve | Interface roles (AIO-264): until `kelva setup` exists, a two-interface box takes its roles from `node.toml` |
 | v0.7 Commission | The sanitiser and the screen test harness (AIO-389), after the generated client (AIO-262); `kelva diag watch` over the diagnostics operations (AIO-392) |
-| v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20 |
+| v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20; the Version step, the Updates pane and the `kelva release` picker ([releases-and-channels.md](releases-and-channels.md)) |
 | Later | Nothing else unless a need shows up in the field |
 
 ## Open for AIO-264 and AIO-390: how `kelva setup` writes node settings

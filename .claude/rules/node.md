@@ -111,6 +111,22 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   `/var/lib/kelva` is root-owned; the updater's limits act
   (v0.4) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
   addresses, time servers and SSH stay with the host.
+- Releases ([`releases-and-channels.md`](../../docs/design/releases-and-channels.md)): one verifier, `kelva-base`
+  feature `release-verify`, used by the updater, the node and the `kelva` tool; it requires the identity
+  `release.yml@refs/tags/v<manifest version>` (source ref checked too), the source digest equal to the manifest's
+  commit, the numeric repository and owner identifiers, a GitHub-hosted runner and a timestamp authority's
+  timestamp, and has no network client. A release file is read by fixed members in a fixed order within bounds
+  before anything is parsed; the TUF snapshot is walked before the manifest is verified; every `build` entry for the
+  box's architecture must be present exactly once in `build.tar`, and nothing else. One manifest per product and
+  version covers every architecture. Each manifest names its `product`,
+  checked against the inbox name. The index is signed with `issued` tied to its timestamp and an expiry of at most
+  14 days, and only says what exists: channel and automatic apply read the verified manifest, never the index. The
+  Sigstore TUF snapshot is walked by the TUF client rules (root N+1, threshold of old and new keys; targets version
+  floor; trusted root replaced only from a higher targets version); expiry is ignored, the floors are not. Until 1.0
+  every build carries every store conversion since the first site layout; a layout changes only at a minor version.
+  Automatic apply goes no further than security patch releases of the running minor version on the node's channel,
+  in the update window. Terminal screens never start a switch, except the setup Version step, which asks before it
+  contacts anything, while no configuration is published.
 
 ## Supervising the parts
 

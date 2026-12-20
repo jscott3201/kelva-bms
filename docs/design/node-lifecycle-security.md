@@ -8,6 +8,10 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended 2026-12-20 by [certificates-and-keys.md](certificates-and-keys.md)** (AIO-576, owner questions 1 to 8 of that note): the HTTPS listener is TLS 1.3 only by default, with TLS 1.2 an off setting; the node signing key is a pair, Ed25519 and ML-DSA-65; the site authority is the offline `kelva authority`, with one issuing CA for the listener and one for BACnet/SC; node-issued listener certificates live 90 days. Where this note and that one differ on certificates, keys or key exchange, that one wins.
 
+**Amended by [releases-and-channels.md](releases-and-channels.md) (owner, 2026-12-20).** The release workflow, the manifest's fields and the exact identity check (workflow and tag equal to the manifest's version, source ref and digest, a GitHub-hosted runner, the numeric repository and owner identifiers, and a timestamp authority's timestamp), the signed release index with its 14-day expiry, the `stable` and `candidate` channels, choosing a version at first install, the update screens and the four update policy settings are in that note, which wins on them. The table of what a release contains is replaced there (it adds the release files, the assistant's artefacts and the laptop tool archive). A Sigstore log rotation no longer needs a package upgrade: each release file carries Sigstore's TUF metadata, which the updater walks offline from a root the package ships before it checks the manifest. The Debian package comes from the GitHub release only in the first release.
+
+**Amended by [certificate-tooling.md](certificate-tooling.md) (AIO-785, owner, 2026-12-20).** ACME for the listener arrives at v0.12 with the `tls-alpn-01` challenge on port 443, only against an ACME server that reaches the node on the site network; the DNS challenge for public names stays after the first release. While an ACME server is set, the exposure statement gains an outbound row for that server (through the egress guard) and notes that inbound 443 also answers the server's challenge while an order is open.
+
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** The node keeps its own bounded log store under `/var/lib/kelva/logs/`; warnings and worse, and everything before the store opens, still go to the system journal. Levels are box settings scoped by site, network, device and equipment, with timed raises and flight-recorder triggers; logs may be sent to OpenTelemetry and syslog destinations a site adds. The support bundle reads its 7 days of logs from the log store.
@@ -112,7 +116,7 @@ Logs go to the node's own log store, and warnings and worse also to the system j
 
 ## Listeners and the network exposure statement
 
-The node opens two network listeners and one local socket, and needs no outbound connection to run. Everything else it reaches is something a person configured, and the node can print that list as it stands.
+The node opens two network listeners and one local socket (a third, the BACnet/SC integration hub, only after v0.12 First release where a hosted SC network is configured; [sc-integration-hub.md](sc-integration-hub.md)), and needs no outbound connection to run. Everything else it reaches is something a person configured, and the node can print that list as it stands.
 
 ### Interface roles
 
@@ -128,6 +132,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
+| BACnet/SC integration hub | TCP 443 in `node.toml`, console only; 8443 where 443 is the HTTPS listener's on the same interface (after v0.12 First release) | Field only; management, service and remote roles refused | Enrolled peers, such as a BMS, each reaching only the node; the exposure statement lists each enrolment and the networks it routes ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
 
 Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, a Haystack server on a port of its own, a Haystack or BACnet server that accepts writes (apart from the Load Control object a person enables, AIO-58), and any Modbus server. The read-only Haystack and Brick view is not a listener: it is a set of read routes on the HTTPS listener, for application principals only, behind the same permission check; on a remote road only an application token whose grant carries the remote flag reaches it (owner, 2026-12-20, AIO-531; [api-agent-interface.md](api-agent-interface.md), “Haystack as an external interface”). SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 
@@ -238,7 +243,7 @@ The node installs only a release whose signed metadata checks out against the ro
 
 Each release is signed in CI with Sigstore’s keyless signing (decided 2026-12-19, owner question 4). The release workflow in the Kelva repository proves its identity to Sigstore with GitHub’s OIDC token and receives a short-lived certificate naming that repository, workflow and tag. It signs the release manifest, which lists every file of the release with its hash, size and version, and names the lowest updater version that may install it, and the signature is recorded in Sigstore’s public transparency log. No long-lived signing key exists to guard or lose.
 
-The node checks a release with no network call. It ships Sigstore’s trusted root in its package and requires three things of the manifest’s signature bundle: a certificate that chains to that root and was issued to the Kelva release workflow running on a release tag of the Kelva repository; the transparency log’s inclusion proof, carried inside the bundle; and file hashes that match. It also refuses any release older than the one installed, which takes the place of the replay protection a TUF repository would give. `kelva update fetch` on any connected machine writes one file holding the release and its bundle, and the node checks it exactly as it checks a download.
+The node checks a release with no network call. It ships Sigstore’s trusted root in its package and requires three things of the manifest’s signature bundle: a certificate that chains to that root and was issued to the Kelva release workflow running on a release tag of the Kelva repository; the transparency log’s inclusion proof, carried inside the bundle; and file hashes that match. It also refuses any release older than the one installed, which takes the place of the replay protection a TUF repository would give. `kelva release fetch` on any connected machine ([releases-and-channels.md](releases-and-channels.md)) writes one file holding the release and its bundle, and the node checks it exactly as it checks a download.
 
 Each release also carries build provenance from the same workflow, signed the same way, so a reviewer can check which commit produced a file.
 
@@ -249,7 +254,7 @@ With keyless signing the release workflow is the root of trust, so the design pr
 | Concern | How it is met |
 | --- | --- |
 | A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs the owner’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
-| Sigstore rotates its own roots | Each Kelva release ships the current trusted root. A node that missed a rotation says so by name, and a person installs the trusted root from a newer package by hand |
+| Sigstore rotates its own roots | Each update file carries Sigstore's TUF metadata, and the updater walks the root chain offline from the TUF root the package ships, so a log rotation needs no visit ([releases-and-channels.md](releases-and-channels.md)). Only when that chain does not hold does the node say so by name, and a person installs a newer package |
 | The transparency log is public | Each signature names the repository and workflow in a public log. Signed releases begin once the repository is public, because the log shows its name |
 | Replayed old releases, frozen mirrors | The node refuses a version older than its own; the update check compares with the newest release the server lists |
 | A site that wants the last word | A site approval key is not in the first release. It can be added later without changing how releases are signed |
@@ -279,7 +284,7 @@ Decided 2026-12-20 (owner question 10). `kelva-updater` is the one part of Kelva
 
 ### The update check
 
-An update check tells the update server that a node exists at that address. Decided 2026-12-19 (owner question 8): the setup page asks the question once, with the answer defaulting to off; the node sends nothing until a person says yes. When on, the check fetches only signed metadata, sends no identifier, and runs at most once a day. There is no telemetry of any other kind, on or off.
+An update check tells the update server that a node exists at that address. Decided 2026-12-19 (owner question 8): the setup page asks the question once, with the answer defaulting to off; the node sends nothing until a person says yes. When on, the check fetches only signed metadata, the release index of [releases-and-channels.md](releases-and-channels.md), sends no identifier, and runs at most once a day. There is no telemetry of any other kind, on or off.
 
 ## Health, logs and the support bundle
 
@@ -438,7 +443,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 | Plain HTTP, or a redirect on port 80 | Teaches people to type an unencrypted address; nothing needs it |
 | Trust on first use for the setup page | The setup code and the printed fingerprint already prove presence at the box |
 | The node as a certificate authority for other devices | Puts the authority on the box an attacker targets first; sites with security reviews already run one. Its own name-constrained authority signs only its listener certificate |
-| The node as a BACnet/SC hub in v1 | Makes the node network infrastructure, with failover, before the standby question is settled |
+| The node as a BACnet/SC hub in v1 | Makes the node network infrastructure, with failover, before the standby question is settled. Amended 2026-12-20: after the first release the node may host an integration hub for enrolled peers only; the site's SC hub waits for the standby pair ([sc-integration-hub.md](sc-integration-hub.md)) |
 | A TUF repository with offline root keys held by the maintainers | The owner chose keyless signing (question 4): no keys to guard or lose. TUF metadata can be added later if mirrors are needed |
 | Automatic return to the previous build at any time | After the window, real configuration and operating changes would be lost silently; a restore is a person’s act |
 | Silent updates with no preflight | Contradicts the decided requalification stop |
