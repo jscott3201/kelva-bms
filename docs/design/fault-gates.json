@@ -222,7 +222,7 @@
       "tuning": []
     },
     "AHU-0022": {
-      "tier": "first",
+      "tier": "later",
       "name": "Supply air temperature hunting / oscillation",
       "severity": 3,
       "clock_s": 150,
@@ -240,7 +240,8 @@
           "test": "true"
         }
       ],
-      "gate_complete": true,
+      "gate_complete": false,
+      "not_admitted_reason": "The rule never reports hunting that is present from engine start, and reports hunting that begins after two calm hours for under half an hour, then reads no fault while the hunting goes on (library #327). Held out of the first set by the owner, 2026-12-20, until the library fix is in the pinned library; its gate is kept for that day.",
       "facts": [],
       "exclusions": [
         "commissioning"
@@ -256,7 +257,7 @@
         },
         {
           "obligation": "A fault that opens a case.",
-          "how": "None the bench prototype injected kept scatter above twice the 2 h baseline for 30 min; v0.2 proves this rule quiet, not that it opens."
+          "how": "None the bench prototype injected kept scatter above twice the 2 h baseline for 30 min. The library lead traced it to the rule, not the plant: sustained hunting raises the 2 h baseline as well, so the ratio test holds only while that window is still calm (library #327). Not admitted until the fix."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
