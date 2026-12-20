@@ -90,7 +90,7 @@ Adding a range or a lock is a safer change. Removing one, or widening a site ran
 
 The node works out the direction of every change from the register, never from the caller (owner question 3).
 
-**Safety groups.** In Command and safety, Device actions, Access and sessions, Remote access, AI and agents, Supervision and resources, and Platform, every change is an authority change, whichever way it moves. A setting there cannot declare no safer direction.
+**Safety groups.** In Command and safety, Device actions, Access and sessions, Remote access, AI and agents, Supervision and resources, Certificates and cryptography, and Platform, every change is an authority change, whichever way it moves. A setting there cannot declare no safer direction.
 
 **Elsewhere.** A setting with an order (lower, higher, on, off, or a declared order of choices or list entries) is safer or looser by that order. A choice, list or range with no declared order counts as looser in every change, so only display settings and collection read settings are neutral, and each says so in the register.
 
@@ -127,6 +127,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
 | Remote access | The remote administration settings | Administrator |
 | Supervision and resources | The supervision note's box settings | Administrator: Administer node is this group's Change settings right |
+| Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin | Administrator |
 | Platform | Update check and window, chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability | Administrator |
 | Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
@@ -161,6 +162,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Administer access | People, agents, roles, grants, limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
+| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor is a looser change, refused from a remote session | Administrator | Never |
 | Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
 
 **Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note names the Critical shelve right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
@@ -185,7 +187,7 @@ Settings use Cedar the way grants do: typed rows become entities and policies bu
 - **Schema.** A resource type `Setting` whose parent is a `SettingGroup`, under the site tree, so a grant can scope to a group and to a building or class. A personal preference is a resource owned by the person.
 - **Actions.** One action per group (`settings.change.collection` and so on) inside an action group "Change settings". The operations are list, explain and change; the action `settings.read` covers list and explain and sits in Read. Box settings and parts operations sit in "Administer node".
 - **Context the node computes.** Before the engine is asked, Rust reads the register and works out the change's direction (safer, looser, neutral), whether it adds or removes a lock or widens a site range, and whether it widens remote reach. That joins the context beside origin, freshness and second factor.
-- **Shape and bounds first, in Rust.** Before Cedar, the node refuses with a typed code: a key the register does not hold (`setting.unknown`), a value of the wrong type or unit, or a list longer than its maximum (`setting.wrong_type`), a scope the setting does not declare (`setting.scope_not_allowed`), an attempt to change a fixed floor (`setting.fixed_floor`), a value outside the register's bounds (`setting.out_of_bounds`), outside a site range (`setting.outside_site_range`) or under a lock (`setting.locked`). A profile, a plan or a site directory holding one unknown key is refused whole, never applied in part.
+- **Shape and bounds first, in Rust.** Before Cedar, the node refuses with a typed code: a key the register does not hold (`setting.unknown`), a value of the wrong type or unit, or a list longer than its maximum (`setting.wrong_type`), a scope the setting does not declare (`setting.scope_not_allowed`), an attempt to change a fixed floor (`setting.fixed_floor`), a value outside the register's bounds (`setting.out_of_bounds`), outside a site range (`setting.outside_site_range`) under a lock (`setting.locked`), or a value whose declared precondition on live state does not hold, such as a BACnet/SC network moved to `hybrid-required` while its hub still negotiates classically (`setting.precondition_unmet`; [certificates-and-keys.md](certificates-and-keys.md)). A profile, a plan or a site directory holding one unknown key is refused whole, never applied in part.
 - **Shipped forbid rules.** A looser change, and any change in a safety group, needs the group's right and Administer access, a fresh sign-in and a reason (`setting.loosen_needs_admin`). A change that widens remote reach is refused from a remote session (`setting.remote_cannot_widen`; open until the remote administration note lands). An agent may not change a setting (`setting.agent`, owner question 5). A person changes their own preferences and nobody else's (`setting.not_yours`).
 - **Settings the shipped rules read.** Which origins count as local, second factor per role, agent publishing, second person per section: attributes of the site and role entities, rebuilt at each publish. A setting that must bite on the next request, such as agent publishing switched off, is given with each request like the stop switches.
 - **Proofs.** The solver proofs extend to two more safety rules: no grant set lets a looser change pass without Administer access and freshness, and no grant set lets an agent change a setting.
@@ -217,6 +219,14 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 59 | Administrator | Assign an agent a site role that holds Operate alarms | Agent column says never | Refuse at publish |
 | 60 | Administrator | Add Restore and update to a role they hold | Self-grant | Refuse: another Administrator publishes |
 | 61 | Agent | Publish a label change that also carries a settings row | Agent label publishing on | Refuse: `setting.agent` |
+| 62 | Administrator | Turn on TLS 1.2 on the listener | Fresh sign-in, reason; site network | Allow, as an authority change under the reachability confirm window |
+| 63 | Engineer | Set an SC network to `hybrid-required` | Certificates and cryptography is Administrator's group | Refuse: right |
+| 64 | Administrator | Set an SC network to `hybrid-required` | The hub's latest session report shows a classical key exchange | Refuse: `setting.precondition_unmet` |
+| 65 | Administrator | Set an SC network to `ml-dsa-required` | The network is `prefer-hybrid` | Refuse: `setting.fixed_floor` |
+| 66 | Administrator | Add a trust anchor | Remote session, fresh second factor | Refuse: remote cannot widen. Held until the remote administration note lands |
+| 67 | Administrator | Import a signing batch reply whose issuers are all trusted | Remote session, fresh second factor | Allow |
+| 68 | Administrator | Import a reply that brings a new issuing CA | Remote session | Install held: the new issuer needs a local trust add |
+| 69 | Agent | Request a signing request or read a private key | Any grant | Refuse: Manage certificates is never held by an agent; no right reads a private key |
 
 ## Agents
 

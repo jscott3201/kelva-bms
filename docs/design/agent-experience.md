@@ -104,7 +104,8 @@ and answers `server/discover`, which the SDK supplies.
 - **v0.10, browser sign-in for sponsored agents.** The node acts as an OAuth 2.1 authorization server
   for its own `/mcp` only: authorization code with PKCE, Client ID Metadata Documents, no dynamic
   client registration, the resource indicator checked. The person signs in as they do for the
-  workspace and the result is a sponsored agent capped by that person. Standalone agents keep
+  workspace and the result is a sponsored agent capped by that person, with no remote flag unless an
+  administrator sets it as "Agents off the site network" says. Standalone agents keep
   credentials. A client metadata document is fetched through the S6 egress guard of
   [threat-model.md](threat-model.md): private ranges refused, the address checked at connect time,
   no redirects, at most 5 seconds and 16 kB. This passes the v0.10 security pass before it ships.
@@ -197,10 +198,19 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
   administrator, whose grant holds only two operations: read the queue of turns waiting for the
   assistant, and write its heartbeat. On that credential alone it can read no point, no alarm and no
   conversation's history, and can act for no one.
+- **Who may ask.** A person may start a conversation when AI and the assistant capability are on for
+  the site and for their role, which an administrator sets in the AI and agents group
+  ([ai-optional-control.md](ai-optional-control.md)); that is the right, and no grant is made by hand.
+  The same group holds the Front desk level, 2 by default and at most 2, set by an administrator as an
+  authority change. Turning self-serve off does not touch the Front desk agent; turning the assistant
+  off for a role, or AI off for the site, does.
 - **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
-  desk agent, sponsored by the person and capped by their rights at each call, and puts an access
-  token for it in the queued turn: bound to that conversation, lasting at most an hour, renewed by the
-  person's next turn. The assistant answers through MCP with that token. The node refuses a turn
+  desk agent, sponsored by the person, capped by their rights at each call and by the Front desk
+  level. It issues an access token for it, bound to that conversation, lasting at most an hour and
+  renewed by the person's next turn. The token is handed over only in the response to the
+  assistant's queue read; the store keeps only its hash, and it is never written to the turn, the
+  transcript, the journal, the audit trail or a backup. The assistant answers through MCP with that
+  token. The node refuses a turn
   written with it to any other conversation, and refuses it once the conversation ends, the person
   signs out or is disabled, or Stop agents trips. One process therefore acts only for the people who
   asked it something, only in their conversations, and only within their rights.

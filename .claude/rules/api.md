@@ -54,8 +54,9 @@ decision, the note wins: tell the lead so this file is corrected.
   30-second wait, counted against the open-stream cap.
 - Assistant conversations are node records; the node never connects to the assistant. The assistant's
   own standalone agent reads only the turn queue and writes its heartbeat; it answers each person with
-  a token for that person's Front desk agent, bound to one conversation, and the node refuses a turn
-  written with it to any other.
+  a token for that person's Front desk agent, bound to one conversation, handed over only in the
+  queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
+  refuses a turn written with it to any other.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.
