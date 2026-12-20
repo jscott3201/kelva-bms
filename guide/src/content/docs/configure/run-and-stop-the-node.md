@@ -1,0 +1,133 @@
+---
+title: Run the node and stop it
+description: Start the node from its configuration file, see that it works, and stop it without leaving a value on the equipment.
+---
+
+You run the node from its configuration file. When you stop it, it first releases every value that it holds on the
+device.
+
+:::caution[For the simulator only]
+There is no sign-in yet, so this version is for the simulated building and not for a real one. Any program on the
+same machine can command a point.
+:::
+
+## Run the node
+
+**What this changes in the building:** the node reads every point each 5 seconds. It writes nothing by itself. If it
+left a value on the device the last time, it may [release that value now](#after-a-loss-of-power).
+
+1. [Write the configuration file and check it](/configure/write-the-configuration-file/). The node does not start from a
+   file that the check refuses.
+2. Make the folder that `path` in `[store]` names. The user that runs the node must be able to write there.
+3. Start the node as a user of its own. It does not run as root:
+
+   ```bash
+   target/debug/kelva-node --config node.toml
+   ```
+
+4. Wait for the line `the node runs`. It names the address of the API.
+5. [Read a point](/api/read-points-and-follow-the-stream/#read-a-point) to see that its values arrive.
+
+The device need not be there when the node starts. The node asks for it again until it answers.
+
+## Stop the node
+
+**What this changes in the building:** the node releases every value that it holds. The equipment then follows the next
+priority that has a value on the device. A value that somebody else wrote in the meantime stays.
+
+1. Press Ctrl+C, or send `SIGTERM` to the process.
+2. Wait for the line `the node has stopped`. [How long that takes](#how-long-a-stop-takes) depends on the device.
+3. Look at `claims_left` in that line. `0` means that nothing is left on the equipment.
+4. If it is not `0`, look for the lines with `a claim`. Each one names a point that may still hold a value of the node.
+
+The node also stops when its terminal closes (`SIGHUP`), even if you started it with `nohup`. To keep it running without
+a terminal, run it under a service manager.
+
+Do not press Ctrl+C or send `SIGTERM` a second time. If that comes more than a second after the first signal, the node
+ends at once. Its values then stay on the equipment until the next start. A terminal that closes during the stop does
+not cut it short.
+
+### What is left after a stop
+
+| `claims_left` | What it means | What to do |
+| --- | --- | --- |
+| `0` | The node holds nothing on the equipment. | Nothing. If `unrecorded` is not `0`, see below. |
+| A number | So many values may still be on the equipment. | Start the node again when the device answers. It releases them then, or at its next stop at the latest. |
+| `"not known"` | The node ended before it read its store. | Start the node again, and stop it when the line `the node runs` is there. |
+
+`unrecorded` counts values whose last state is not in the store, because the disk did not take it. Put the disk right
+and start the node again. Then look at each point that the log names.
+
+A value whose record is damaged also counts as left. The log says `a claim in the ledger cannot be read`. The node never
+releases it, so release it on the device yourself. It still counts at every stop until the record is put right.
+
+### How long a stop takes
+
+| Situation | Time |
+| --- | --- |
+| The device answers | About half a second for each value, so about 2 minutes for 250 values. |
+| The device is `offline` already | Less than 1 minute. The node tries once more and does not wait for the device. |
+| The device stops answering just before the stop | About 1 minute at most. The node goes on until it counts the device as `offline`. |
+| The device answers, but releases no value for 20 seconds | The node stops trying after these 20 seconds. |
+| The device releases its values slowly | The node stops trying after 3 minutes. |
+| The disk does not take the records | 3 minutes. |
+| The longest stop, also during the start | 4 minutes. |
+
+If a service manager runs the node, let it wait at least 4 minutes (240 seconds) for the stop. Many wait for a shorter
+time by default and then kill the node. Its values then stay on the equipment.
+
+### Exit codes
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | You stopped the node, every part ended in order, nothing is left on the equipment, and the store knows that. |
+| 1 | Every other end: the node did not start, a part of it failed, or a value is left. The last lines of the log say which. |
+| 2 | There was no file to read, or the command was wrong. |
+
+## After a loss of power
+
+A value that the node wrote stays on the equipment when the node ends without a stop. The next start finds it in the
+store and looks at the device first:
+
+- After a restart of the machine, the node releases the value.
+- If only the node ended, the value stays until its time is over or you stop the node.
+- If somebody else wrote another value in the meantime, the node leaves that one alone.
+
+Systems other than Linux do not tell the two apart. There the node releases the value in both cases.
+
+## Read the log
+
+The log goes to standard error, with one line for each event. Times are in UTC. A part has a line at the start and one
+each time that its state changes.
+
+| Line | What it tells |
+| --- | --- |
+| `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
+| `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
+| `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
+| `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
+| `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. |
+| `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
+
+## When the node does not start
+
+The line `the node does not start` gives the cause:
+
+| Cause | What to do |
+| --- | --- |
+| `it cannot take the port of its API` | Another program has the address. Stop it, or change `address` in `[api]`. |
+| `another node has the store open` | Two nodes cannot share a store. Stop the other one, or give this one a `path` of its own. |
+| `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
+| `the store cannot be opened` | The file belongs to another program, is damaged, or the disk is full. |
+| `command authority does not start`, or `the fault events in the store cannot be opened` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
+| `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
+
+### When the store cannot be used
+
+The old store may still have values that are on the equipment. Release them before you give the node a new `path`. A node
+with a new store does not know of them.
+
+| Words after the colon | What it means | How to release the values |
+| --- | --- | --- |
+| `has another shape than this node's` | Another version of the node made the store. | Run that version with the old store, and stop it. |
+| `database disk image is malformed` | The file is damaged, and no version can read it. | Release them on the device yourself. |

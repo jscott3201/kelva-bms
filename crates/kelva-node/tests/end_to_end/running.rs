@@ -1,0 +1,96 @@
+//! From a file to a running node, and to its end.
+
+use rustix::process::Signal;
+
+use crate::site::{LONG, Site};
+
+/// The smoke test: what a person does first with a new node.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped() {
+    let site = Site::new().await;
+    let mut node = site.start();
+    node.turn_on_the_fan();
+    assert!(site.fan_is_held().await);
+
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    assert!(!site.fan_is_held().await);
+
+    let parts = |words: &str| -> Vec<String> {
+        let lines = node.lines_with(words).into_iter();
+        let part = |line: &str| line.split_once(words).unwrap().1.to_owned();
+        lines.map(part).collect()
+    };
+    let started = [
+        "store",
+        "driver",
+        "collection",
+        "command authority",
+        "event recorder",
+        "scan thread",
+        "API",
+    ];
+    assert_eq!(parts("INFO started part="), started);
+    let stopped = [
+        "API",
+        "scan thread",
+        "event recorder",
+        "command authority",
+        "driver",
+        "collection",
+        "store",
+    ];
+    assert_eq!(parts("INFO stopped part="), stopped);
+    let last = node.log.last().unwrap();
+    assert!(
+        last.ends_with("INFO the node has stopped claims_left=0"),
+        "{last}"
+    );
+    let bad = |line: &&String| line.contains("WARN") || line.contains("ERROR");
+    assert_eq!(node.log.iter().find(bad), None);
+}
+
+/// Each line has a time, and the first one says which version runs from which file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_says_what_the_node_goes_by() {
+    let site = Site::new().await;
+    let mut node = site.launch();
+    node.until_line("the node runs");
+    let first = &node.log[0];
+    assert!(
+        first.contains("Z  INFO the node starts version="),
+        "{first}"
+    );
+    for words in [env!("CARGO_PKG_VERSION"), "node.toml", "node.db", " boot="] {
+        assert!(first.contains(words), "{words} is not in {first}");
+    }
+    assert_eq!(
+        node.lines_with("a default applies").len(),
+        5,
+        "{:#?}",
+        node.log
+    );
+    node.signal(Signal::INT);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    assert_eq!(node.lines_with("told to stop signal=\"SIGINT\"").len(), 1);
+}
+
+/// The power fails, or somebody kills the process. The value stays on the equipment, and the next node finds it in its
+/// ledger. Where the machine names its boots the claim goes on until its end or the next stop, and elsewhere it ends
+/// at the start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claim_that_a_killed_node_left_is_found_and_released_by_the_next_one() {
+    let site = Site::new().await;
+    let mut node = site.start();
+    let claim = node.turn_on_the_fan();
+    node.signal(Signal::KILL);
+    assert_eq!(node.end_within(LONG), None);
+    assert!(site.fan_is_held().await);
+
+    let mut node = site.start();
+    let found = node.lines_with("the ledger has a claim from before this start");
+    assert!(found.len() == 1 && found[0].contains(&claim), "{found:?}");
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    assert!(!site.fan_is_held().await);
+}

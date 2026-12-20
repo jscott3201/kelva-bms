@@ -1,0 +1,516 @@
+# Kelva site model design note (AIO-9)
+
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+
+## Summary and recommendation
+
+The site model is the node’s record of what the building is: its spaces, its equipment, its points, and how they relate. Drivers know where a value comes from. The site model knows what the value means. Fault rules, sequences, the workspace and agents all find their points through it.
+
+The recommendation, in eight parts:
+
+1. **Typed tables hold the model.** The crate `kelva-model` owns tables for site, building, space, equipment, group and the meaning of each point, in the node store, the one SQLite file the node’s crates share. The graph is generated from them and can be thrown away and rebuilt.
+2. **Every fact is either proposed or accepted.** A class, an owner or a relation enters as a proposed fact with its source. Only an accepted fact is used for binding, for the graph and for automation.
+3. **Rules, templates and imports propose. A person accepts.** Classification works with AI off through device profiles, naming rules, equipment templates and file import. With AI on, an agent adds proposed facts through the same door.
+4. **Changes are drafted, then published** in the node’s one site revision stream (AIO-17), where the model is one section with its own digest. A revision never changes, and a record that relies on the model cites the site revision number and the model section’s digest. Running sequences and fault rules read published revisions only.
+5. **A published change never moves a binding silently.** Each binding records the facts it relied on. A revision that changes one of them marks the binding for rebinding and lists it before the publish goes through.
+6. **One pinned vocabulary pack.** Brick 1.5.0, the `oco:` extension at v0.1.0, QUDT 3.3.0 units and the binder’s equipment index ship inside the node, checked by digest. The engine pin fixes this set, so the node cannot move Brick on its own.
+7. **Haystack tags are evidence coming in and a generated view going out.** The Brick class is the one stored meaning. Tags are derived from it.
+8. **Two query paths.** The workspace and the hot paths read the typed tables. Oxigraph answers SPARQL over the published graph for data specialists, agents and export.
+
+The five owner decisions listed at the end were all answered on 2026-12-19, each as recommended.
+
+## Decisions already taken and scope
+
+These are settled and this note builds on them.
+
+| Decision | Where it came from |
+| --- | --- |
+| The working store is typed SQLite tables; a Brick graph is generated from them into Oxigraph for query and export | Owner, 2026-12-19, on AIO-9 |
+| open-building-model stays a separate, paused repository; this note says what the node takes from it | Owner, 2026-12-18, on AIO-9 |
+| A point has a stable id; its protocol address lives in per-protocol tables owned by the point layer | Driver binding note (AIO-8), accepted |
+| The node collects only enabled points, not everything imported | Owner, 2026-12-19 |
+| A person may bind an input by hand when the binder refuses; bulk binding is binder-only | Owner, 2026-12-19 |
+| A sequence binding is an immutable revision per equipment; tuning makes a new revision | Sequence deployment note (AIO-31), accepted |
+| Agents may propose deployments; only people promote them | Owner, 2026-12-19 |
+| A replaced device suspends its bindings until a person confirms | Owner, 2026-12-19 |
+| Access control and fire systems are out of scope | Owner, 2026-12-18 |
+
+In scope: the entities and relations, identity, how imported points get their meaning, Haystack tags, revisions and history, the generated graph, the vocabulary pin, how the binder request is built, and how people and agents query the model.
+
+Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-15); what a deployment is (AIO-31); the API’s shape and permissions (AIO-18, AIO-17); the fault service (AIO-16); portfolio models across sites, which belong to a reserved portfolio service.
+
+## Entities and relations
+
+The model has six kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name.
+
+### Entities
+
+| Table | One row per | Main columns | Class comes from |
+| --- | --- | --- | --- |
+| `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the node section of the configuration (AIO-17) | RealEstateCore `Site` |
+| `building` | Building on the site | id, site, name, address, gross area | RealEstateCore `Building` |
+| `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`; Brick `HVAC_Zone` |
+| `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
+| `equip_group` | Loop, system or named set: a chilled water loop, a hot water system, “north wing VAVs” | id, kind (loop, system, set), class, name | Brick `Loop` and `System` subclasses for loops and systems; none for a plain set |
+| `point_meaning` | Meaning of one point | point id, class, owner (equipment, space, group or site), quantity, role note, lifecycle state | Brick `Point` subclasses and the `oco:` ones |
+
+The `point` table itself belongs to the point layer (AIO-8): stable id, device, name, kind, unit, direction, poll class. The site model adds `point_meaning` beside it and never writes to `point`. A point with no `point_meaning` row is collected and trended but is invisible to binding.
+
+Brick 1.5.0 as pinned carries RealEstateCore 4.0 inside it, so spaces use those classes with no second pin.
+
+### Relations
+
+A relation that has one target is a column. A relation that has many is a small link table. There is no generic triple table.
+
+| Relation | Stored as | Brick term in the graph | Used for |
+| --- | --- | --- | --- |
+| Building is on a site; space is in a building or in a space | `building.site`, `space.building`, `space.parent` | RealEstateCore part and location terms | Navigation by location |
+| Equipment is part of equipment | `equipment.parent` | `hasPart` / `isPartOf` | The fan of an air handler; binder `part` selector |
+| Equipment sits in a space | `equipment.space` | `hasLocation` | Finding equipment on a floor plan or by room |
+| Point belongs to an owner | `point_meaning.owner` | `hasPoint` / `isPointOf` | Every binder decision needs this edge |
+| Equipment feeds equipment or a space | `feeds` (from, to, medium) | `feeds` | Air handler to VAV box to zone; binder `serving equipment` selector |
+| Equipment or space is a member of a group | `group_member` (group, member) | `hasPart` on the loop or system | Loops and plant systems |
+| Meter measures equipment, a space or a building | `meters` (meter, target) | `isMeteredBy` | Energy views, demand response baselines |
+| A set of points belongs together | `pairing` (kind, ordered points, scope) | none; host fact | Binder `pair` and `role` constraints: the status and command of one actuator, two sensors on one loop |
+| A complete set of members for an aggregate | `population` (scope, members, attested by, date) | none; host fact | “All zones this air handler serves”, needed for a maximum or an average |
+
+Medium on `feeds` is a short closed list: air, chilled water, hot water, condenser water, steam, refrigerant, electricity, gas. It is as deep as the first release goes. Ducts, pipes and connection points are not modelled.
+
+### Derived points
+
+Some inputs are not a sensor. The library’s dictionaries hold 185 point rows, and 51 of them use an `oco:` class. Most of those are derived values such as `oco:Max_Zone_Damper_Position`: the highest damper position across every zone an air handler serves. The ontology describes the calculation. The host has to perform it.
+
+The model stores a `derivation` for each one: the output point, the function, the population it runs over, the source point per member, and the fallback rule when feedback is missing. The output is a published point (AIO-194) with a stable id and no device. The point layer computes it when a source changes, and marks it bad when any member is missing or stale, because dropping a zone could hide the most open damper. The first release supports only the functions the ontology names. A person builds a derivation from a form, not from an expression language.
+
+### Lifecycle of an entity
+
+Equipment and point meanings move through draft, accepted and retired. Nothing is deleted. A retired row keeps its id and its history, and anything that referred to it is listed for review.
+
+## Identity
+
+Every entity gets an id once, when it is first accepted or first seen, and keeps it for life.
+
+- **Form.** A type prefix and a ULID in lower-case base 32: `st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`. This is the form open-building-model’s evidence record already defines for points (`pt_` plus 26 characters), extended to the other entities.
+- **Never derived.** An id comes from no name, address or path. Renaming an air handler, moving a point to another device or re-addressing a controller changes no id.
+- **Never reused.** A retired entity’s id stays retired.
+- **In the graph.** The IRI is `urn:kelva:` followed by the site id and the entity id. It is the same in every revision, so a query saved last year still names the same thing.
+- **For people.** Each entity also has a name and a generated display path, such as “Main / Level 2 / AHU-3 / Supply air temperature”. Paths are for reading and search. Nothing stores a path as a reference.
+
+Some building management systems (BMS) identify a point by its path, so a rename can break a link. Here the path is a label and the id is the reference.
+
+A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), proposed facts (`pf_`, a fact in a draft waiting for a person to accept it; an accepted fact keeps its `pf_` id as provenance) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
+
+## Classifying imported points
+
+A scan gives thousands of points named like `AHU3.SaTmp` and little else. Classification turns each one into a class, an owner and its relations. This is the slow part of every commissioning job, so it gets the most design attention here.
+
+### Proposed and accepted
+
+A **proposed fact** is a class, owner or relation row in a draft that waits for a person to accept or reject it. Its id is `pf_`, and an accepted fact keeps that id as its provenance. A person reviews proposed facts in the workspace's classification review (AIO-249), one at a time or in bulk by template. A proposed fact is not a proposal in the API's sense. A `pr_` proposal (AIO-18) wraps a validated plan of any change for another person to approve. The bind request's `proposals` field and its "one proposal per input" are the engine's words for candidate points, and they are not proposed facts either.
+
+Every class, owner and relation row carries a status and a source.
+
+| Field | Values |
+| --- | --- |
+| Status | proposed, accepted, rejected, retired |
+| Source | person, template, naming rule, device profile, tag mapping, file import, agent |
+| Basis | The evidence it rests on: the device facts read, the rule or template that matched, the file row |
+| Who and when | The person who accepted or rejected it, with the time |
+
+A proposed fact is shown in the workspace, marked as proposed. It is never sent to the binder, never written to the published graph and never used to choose a command target. Only acceptance changes that.
+
+A proposed fact carries its reason in words, such as “object name matches rule 14, unit is degrees Celsius”. It carries no confidence percentage. A reviewer can check a reason; a score only invites a threshold.
+
+### The steps
+
+1. **Evidence.** The scan stores what each device offered: object name, description, object type, unit, state text, commandable or not (the `device_fact` table of AIO-8). Haystack tags and the names in an existing BMS arrive the same way.
+2. **Narrowing.** Kind, unit and direction rule classes out before anything is guessed. A read-only analog input in degrees Celsius cannot be a command or a status. This step uses the class’s Brick ancestors (`Sensor`, `Setpoint`, `Command`, `Status`, `Alarm`, `Parameter`) and its quantity.
+3. **Proposers.** Each one writes proposed facts and nothing else.
+4. **Review.** A person works a list grouped by equipment, accepts, corrects or rejects.
+5. **Checks at acceptance.** The class exists in the pinned vocabulary. Its kind agrees with the point’s kind and direction. Its quantity agrees with the unit. The owner exists and is accepted. A failed check blocks acceptance and says why.
+6. **Publish.** Accepted facts take effect with the next published revision.
+
+### Proposers
+
+| Proposer | Works from | Available with AI off |
+| --- | --- | --- |
+| Device profile | A known controller model: object 3 of this VAV controller is the damper position | Yes |
+| Equipment template | An equipment class with its parts and expected points; applied to a device or a group of points | Yes |
+| Naming rule | A site’s naming pattern, written as schema-checked text: `*.SaTmp` means supply air temperature sensor | Yes |
+| Tag mapping | Haystack tags on an imported point | Yes |
+| File import | A Brick Turtle file or a spreadsheet from a previous integration | Yes |
+| Agent | All of the above plus the device facts, through the API | No |
+
+When two proposers disagree, both proposed facts are shown and neither wins.
+
+### Equipment templates
+
+A template is the main tool. It names an equipment class, its parts, the points each part should have with their classes, and the relations to create. Applying “single-duct VAV box with reheat” to 40 controllers of one model creates 40 equipment rows and proposes every point’s class at once.
+
+Templates are schema-checked text files kept with the site’s configuration. The first set is generated from the library’s point dictionaries: 15 families, each naming an equipment class and its expected points. So a template lines up with what the library’s rules will later ask for.
+
+Bulk acceptance is by template. A person reviews one unit closely, then accepts every unit where the template matched with no exception. Units with a missing point, an extra point or a failed check stay on an exception list and are handled one at a time.
+
+### What still needs a person
+
+Relations are the hard part. No scan says which air handler feeds which VAV box, or which zones form a complete population. Naming rules can propose them when names carry the answer (“VAV-3-12” under “AHU-3”). Otherwise a person draws them, or imports a schedule from the drawings. A population is accepted only when a person attests that it is complete, and the attestation is dated.
+
+### With AI off and with AI on
+
+With AI off, classification runs on profiles, templates, naming rules, tag mapping and file import, reviewed in the workspace. Nothing in the path needs a model.
+
+With AI on, an agent reads evidence and the current model through the API, and writes proposed facts into a draft marked with its identity. It is one more proposer. An agent may not accept: the owner decided on 2026-12-19 that only people accept.
+
+## Haystack tags
+
+The Brick class is the one stored meaning of a point or a piece of equipment. Haystack tags are evidence on the way in and a generated view on the way out. The node never stores two meanings that can disagree.
+
+### Coming in
+
+When the Haystack driver imports a point, its tags are kept as device facts, on the same terms as a BACnet object name (AIO-8). The tag mapping proposer reads them:
+
+- A marker set such as `discharge air temp sensor` proposes a class. Haystack says “discharge” where Brick says “supply”, and there are many such differences, so the mapping is a reviewed table and not a rule of thumb.
+- `equipRef`, `siteRef` and `spaceRef` propose the owner and the location.
+- `unit` and `kind` feed the narrowing step.
+
+BMS products that serve Haystack tags come in by the same route.
+
+### Going out
+
+Every accepted entity has a generated tag set:
+
+- The markers Brick itself associates with the class. The pinned Brick file carries these as `hasAssociatedTag` on its classes, and the `oco:` extension declares them for its own classes too.
+- `id` from the stable id, `dis` from the name, and `siteRef`, `equipRef`, `spaceRef` from the relations.
+- `unit` and `kind` from the point.
+
+The set is derived on read. It is never edited. To change a tag, a person changes the class or the relation it comes from.
+
+Brick’s associated tags follow Haystack’s style but are not a guaranteed match for the current Project Haystack definitions. A correction table shipped in the vocabulary pack closes the known gaps. How large that table needs to be was not measured.
+
+Serving the view to Haystack clients over the Haystack protocol is a later question (the rusty-haystack review left it open). The view itself is in the first release because the workspace’s filter language uses it.
+
+### Site tags
+
+A site also needs labels the vocabulary will never hold: a tenant name, a cost centre, a maintenance contract, “critical”. These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
+
+A site may not go further and define its own classes (owner decision, 2026-12-19). A missing class is proposed to the ontology repository.
+
+## Revisions and change history
+
+The model changes in drafts and takes effect in published revisions.
+
+### Drafts and revisions
+
+| Thing | What it is |
+| --- | --- |
+| Change | One edit to one row: who, when, the value before, the value after, the source, a reason |
+| Draft | An open set of changes with an author and a title. Several drafts may be open at once |
+| Revision | A published draft: a number in the node’s one site revision stream that only goes up, a time, the publisher, a summary, the vocabulary pack it was checked against, and the digest of the model section |
+
+Publishing checks the whole model, not only the changes: every accepted point has an accepted owner, no class is missing from the pack, no population has a retired member, no two drafts changed the same row. A failed check blocks the publish and lists the rows.
+
+A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later portfolio service would collect.
+
+Undo is a new draft that reverses a revision’s changes. There are no branches in the first release.
+
+### What needs a draft
+
+Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from.
+
+### Impact
+
+Before a publish goes through, the node works out what it touches:
+
+- **Bindings.** Each binding records the model facts it relied on, in a `binding_basis` table: the points, their classes and owners, the part and feeds edges, the pairings, populations and derivations. If the revision changes or retires any of them, the binding is listed. The basis cites the site revision number and the model section digest it was built from.
+- **Derived points.** A changed population or source changes what a derived point computes.
+- **Applicability.** Rules that could bind before and cannot now, and the reverse.
+- **Saved views, alarms and schedules** that name a retired entity.
+
+The list is shown to the publisher. Nothing in it is fixed up automatically.
+
+### How a change reaches running control
+
+A publish never reaches into a running engine instance. A deployment runs on its own immutable binding revision (AIO-31), which names point ids, not classes. So renaming, re-homing or relabelling cannot change what a running sequence reads.
+
+When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding”. Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence.
+
+What the affected deployment does in the meantime was decided by the owner on 2026-12-19: fault rules and shadow sequences keep running with their results flagged; for each active sequence the publisher must choose, at publish time, between holding it and letting it run until it is rebound. There is no silent default for a sequence that is commanding equipment.
+
+The engine’s own rule points the same way. Its binder documentation says a host must suspend use of a plan when site facts change, and decide and prepare again.
+
+## The generated graph and the vocabulary pin
+
+### The graph
+
+On every publish a generator walks the accepted rows and writes RDF triples for the new revision. They are loaded into Oxigraph beside the vocabulary, and the node switches readers to the new graph in one step. The graph holds nothing the tables do not, so it is rebuilt from the tables at start-up and never backed up.
+
+| In the graph | Not in the graph |
+| --- | --- |
+| Each entity’s class, name and stable IRI | Live values and history |
+| Part, point, feeds, location, membership and metering edges, written in both directions | Proposed or rejected facts |
+| Each point’s unit as a QUDT unit and its quantity | Protocol addresses, unless export asks for them |
+| Site tags | Pairings, populations and derivations, which are host facts with no Brick term |
+| The revision number and digest, on the graph itself | Drafts |
+
+The node runs no reasoner. Inverse edges are written out by the generator. A question about subclasses (“every temperature sensor”) is answered by a SPARQL property path over the loaded vocabulary, or, on the hot path, by a stored class closure table.
+
+An export for another tool can add each BACnet point’s object reference using Brick’s external reference terms, which the pinned file includes. That is an export option, not part of the default graph, because addresses are a site’s network map.
+
+One measurement exists, from archived prior work: Oxigraph loaded a 20,000 point site in about 0.9 seconds and 100 MB (October 2026, not re-run). It has not been measured on the target hardware. If a large site makes a full rebuild too slow, the generator can write only the changed entities; the first release rebuilds in full.
+
+### The vocabulary pack
+
+The node ships one vocabulary pack, compiled into the binary and checked by digest at build.
+
+| Part | Version | Source of the pin |
+| --- | --- | --- |
+| Brick | 1.5.0, with RealEstateCore 4.0 inside it | open-control-ontology `pins/upstream.json` |
+| `oco:` extension | v0.1.0, `dist/brick-extension.nt` | open-control-ontology release; the library carries the same bytes |
+| QUDT units and quantity kinds | 3.3.0 | open-control-ontology `pins/upstream.json` |
+| Equipment index | 442 subclass edges from Brick and `oco:` | The engine’s binder, which ships its digest |
+| Class closure, tag correction table, unit map | Generated or written for the node | The node repository |
+
+The node does not choose these versions freely. The binder inside the pinned engine accepts one equipment index and refuses any other, and that index is built from exactly Brick 1.5.0 and the `oco:` extension at v0.1.0. The library’s rules were verified against the same pins. So the chain is: the node pins an engine commit and a library commit, and those fix the vocabulary. A node build that mixes versions fails at build time.
+
+### Moving to a new Brick or extension version
+
+A new pack arrives only with a node release that also moves the engine and library pins. On update:
+
+1. Every class in the model is looked up in the new pack. A renamed or replaced class follows a migration table shipped with the pack.
+2. A class with no successor sends its rows back to proposed, with the old class kept as the basis. They show up on the review list.
+3. The result is published as a new revision that records the new pack.
+4. Every binding is decided again, as part of the requalification pass a node update already runs (AIO-64).
+
+Each revision records the pack it was checked against, so an old revision can always be read with the vocabulary it was written for.
+
+### RealEstateCore and 223P
+
+RealEstateCore comes inside Brick 1.5.0 and is used for sites, buildings, levels, rooms and zones. No separate pin is needed.
+
+ASHRAE 223P is not part of the first release’s model. The library’s point dictionaries carry 223P patterns as descriptions, pinned to a public review draft, and the ontology repository lists 223P alignment as planned work. The node stores no 223P data. When an alignment exists, a 223P export can be generated from the same tables, as the Brick graph is.
+
+## Binding: how rules and sequences find their points
+
+The engine’s binder, `oce-bind`, answers one question per required input: which point, if any, can be justified? It reads three byte inputs and opens no file: a request in the `oce/bind/v1` shape, the program’s CXF, and the equipment index. The node builds the request from the site model. This section is the answer to AIO-61.
+
+### Where each part of the request comes from
+
+One request covers one program revision on one piece of equipment.
+
+| Request part | Built from |
+| --- | --- |
+| `scenario`, `bundle`, `root`, `cxf_sha256` | The deployment being prepared and its program revision (AIO-31) |
+| `index_sha256` | The vocabulary pack |
+| `sources` | The library commit, paths and digests stored with the program revision: its CXF, card and point dictionary |
+| `triples`: type | `equipment.class`, `point_meaning.class`, `space.kind`, `equip_group.class` |
+| `triples`: hasPart | `equipment.parent`; `group_member` |
+| `triples`: hasPoint | `point_meaning.owner` |
+| `triples`: feeds | `feeds` |
+| `host.scope` | The chosen unit, its site, the spaces it serves, its loop from `equip_group`, its device from the point layer |
+| `host.uses` | One per required input, from the loaded program’s interface; the anchor and served scope come from the unit and its `feeds` rows |
+| `host.domains` | Per candidate point: kind, range and state text from `point`; quantity from `point_meaning`; QUDT unit from the unit map |
+| `host.constraints`, `host.pairings` | The program’s card constraints, and the site’s `pairing` rows |
+| `host.service` | `feeds` rows, plus explicit yes or no service facts a person recorded |
+| `host.populations`, `host.feedback` | `population` and its members, and whether each member has position feedback |
+| `host.methods`, `host.derivations` | `derivation` rows |
+| `proposals` | Empty for discovery; the point a person picked when they want one candidate checked |
+
+The request includes only the neighbourhood of the unit: the unit, its parts to any depth, their points, the equipment and spaces one feeds step away in each direction, its groups, and the site. That should keep a request well under the binder’s limits of 4 MiB and 16,384 triples; no request has been built or sized yet. The binder does no inverse or transitive inference, so the generator writes each edge in the one direction the exchange defines.
+
+The request bytes are built in a fixed order from one site revision’s model section, so the same section digest and program always give the same bytes. The request digest is an attribute of the binding revision, whose id is a minted bn\_ id (AIO-17).
+
+### What counts as confirmed
+
+Only accepted facts from a published revision go into a request. A proposed class or edge is left out entirely, so the binder sees a gap and refuses, which is the right answer.
+
+The model can confirm facts about the site: this point has this class, this fan is part of this unit. It cannot confirm the library’s own claims. Where a rule’s point mapping is still tentative in the library, the binder refuses the input whatever the site model says. At library `15707e3`, which this note read, that is 203 of 367 fault input uses, and only 22 of 137 fault rules get a complete plan; the later commit `37b6f1f4` refuses 173 uses and gives 41 rules a complete plan. So for a while, binding by hand is the common path.
+
+### Binding by hand
+
+When the binder refuses an input, a person may pick the point (owner decision, 2026-12-19). The binding row in the point layer records how it was made. The site model adds:
+
+- The binder report that refused, kept with the request bytes, so the refusal reason stays on record.
+- The person, the time and their stated reason.
+- The checks that still ran and passed: kind, unit, range, and that the point is accepted and owned by the unit, one of its parts or a declared server.
+- The same `binding_basis` rows as a binder-made binding, so a later model change marks it for rebinding in the same way.
+
+A hand binding is offered for review again whenever the library pin moves, because the binder may now be able to decide it. Outputs are bound by hand in the first release; the binder decides inputs only.
+
+### Bulk binding
+
+Binding one program to many similar units runs the binder once per unit over a selection, such as every accepted unit of one class or every unit made from one template. The result is one table:
+
+- Units with a complete plan, grouped by identical decision pattern, accepted together.
+- Units refused, grouped by reason: a missing point, two candidates, a wrong unit, an unproven population.
+
+The refused units are the exception list. A person fixes the model and runs them again, or binds one unit by hand. Bulk never binds by hand (owner decision).
+
+### Applicability
+
+Before anyone asks for a binding, the node can say which rules could run where. For each program in the pinned library and each accepted unit whose class fits the program’s equipment class, it runs the binder against the current revision and stores the outcome: complete, or refused with reasons. The table is refreshed on publish and when the library pin moves.
+
+This gives the workspace a coverage view: of the library’s rules, how many bind on this site, and for the rest, whether the gap is in the site model (fix it here) or in the library (a tentative mapping). It is also the worklist that tells an integrator which missing fact unlocks the most rules.
+
+### What the binder does not need
+
+The binder never touches Oxigraph, SPARQL or the generated graph. Its request is built from the typed tables. A fault in graph generation cannot change a binding.
+
+## What people and agents see
+
+### Two query paths
+
+| Path | Reads | Serves | Limits |
+| --- | --- | --- | --- |
+| Typed | SQLite tables, the class closure, a full-text index over names, descriptions and tags | The workspace, navigation, search, point pickers, the binder request, alarms and schedules that select by class or location | Indexed lookups only; this path is always on |
+| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device |
+
+Nothing the node needs to run depends on the graph path. If Oxigraph fails to load, control, faults, alarms and the workspace keep working, and the graph endpoint reports that it is down.
+
+Live values are in neither path. The API joins them by point id from the point layer’s latest-value table.
+
+### Navigation
+
+Three trees are generated from the relations, so nobody builds them by hand:
+
+- **By location:** site, building, level, room, then the equipment in it and its points.
+- **By system:** what feeds what. Plant, air handler, terminal unit, zone.
+- **By network:** network, device, point, from the driver tables. This is the tree an integrator starts in.
+
+Some BMS products ask an integrator to build a navigation file or a tag-based hierarchy. Here the first two trees appear as soon as relations are accepted. A site can save its own views, each a stored filter and a grouping; that can follow the first release.
+
+### Search and filters
+
+Search covers names, descriptions, classes and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses. An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. Integrators already know this syntax, and it stays readable in a configuration file.
+
+The exact grammar and the resource shapes belong to the API note (AIO-18). This note asks only that the API use one filter language everywhere.
+
+### A model that explains itself
+
+Every accepted fact can answer “why do you believe this?”: its source, its basis, who accepted it and in which revision. Every point can answer “who uses you?”: its bindings, derived points, alarms and views. These two questions are what make a wrong classification findable before it becomes a wrong fault or a wrong command.
+
+### Agents
+
+An agent uses the same API, through MCP. It can read the model and its history, run filters and SPARQL, read the applicability table, and write proposed facts into a draft that carries its identity. With AI off, none of that surface is needed and nothing else changes.
+
+### Rights
+
+Reading the model, editing a draft, accepting proposed facts and publishing are four separate rights. A site can let a junior technician classify and require a lead to publish. The rights are enforced by the one permission check, on Cedar (AIO-113).
+
+## What the node takes from open-building-model
+
+open-building-model is a separate, paused repository (owner decision, 2026-12-18). It describes a pipeline: evidence records, a proposed mapping, human review, an accepted site model snapshot identified by a digest, validation, and rule binding. Two pieces exist: the evidence record format with its crate `obm-evidence`, and `obm-profile`, a pin of three Brick 1.5.0 files. The snapshot, validator, mapper and binding are planned and unbuilt.
+
+| Piece | State there | Recommendation for the node |
+| --- | --- | --- |
+| The pipeline shape: evidence, proposal, review, accepted model, binding | Described | Take it. It is the shape of this note |
+| Point id form: `pt_` plus a ULID | Specified | Take it, and extend it to the other entities |
+| Four reading states: offered, not offered, failed, withheld | Specified and implemented | Take the vocabulary for `device_fact`. “Not asked” and “not there” mean different things to a proposer |
+| Field text treated as untrusted: bounded, checked, hex when unsafe | Specified and implemented | Take the rule for every name and description a device supplies |
+| One canonical encoding and a digest per document | Specified for evidence | Take it for the revision document |
+| `obm-evidence` crate | Complete, waiting to be frozen | Do not link it in the first release. The node’s evidence lives in its own tables. An export in that format can be added if another tool needs it |
+| `obm-profile` pin | Pins Brick 1.5.0 only | Do not use. The node’s pack follows the ontology repository’s pins, which also cover the extension and QUDT |
+| Rule binding | Planned | Do not wait for it. The engine’s binder exists and is the one the library qualifies against |
+| Site model snapshot format | Planned | The node’s revision document takes its place. If a shared format is wanted later, it is specified in the library or the ontology |
+
+In short: the node takes ideas and conventions and no code dependency (owner decision, 2026-12-19). The owner also set the direction for what comes after: open-control-library and open-control-ontology are the key places for this work, and the modelling tool can be absorbed into this project or into those two. So the planned snapshot, validator and mapper are not waited for. Their jobs are done by the node’s revision document, its publish checks and its proposers, and anything shared between hosts goes to the library or the ontology.
+
+## Options rejected
+
+| Option | Why not |
+| --- | --- |
+| The RDF graph as the working store | Decided against by the owner. Typed tables give checked columns, ordinary transactions and plain history; a triple store gives none of these without extra machinery |
+| A generic entity and tag table, as Haystack servers and the rusty-haystack app use | Any tag can be attached to anything, so nothing can be checked at write time. The binder needs exact classes and explicit edges, not tag sets |
+| Storing Brick class and Haystack tags side by side as two edited truths | They drift. One is stored, the other is derived |
+| Accepting a proposed fact automatically above a confidence score | A wrong class on a point becomes a wrong fault or a wrong command. A score cannot be reviewed; a reason can |
+| Live edits with no publish step | A half-finished re-homing of 40 VAV boxes would be visible to the binder midway. Some BMS products work this way and rely on the integrator’s care |
+| Running a reasoner over the graph | Cost and surprise on a small device. The node writes the inverse edges it needs and keeps a class closure table |
+| Letting a site add subclass edges to the vocabulary | The binder accepts one fixed equipment index and refuses site edges by design |
+| Modelling ducts, pipes and connection points (223P style) in the first release | No rule or sequence in the library asks for it; `feeds` with a medium covers what they need |
+| Waiting for open-building-model’s snapshot and binding | Both are unbuilt and the repository is paused. The engine’s binder exists |
+
+## What this asks of the engine, library and ontology
+
+The owner approved filing these on 2026-12-19. `OCE` and `OCL` issues are public, so each is written in technical terms only.
+
+| Where | Ask | Why | Filed as |
+| --- | --- | --- | --- |
+| Engine | Ship the pinned equipment index bytes with `oce-bind`, or name who produces them | The crate exports the digest (`INDEX_SHA256`), but the bytes are a test fixture. A host must copy or regenerate them | A comment on [engine #1145](https://github.com/jscott3201/open-control-engine/issues/1145), which already proposes making the index an input |
+| Engine | A supported way for a host to write an `oce/bind/v1` request: public types, or the JSON shape stated as the contract with fixtures | The node builds every request, and the request types are in a private module | [Engine #1245](https://github.com/jscott3201/open-control-engine/issues/1245) |
+| Ontology | A migration record with each extension release: classes renamed, replaced or retired since the last one | Moving a site to a new vocabulary pack needs it | [ontology #34](https://github.com/jscott3201/open-control-ontology/issues/34), done on ontology development (#55): `dist/<module>.migration.json` lists renamed, replaced, moved and retired terms, applied release by release, oldest first. Not in a release yet (latest v0.1.0) |
+| Ontology | For the derivation functions, a firm rule for eligible and missing members, and test vectors for the seven aggregate functions | Two hosts should compute `Max_Zone_Damper_Position` the same way. The README example and the function’s definition read differently on a missing member | [ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35) |
+
+A fifth ask in the first draft, a gate check that every `oco:` class declares its associated tags, was dropped: the ontology’s checking shapes already require it.
+
+Already filed and relied on here: OCL-268 (confirm the tentative fault input mappings), OCL-269 (point classes for the two routines), OCE-1222 (binder decisions for outputs), OCE-1221 (stability of the leverage crates).
+
+Follow-up work inside the platform, to be cut as `AIO` issues once the note is accepted: the template format and its generation from the library’s dictionaries; the revision document’s specification; the Haystack tag correction table; measuring Oxigraph on the target hardware; who computes derived points, to settle with the point layer and the fault service; the filter language, handed to the API note.
+
+## Owner decisions needed
+
+Each question goes to the owner as one decision card, in this order.
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| 1 | Do model changes take effect through drafts and published revisions, or live as each edit is saved? | Drafts and published revisions. Edits that change no meaning save in one action | Decided 2026-12-19: drafts and published revisions |
+| 2 | Who may accept a proposed class or relation? | People only. Rules, templates and agents propose. People may accept in bulk by template | Decided 2026-12-19: people only |
+| 3 | When a published change undercuts the binding of a running deployment, what does that deployment do until it is rebound? | Fault rules and shadows keep running, flagged. For each active sequence the publisher must choose to hold it or let it run | Decided 2026-12-19: as recommended |
+| 4 | May a site define its own classes? | No. Site tags cover local needs; a new class is proposed to the ontology repository | Decided 2026-12-19: no, site tags only |
+| 5 | What does the node take from open-building-model? | Its ideas and conventions now, no code dependency in the first release | Decided 2026-12-19: ideas and conventions, no code. The library and ontology are the key homes |
+
+All five were answered on 2026-12-19, each as recommended. The owner then approved filing the public asks above.
+
+## Amendments after the cross-feature reviews
+
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Source: the data flow review (DF), with the boundary items the command and safety review agreed and the loose ends doc. No owner decision of this note was changed.
+
+1. Model revisions are revisions of the model section in the one site revision stream; records cite the site revision number and the section digest, never a bare “model revision” (DF3; AIO-110).
+2. The site time zone lives only in the node section of the configuration, not on the site row (DF5; AIO-201).
+3. pt\_ ids are minted at import, before enable; the id register gains the missing kinds; a series is the point id plus its epoch (DF4; AIO-109).
+4. Derived points are published points (AIO-194).
+5. The binder request digest is an attribute of a binding revision, whose id is a minted bn\_ id (DF2; AIO-203).
+6. The model tables live in the one node store SQLite file (loose ends; AIO-79).
+
+### Amendments after the engine team’s review
+
+- **Ontology terms** (owner, 2026-12-19, answering library #298): “We can extend the ontology as far as we need and look to lean into the BRICK verbiage to design what we need where the standard falls short. The ontology project is geared towards that being a central place to store that.” Where Brick has a class, the site model uses it (measured demand, peak demand, load shed, meters). Where it falls short, the ontology extension gains a named class in Brick’s wording, not a generic software signal with a role: schedule-derived inputs (ontology #36) and demand values (ontology #37) are the first cases. Kelva still defines no classes of its own (site tags only, as decided); it waits for an ontology release and a library pin advance, and binds those inputs by hand meanwhile.
+- **Time to next occupied** stays positive while occupied (owner, on AIO-56).
+
+### Amendments after the Open Control status of 19 December
+
+Made on 2026-12-19 from the engine, library and ontology status of 17:45 UTC, checked against Brick 1.5.0 at the ontology’s pin and engine pull request #1265. No owner decision changes.
+
+- **More than one class per entity.** `equipment.class` and `point_meaning.class` become a small class table: entity, class, proposed or accepted, source. An entity may hold more than one accepted class. The binder needs this: it refuses a cooling valve typed only `Chilled_Water_Valve` (`wrong-equipment`), and Brick 1.5.0 makes neither that class nor `Cooling_Valve` a subclass of the other. Publish refuses two accepted classes on one entity that share no Brick ancestor of its kind. The Brick class is still the only stored meaning; there are now one or more of them (AIO-201). Equipment may carry a second class where a rule needs both, as with the cooling valve. A second class is added to a point only when both classes truthfully describe it. Each extra class makes the point a candidate for more inputs, and two candidates for one input are ambiguous, so the review screen shows which inputs a second class adds (agreed with the library side, 18:05 UTC).
+- **Templates propose what the binder checks.** A template proposes the most specific class its dictionary row names, an owner (`hasPoint`) for every point, and every class a row needs. A parent class alone, such as `Air_Temperature_Sensor`, gives the binder “not found”; a point with no owner gives `missing-ownership`. Only rows with an explicit `provisional: false` are confirmed; the 14 rows with no flag are treated as provisional (AIO-206).
+- **Binder reasons shown.** The applicability table and the coverage report show the binder’s reason for each refused input: not found, `wrong-class`, `missing-ownership`, `wrong-equipment`, or ambiguous until a person proposes one (AIO-204, AIO-208).
+- **Bind request contract.** The request is drafted against the `oce/bind/v1` JSON Schema and fixtures in engine pull request #1265. One proposal per input. An input selected by role always carries a `role` constraint and a matching pairing, even when it is the only input. A source is a digest and a path; the request carries no commit. The program revision record keeps the library commit for the node’s own use (AIO-204).
+- **Ontology pin.** The node keeps the ontology `core` digest it pins today until the next `core` release, which follows the operations terms for fault case and command claim (AIO-285).
+
+### Amendment after the engine lead’s closing hand-off
+
+Made on 2026-12-20, read against ontology `a5b766d4`. Ontology #34 is done on its development branch: each module publishes a migration record, which the node applies release by release, oldest first, when it moves a site to a new vocabulary pack. The same change adds `dist/open-control.nt`, every module in one file, for readers; the node keeps pinning each module’s own file. Neither is in a release yet. Ontology #35 (missing members in the derivation functions) is still open and ships in a later core release with scheduled occupancy and time to next occupancy (#45); until then the node binds those two inputs by hand.
+
+## Sources, and what was not checked
+
+Read in code and documents on 2026-12-19; nothing was compiled or run.
+
+- **open-control-ontology** at `69f4feb` (v0.1.0 released at `3fcde55`): the README, `pins/upstream.json`, the extension source and the extension design note. Verified: Brick 1.5.0, QUDT 3.3.0 and RealEstateCore 4.0 inside Brick are the pins; 223P is a reference-only record; the pinned Brick file defines `Loop`, `System`, `hasLocation`, `isMeteredBy`, the RealEstateCore space classes, a BACnet external reference class, and `hasAssociatedTag` on its classes; the extension declares associated tags.
+- **open-control-engine** at `a6f44d6f`: the `oce-bind` README, `docs/design/brick-binding.md` and `docs/design/semantic-records.md`. Verified: the binder’s three inputs, its limits, its host lifecycle, the exported index digest, and that the index bytes sit under `tests/`.
+- **open-control-library** at `15707e3`: `docs/design/binding-exchange.md`, the point dictionaries and the data package section of `SCHEMA.md`. Verified: the request’s fields and host fact tables; 164 determinate and 203 insufficient decisions over 367 fault input uses; 22 eligible fault plans; 15 dictionary files with 185 point rows, 51 of them `oco:` classes; the data package ships the dictionaries and the extension bytes.
+- **open-building-model** at `a2070e3`: the README, the `obm-profile` README and the evidence specification’s headings and identity section.
+- **Linear:** AIO-9 with its three comments, and AIO-61.
+- Taken from project notes, not re-read: the Oxigraph load measurement; what the driver binding, runtime host, sequence deployment and command authority notes say.
+
+Not checked:
+
+- Oxigraph’s load time, memory and query cost on the target hardware, and its current version and licence.
+- The size of a real binder request, and the time to fill the applicability table for a whole site.
+- How closely Brick’s associated tags match current Project Haystack definitions.
+- Which of Brick’s own location classes are retired in 1.5.0 in favour of the RealEstateCore ones.
+- Whether `oce-bind`’s request needs a fixed member order; its request types were checked and are private.
+- `How the 16 derivation functions split between ones computable from points alone and ones that need commissioned data`.
+- The Brick and 223P standards’ own text beyond the pinned files.
+- rusty-haystack’s filter parser, as a base for the filter language.
+
+Related notes: [driver binding](driver-binding.md), [sequence deployment](sequence-deployment.md), [runtime host](runtime-host.md), [command authority](command-authority.md), platform outline, ideas from archived work.

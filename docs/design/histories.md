@@ -1,0 +1,501 @@
+# Kelva histories and trends design note (AIO-55)
+
+Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
+
+Accepted 2026-12-19. Design only: nothing here is built or measured, and every size and time figure is an estimate until the bench measures it.
+
+## At a glance
+
+The node records every enabled point by default, keeps recent samples in SQLite, seals each day into immutable Parquet files with digests, and never deletes history unless a person writes a rule. Gaps are written down, so no reader has to guess whether a flat line was a steady value or a dead link.
+
+*Diagram: Samples flow one way into sealed files, and every reader uses one read call (history data flow · collection, store, read)*
+
+Samples move left to right and are never edited after sealing. Device logs and imports enter through the recorder and only fill gaps. Every consumer, including replay, reads through one call that states what was held and what was unknown.
+
+**Status.** Accepted by the owner on 2026-12-19 as the baseline for the history service, Linear issue AIO-55, feature set FS-14. All nine owner questions are answered and listed near the end. The store, the size figures and the replay cost are design estimates until the bench measures them. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+
+## What is already settled
+
+This note designs inside decisions the owner has already made. It does not reopen them.
+
+| Settled | Where | What it means for history |
+| --- | --- | --- |
+| All on-site history is open, with no retention cap and open export. Hosted long retention is commercial. | Owner, 2026-12-18 | The node never deletes history by default, and the stored files are themselves an open format. |
+| The node is one Rust binary with no server dependency, and must later fit ARM hardware. | Platform outline; site node decision | No external database. The store is embedded and its writes are gentle on flash. |
+| A point is a stable id (`pt_` plus a ULID). Its protocol address lives in a separate table. | Driver binding note (AIO-8), site model note (AIO-9) | A history is keyed by point id, so a rename or a new address does not start a new history. |
+| Drivers push samples to the latest-value table. Each sample has a value, a quality, a source time and an age. History reads the sample stream directly. | AIO-8 and runtime host note (AIO-7) | History is a consumer of the stream. It never calls a driver for live values. |
+| The node collects only enabled points. | AIO-8 decision | Only enabled points can have live history. |
+| Units are converted at the binding, never in the driver. | AIO-8 | History stores values in the point’s own unit and records which unit that was; display units convert only at the API and the workspace. |
+| Site model changes take effect as published revisions. | AIO-9 decision | A history records which site revision, by number and model section digest, each stretch was collected under. |
+| A sequence commands equipment only after a shadow run with a divergence report. Replay over past data is part of verification. | Sequence deployment note (AIO-31), AIO-62 | History must turn stored samples into replay frames with the same input checks the live host applies. |
+| Regulated compliance (21 CFR Part 11) is designed for now and certified later. | Owner, 2026-12-18 | Sealed history is immutable and carries digests. Nothing is edited in place. |
+| Under overload the host sheds shadow instances, then fault rules, never active sequences. | AIO-7 decision | History must never slow a driver or a scan thread. When it falls behind it records a gap, it does not block. |
+
+Metering and energy views (FS-21) and reports (FS-16) are out of scope here. This note stores counter values as collected and leaves consumption arithmetic to FS-21.
+
+## The record: series, samples and gaps
+
+A history is a series of samples for one source, and a gap is a recorded fact, never an absence a reader has to guess at. The service lives in the crate `kelva-history`.
+
+### Series
+
+A series belongs to one source. There are three kinds of source.
+
+| Kind | Key | Example |
+| --- | --- | --- |
+| Point | The point id (`pt_...`) | A zone temperature read over BACnet |
+| Derived point | The point id of the derived point in the site model | An aggregate over a declared population |
+| Program output | The output’s published point id (AIO-194), which survives revisions of the same deployment | A shadow sequence’s damper command, a fault rule’s fault state |
+
+Program output series let the divergence report and the daily conformance check read one store. A series is the point id plus its epoch number and takes no prefix of its own (AIO-17). Where a binding reads the value beneath a level (AIO-166), that value is recorded as its own series, the point plus the level, so replay does not feed the present value in its place. Alarms and events are not series: they belong to the alarms note (AIO-10). Command claims stay in the command ledger (AIO-15).
+
+Each series has a value type fixed at creation: real (64-bit float), integer (64-bit, also used for multistate and enumerations), Boolean, or short text (capped at 256 bytes). A point whose type changes gets a new series epoch, described under identity below.
+
+### Sample
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| Time | Integer, microseconds since 1970 UTC | When the value was true. Node receive time unless the device supplied one. |
+| Value | By series type, may be empty | Empty on a status mark. |
+| Status | One byte | Two fields, kept apart as the point keeps them. Quality: ok, stale, bad (with its cause), down, disabled, never read. Device flags: in alarm, fault, overridden, out of service. |
+| Origin | One byte | collected, device log, import. |
+| Time source | One bit | Node clock or device clock. |
+
+### Gaps are written down
+
+A reader must be able to tell “the value did not change” from “the node did not know”. Three rules give that.
+
+1. **Status marks.** When a point’s quality leaves ok, the recorder writes a sample with the new status and no value. The stretch until the next ok sample is a known gap with a reason.
+2. **Heartbeat.** A series recorded on change still writes its current value at least once per heartbeat period (default 15 minutes). A reader may hold a value forward for at most one heartbeat plus a margin. Beyond that the value is unknown.
+3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. If the recorder itself drops samples under load, it writes an overflow mark on the affected series with a count.
+
+Nothing is interpolated or filled in storage. Filling is a choice a reader makes at read time, and the read says so in its result.
+
+## Collection
+
+The recommendation is that every enabled point is recorded from the moment it is enabled, with a policy chosen from its class, and that a person changes the policy only where the default is wrong. This is owner question 1.
+
+In some building management systems (BMS) a point has no history until someone adds one to it, and each history has a record capacity that rolls over. That costs engineering hours and loses data nobody thought to trend. With no retention cap on site, the cheaper mistake is to record too much.
+
+### Two recording policies
+
+| Policy | A sample is written when | Used for |
+| --- | --- | --- |
+| On change | The value moves by more than the dead-band since the last written sample, or the status changes, or the heartbeat is due. A minimum spacing (default 1 s) bounds a chattering point. | Temperatures, pressures, flows, positions, setpoints, states, modes |
+| On interval | The wall clock reaches an aligned instant (1, 5, 15, 30 or 60 minutes). The recorder writes the latest value and its status. | Meters, accumulators, anything a utility or a report expects on a fixed grid |
+
+Defaults come from the point’s accepted class and quantity in the site model: a dead-band per quantity (candidate 0.1 K for air temperature, 1 % for a damper position, zero for a state) and on-interval at 15 minutes for meters. A point with no accepted class is recorded on change with a zero dead-band. The default table ships with the node as schema-checked text and is tuned on the bench before it is trusted.
+
+A policy change takes effect at once and starts a new series epoch, so a reader can see which rule produced each stretch. Recording policy is an operated field in the configuration note’s terms (AIO-17): a person with the right changes it at once, the change is journaled, and it never moves a site revision.
+
+### Inputs of deployed programs
+
+A point bound as an input to any deployment, shadow or active, is recorded with a zero dead-band while the deployment exists. Replay and the conformance check then see every change the driver delivered, not a thinned copy. This costs storage on those points only and is owner question 5.
+
+### The path from driver to store
+
+1. A driver pushes a sample to the latest-value table in `kelva-points` (AIO-8).
+2. The same push goes to the sample stream. The recorder holds one bounded queue on that stream.
+3. The recorder applies the series policy and hands accepted samples to one writer thread.
+4. The writer commits a batch to the hot store every 2 seconds, or sooner when the batch is full.
+
+The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it.
+
+### Clocks
+
+Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the boot counter and a sequence number. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is recorded as a clock event, with the time lost once the loss is confirmed (AIO-405). A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
+
+## The store
+
+The recommendation is a hot store in SQLite for recent samples and sealed, immutable Parquet files for everything older, read by a narrow reader written for this service. This is owner question 2. It confirms the platform outline’s proposal for storage and departs from it on one point: no DataFusion in the node for now.
+
+### Options
+
+| Option | For | Against | Verdict |
+| --- | --- | --- | --- |
+| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with its index. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
+| SQLite hot store plus sealed Parquet files | Columnar compression suits slow signals. The stored files are an open format that pandas, Polars, DuckDB and Spark read directly, so export is a file copy. Sealed files are immutable, which suits digests and offload. | Two tiers to merge on read. Late samples need a rule. | **Recommended** |
+| DuckDB embedded | Reads Parquet, strong SQL and rollups. | A large C++ library behind unsafe bindings, in a binary that forbids unsafe code and must stay small on ARM. | Not in the node. Anyone may point DuckDB at the files. |
+| DataFusion in the node | Pure Rust SQL over Parquet. | A heavy dependency for build time and binary size. The reads this service needs are a time range over named series, which Parquet statistics already answer. | Defer. Revisit when ad hoc query on the node is a real need. |
+| An embedded time series crate (for example tsink) | Purpose built. | Small projects with private file formats. The store would no longer be its own open export. | No |
+| An external database (TimescaleDB, InfluxDB) | Mature query and retention. | A second process to install, secure and upgrade. Breaks the one-binary rule and the path to controller hardware. | No |
+
+Crate facts read on 2026-12-19: `parquet` 60.2.0 is Apache-2.0, `rusqlite` 0.44.0 is MIT, both inside the node’s licence policy. `rusty-haystack` already pins `parquet` and `arrow` 59.3.2, so the stack is known to the owner’s other code.
+
+### Hot store
+
+One SQLite database, separate from the node store (the one SQLite file for configuration, the ledger and the journal) so history load and history disk use cannot hurt control state. Write-ahead logging, one writer thread, batched commits.
+
+| Table | Holds |
+| --- | --- |
+| `series` | Series number, source kind and key, value type |
+| `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
+| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Primary key (series, time, sequence number) |
+| `segment` | One row per sealed file: tier, time range, row count, SHA-256, previous digest, state (sealed, superseded, archived) |
+| `annotation` | Series, time range, kind (invalid, note), reason, who, when |
+| `log_cursor` | Per device log or import job: where the last read ended |
+
+### Sealed files
+
+A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job reads that day from `hot_sample` in key order, writes one Parquet file, records its digest in `segment`, then deletes the day’s hot rows. It streams one row group at a time, so memory stays bounded whatever the site size.
+
+| Column | Type and encoding | Note |
+| --- | --- | --- |
+| `series` | Text, dictionary | The source key itself, so a file is readable without the node |
+| `t` | Int64 microseconds UTC, delta | Sorted within a series |
+| `real`, `int`, `bool`, `text` | One nullable column per value type | Only one is set per row |
+| `quality, flags`, `origin`, `time_source` | Small integers, run-length | Mostly constant, so close to free |
+
+Rows are sorted by series, then time. Row group statistics on `series` and `t` let a reader skip to the series and range it wants. Compression is Zstandard. File metadata carries the site id, the format revision (1, changed in place until 1.0 like every Kelva format), the node version that wrote it and the site model revisions spanned. A catalog file written beside each sealed file lists the series in it with name, unit, class and equipment at seal time, so a folder of files is useful to an analyst with nothing else.
+
+Each `segment` row holds the digest of the row before it, so the manifest is a hash chain. A sealed file is never edited. A late sample for a sealed day goes to a small late file for that day, and compaction later writes one merged file and marks the old ones superseded.
+
+### Rollup files
+
+At seal time the job also writes a rollup file: one row per series per 15-minute UTC bucket with minimum, maximum, time-weighted mean, last value, sample count and coverage (the fraction of the bucket with a known value). Rollups are derived and rebuildable. They are never the record. Fifteen minutes is the base because every time zone offset in use is a multiple of it, so hourly, daily and monthly figures in site local time are sums of whole buckets.
+
+## Expected size
+
+A mid-size site should need roughly 3 to 5 GB of disk a year, which a commodity SSD holds for decades. Every figure below is arithmetic on assumptions, not a measurement.
+
+Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each with their index. Rollups add about 10 % to sealed size.
+
+| Site | Enabled points | Average rate per point | Samples a year | Sealed a year | Hot store at any time |
+| --- | --- | --- | --- | --- | --- |
+| Small (one air handler, 20 zones) | 500 | 1 every 2 minutes | 0.13 billion | 0.3 to 0.5 GB | about 15 MB |
+| Mid (school or office) | 5,000 | 1 every 2 minutes | 1.3 billion | 3 to 5 GB | about 150 MB |
+| Large (campus building, plant) | 25,000 | 1 a minute | 13 billion | 26 to 52 GB | about 1.4 GB |
+
+What this means for hardware:
+
+- **Commodity Linux.** A 256 GB SSD holds the large case for about five years and the mid case for longer than the hardware will live.
+- **ARM controller hardware.** A 32 GB eMMC holds the mid case for several years but not the large case, which needs an external disk or an archive target. Write volume is the other limit on flash: the mid case writes about 110 MB a day to the hot store plus one sealed file, which is light, but it should be measured on the chosen board.
+- **Memory.** The recorder keeps one small struct per series (last written value and time). The seal job and the reader work one row group at a time. A budget of 64 MB for the service at the mid size is a target to verify.
+
+The bench should replace these numbers. One follow-up issue records a simulated site for a week and reports bytes per sample by point class, seal time, and read time for a one-year chart.
+
+## The use cases the store is designed around
+
+The store exists to answer a known set of questions quickly and honestly, and each design choice above traces to one of them. If a use case here is wrong or missing, the design should change before the code does.
+
+| Who | What they ask | What it needs from history |
+| --- | --- | --- |
+| Operator | What did this zone do last night? Why was it cold at 7? | Several points on one chart for the last day or week, in under a second, with gaps and overrides visible. Served from the hot store and the newest daily files. |
+| Operator, technician | Is this week different from last week? | Rollup reads over weeks with minimum and maximum, so a short spike is not averaged away. |
+| Integrator at commissioning | How does this loop respond when I step the setpoint? | Samples every 1 to 5 seconds on a few points for an hour. A timed fast capture: chosen points recorded with a zero dead-band at the driver’s fastest rate until an end time (default 1 hour), then back to their policy. |
+| Energy manager | What was the 15-minute demand and the monthly use? | On-interval series on an aligned grid, coverage on every figure, wide CSV for utility and report templates. The arithmetic itself is FS-21. |
+| Fault detection | What did the inputs look like when this fault was raised? | A window of the rule’s input series attached to the fault by reference, not by copy. Program output series for the fault state. |
+| Sequence verification | Would this program have behaved on last winter’s data? Does it still match the trended outputs? | Replay frames and the conformance comparison, from samples recorded without thinning. |
+| Data specialist | Give me everything for these air handlers for two years. | Bulk export as files that open directly in Polars, pandas or DuckDB, with a catalog that explains each series. |
+| Agent | Summarize how this plant ran last month. | Rollups with coverage first, narrow raw windows second, and gaps stated in the data. |
+| Owner, auditor | Has this record been changed? How far back does it go? | Immutable sealed files, a digest chain, annotations in place of edits, no silent deletion. |
+| Hosted and fleet services (commercial) | The same questions across many sites and many years. | Sealed files as the unit of transfer. The store that answers cross-site questions lives off the node. |
+
+Two things follow. Most questions on a node are about recent data on a handful of points, or a long range at coarse resolution; both are served without a query engine. The questions that want free-form query across everything are the data specialist’s and the fleet’s, and they are served by open files off the node.
+
+## Rust data tooling: Arrow, Polars and a time series database
+
+The node’s read path is built on Arrow from the start, Polars and DataFusion are tried on the bench before either goes into the node, and a time series database is a question for a service off the node.
+
+| Tool | What it is | Where it fits | Position |
+| --- | --- | --- | --- |
+| Arrow (`arrow` 60.2.0, Apache-2.0) | The standard in-memory columnar format, with compute kernels for filtering, sorting and aggregating | The `parquet` crate already reads into Arrow record batches. The read path passes record batches end to end, and the API can stream them as Arrow IPC so Python, Polars and DuckDB clients parse nothing. | Adopt. It arrives with Parquet. |
+| Polars (`polars` 0.55.2, MIT) | A dataframe engine with lazy queries over Parquet, time-window grouping and as-of joins | As-of joins are exactly the aligned read, and time-window grouping is the rollup. It is also the natural tool for specialists working on exported files. | Trial on the bench for the node. Recommend it to users off the node now. |
+| DataFusion (`datafusion` 56.0.0) | A SQL query engine over Arrow and Parquet | Free-form SQL on the node, if that becomes a real need | Same trial |
+| A time series database | A server built for ingest, retention and query at scale | Many sites, many years, many concurrent readers: a service off the node | Not for the node |
+
+The bench trial writes the aligned and rollup reads three ways (Arrow kernels by hand, Polars lazy, DataFusion) against one recorded data set and reports binary size, build time, peak memory and read time on x86 and ARM. The node takes the smallest tool that meets the read targets. A second engine can be added later without touching stored data, because all three read the same files.
+
+No time series database was evaluated for this note. What this design guarantees any of them is a clean feed: immutable Parquet segments with digests, a catalog and a manifest, which any of them can ingest.
+
+## Reading
+
+One read call serves the workspace, the API, export and replay: a list of series, a time range and a shape. It merges sealed files, late files and the hot store, so a reader never needs to know where a sample lives.
+
+| Shape | Returns | Served from |
+| --- | --- | --- |
+| Raw | Samples as stored, with status and origin | Sealed files and hot store |
+| Aligned | One value per series at each instant of a grid, with a per-cell state: value, held, or unknown | Raw samples, held forward under the rule below |
+| Rollup | Per bucket: minimum, maximum, time-weighted mean, last, count, coverage | Rollup files for whole buckets, raw samples for the edges and for today |
+
+### Rules a reader can rely on
+
+- **Hold, do not interpolate.** An aligned value is the latest sample at or before the instant. It is held for at most the series’ heartbeat plus a margin, or until a status mark. After that the cell is unknown. Linear interpolation is offered for charts only and is labelled in the result.
+- **Coverage travels with every aggregate.** A daily mean over 9 known hours says so. A caller may set a minimum coverage below which the bucket returns no value. This follows the ontology decision that an aggregate over a declared population returns no value when a member is missing: a number that silently ignores a hole is not offered.
+- **Marked-invalid spans are left out by default.** A caller may ask to include them. See retention for annotations.
+- **Time zones.** Storage is UTC. Day, week and month buckets use the site’s time zone from the site model, including daylight saving days of 23 and 25 hours.
+- **Units.** A read returns the unit of each epoch it crosses. If the unit changed inside the range, the reader converts to the newest unit where the conversion is in the node’s unit table, and otherwise returns the stretches separately.
+
+### Limits
+
+Every read is bounded before it runs: a ceiling on series times buckets, a ceiling on raw samples per page, and a time budget. A read over its limit is refused with a typed error that names the limit, or is paged. A chart of a long range uses rollups, drawing the minimum and maximum of each bucket so short spikes stay visible.
+
+Live charts do not poll history. They take recent samples from history once and then follow the API’s event stream (AIO-18).
+
+Saved trend views, chart styling and comparison layouts belong to the operator workspace (FS-15). The history service only guarantees that the three shapes above are fast and honest.
+
+## Identity across renames, rebinding and replaced devices
+
+A history follows the point id, and the point id never changes, so renames and moves cost nothing. What can change under a point is recorded as a new epoch of the same series, not as a new series.
+
+| Event | What happens to the history |
+| --- | --- |
+| Point or equipment renamed, moved to another space | Nothing. Names are labels read from the site model at read time and written into each catalog file at seal time. |
+| Point’s class or owner changed in a published revision | New epoch citing the site revision number and the model section digest. Samples continue. The recording policy default is re-evaluated. |
+| Point rebound to a new address on the same device | New epoch naming the binding. Samples continue. |
+| Device replaced (AIO-8: bindings suspend until a person confirms) | Status marks cover the suspension. On confirmation a new epoch starts, with the reason “device replaced”. |
+| Unit changed | New epoch with the new unit. Reads convert or split, as described under reading. |
+| Value type changed (analog becomes multistate) | New series under the same point id, linked to the old one. The two are not merged. |
+| Point disabled | A disabled mark, then no samples. History is kept. |
+| Point deleted from the site model | History is kept and stays readable by id, shown as retired. Removing it is a retention action a person takes, never a side effect of a model edit. |
+| Two points found to be the same physical point | Not merged automatically. A person may link them, and reads can then follow the link. |
+
+The epoch table is small and is the answer to “why does this trend look different after March”: every change of unit, policy, binding or model section is a dated row with a reason.
+
+Point ids are never reused (AIO-9), so a new point can never inherit an old point’s history by accident.
+
+## Backfill from devices and import from an existing BMS
+
+Samples that did not come through the live stream enter by two doors, and both obey one rule: they fill only where the node has no collected sample, and they are marked with their origin. A backfilled or imported sample never replaces a collected one.
+
+### Device logs (store and forward)
+
+The node keeps no buffer inside a driver. When the node or the network is down, the only copy of that period is in the field: a controller’s BACnet Trend Log, or the history of a supervisor.
+
+- **BACnet Trend Log.** `bacnet-ops` already reads Trend Log, Trend Log Multiple and Event Log objects in pages with a resumable cursor by sequence number, one request at a time under the device’s rate limits (`Device::read_trend`, read in the code at rusty-bacnet `f7b6df9`). A point’s binding may name the log object that trends it. After a gap, and on a slow schedule, the node reads forward from its stored cursor and fills the gap.
+- **Haystack.** `rusty-haystack-client` already has a bounded, streamed history read (`his_read_stream`) that reports whether the read was complete, limited or interrupted. The Haystack driver uses it the same way.
+- **Modbus.** Has no log concept. A Modbus gap stays a gap.
+
+Device clocks are often wrong. At each log read the node records the difference between the device’s clock and its own, stores the corrected time, and sets the time-source bit. A log record older than the series’ first epoch, or one the device marks as a failure or a time change, is kept as a status mark, not a value.
+
+Device log backfill is designed here and proposed for after the first read-only milestone. That is owner question 6.
+
+### History from an existing BMS
+
+A site that already runs a BMS has years of history the node should be able to show. Three routes exist, in order of preference.
+
+| Route | Needs on the BMS | Notes |
+| --- | --- | --- |
+| Haystack history read | A Haystack server on the BMS | Pulls by point, resumable, and keeps status. The same code as live Haystack backfill. |
+| BACnet | Histories exported by the BMS as Trend Log objects | Works with the BACnet driver the node already has, but only for histories someone exported. |
+| File import | A chart or history export to CSV from the BMS | Always available. Needs a mapping from each history name to a point id. |
+
+oBIX is not used: it was dropped as a protocol. The BMS’s own history database files are a private format and are not parsed.
+
+The import door is general and not tied to one product: an import job takes CSV or Parquet in the node’s documented shape plus a mapping file, runs as a draft that reports how many samples each point would gain and what it would skip, and lands only when a person accepts it. Name matching, and which route a site uses, belong to the BMS coexistence note (AIO-19). The proposal for timing is owner question 7.
+
+## Retention, compaction and a full disk
+
+The node keeps every sample until a person writes a rule that says otherwise. No default deletes or thins history.
+
+### Compaction
+
+Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file with a new digest, and the daily files are marked superseded and removed once the new file has been verified by reading it back. Fewer, larger files compress better and open faster.
+
+### Retention rules
+
+A site may add rules, each scoped by point class, equipment or series kind: keep raw for N years, then keep rollups only; or delete after N years. A rule is configuration with an author and a date, its first run is a preview that lists what it would remove, and each run is an audit record. With no rules, nothing is removed.
+
+### Corrections
+
+Stored samples are never edited or deleted one by one. A person with the right may mark a span of a series invalid, with a reason. The annotation is kept beside the data, reads leave the span out by default, and the raw samples remain for anyone who asks for them. This is owner question 4. It fits the Part 11 direction, where a record is corrected by a signed addition and not by erasure.
+
+### When the disk fills
+
+History has its own disk budget, separate from the node’s state, so history can never take space that control needs.
+
+| Free space in the history budget | Behaviour |
+| --- | --- |
+| Plenty | A capacity view shows the growth rate and the projected date the budget fills. |
+| Under 20 % or under 90 days at the present rate | An alarm, repeated weekly. |
+| Under 5 % | Rollup writing and compaction stop. Recording continues. A second, higher alarm. |
+| Reserve reached | Recording stops and every series gets a gap mark with the reason. Nothing old is deleted. Recording resumes by itself when space returns. |
+
+The alternative at the last step is to delete the oldest files to keep recording. The recommendation is to stop, because silent loss of old history breaks the “no retention cap” promise without anyone choosing it, and a site that prefers rolling storage can say so with one retention rule. This is owner question 3.
+
+### Archive targets and hosted retention
+
+Sealed files and the manifest are the whole interface. Anything that holds history off the node does two things: list the manifest after a cursor, and fetch a file by its digest. Both are ordinary read calls on the node’s API, under a read grant, and work over the site link.
+
+- **Open, on site.** The node can copy sealed files to an archive target the site owns: a mounted path or an S3-compatible bucket. The copy is verified against the digest. A site rule may then drop the local copy after N years, and the catalog keeps listing the archived span and where it went.
+- **Commercial, hosted.** A hosted retention service pulls through the same two calls. It gets no private hook and no format of its own. What is paid for is the storage, the long horizon and whatever is built on many sites’ data.
+
+The self-managed archive target is in open core (owner decision, question 8). It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. RustFS, an S3-compatible object store written in Rust, is the first candidate for a site to keep buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
+
+## Export, and the open and commercial boundary
+
+Export is open and complete: anything the node holds can leave it in a documented format, with no size limit and no licence check.
+
+| Format | What it is | For whom |
+| --- | --- | --- |
+| History bundle | The sealed Parquet files for a range, their catalog files and the manifest with digests | Analysts, archives, another Kelva node. Reads straight into pandas, Polars, DuckDB or Spark. |
+| Filtered Parquet | One file written on request for chosen series, range and shape | Data specialists who want one tidy file |
+| CSV, long form | One row per sample: series, time (ISO 8601 with offset), value, status | Spreadsheets, any tool |
+| CSV, wide form | One row per grid instant, one column per series, from the aligned shape | Utility and report templates, and the engine’s commissioning verifier |
+| JSON over the API | The three read shapes, paged | The workspace, agents, integrations |
+| Haystack history read | Served by the node’s API if AIO-18 takes it up | Haystack clients such as analytics tools |
+
+Every export is logged with who asked and what left. An export of raw samples includes marked-invalid spans with their annotations, so nothing is hidden from the party that owns the data.
+
+### The boundary
+
+| Open core | Commercial |
+| --- | --- |
+| Recording, the store, rollups, reads, charts | A hosted retention service that keeps history off site |
+| All on-site history, no cap, for as long as the disk lasts | Cross-site history, benchmarking and portfolio analytics (reserved for a paid portfolio service) |
+| Every export format above, and import |  |
+| The manifest and fetch calls any archive or service uses |  |
+| A self-managed archive target: the site’s own disk or bucket |  |
+
+Nothing moves from the left column to the right later. The commercial side is built only on calls the open side publishes.
+
+## History as replay frames
+
+Stored history becomes replay input through one adapter in `kelva-history` that produces the columns the engine’s replay crate already accepts. This section answers AIO-62.
+
+The engine side is fixed and not touched: `oce-replay` takes frames as rows by input slot, `(t, values)` with a missing value allowed, from owned typed columns, a bounded CSV reader or per-input change lists. `oce-verify` runs the commissioning comparison from CSV bytes. Both were read at engine `a6f44d6f`.
+
+### From samples to frames
+
+1. **Which points.** The deployment’s binding lists each program input and the point bound to it, with its conversion, range and bad-value reaction. The adapter reads exactly those series.
+2. **Which times.** Frame k is at `t0 + k x period`, with the deployment’s period (1 to 60 s) and a `t0` aligned to it. The node forms these instants itself until the engine’s nominal-instants helper lands (engine issue #1190).
+3. **Which value.** For each input at each frame, the latest sample at or before the frame time. This is what the live host sees when it samples the latest-value table at frame start.
+4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, the device fault flag holds the input unless the binding passes it, out of service holds it only where the binding says so, and other flags never do, as in the live gate; the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
+5. **Missing inputs.** A missing input is handed to replay as missing, never as an invented value. Replay’s policy is set from the binding’s reaction: hold refuses the frame, last-good or fallback substitute only on a sequence, where the binding names them. A fault rule’s binding takes hold only. Every refusal and substitution lands in the replay trace, which the engine already writes.
+6. **Frame continuity.** Replay computes the continuity input with the same trackers as the live node, the instance’s cadence tracker and a gap check for each input that has one, fed by the recorded rows and the gap marks, so a replayed flag matches the live one. Gap marks stay as they are and are never turned into substituted rows, which would hide the gap (decided by the owner, 2026-12-19; the engine decided #1272 the same way on 2026-12-20). The breaks that the live node reported to a tracker, each with its cause, its fresh starts and its restores are in the journal with their times, and replay reads them from there: samples and gap marks alone do not show a clock step, so without them a replayed flag cannot match the live one. An imported change-of-value log without a heartbeat has unknown continuity, and no gaps are derived for it.
+
+### What replay cannot reproduce exactly
+
+- **Age.** The live gate checks a sample’s age against a maximum. History drops unchanged samples, so age is not stored. Replay treats a value as fresh until a status mark or the heartbeat limit. A binding with a tightened maximum age is replayed approximately and the report says so.
+- **Thinned inputs.** For a point recorded with a dead-band, replay sees steps of dead-band size. This is why inputs of deployed programs are recorded with a zero dead-band. Replay over data from before a deployment existed carries a note naming the dead-band of each input.
+- **Sub-poll timing.** History holds what the driver delivered, at poll or change-of-value resolution. Replay is faithful to that and no finer.
+
+So replay over node history is evidence about the program on this site’s data. It is not a bit-exact rerun of a past live run. The engine’s own trace of a live run is the tool for that, and it is the runtime’s to keep.
+
+### The commissioning comparison
+
+The daily conformance check compares a program’s computed outputs with trended outputs. The adapter writes the wide CSV form for the inputs and the trended outputs, in memory, and hands the bytes to `oce-verify`. An entry that takes typed columns directly would avoid printing and re-reading numbers as text. That is a request to the engine, listed below.
+
+### Rough cost: one year of one-minute data for one program
+
+All estimates until measured.
+
+| Step | Size | Estimate |
+| --- | --- | --- |
+| Frames | 525,600 |  |
+| Samples read (20 inputs, at most one a minute each) | about 10.5 million, from 12 monthly files | 2 to 10 s on a commodity x86 node, mostly decompression |
+| Engine time | 525,600 frames at about 2.5 microseconds for a 213-block Guideline 36 program (the engine’s Apple M5 figure) | about 1.5 s. No ARM timing exists. |
+| Memory | 20 columns of 525,600 values, 8 bytes each, read a month at a time | under 100 MB whole, under 10 MB chunked |
+| Total |  | well under a minute on x86. Unknown on ARM, likely a few minutes. |
+
+Replay runs on a worker at low priority and is the first thing shed under load, ahead of shadow instances.
+
+## With AI off, with AI on, and the language of the service
+
+**With AI off** nothing in this note changes. Recording, sealing, rollups, reads, export, backfill and retention are plain code with no model or agent in the path. Default recording policies come from the site model’s classes, which people accept.
+
+**With AI on**, an agent is one more reader, through the same API, grants and limits as a person.
+
+- Agents read rollups with coverage first and raw samples only for a narrow window, so a question about a month does not pull a million rows. The read limits above apply to them unchanged.
+- Every read result states gaps, held values and invalid spans in the data itself, so an agent cannot mistake a hole for a flat line without ignoring a field.
+- An agent may propose a recording policy, a retention rule, an invalid-span annotation or an import mapping. A person accepts each. An agent never writes, edits or removes a sample.
+- Agent reads and proposals are in the audit record like anyone’s.
+
+The tool shapes an agent sees belong to the API note (AIO-18).
+
+**Language.** The service is Rust, in `kelva-history`, inside the node binary: it shares the sample stream, the SQLite library and the gate with the rest of the node. It depends downward on `kelva-points` and `kelva-model` only. Python and other languages meet history through the API and through the exported files, which is where data specialists already work.
+
+## What this asks of the engine, library and drivers
+
+The design needs nothing new before its first build. Four requests would make later milestones cleaner. The owner approved filing them, and they went in on 2026-12-19 as three items: engine issue #1257 (typed columns for the commissioning verifier), a comment on engine issue #1241 (which replay shapes a host builds on), and rusty-bacnet issue #3144, which merges the two driver rows. On a closer read the log record kinds are already typed in rusty-bacnet, and what each log column samples is already readable per log, so #3144 asks only for a one-pass description of every Trend Log on a device and a short note on reading each record kind.
+
+| Repository | Request | Why | Needed by |
+| --- | --- | --- | --- |
+| Engine | A commissioning entry in `oce-verify` that takes typed columns, beside the CSV byte entry | The node holds trends as typed columns. Printing them to CSV text and parsing them back costs time and adds a rounding question to an exact comparison. | The conformance check (v0.4) |
+| Engine | Confirmation that `oce-replay`’s columnar source and trace are the supported entry for a host, and how their shapes are pinned while leverage crates sit outside the 1.0 freeze | The frame adapter is written against them. Engine issue #1241 already covers leverage crate stability, so this may be a comment there. | Replay over history (v0.4) |
+| rusty-bacnet | Inventory reports each Trend Log’s logged object and property, its interval or change-of-value mode and its buffer size, so the binding can pair a point with its log | `bacnet-ops` reads a log by object id today. Finding which log trends which point is left to the caller. | Device log backfill |
+| rusty-bacnet | A documented meaning for each log record kind the reader returns (value, failure, time change, log interrupted, buffer purged) | The node maps each to a sample or a status mark and must not guess. | Device log backfill |
+
+Already covered elsewhere, so not asked again: the nominal-instants and frame-continuity helpers (engine #1190 and #1239, now priority work), and published memory figures (engine #1243).
+
+Nothing is asked of the library or the ontology. Dead-band defaults by quantity could one day live beside the library’s point dictionaries, but they stay in the node until the bench has tuned them.
+
+One note for the node’s own repository: `ENGINE_PIN` in Kelva names the library’s own engine pin, `2fc24871` (engine 0.12.0), and the gate holds the two equal (AIO-75). This note read the engine at `a6f44d6f`, its development tip at the time.
+
+## Owner decisions
+
+Nine questions, put to the owner one at a time as decision cards. Until a row says decided, the recommendation is a proposal and the rest of the note is written as if it holds.
+
+| # | Question | Recommendation | Status |
+| --- | --- | --- | --- |
+| 1 | Is every enabled point recorded by default, or only points someone chooses to trend? | Every enabled point, with a default policy from its class | Decided 2026-12-19: every enabled point |
+| 2 | Which store: SQLite hot store plus sealed Parquet files with a narrow reader, or a query engine (DataFusion or DuckDB) in the node from the start? | SQLite plus Parquet, no query engine in the node yet | Decided 2026-12-19: SQLite plus sealed Parquet first. A time series database stays open for the hosted offering. Arrow and Polars to be explored for the read path. |
+| 3 | When the history disk budget is exhausted: stop recording and keep everything, or delete the oldest to keep recording? | Stop and alarm. A site that wants rolling storage writes a retention rule. | Decided 2026-12-19: stop recording and alarm |
+| 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
+| 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
+| 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.6 with the pilot run, not for v0.2 | Decided 2026-12-19: built for v0.6 |
+| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.3. Haystack pull from a BMS in v0.6. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.3, BMS pull v0.6 |
+| 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket |
+| 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
+
+## Follow-up implementation issues
+
+These are named here and cut in the Site services project once the note is accepted. Milestones are proposals against the accepted release plan (AIO-20). Each issue carries its own tests for bad input, restart, clock steps and a full disk.
+
+| Milestone | Issue | Outcome |
+| --- | --- | --- |
+| v0.2 Watch | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
+| v0.2 Watch | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
+| v0.2 Watch | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
+| v0.2 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
+| v0.2 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
+| v0.2 Watch | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
+| v0.3 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
+| v0.3 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
+| v0.3 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
+| v0.3 Command | File import with draft and accept | CSV and Parquet import with a mapping file |
+| v0.4 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
+| v0.4 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
+| v0.4 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
+| v0.6 First release | Compaction and retention rules | Monthly files, rule preview and audit |
+| v0.6 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
+| v0.6 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
+| v0.6 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
+
+The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.2, and timed fast capture for commissioning in v0.3.
+
+## Amendments after the cross-feature reviews
+
+Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
+
+1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
+2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
+3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
+4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
+5. A series is the point id plus its epoch number, with no prefix (DF4; AIO-109).
+6. Program outputs are published points whose id survives revisions, so each output’s history is one series (DF13; AIO-194).
+7. Recording policy is an operated field (DF14; AIO-17).
+8. The value beneath a level, where read, is its own series (AIO-166).
+9. History stays apart from the node store, the one SQLite file for configuration, ledger and journal (loose ends; AIO-180).
+
+## What was checked and what was not
+
+**Read in code or records on 2026-12-19.**
+
+- Kelva repository at `7859e9d`: `kelva-history` is a placeholder crate; the workspace forbids unsafe code and denies missing docs.
+- rusty-bacnet at `f7b6df9`: `bacnet-ops` `Device::read_trend` pages Trend Log, Trend Log Multiple, Event Log and Audit Log records with a cursor (oldest, sequence, position, or time) and reads the log’s logged object property.
+- rusty-haystack at `bda6630` (local): `haystack-client` has a buffered and a streamed bounded history read, and the workspace pins `parquet` and `arrow` 59.3.2.
+- Engine at `a6f44d6f` (0.13.0 development): `oce-replay` frame sources, missing-sample policy and trace; `oce-verify` commissioning entry takes CSV and table bytes. The library’s `ENGINE_PIN` names `2fc24871`, engine 0.12.0.
+- crates.io: `parquet` 60.2.0 (Apache-2.0), `rusqlite` 0.44.0 (MIT), `datafusion` 56.0.0, `duckdb` 1.20001.0 (MIT), `redb` 5.0.1, `tsink` 0.10.2.
+- The accepted notes for the runtime host, driver binding, site model and command authority, and the engine side’s review positions of 2026-12-19.
+
+**Not checked.**
+
+- No code was written and nothing was measured. Bytes per sample, hot store size, seal time, read time and replay time are estimates.
+- What is said of existing BMS products is from general product knowledge, not from vendor documents read for this note: that a point has no history until one is added, that histories have a record capacity, that a BMS can export histories as BACnet Trend Log objects, and that a Haystack module serves history reads. The owner’s experience should correct these.
+- Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the binding can use.
+- Binary size and build time added by the `parquet` crate, and its behaviour on 32-bit or small ARM boards.
+- Flash wear on the eventual controller hardware.
+- How other products size and structure their stores. The comparison in this note is limited to the usual BMS model and to the storage options.
+
+**Related.** Feature set FS-14 (AIO-36), replay feed (AIO-62), alarms and events (AIO-10), API (AIO-18), BMS coexistence (AIO-19), release plan (AIO-20).

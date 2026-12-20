@@ -1,0 +1,179 @@
+# Kelva site node: agent guide
+
+**Kelva** is an open building automation platform for energy, HVAC and smart buildings. This
+repository is the **site node**: one Rust binary, plus a React web workspace, that supervises a
+building's existing field controllers. It is not a replacement for those controllers.
+
+The node commands physical equipment. **A wrong result is a physical hazard**, so thin test
+coverage blocks a merge. The repository is greenfield and pre-1.0: design for best fit, not for
+backwards compatibility. Surfaces stay flexible until 1.0.
+
+`CLAUDE.md` is a symlink to this file.
+
+## Start here
+
+Read in this order before the first change, as the lead session or as a specialist subagent:
+
+1. This file.
+2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
+   Linear, team `AIO`.
+3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
+   crate's `//!` header names it.
+
+A decision is settled when it stands in the issue text, which says what a piece delivers, or in the
+design note, which says how it works and why. The lead puts every decision there before it writes a
+brief, and the brief is a specialist's contract. Where the brief, the issue, its comments, a path
+rule and the note disagree, or only a comment holds a decision, stop work on that part and report
+it: the lead settles it on the issue and continues you. Do not re-litigate a settled decision inside
+a pull request.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, the clock port, and how a crate opens the node store (feature `store`). The node journal joins it. |
+| `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
+| `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
+| `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
+| `crates/kelva-runtime` | Hosts engine instances for fault rules and sequences. |
+| `crates/kelva-alarms`, `kelva-history`, `kelva-schedules`, `kelva-faults` | The site services. |
+| `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
+| `crates/kelva-node` | The binary. The only crate that wires the others together. |
+| `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
+| `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
+| `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
+| `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
+| `ENGINE_PIN` | The one engine commit this repository builds against. |
+| `.agents/gate.sh` | The gate. |
+| `changelog.d/` | Changelog fragments. |
+| `docs/design/` | One-page design notes written before a thinly specified work item. |
+
+Dependencies point downward only: `kelva-node` → `kelva-api` → services → core (`kelva-model`,
+`kelva-points`, `kelva-runtime`) → `kelva-drivers` → `kelva-base`. A crate never depends on one
+above it, and any crate may use `kelva-base`, which depends on no other node crate. `kelva-cli` sits
+at the top beside `kelva-node` and depends on `kelva-base` only; neither depends on the other.
+
+## Pinned dependencies
+
+The engine, library, ontology and protocol stacks are separate repositories. This repository
+consumes them at a pinned commit and never copies their code.
+
+- **Engine:** `ENGINE_PIN` holds one 40-hex commit. It follows the library: it equals the library's
+  own `ENGINE_PIN` at the library commit the root `Cargo.toml` names, never the engine's tip. Every
+  engine crate is a git dependency with `rev` equal to that commit, never a `tag` or `branch`, so
+  the engine and its leverage crates are always one set. `scripts/check-pins.sh` enforces both.
+- **Library, ontology and protocol stacks:** a git dependency with an explicit `rev`, or a
+  crates.io version. Never a branch.
+- **rusty-bacnet:** one commit on its `dev` branch, never the branch itself, until its next stable
+  release, which Kelva then takes (owner, 2026-12-19). Every BACnet crate names the same commit in
+  the root `Cargo.toml`. `scripts/check-pins.sh` enforces that and refuses a crates.io version, so
+  the change to the release changes the script too. Before you move the pin, check that the new
+  commit's own CI is green: no check here does.
+- A pin advances only under an issue that says so. Advancing the library or the engine is a
+  requalification pass: stamps, content ids and snapshots hold for one engine version.
+- Work the node needs from one of those repositories is an issue there, not a patch or a
+  workaround here.
+
+## Issue → branch → pull request → merge
+
+**Pick up.** Work only from an issue in status **Ready**. It names its entry points, acceptance
+checks and a "do not touch" list: those are the contract. A blocked issue waits. If the issue is
+thin, the specialist stops and says what is missing. The lead then asks the design lead, who
+completes the issue or opens a pull request with the design note it needs. That merges before
+anything is built.
+
+**Branch.** From `development`: `<area>/<what-it-does>` (`points/latest-value-table`,
+`ci/cache-web-build`). Never an issue number or a milestone as the name.
+
+**Build.** One pull request may close several related issues. Keep the diff to the scope of the
+issues it closes; a fix you notice elsewhere is a new issue, not a drive-by.
+
+**Prove.** Run `bash .agents/gate.sh` first-hand on the final head and paste the tail of the real
+output into the pull request. A summary of a gate is a claim about a gate. A fix round re-runs it.
+
+**Pull request.** Title `type(scope): what it does` in the imperative (`feat(points): …`,
+`fix(drivers): …`, `ci: …`). Body: `Fixes AIO-n` for each issue it closes (`Part of AIO-n` only
+links), what changed and why in two paragraphs, the gate tail, and the fragments and documents
+you updated. Never write a negated closing phrase: it still closes the issue. A fix round pushes
+to the same branch; never a second pull request for the same work.
+
+**Changelog.** Every change to behaviour, a surface or a published claim adds a fragment in
+`changelog.d/` in the same pull request. See [the fragment rules](changelog.d/README.md).
+
+**Guide.** A change that adds or changes something a person does or calls (an operator or
+integrator task, a setting, a CLI flag, an API operation) updates its page in `guide/` in the same
+pull request, following [the guide's writing rules](guide/README.md). The guide covers product,
+use, configuration, development and the API; design rationale stays in Linear and `docs/design/`.
+
+**Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
+nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK`
+is green on a branch that is up to date with `development`; a specialist never merges. Releases go from `development` to `main` and are tagged `v0.x`.
+
+## The gate
+
+`bash .agents/gate.sh` is the single source of the build, lint and test commands, and CI calls it
+and nothing else. Do not restate its commands in another document: point at the script. Its parts
+(`hygiene`, `rust`, `web`, and `rust` split as `lint` and `test`) can be run alone while you work.
+Change a gate command in the script; the workflow only chooses which part a job runs, and
+`scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
+weakening the gate.
+
+It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3.11 or later, cargo-nextest and
+cargo-deny. How tests are laid out and kept fast, and how CI uses lanes and caches, is in
+[`docs/testing.md`](docs/testing.md).
+
+## The lead and its specialists
+
+One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
+briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to the owner. It
+does not build issues itself and writes no product code; documents and the `.claude/` kits it may
+change directly, through the same gate, review and pull request. Up to three **specialists** build
+at once, each for one part of the stack, and always as the lead's subagents: the Agent tool with a
+`kelva-<lane>` profile and a worktree of its own, never a session started by hand.
+
+The roster, the paths each specialist owns, the stages from brief to merge, which specialists run in
+each milestone and the rules for running three at once are in
+[`docs/agents/README.md`](docs/agents/README.md). The kits live in `.claude/`: agent definitions,
+shared skills, and path rules that load for whoever touches a crate. A path rule restates its
+design note; where they disagree, the note wins and the rule is corrected.
+
+## Standing rules
+
+1. **Safety first.** Every pull request ships tests for the edge cases of what it adds: bad
+   input, stale or missing values, loss of a device, restart. Test names state the property or
+   scenario, not the function under test.
+2. **Hostile input is the default** for anything that parses or listens: bound memory and time,
+   refuse with a typed error, never panic.
+3. No `unsafe`, no `todo!`, no `unwrap` outside tests. `missing_docs` is deny: every public item
+   says what it is, its units, its invariants and when it fails.
+4. **The node works with AI off.** No behaviour may depend on an agent or a model being present.
+   Agents reach the node only through the API, with the same permission checks as people.
+5. **Nothing writes to equipment except through the command path in `kelva-points`.** A driver
+   never offers a write that goes around it.
+6. **Open core only.** This repository holds the single-site product. Fleet features, predictive
+   optimizers and billing calculation do not belong here.
+7. Sequences, routines and fault rules live in the library; control execution lives in the
+   engine. This repository hosts them and adds none of its own.
+8. Identifiers name the thing, never the change: no issue numbers, milestones, `v2`, `_new`,
+   `util` or `misc` in a file, module, type or test name.
+9. Keep absolute home paths, UUID-shaped strings, secrets and `claude.ai` links (projects, chats,
+   sessions, artifacts) out of every tracked file; the tracked-file scan rejects them. Commit
+   messages, pull requests and comments carry no such link either: name the document instead.
+   Generate identifiers in tests instead of pasting them.
+10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place:
+    no importer, no dual-read path.
+11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
+12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
+    widen `deny.toml` without an issue.
+13. Do not name another company's product, hardware or tool where a general term is true. Write
+    "building management system (BMS)", with "BACnet or Haystack compatible" where that matters, then
+    "the BMS". Do not turn a fact about one product into a fact about every BMS: say "the studied
+    BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
+14. Never paste text, tables or figures from a licensed standard: ASHRAE standards and guidelines
+    (BACnet, Guideline 36, Standard 231, 223P), IEC and ISO standards. Cite the clause and write the
+    requirement in your own words. Names that a protocol defines, such as object types, properties
+    and enumerations, are fine in code and text.
+15. A source file (Rust, TypeScript, JavaScript, CSS, Python, shell) has at most 700 lines of code, tests
+    included. Blank lines, comments, doc comments and docstrings do not count, so never thin out
+    documentation to fit. Split a file by subject before it gets there, and move the tests of a subject
+    along with its code. `scripts/check-file-size.py` enforces this in the gate.

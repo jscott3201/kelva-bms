@@ -1,0 +1,77 @@
+---
+paths:
+  - "crates/kelva-points/**"
+---
+
+# kelva-points: points and command authority
+
+Source: [`docs/design/command-authority.md`](../../docs/design/command-authority.md) (AIO-15),
+[`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8) and the owner decisions
+recorded on them. If a rule here disagrees with the note or a later decision, the note
+wins: tell the lead so this file is corrected.
+
+## Points and samples
+
+- A point has a stable id (`pt_` + ULID); its protocol address lives in the driver's tables.
+- A sample carries value, quality (ok, stale, bad, down, disabled, never read), device flags,
+  source time, monotonic age, via and reason. A point is "never read" until its first sample, or
+  "down" once its device does not answer.
+  Source time is the node's receive time with the boot counter and a sequence number: the time the
+  answer arrived, from the clock port. The device's own time is for logs only. "Fault" is a device
+  flag and a fault rule's answer, never a quality.
+- A driver hands over a plain sample that its contract defines. This crate converts and checks it,
+  and decides quality and staleness. A sample read before the one that is there is refused.
+- Only a point whose quality is ok holds a value to act on. Beside bad, stale and down, the last value
+  that was ok stays visible, with its own age.
+- After lost time every value is stale until a read that was made after the loss was reported.
+- The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
+  and are applied at the binding, never in a driver.
+
+## The claim ledger
+
+- Every write is a claim recorded in the ledger (writer, point, named level, value, reason,
+  expiry) and committed **before any device I/O**. Outcomes: applied, shadowed, refused, failed.
+- Named levels map to BACnet priorities by a per-site table. Shipped default: Emergency 7,
+  Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15. Writes stay off until the
+  table is confirmed on site. Priorities 1, 2 and 6 are never written; 5 only per device after a
+  slot survey shows it unused; 16 is avoided. The order rule is checked on every edit.
+- Each level is mirrored to its own BACnet slot.
+- Closed by default: a per-point allow list and grants, with Read, Write and Invoke as separate
+  rights. The permission check (Cedar) answers who, where, at which level and under which switch;
+  a bound that depends on a live value is checked here after it allows, and the refusal states the
+  allowed range.
+
+## Ending a write
+
+- A lease or timed override runs on the boot clock alone. A confirmed loss of time takes its length off
+  what is left; a possible one takes nothing. The claim also stores the boot id and, if the clock was
+  trusted when it was made, a wall-clock end, which only decides after a reboot.
+- At start-up in the same boot, the boot deadline decides. After a new boot, wait for the first trusted
+  time sync, for at most a site setting (default 2 min), and write nothing to a claimed slot meanwhile; a
+  person's new write goes ahead. Then the wall-clock end decides if the claim has one and the clock is
+  trusted; otherwise release, but a Schedule claim holds 60 minutes first. v0.1 does not wait. An
+  operator's end date becomes a boot deadline, or a duration when the clock is untrusted.
+- On a virtual machine without the clock profile, refuse claims and renewals at every level except a
+  person's. Releases and expiries always go ahead.
+- Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. Modbus
+  restores only if the value is still ours.
+- A timed-out write is never replayed. A write with no answer whose slot still looks as before is
+  unconfirmed and fails only after a second look a little later; no other value is written to that
+  slot until then. A release or expiry meanwhile is recorded at once and the claim counts as ending;
+  at the second look the node empties the slot if the write landed after all, and only then is the
+  claim over.
+- On boot every claim is checked against its device. Orphan slots are listed, never released
+  automatically.
+- A sequence slot found empty or foreign is re-asserted after a device restart; the node never
+  fights another writer.
+
+## Who may write what
+
+- Operator overrides have an end date (default 4 hours, ceiling 7 days); "until released" is a
+  separate right.
+- Two stop switches: one for agents, one for all automation.
+- Automation and agent output commands need a device-side fallback or a safe-to-hold flag, and an
+  on-site test write before automation may command a point. People are exempt from both.
+- The Emergency level is used only from the site (site network or console), never by an agent.
+- Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
+  is an attribute, a short lease is renewed per frame, and the device is written on change only.

@@ -1,0 +1,186 @@
+//! What keeps a node from starting, and what does not.
+
+use std::fs;
+
+use super::building::{Building, ON, SECOND, fan};
+use crate::node::{NotLocked, Part, StartFailed, StepEnd};
+use kelva_bench_device::Point as Simulated;
+use kelva_points::command::{LedgerError, StartRefused};
+use tokio::time::sleep;
+
+/// The driver is there by then, because the ledger is opened with its write half. Nothing may have been sent.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_sent_to_the_device_when_the_ledger_does_not_open() {
+    let building = Building::new().await;
+    let (_, node) = (&building, building.start("first").await);
+    let _ = node.node.stop().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let spoil = "ALTER TABLE points_claim ADD COLUMN colour TEXT";
+    store.execute_batch(spoil).unwrap();
+    drop(store);
+    let sent = building.link.sent_by_node().len();
+
+    let not_started = building.try_start("first").await.err().unwrap();
+    let StartFailed::Commands(StartRefused::Ledger(LedgerError::Store(_))) = not_started.why else {
+        panic!("{:?}", not_started.why);
+    };
+    sleep(60 * SECOND).await;
+    assert_eq!(building.link.sent_by_node().len(), sent);
+    assert!(not_started.stopped.parts_are_in_order());
+    assert_eq!(not_started.stopped.claims, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_of_another_program_is_refused_and_left_as_it_is() {
+    let building = Building::new().await;
+    let other = rusqlite::Connection::open(building.store()).unwrap();
+    other
+        .execute_batch("CREATE TABLE recipe (name TEXT)")
+        .unwrap();
+    drop(other);
+    let before = fs::read(building.store()).unwrap();
+
+    let not_started = building.try_start("first").await.err().unwrap();
+    assert!(matches!(not_started.why, StartFailed::Store(_)));
+    let words = not_started.to_string();
+    assert!(words.contains("another program"), "{words}");
+    assert_eq!(fs::read(building.store()).unwrap(), before);
+    assert!(building.link.sent_by_node().is_empty());
+}
+
+/// The second one would take the claims of the first for its own, and release them at its stop.
+#[tokio::test(start_paused = true)]
+async fn a_second_node_on_the_same_store_does_not_start_and_changes_nothing() {
+    let (building, first) = Building::with_node().await;
+    first.turn_on_the_fan().await;
+    let not_started = building.try_start("second").await.err().unwrap();
+    let StartFailed::Lock(NotLocked::InUse(_)) = not_started.why else {
+        panic!("{:?}", not_started.why);
+    };
+    assert!(
+        not_started
+            .to_string()
+            .contains("another node has the store open")
+    );
+    assert_eq!(not_started.stopped.steps, []);
+    sleep(60 * SECOND).await;
+    assert_eq!(building.slot(Simulated::SupplyFanCommand).await, Some(ON));
+
+    // The lock is held until nothing of the first one can run any more.
+    let stopped = first.node.stop().await;
+    let not_started = building.try_start("second").await.err().unwrap();
+    assert!(matches!(not_started.why, StartFailed::Lock(_)));
+    drop(stopped);
+    let _ = building.start("second").await.node.stop().await;
+}
+
+/// On a link through which the store has another name.
+#[tokio::test(start_paused = true)]
+async fn a_store_has_one_lock_whatever_path_leads_to_it() {
+    let (building, node) = Building::with_node().await;
+    let alias = building.store().with_file_name("alias.db");
+    std::os::unix::fs::symlink(building.store(), &alias).unwrap();
+    let lock = crate::node::lock::StoreLock::take(&alias);
+    assert!(matches!(lock, Err(NotLocked::InUse(_))), "{lock:?}");
+    let _ = node.node.stop().await;
+}
+
+/// The path of the store is a link to a file that the first start makes. Only then can anybody tell which file it is, so
+/// the node locks it a second time.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_its_first_start_makes_through_a_link_is_locked_by_both_names() {
+    let building = Building::new().await;
+    let made = building.store().with_file_name("made.db");
+    std::os::unix::fs::symlink(&made, building.store()).unwrap();
+    let first = building.start("first").await;
+    assert!(made.exists());
+    first.turn_on_the_fan().await;
+    let not_started = building.try_start("second").await.err().unwrap();
+    assert!(matches!(
+        not_started.why,
+        StartFailed::Lock(NotLocked::InUse(_))
+    ));
+    let lock = crate::node::lock::StoreLock::take(&made);
+    assert!(matches!(lock, Err(NotLocked::InUse(_))), "{lock:?}");
+    sleep(60 * SECOND).await;
+    assert_eq!(building.slot(Simulated::SupplyFanCommand).await, Some(ON));
+
+    // Both locks are held until nothing of the first one can run any more.
+    let stopped = first.node.stop().await;
+    let not_started = building.try_start("second").await.err().unwrap();
+    assert!(matches!(not_started.why, StartFailed::Lock(_)));
+    drop(stopped);
+    assert!(
+        building
+            .start("second")
+            .await
+            .node
+            .stop()
+            .await
+            .is_in_order()
+    );
+}
+
+/// Another node has the file by its own name, and this one finds that out when it has opened the link to it. Nothing of
+/// it goes further.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_meets_another_one_behind_a_link_does_not_start() {
+    let building = Building::new().await;
+    let made = building.store().with_file_name("made.db");
+    std::os::unix::fs::symlink(&made, building.store()).unwrap();
+    let other = crate::node::lock::StoreLock::take(&made).unwrap();
+    let not_started = building.try_start("first").await.err().unwrap();
+    let StartFailed::Lock(NotLocked::InUse(path)) = &not_started.why else {
+        panic!("{:?}", not_started.why);
+    };
+    assert_eq!(path.file_name().unwrap(), "made.db.lock");
+    assert_eq!(not_started.stopped.steps, [(Part::Store, StepEnd::InOrder)]);
+    assert!(building.link.sent_by_node().is_empty());
+    drop(other);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_folder_that_is_not_there_is_named() {
+    let building = Building::new().await;
+    let nowhere = building.store().with_file_name("none").join("node.db");
+    let refused = crate::node::lock::StoreLock::take(&nowhere).unwrap_err();
+    let NotLocked::Failed(path, error) = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(
+        (path, error.kind()),
+        (&nowhere, std::io::ErrorKind::NotFound)
+    );
+}
+
+/// The building goes on without the node, and the node without its device.
+#[tokio::test(start_paused = true)]
+async fn a_node_starts_and_stops_without_its_device() {
+    let building = Building::new().await;
+    building.device.stop_answering();
+    let node = building.try_start("first").await.unwrap();
+    sleep(60 * SECOND).await;
+    let (status, answer) = node.api.get(&format!("/api/v0/points/{}", fan())).await;
+    assert_eq!(
+        (status, &answer["state"]["quality"]),
+        (200, &"down".into()),
+        "{answer}"
+    );
+    assert_eq!(answer["state"].get("value"), None);
+
+    // It is found when it is there.
+    building.device.resume_answering();
+    sleep(60 * SECOND).await;
+    node.until_it_has_read().await;
+    let stopped = node.node.stop().await;
+    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
+    assert_eq!(stopped.steps.last().unwrap().0, Part::Store);
+}
+
+/// Somebody else listens there by the time the API is started. Everything that was started ends again.
+#[tokio::test(start_paused = true)]
+async fn a_port_that_is_taken_is_refused_before_anything_starts() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let refused = crate::node::bind(taken.local_addr().unwrap()).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::AddrInUse);
+}

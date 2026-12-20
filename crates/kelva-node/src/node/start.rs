@@ -1,0 +1,253 @@
+//! Starts the parts, one after another.
+
+use std::num::NonZeroUsize;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use kelva_api::{State, WatchedRule, serve};
+use kelva_base::clock::Clock;
+use kelva_base::store::Store;
+use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
+use kelva_drivers::contract::Driver;
+use kelva_faults::reader::EventReader;
+use kelva_faults::recorder::Recorder;
+use kelva_points::collection::Collector;
+use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands};
+use kelva_points::point::Point;
+use kelva_points::table::Intake;
+use kelva_runtime::instance::Instance;
+use kelva_runtime::scan::ScanThread;
+use kelva_runtime::sink::frame_queue;
+use tokio::sync::{oneshot, watch};
+use tokio::task::spawn_blocking;
+use tokio::time::timeout;
+use tracing::info;
+
+use super::health::Sources;
+use super::lock::StoreLock;
+use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
+use super::{Ended, Outside, Part, StartFailed, claims};
+use crate::configuration::Configuration;
+
+/// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
+const LONGEST_STEP: Duration = Duration::from_secs(20);
+
+/// How many frames of the rule wait for the recorder. It can be held up for five seconds and more by a busy disk, and
+/// then a frame that finds no room is lost. This is more than five minutes of the rule.
+const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
+
+/// How many connections wait at the port until the API takes them.
+const BACKLOG: u32 = 128;
+
+/// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
+/// `parts` run.
+pub(super) async fn start<Connect>(
+    configuration: &Configuration,
+    outside: Outside<Connect>,
+    asked: &watch::Receiver<bool>,
+    parts: &mut Parts,
+) -> Result<Sources, StartFailed>
+where
+    Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
+{
+    let Outside {
+        clock,
+        boot,
+        port,
+        connect,
+    } = outside;
+    let file: Arc<Path> = configuration.store().into();
+
+    go_on(asked)?;
+    let path = Arc::clone(&file);
+    let lock = on_disk(Part::Store, move || StoreLock::take(&path)).await?;
+    let lock = lock.map_err(StartFailed::Lock)?;
+    let held = lock.path().to_owned();
+    parts.locks.push(lock);
+
+    go_on(asked)?;
+    let path = Arc::clone(&file);
+    let store = on_disk(Part::Store, move || Store::open(&path)).await?;
+    let store = store.map_err(StartFailed::Store)?;
+    parts.store = Some(store.clone());
+
+    go_on(asked)?;
+    let path = Arc::clone(&file);
+    let another = move || StoreLock::take_another(&path, &held);
+    let another = on_disk(Part::Store, another).await?;
+    parts.locks.extend(another.map_err(StartFailed::Lock)?);
+    started(Part::Store);
+
+    go_on(asked)?;
+    let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
+    let events = store.clone();
+    let recorder = move || Recorder::open(&events, &rule, equipment);
+    let recorder = on_disk(Part::Recorder, recorder).await?;
+    let recorder = recorder.map_err(StartFailed::Events)?;
+
+    go_on(asked)?;
+    let driver = connect(configuration.network().clone(), clock.clone());
+    let driver = driver.map_err(StartFailed::Driver)?;
+    let Driver {
+        read, write, task, ..
+    } = driver;
+    parts.driver = Some(RunningDriver {
+        read: Arc::clone(&read),
+        task,
+    });
+    started(Part::Driver);
+
+    go_on(asked)?;
+    let settings = CommandSettings {
+        table: configuration.level_table().clone(),
+        allowed: allowed(configuration),
+        boot: Boot {
+            id: boot.clone(),
+            // Nothing can tell yet whether the time of day is right.
+            clock_is_trusted: false,
+        },
+    };
+    let path_clock = clock.clone();
+    let path = move || CommandPath::open(settings, write, &store, path_clock);
+    let path = on_disk(Part::Commands, path).await?;
+    let (path, commands) = path.map_err(StartFailed::Commands)?;
+    let by = claims::writer().map_err(|error| ended(Part::Commands, error.to_string()))?;
+    tell_of_the_ledger(&commands);
+    let authority = parts.authority.insert(Authority {
+        commands: commands.clone(),
+        by,
+        path: None,
+    });
+
+    // The driver reads from here on, and the command path may ask it for what the ledger holds from before.
+    let points = configuration.points().iter().map(|it| it.point.clone());
+    let intake = Intake::new(points, clock.clone(), count_of_starts(&clock));
+    let intake = intake.map_err(StartFailed::Point)?;
+    let latest = intake.latest_values();
+    let sources = configuration.points().iter().map(|it| it.source.clone());
+    let updates = read.watch(sources.collect());
+    let mut updates = updates.map_err(StartFailed::Watch)?;
+    let collector = Arc::new(Collector::new(intake));
+    let taking = Arc::clone(&collector);
+    let collection = async move {
+        taking.run(&mut updates).await;
+        Ok(())
+    };
+    parts.collection = Some(Task::spawn(collection));
+    started(Part::Collection);
+    authority.path = Some(Task::spawn(async move { match path.run().await {} }));
+    started(Part::Commands);
+
+    go_on(asked)?;
+    let rule = configuration.rule();
+    let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
+    let bound = bound.map_err(StartFailed::Rule)?;
+    let (queue, frames) = frame_queue(FRAMES);
+    let recording = recorder.start(frames, clock.clone());
+    let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
+    let monitor = recording.monitor();
+    parts.recording = Some(Recorded {
+        recording,
+        monitor: monitor.clone(),
+    });
+    started(Part::Recorder);
+    let instance = Instance::start(bound, clock.now());
+    let scan = ScanThread::start(instance, latest.clone(), clock.clone(), queue);
+    parts.scan = Some(scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?);
+    started(Part::Scan);
+
+    go_on(asked)?;
+    let sources = Sources {
+        read,
+        collector,
+        monitor: monitor.clone(),
+        commands: commands.clone(),
+    };
+    let events = on_disk(Part::Api, move || EventReader::open(&file)).await?;
+    let state = State {
+        clock,
+        points: latest,
+        events: events.map_err(StartFailed::Events)?,
+        rules: vec![WatchedRule {
+            rule: rule.id().to_owned(),
+            equipment,
+            monitor,
+        }],
+        commands,
+        boot,
+        commands_per_minute: configuration.commands_per_minute(),
+    };
+    go_on(asked)?;
+    let listener = port.listen(BACKLOG).map_err(StartFailed::Listen)?;
+    let (stop, stopped) = oneshot::channel();
+    let stopped = async move {
+        // It is told to stop, or nobody can tell it any more.
+        let _ = stopped.await;
+    };
+    let api = async move {
+        let ended = serve(listener, state, stopped).await;
+        ended.map_err(|error| error.to_string())
+    };
+    parts.api = Some(Api {
+        stop,
+        task: Task::spawn(api),
+    });
+    started(Part::Api);
+    Ok(sources)
+}
+
+fn started(part: Part) {
+    info!(%part, "started");
+}
+
+fn ended(part: Part, cause: String) -> StartFailed {
+    StartFailed::Ended(Ended { part, cause })
+}
+
+/// Ends the start when the node is to stop.
+fn go_on(asked: &watch::Receiver<bool>) -> Result<(), StartFailed> {
+    // Without its sender nobody could stop the node once it runs.
+    if *asked.borrow() || asked.has_changed().is_err() {
+        return Err(StartFailed::Asked);
+    }
+    Ok(())
+}
+
+/// Does `work` for `part` where it may block. A disk that never answers keeps the thread, and the start goes no
+/// further.
+async fn on_disk<T: Send + 'static>(
+    part: Part,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, StartFailed> {
+    match timeout(LONGEST_STEP, spawn_blocking(work)).await {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(error)) => Err(ended(part, cause_of(error))),
+        Err(_) => Err(StartFailed::NoAnswer(part)),
+    }
+}
+
+/// The points that may be commanded.
+fn allowed(configuration: &Configuration) -> Vec<Point> {
+    let points = configuration.points().iter().map(|it| &it.point);
+    let allowed = points.filter(|point| configuration.allow_list().contains(&point.id));
+    allowed.cloned().collect()
+}
+
+/// A number that is higher at each start. Nothing counts the starts yet, so this is the time of day in milliseconds.
+/// It is another one at each start also when the clock was set back, and only its order is wrong then.
+fn count_of_starts(clock: &Clock) -> u64 {
+    let since = clock.now().civil().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
+}
+
+/// Says what the ledger holds from before, and what of it needs a person.
+fn tell_of_the_ledger(commands: &Commands) {
+    for claim in commands.open_claims() {
+        let (id, point, state) = (claim.id, claim.point, claim.state.code());
+        info!(claim = %id, %point, state, "the ledger has a claim from before this start");
+    }
+    for row in &commands.unreadable_claims() {
+        claims::tell_of_unreadable(row);
+    }
+}

@@ -1,0 +1,46 @@
+[package]
+name = "kelva-node"
+description = "The Kelva site node binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kelva-api = { path = "../kelva-api" }
+kelva-base = { path = "../kelva-base", features = ["store"] }
+kelva-drivers = { path = "../kelva-drivers" }
+kelva-faults = { path = "../kelva-faults" }
+kelva-points = { path = "../kelva-points" }
+kelva-runtime = { path = "../kelva-runtime" }
+open-control-library.workspace = true
+rustix = { version = "1.1.6", features = ["process"] }
+tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# The configuration file, for reading only. The check walks the document itself, because it needs the
+# line of every value, also of one that is wrong in kind. `serde` is for nothing but the name of the type
+# of a date, which `toml` hides without it.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+# The lexer of `toml`, for the limit on nesting that comes before the parser. Keep it at the version that
+# `toml` uses, so that both read the same tokens.
+toml_parser = { version = "1.1.7", default-features = false }
+# The log. Without the default features: they add the macros for functions, which nothing here uses.
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+# Without the default features: they add colours, and filters that are read from the environment.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
+
+[dev-dependencies]
+bacnet-types.workspace = true
+# Without the default features: they add process forking, which no test here uses.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+kelva-base = { path = "../kelva-base", features = ["simulated-clock", "store"] }
+kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
+# To spoil a store the way that a person or another program does.
+rusqlite.workspace = true
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["io-util", "test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "kelva-faults"
+description = "Fault detection: runs library fault rules and records their results."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kelva-base = { path = "../kelva-base", features = ["store"] }
+kelva-points = { path = "../kelva-points" }
+kelva-runtime = { path = "../kelva-runtime" }
+rusqlite.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+# The inputs and outputs of a frame are stored as JSON. A number comes back as exactly the one that went in.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }
+open-control-library.workspace = true
+# Without the default features: they add process forking, which no test here uses.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

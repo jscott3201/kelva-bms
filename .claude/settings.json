@@ -1,0 +1,21 @@
+{
+  "attribution": {
+    "sessionUrl": false
+  },
+  "permissions": {
+    "deny": [
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push origin development*)",
+      "Bash(git push origin main*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)"
+    ],
+    "ask": [
+      "Edit(**/ENGINE_PIN)",
+      "Edit(**/.github/workflows/**)",
+      "Edit(**/deny.toml)",
+      "Edit(**/rust-toolchain.toml)"
+    ]
+  }
+}

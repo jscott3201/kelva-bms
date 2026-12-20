@@ -1,0 +1,208 @@
+# Specialist workstreams
+
+Kelva is built by one Claude Code session, the **lead**, which orchestrates, and up to three
+**specialists** at a time, which always run as the lead's subagents. A specialist is an agent
+definition that names its part of the stack, the paths it owns and what it must read, plus the
+shared skills and the path rules for the crates it touches. This page is the plan for that work: the
+roster, what each kit holds, which specialists run in each milestone, how the lead takes an issue
+from brief to merge and the rules that keep three specialists from colliding.
+
+Nothing here changes the process in [`AGENTS.md`](../../AGENTS.md): every specialist works from one
+Ready issue, on its own branch, proves it with the gate and opens one pull request.
+
+## The roster
+
+Eight implementation specialists and one reviewer. A slot is room for one running specialist, and
+any specialist can fill it: two of the same kind may run at once when their issues touch different
+crates.
+
+| Agent | Owns | Linear project (Area labels) | Reads upstream | Open issues |
+| --- | --- | --- | --- | --- |
+| `kelva-field` | `crates/kelva-drivers`, the simulated devices in `bench/crates/` | Kelva drivers, bench issues labelled `drivers` | rusty-bacnet, rusty-haystack, rusty-modbus | about 30 |
+| `kelva-command` | `crates/kelva-points` | Points and commands (`command`) | rusty-bacnet `bacnet-ops` write calls | about 31 |
+| `kelva-control` | `crates/kelva-runtime`, `crates/kelva-faults`, `ENGINE_PIN` | Runtime and sequences, `fdd` issues, bench plant issues | engine, library, ontology | about 32 |
+| `kelva-model` | `crates/kelva-model` | Site model (`model`) | ontology, engine `oce-bind`, library point dictionaries | about 19 |
+| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | about 51 |
+| `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | about 27 |
+| `kelva-web` | `web/` | Web workspace (`ui`) | none | about 38 |
+| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
+| `kelva-reviewer` | nothing: reads only | none | none | none |
+
+Issue counts are the open build issues on 2026-12-19, sorted by project and label. They show where
+the weight is (site services and the web workspace), not a commitment.
+
+## What a kit is made of
+
+Everything lives in the repository, so every clone and every worktree gets the same kits.
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Agent definitions | [`.claude/agents/`](../../.claude/agents/) | One file per specialist: its scope, the paths it owns, what it reads first, what it must never do. The lead starts one with the Agent tool, and the file becomes the subagent's system prompt; `AGENTS.md` still loads. Each specialist is pinned to Opus and a worktree of its own and cannot start agents. The reviewer runs on Sonnet at extra-high effort. |
+| Skills | [`.claude/skills/`](../../.claude/skills/) | Procedures every specialist shares: `kelva-pickup` (brief to reviewed pull request), `kelva-gate` (which part to run, what to paste), `kelva-safety-tests` (the edge cases every change owes), `kelva-upstream-ask` (what to do when the work needs another repository). |
+| Path rules | [`.claude/rules/`](../../.claude/rules/) | The invariants of each crate, from its accepted design note. A rule loads when a file under its paths is read or edited, by a specialist or by the lead. |
+| Design notes | [`docs/design/`](../design/README.md) | The accepted notes, the source the path rules summarise. Each agent's "Read first" names its notes. |
+| Settings | [`.claude/settings.json`](../../.claude/settings.json) | Shared guards: no force pushes, no pushes to `development` or `main`, a prompt before editing `ENGINE_PIN`, a workflow or `deny.toml`. |
+| Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). Live reads against the bench wait for a way to start the simulated device outside a test, and for a bench profile that the owner authorizes once with `bacnet mcp authorize`. |
+
+Agent memory is per user (`memory: user`), so what a specialist learns survives the worktree it
+was learned in and stays out of the repository.
+
+## Which specialists run when
+
+Three slots, filled by milestone from the open issue counts. A slot switches specialist when its
+lane runs dry; the lead keeps the queue.
+
+| Milestone | Slot 1 | Slot 2 | Slot 3 | Where the weight is |
+| --- | --- | --- | --- | --- |
+| v0.1 Thin slice | `kelva-field`: AIO-74, then AIO-68 | `kelva-platform` AIO-109, then `kelva-command` AIO-67, AIO-71 | `kelva-control`: AIO-75, AIO-69, AIO-70 | ends with `kelva-api` AIO-72 and `kelva-platform` AIO-450, AIO-451 and AIO-73, in that order |
+| v0.2 Watch | `kelva-field`, then `kelva-control` | `kelva-services` | `kelva-api`, then `kelva-web` | services 16, platform 15, web 14, field 13, control 11, API 10 |
+| v0.3 Command | `kelva-command` | `kelva-services` | `kelva-web` | command 17, services 16, web 13, model 7 |
+| v0.4 Sequences | `kelva-control` | `kelva-model` | `kelva-web` | control 13, web 7, model 6, services 5 |
+| v0.5 Agents | `kelva-api` | `kelva-command` | `kelva-web` | API 6, command 3, web 2 |
+| v0.6 First release | `kelva-platform` | `kelva-services` | `kelva-field` | platform 9, services 6, field 3 |
+
+`kelva-platform` issues are spread through every milestone. They go to whichever slot frees first,
+because platform work touches the files every other slot shares.
+
+## From brief to merge
+
+The lead takes every issue through the same four stages. A specialist works in one stage, reports
+and stops; the lead continues the same subagent for the next one, so it keeps its context.
+
+1. **Build.** The lead writes the brief as `_brief/AIO-n.md` in the main checkout and starts
+   `kelva-<lane>` with the Agent tool, in a worktree of its own, giving it the brief's absolute path.
+   `_*/` folders are ignored by git, so the worktree does not hold the brief. The specialist follows
+   `kelva-pickup`: it creates the branch `<area>/<what-it-does>` from `origin/development`, builds,
+   runs the gate, commits without pushing and reports.
+2. **Review.** The lead starts `kelva-reviewer` on that branch with the issue, the worktree path and
+   the brief, and not the specialist's account of the change. One reviewer per change per round. For
+   concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
+   write path, the lead runs the reviewer on Opus.
+3. **Fix and open.** The lead sends the findings to the specialist, which fixes or answers each one,
+   updates from `development`, runs the gate again, pushes and opens the pull request. When a fix
+   changed behaviour beyond the finding, the specialist reports before it pushes, and the lead
+   decides whether the branch gets another review first.
+4. **Merge.** The lead waits for `CI OK` on the head, squash-merges that exact commit, removes the
+   worktree, fast-forwards the main checkout and gives the slot its next issue.
+
+The fast-forward matters: a subagent in a worktree loads `AGENTS.md`, the path rules and its own
+definition from the main checkout, so a stale one hands out old rules.
+
+A specialist cannot ask the owner anything. A question, a false premise or a denied tool call ends its
+turn with a report; the lead answers it or takes it to the owner. Permission prompts are the exception:
+they appear in the lead's session, name the specialist that asks, and are the owner's to answer.
+
+## Rules for running three at once
+
+1. **One issue, one specialist, one branch, one worktree.** The next issue gets a new specialist and
+   a new worktree.
+2. **Stay in your paths.** A slot edits only the paths its agent owns. Shared files:
+
+   | File | Who changes it |
+   | --- | --- |
+   | `Cargo.toml` (root), `Cargo.lock` | Any slot may add a dependency its crate needs, in the pull request that uses it. On a lock conflict, take `development`'s lock and let cargo add yours again. |
+   | `deny.toml`, `rust-toolchain.toml`, `.github/`, `.agents/`, `scripts/` | `kelva-platform` only, under an issue that says so. |
+   | `ENGINE_PIN` | `kelva-control` only, under an issue that says so. |
+   | `guide/src/content/docs/` | Any slot, for the pages of the feature its pull request delivers (the Guide rule in `AGENTS.md`). The guide's build, theme and config: `kelva-web`. |
+   | The prefix register in `crates/kelva-base` | The slot whose issue introduces an entity kind adds that kind's row. The rest of the crate: `kelva-platform`, or the lane whose issue names it. |
+   | A type in another lane's crate | That lane. Stop and tell the lead, unless the issue names the change. |
+   | `docs/design/`, `.claude/rules/` | The design lead, in a pull request of its own. A specialist changes a line there only when its brief says so. |
+
+3. **Contracts go first.** When two slots need the same type, the specialist that owns the lower
+   crate lands it first and the other issue is blocked by it. Dependencies point downward
+   (`AGENTS.md`, Layout), so the lower crate is never waiting on the upper one.
+4. **Merge one at a time.** After a merge, the lead updates each open pull request from
+   `development` (`gh pr update-branch`) and waits for `CI OK` on the new head; a conflict-free
+   update needs no local re-run, and a conflict goes back to the specialist that owns the branch. A
+   branch with no pull request yet is updated by its specialist, in the fix stage.
+5. **Mind the machine.** Three specialists is the most, not the target: the lead checks memory and
+   load first and starts fewer when other work shares the machine. When the machine has a check that
+   names a number, the lower of that number and three holds. When the machine has a wrapper
+   for heavy commands, the brief and the review request name it, and every build and test goes
+   through it. Each worktree has its own `target/`, a few gigabytes each. While working, build and
+   test one crate (`cargo nextest run -p <crate>`); the whole gate runs once, before the pull
+   request. A shared compiler cache (`RUSTC_WRAPPER=sccache`) and a job cap (`CARGO_BUILD_JOBS`)
+   keep three builds from starving each other. `cargo clean` at a merge boundary, never while a
+   build runs in that worktree.
+
+## The lead
+
+Two roles lead the work. They meet in Linear and in pull requests, and the owner only has to say
+"look at Linear" (owner, 2026-12-20; AIO-489 has the reasons). Everywhere else in this repository,
+"the lead" means the build lead.
+
+- **The design lead** (the Kelva project in Claude, with a thread for each topic) owns design and
+  planning. It opens the pull requests that change a design note, writes the text of an issue until
+  somebody builds it, splits issues, and decides what is ready by giving it the label `Shaped`. An
+  issue makes one promise and states its expected size, 2,000 to 5,000 lines with tests.
+- **The build lead** (the Claude Code session in the main checkout) always orchestrates and does not
+  build issues itself. It picks the next Ready issue for a free slot and reads its comments. A
+  decision that only a comment holds goes into the issue text or the note first: a decision of the
+  owner word for word, anything else by a question to the design lead. Then it writes the brief (the
+  issue text, its blockers and the design note to read), starts and continues the specialists, has
+  each branch reviewed, merges, and prepares upstream asks. It writes no product code. Documents and
+  the `.claude/` kits it may change directly, through the same gate, review and pull request. It
+  brings decisions to the owner one at a time, each with a recommendation. A change that grows well
+  past the size its issue states is its cue to stop and ask for a split.
+
+| What | Design lead | Build lead |
+| --- | --- | --- |
+| A design note | opens the pull request, with the path rule in `.claude/rules/` and every old passage changed too | has it reviewed, fixes wording, merges |
+| An issue before In Progress | writes text, scope, split and milestone | asks with `Needs design` |
+| An issue from In Progress to Done | asks with `Needs build` | writes status, links, blockers and corrections of fact that the build has shown, such as a wrong path, name or number |
+| What a piece delivers, and any settled decision | changes it, after the owner where the owner decided | asks with `Needs design` and never edits it |
+| Something found while building | shapes the issue or closes it | files it in Backlog with `Needs design`: what was seen, where, and a proposal |
+
+How the two keep in step:
+
+- **A question is a comment on the issue it is about.** It says who asks whom and gives a
+  recommendation. The label `Needs design`, `Needs build` or `Needs decision` (the owner) says who
+  answers. Whoever answers changes the issue text or the note, replies in one line and takes the
+  label off. For `Needs decision`, the lead that asked writes the owner's answer into the text.
+- **A question about an open design pull request** goes on that pull request, because a review
+  comment wakes the thread that opened it.
+- **`Shaped` in Backlog** means that the text is final, the note it needs is merged, and the issue
+  waits only for the issues that block it. When the last of them merges, whichever lead sees it
+  moves the issue to Ready and takes the label off.
+- **While a design pull request is open,** the issue names it in one line, and that text is the
+  intended note.
+- **The scope of an issue does not change under its builder.** A change is a comment with
+  `Needs build`. The build lead takes it into the current build or fix round, or asks for a
+  follow-up issue.
+- **Each looks for its label** at the start of a session and whenever a piece of work ends. The
+  build lead ends a session with a project update in Linear, the design lead ends a design pass with
+  one.
+- **Both write under the owner's account.** Every comment names its author, and only "Decision
+  (owner, date)" is the owner's word. An action that needs the owner's yes is asked in chat.
+
+Specialists may read Linear and never write it.
+
+## Review and merge
+
+Before a pull request opens, the lead has the branch reviewed by `kelva-reviewer`, in a fresh
+context with the diff and the brief. It reports findings with the missing tests, and the specialist
+fixes them or answers each in the pull request body. The lead reads the branch's real diff and gate
+output before it merges: a specialist's report is a claim, not proof.
+
+Merging follows `AGENTS.md`: `CI OK` reported green on an up-to-date branch, and the reviewer's
+findings handled. That holds for the write path too (the claim ledger in `kelva-points`, a driver's
+write half, output delivery in `kelva-runtime`): no pull request waits for a person's review (owner
+decision, 2026-12-19). The reviewer and the safety tests are therefore the last check before a
+change reaches equipment code; treat their findings on those paths as blocking.
+
+## Other repositories
+
+Engine, library and ontology have their own lead sessions and guides; a build running there
+counts toward the three slots, and a Kelva specialist does not edit those repositories. What Kelva
+needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`. The owner also owns the
+protocol stacks, and Kelva work may change them, but only under an issue in that repository and by
+that repository's own process.
+
+## Not set up yet
+
+- Live bench tools: the bench profile for the `bacnet` MCP server, and visual checks of the web
+  workspace in a browser. The simulated device runs outside a test as `kelva-bench-device`
+  (`cargo run -p kelva-bench-device`), on loopback only, for the guide page that runs the node
+  against it by hand.
+- Hooks: the guards are permission rules today. A hook that enforces each agent's paths can follow
+  once the slots have run for a milestone and show where they stray.

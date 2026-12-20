@@ -1,0 +1,110 @@
+# Testing and CI
+
+How tests are run, laid out and kept fast in this repository. The commands live in
+[`.agents/gate.sh`](../.agents/gate.sh); this page explains the choices behind them and does not
+repeat them. What a change must test is in the `kelva-safety-tests` skill
+(`.claude/skills/kelva-safety-tests/SKILL.md`).
+
+## Runners
+
+- **cargo-nextest** runs every unit and integration test. Each test runs in its own process, so a
+  panic, a leaked thread or a global set by one test cannot leak into another. Its configuration
+  is [`.config/nextest.toml`](../.config/nextest.toml).
+- **Doctests** run under cargo's own test runner, because nextest cannot run them. Edition 2024
+  compiles a crate's doctests together, so they stay cheap.
+- **Vitest** runs the web workspace's tests.
+
+## nextest profiles
+
+| Profile | Used by | Behaviour |
+| --- | --- | --- |
+| `default` | you, while working | Stops at the first failure; names a test that runs past 30 seconds. |
+| `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. |
+
+No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
+hide: timing, ordering or a shared resource is wrong.
+
+## Keeping tests fast and independent
+
+- **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
+  run in milliseconds. Code that reads the time takes the node's clock (`kelva_base::clock`): give
+  it a `SimulatedClock` and step that. The type needs `kelva-base`'s feature `simulated-clock`,
+  enabled in `[dev-dependencies]` only. The two clocks do not follow each other, so a test of code
+  that also waits on Tokio steps both by the same amount.
+- **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
+  (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
+  `fixed-resource` group, so two such tests never race for the port.
+- **Files.** Write under a fresh temporary directory per test, never into the source tree or a
+  fixed path.
+- **Property tests.** A property test writes no seed file: set `failure_persistence: None` in its
+  `proptest_config`. A failure it finds becomes a named test case.
+- **Network.** Loopback only. Field devices in tests are simulated; no test reaches the internet.
+  `bench/crates/kelva-bench-device` is the simulated BACnet controller: in memory on the paused
+  clock, or on loopback UDP in real time. Pausing the clock over UDP makes a test flaky.
+- **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
+  binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
+  `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
+  that binary.
+- **Running one crate.** While working, run the crate you touch (`cargo nextest run -p <crate>`),
+  and a single test with a filter. The whole gate runs once, on the final head.
+
+## CI
+
+The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts as parallel jobs.
+`CI OK` is the one required status and reports on every pull request.
+
+- **Lanes.** [`scripts/ci-lanes.sh`](../scripts/ci-lanes.sh) reads which paths a change touches
+  and turns the Rust lane, the web lane or both on. The web lane also covers the user guide in
+  `guide/`. The guide page on the configuration file runs the Rust lane too, because a test of
+  `kelva-node` checks the sample on it. A change confined to `docs/`, `changelog.d/`,
+  `.claude/`, the licences and root Markdown runs hygiene only. The script fails closed: a path
+  no rule names runs every lane. `CI OK` accepts a skipped job only when its lane was off
+  ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
+  part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
+  web module that reads a file outside its own directory, which would let a prose-only change skip
+  the lane that reads it. When you add a top-level path, add a rule and a self-test case for it.
+- **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads the
+  manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
+  library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
+  it cannot read it. Both hold the BACnet stack's crates to one commit.
+- **Bench containment.**
+  [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
+  `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
+  allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
+- **File size.** [`scripts/check-file-size.py`](../scripts/check-file-size.py) refuses a source file
+  with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
+  what counts.
+- **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc,
+  cargo-deny) and test (nextest, doctests) run on separate runners with separate caches: check
+  builds and test builds do not share artefacts, so one cache would hold both and evict sooner.
+- **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
+  toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
+  save caches (each merge, in its own run, and the gate's daily run). A pull request restores
+  `development`'s cache and saves nothing, so new branches start warm and pull requests cannot evict
+  `development`'s entries from the repository's 10 GB, seven-day cache. The web job caches npm's
+  download cache.
+- **Tools.** nextest and cargo-deny are installed as pinned prebuilt binaries, not compiled.
+- **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):
+  smaller target directories, smaller caches and faster links. The workspace's own crates keep it.
+  Since Rust 1.90 the x86_64 Linux toolchain links with LLD by default, so no linker setup is
+  needed.
+- **Daily run.** Every lane runs once a day on `development`: new advisories reach cargo-deny, a
+  changed runner image shows up under an unchanged tree, and the caches stay warm.
+- **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
+  on 64-bit ARM Linux once a day on `development`, because the node ships there and the gate's own
+  runners are x86_64. It is a workflow of its own and not part of the gate: no pull request starts
+  it, and `CI OK` does not wait for it. A red run is a finding to file, not a reason to hold a pull
+  request. To test another commit, start it by hand on a branch or tag that points at the commit and
+  holds the workflow file: `gh workflow run arm64-tests.yml --ref <branch or tag>`. The run's title
+  and summary name the commit it tested, and `gh run list --workflow arm64-tests.yml --commit <sha>`
+  finds the runs of one commit. Give it the full 40-character commit id: a short one finds nothing
+  and reports no error. The run builds from nothing and uses no Rust cache, so it takes no room from
+  the gate's caches and a green run does not rest on an earlier build.
+- **ARM64 before a release.** A release tag needs a green ARM64 run on the commit it tags, with the
+  same test counts (nextest's summary and the doctest results) as the gate's `rust-test` job on that
+  commit. A run that silently leaves tests out on ARM is green too; only the count shows it. If
+  `rust-test` was skipped or never ran on that commit, start the Gate workflow by hand on the same
+  branch or tag: a manual run takes every lane.
+- **Runners.** While the repository is private, standard runners have two vCPUs and their minutes
+  count against the account's allowance. Lanes and caches exist to spend those minutes only where a
+  change needs them.

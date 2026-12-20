@@ -1,0 +1,29 @@
+# cargo-nextest runs unit and integration tests; doctests run separately with `cargo test --doc`.
+# docs/testing.md says how tests are laid out and when to use the groups below.
+nextest-version = { required = "0.9.143", recommended = "0.9.154" }
+
+# A test that must hold a fixed resource (a well-known port such as BACnet/IP 47808 or Modbus 502,
+# a file outside its temporary directory) runs alone. Prefer port 0 and a temporary directory;
+# put `fixed_port` in a test's name only when the fixed resource is the thing under test.
+[test-groups]
+fixed-resource = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(/fixed_port/)'
+test-group = 'fixed-resource'
+
+[profile.default]
+fail-fast = true
+# Name a slow test while it runs; Tokio's paused clock keeps timing tests fast.
+slow-timeout = "30s"
+
+[profile.ci]
+# The gate is reproducible: no retries, and every failure is reported.
+fail-fast = false
+retries = 0
+# A hung test fails after two minutes instead of running into the job's timeout.
+slow-timeout = { period = "30s", terminate-after = 4 }
+# A test that leaves a child process or handle behind fails instead of passing quietly.
+leak-timeout = { period = "500ms", result = "fail" }
+# Repeat each failure's output at the end of the log, where a reader of the job looks first.
+failure-output = "immediate-final"

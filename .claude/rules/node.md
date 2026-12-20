@@ -1,0 +1,71 @@
+---
+paths:
+  - "crates/kelva-base/**"
+  - "crates/kelva-node/**"
+  - "crates/kelva-cli/**"
+  - ".github/**"
+  - ".agents/**"
+  - "scripts/**"
+  - "Cargo.toml"
+  - "deny.toml"
+  - "rust-toolchain.toml"
+  - ".config/**"
+---
+
+# kelva-base, kelva-node, kelva-cli and the repository tooling
+
+Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
+(AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+`AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
+note or a later decision, the note wins: tell the lead so this file is corrected.
+
+## The bottom crate
+
+- `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
+  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244) and the
+  node journal (AIO-79). The port will also report lost time: wall time that went forward without the
+  boot clock (AIO-405).
+- An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
+  entity kind adds a row to the register.
+- `kelva-base` also has the node store. Whoever starts the node opens it once; a crate changes its own
+  tables only through `Writer::change`, and a change of which it says "not known" sends nothing.
+
+## The command line tool
+
+- `kelva-cli` builds `kelva`, the tool for people and scripts. It depends on `kelva-base` only and
+  sits beside `kelva-node`: neither depends on the other, and it never opens the node store.
+- It prints one JSON document on stdout and text for a person on stderr, and exits 0 (yes), 1 (no) or
+  2 (error), as [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) says.
+
+- Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
+  on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
+  at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic.
+
+## The node
+
+- `kelva-node` is the only crate that wires the others together.
+- Four kinds of data: node settings (a small TOML file per box), site configuration (revisioned,
+  one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
+  store is the authority; the site directory of JSON files is a two-way view.
+- A restored node starts with automation stopped and writes off until an administrator resets them.
+- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles.
+- Every act passes one decision function with Cedar behind it (AIO-113). Roles are action groups;
+  the shipped refusals are forbid policies with reason codes; each grant row becomes one permit
+  built as JSON, never pasted text; the policy set is validated strictly at publish and at every
+  start. Any error in the engine's answer refuses, with its own reason code, and is journaled.
+  Stop switches, session, sign-in freshness and time are request context, and the principal and
+  sponsor are read fresh per request, never from the copy rebuilt at publish. The sponsor ceiling
+  and the explain step stay in Rust around the engine.
+- Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
+  only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
+  no telemetry ever. The update check is off by default.
+- Releases are signed keylessly in CI (no TUF in v1).
+
+## Repository tooling
+
+- `.agents/gate.sh` is the single source of the build, lint and test commands. CI calls it; the
+  workflow only chooses the part. Do not restate its commands elsewhere.
+- One required status, `CI OK`. Actions pinned by full commit SHA with the tag in a trailing
+  comment.
+- The toolchain is the highest channel among the pinned dependencies.
+- `deny.toml` is widened only under an issue. A failing gate is fixed at its cause.

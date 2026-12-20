@@ -1,0 +1,245 @@
+//! What is refused before anything is sent.
+
+use std::time::{Duration, UNIX_EPOCH};
+
+use bacnet_types::primitives::PropertyValue;
+use kelva_bench_device::Point as Simulated;
+use kelva_points::command::{
+    Answer, AskedEnd, Claim, ClaimState, CommandSettings, Level, LevelTable, Outcome, Sent,
+    WriteRequest,
+};
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
+use kelva_points::sample::Value;
+use kelva_points::text::FieldText;
+
+use crate::support::{
+    CELSIUS, FAN, MINUTE, SECOND, SETPOINT, Site, boot, id, lasting, set, setpoint, settings, turn,
+};
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The code and the text of a refusal, for which nothing was sent.
+fn refusal(answer: &Answer) -> (&'static str, &str) {
+    let Outcome::Refused(why) = &answer.outcome else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(answer.sent, Sent::No);
+    (why.rule.code(), &why.text)
+}
+
+/// The row of a refusal says the same, and that nothing was sent.
+async fn check_row(site: &Site, node: &crate::support::Node, answer: &Answer) -> Claim {
+    let claim = answer.claim.clone().unwrap();
+    assert!(claim.is_recorded);
+    assert_eq!(claim.state, ClaimState::Refused);
+    assert_eq!(claim.write.sent, Sent::No);
+    let id = claim.id.to_string();
+    let last = site.rows().pop().unwrap();
+    assert_eq!(last, [&id, "refused", "refused", ""].map(str::to_owned));
+    // What is no number is not equal to itself.
+    let found = site.look_up(node, claim.id).await;
+    assert_eq!(format!("{found:?}"), format!("{claim:?}"));
+    claim
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that_writes() {
+    let (site, node) = Site::with_node().await;
+    let with = |change: &dyn Fn(&mut WriteRequest)| {
+        let mut request = set("key", 21.0);
+        change(&mut request);
+        request
+    };
+    let difference = PointUnit {
+        unit: Unit::DegreesCelsius,
+        scale: Scale::Difference,
+    };
+    let long = "r".repeat(300);
+    let cases = [
+        (with(&|ask| ask.point = id(3)), "point_not_allowed"),
+        (with(&|ask| ask.point = id(9)), "point_not_allowed"),
+        (
+            with(&|ask| ask.level = Level::Emergency),
+            "level_not_offered",
+        ),
+        (with(&|ask| ask.level = Level::Agent), "level_not_offered"),
+        (
+            with(&|ask| ask.level = Level::Schedule),
+            "level_not_offered",
+        ),
+        (with(&|ask| ask.value = Value::Boolean(true)), "wrong_kind"),
+        (with(&|ask| ask.value = Value::Multistate(21)), "wrong_kind"),
+        (
+            with(&|ask| ask.value = Value::Number(f64::NAN)),
+            "not_finite",
+        ),
+        (
+            with(&|ask| ask.value = Value::Number(f64::NEG_INFINITY)),
+            "not_finite",
+        ),
+        (with(&|ask| ask.unit = None), "wrong_unit"),
+        (with(&|ask| ask.unit = Some(difference)), "wrong_unit"),
+        (
+            with(&|ask| ask.value = Value::Number(30.01)),
+            "out_of_range",
+        ),
+        (
+            with(&|ask| ask.value = Value::Number(-21.0)),
+            "out_of_range",
+        ),
+        (
+            with(&|ask| ask.end = AskedEnd::After(Duration::ZERO)),
+            "end_not_after_now",
+        ),
+        (
+            with(&|ask| ask.end = AskedEnd::At(UNIX_EPOCH)),
+            "end_not_after_now",
+        ),
+        (
+            with(&|ask| ask.end = AskedEnd::After(8 * DAY)),
+            "end_too_far",
+        ),
+        (
+            with(&|ask| ask.end = AskedEnd::At(UNIX_EPOCH + 100_000 * DAY)),
+            "end_too_far",
+        ),
+        (with(&|ask| ask.reason = FieldText::new(" ")), "no_reason"),
+        (
+            with(&|ask| ask.reason = FieldText::new(&long)),
+            "reason_too_long",
+        ),
+        (
+            with(&|ask| ask.reason = FieldText::new("\u{200D}")),
+            "no_reason",
+        ),
+        (
+            with(&|ask| ask.reason = FieldText::new("too\ncold")),
+            "reason_not_plain",
+        ),
+        (
+            with(&|ask| ask.reason = FieldText::new("too\0cold")),
+            "reason_not_plain",
+        ),
+    ];
+    for (number, (mut request, code)) in cases.into_iter().enumerate() {
+        request.key = set(&format!("key-{number}"), 0.0).key;
+        let answer = site.write(&node, request.clone()).await;
+        assert_eq!(refusal(&answer).0, code);
+        let claim = check_row(&site, &node, &answer).await;
+        assert_eq!(claim.hold, None);
+        // The same request again has the same answer, and makes no other row.
+        assert_eq!(site.write(&node, request).await.claim.unwrap().id, claim.id);
+        assert_eq!(site.rows().len(), number + 1);
+    }
+    assert_eq!(site.sent(), (0, 0));
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(site.slots(SETPOINT).await, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn until_a_person_has_confirmed_the_level_table_nothing_is_written() {
+    let site = Site::new().await;
+    let unconfirmed = CommandSettings {
+        table: LevelTable::shipped(),
+        ..settings(boot("first", true))
+    };
+    let node = site.start_node_with(unconfirmed).await.unwrap();
+    let answer = site.write(&node, set("a", 21.0)).await;
+    let text = "nobody has confirmed the level table for this site";
+    assert_eq!(refusal(&answer), ("level_table_not_confirmed", text));
+    check_row(&site, &node, &answer).await;
+    assert_eq!(site.sent(), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_device_cannot_take_is_refused_before_it_is_sent() {
+    let site = Site::new().await;
+    let number = |number: u8, last: f64| Point {
+        id: id(number),
+        accepts: Accepts::Number {
+            unit: Some(CELSIUS),
+            range: Some(10.0..=last),
+        },
+        ..setpoint()
+    };
+    let settings = CommandSettings {
+        allowed: vec![number(1, 90.0), number(2, f64::MAX), number(3, 90.0)],
+        ..settings(boot("first", false))
+    };
+    let points = [Simulated::SupplyAirTemperature, SETPOINT, FAN];
+    let node = site.start_node_on(settings, &points).await.unwrap();
+    for (number, value, code) in [
+        // An input has no slots.
+        (1, 21.0, "not_commandable"),
+        // It is finite here and infinite on the device.
+        (2, 1e300, "value_not_held"),
+        // A state is not given as a number.
+        (3, 11.0, "value_not_held"),
+    ] {
+        let request = WriteRequest {
+            point: id(number),
+            ..set(&format!("key-{number}"), value)
+        };
+        let answer = site.write(&node, request).await;
+        assert_eq!(refusal(&answer).0, code);
+        check_row(&site, &node, &answer).await;
+    }
+    assert_eq!(site.sent(), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_does_not_answer_gets_no_write_then_or_later() {
+    let (site, node) = Site::with_node().await;
+    site.device.stop_answering();
+    // It is not known yet that it is silent.
+    let answer = site.write(&node, set("a", 21.0)).await;
+    assert_eq!(refusal(&answer).0, "device_unreachable");
+    check_row(&site, &node, &answer).await;
+    site.pass(MINUTE).await;
+    let answer = site.write(&node, set("b", 21.0)).await;
+    assert_eq!(refusal(&answer).0, "device_unreachable");
+    site.device.resume_answering();
+    site.pass(5 * MINUTE).await;
+    assert_eq!(site.sent(), (0, 0));
+    assert_eq!(site.slots(SETPOINT).await, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_whose_end_comes_before_it_could_be_sent_is_not_sent() {
+    let (site, node) = Site::with_node().await;
+    site.device.answer_after(SECOND);
+    // The read of the slot takes longer than the write was to last.
+    let answer = site.write(&node, lasting(SECOND / 2, set("a", 21.0))).await;
+    assert_eq!(refusal(&answer).0, "too_late");
+    check_row(&site, &node, &answer).await;
+    assert_eq!(site.sent(), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn more_requests_than_can_wait_are_refused_and_those_that_wait_are_all_done() {
+    let (site, node) = Site::with_node().await;
+    site.device.answer_after(SECOND / 4);
+    let first = tokio::spawn(node.commands.write(set("first", 20.0)));
+    site.pass(SECOND / 4).await;
+    let waiting: Vec<_> = (0..64)
+        .map(|number| {
+            let on = number % 2 == 0;
+            tokio::spawn(node.commands.write(turn(&format!("key-{number}"), on)))
+        })
+        .collect();
+    tokio::task::yield_now().await;
+    let answer = site.write(&node, set("last", 22.0)).await;
+    let text = "too many requests wait already";
+    assert_eq!(refusal(&answer), ("too_many_waiting", text));
+    assert_eq!(answer.claim, None);
+    site.device.answer_truly();
+    let first = site.finish(first).await.unwrap();
+    assert_eq!(first.outcome, Outcome::Applied);
+    for answer in waiting {
+        let answer = site.finish(answer).await.unwrap();
+        assert_eq!(answer.outcome, Outcome::Applied);
+    }
+    let last = (8, PropertyValue::Enumerated(0));
+    assert_eq!(site.slots(FAN).await, [last]);
+    assert_eq!(site.rows().len(), 65);
+}

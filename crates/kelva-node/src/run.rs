@@ -1,0 +1,228 @@
+//! Runs the node in this process, until a signal or a part that fails ends it.
+
+use std::io;
+use std::path::Path;
+use std::process;
+use std::thread;
+use std::time::Duration;
+
+use kelva_base::clock::Clock;
+use kelva_drivers::bacnet;
+use kelva_node::configuration::Configuration;
+use kelva_node::node::{Node, Outside, StartFailed, Stopped, Why, bind};
+use tokio::runtime::Builder;
+use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
+use tracing::{error, info, warn};
+
+use crate::boot::{Boot, OF_LINUX, boot};
+use crate::log::Log;
+
+/// How long after the first signal others still belong to it. A program around the node may pass on what its terminal
+/// has sent to both already.
+const ONE_SIGNAL: Duration = Duration::from_secs(1);
+
+/// The signal of a terminal that closes.
+const HANG_UP: &str = "SIGHUP";
+
+/// How long the last lines of the log have to get out.
+const LAST_LINES: Duration = Duration::from_secs(1);
+
+/// How long work has that was given up, such as a call to a disk that hangs. Nothing but such work is left after a
+/// stop, and it ends with the process.
+const LAST_WORK: Duration = Duration::from_secs(2);
+
+/// Runs the node that `configuration` describes. Gives whether somebody stopped it, and it ended in
+/// [order](Stopped::is_in_order).
+///
+/// # Errors
+///
+/// What kept the process from getting as far as a log.
+pub fn run(file: &Path, configuration: Configuration) -> Result<bool, String> {
+    let log = Log::start().map_err(|error| format!("cannot start the log: {error}"))?;
+    let ended_well = run_logged(file, configuration, &log);
+    log.finish(LAST_LINES);
+    Ok(ended_well)
+}
+
+fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
+    // With two of them the task that waits for a signal always gets its turn.
+    let threads = thread::available_parallelism().map_or(2, |count| count.get().max(2));
+    let mut runtime = Builder::new_multi_thread();
+    let runtime = { runtime.enable_all().worker_threads(threads) }
+        .thread_name("kelva-node")
+        .build();
+    let runtime = match runtime {
+        Ok(runtime) => runtime,
+        Err(error) => return refuse(&format!("there are no threads: {error}")),
+    };
+    let stopped = runtime.block_on(run_to_the_end(file, configuration, log));
+    runtime.shutdown_timeout(LAST_WORK);
+    // Only now nothing can write to the store any more, and the next node may have it.
+    let Some((was_asked, stopped)) = stopped else {
+        return false;
+    };
+    tell_of_the_end(was_asked, &stopped);
+    was_asked && stopped.is_in_order()
+}
+
+/// The last line. It says which of the things that a stop has to leave in order is not.
+fn tell_of_the_end(was_asked: bool, stopped: &Stopped) {
+    let parts_in_order = stopped.parts_are_in_order();
+    let Some(left) = &stopped.claims else {
+        error!(
+            was_asked,
+            parts_in_order,
+            claims_left = "not known",
+            "the node has stopped before it read its ledger"
+        );
+        return;
+    };
+    let (claims_left, unrecorded) = (left.on_the_equipment(), left.not_recorded());
+    if was_asked && stopped.is_in_order() {
+        info!(claims_left, "the node has stopped");
+    } else {
+        error!(
+            was_asked,
+            parts_in_order, claims_left, unrecorded, "the node has stopped, and not as it should"
+        );
+    }
+}
+
+/// Says why the node does not start. Gives false.
+fn refuse(cause: &str) -> bool {
+    error!(cause, "the node does not start");
+    false
+}
+
+/// Starts the node and stops it when it is time. Gives whether somebody asked for the stop, and how it went. `None`
+/// when no part was started.
+async fn run_to_the_end(
+    file: &Path,
+    configuration: Configuration,
+    log: &Log,
+) -> Option<(bool, Stopped)> {
+    // From here on no signal ends the process by itself.
+    let signals = match Signals::catch() {
+        Ok(signals) => signals,
+        Err(error) => {
+            refuse(&format!("it cannot wait for a signal: {error}"));
+            return None;
+        }
+    };
+    let (ask, asked) = watch::channel(false);
+    tokio::spawn(follow_signals(signals, ask, log.clone()));
+
+    let boot = match boot(Path::new(OF_LINUX)) {
+        Ok(boot) => boot,
+        Err(error) => {
+            refuse(&error.to_string());
+            return None;
+        }
+    };
+    tell_of_the_start(file, &configuration, &boot);
+    let address = configuration.api();
+    let port = match bind(address) {
+        Ok(port) => port,
+        Err(error) => {
+            refuse(&format!(
+                "it cannot take the port of its API, {address}: {error}"
+            ));
+            return None;
+        }
+    };
+    let link = configuration.port();
+    let outside = Outside {
+        clock: Clock::system(),
+        boot: boot.id,
+        port,
+        connect: move |settings, clock| bacnet::start(link, settings, clock),
+    };
+    let mut node = match Node::start(configuration, outside, asked).await {
+        Ok(node) => node,
+        Err(not_started) => {
+            let was_asked = matches!(not_started.why, StartFailed::Asked);
+            if was_asked {
+                info!("told to stop before every part was up");
+            } else {
+                refuse(&not_started.to_string());
+            }
+            return Some((was_asked, *not_started.stopped));
+        }
+    };
+    info!(api = %address, "the node runs");
+    let was_asked = node.until_it_is_to_stop().await == Why::Asked;
+    Some((was_asked, node.stop().await))
+}
+
+/// The signals that ask the node to stop. Once they are caught none of them ends the process by itself, whatever the
+/// program that started the node has set for them.
+struct Signals {
+    terminate: Signal,
+    interrupt: Signal,
+    /// The terminal was closed. A node that went on would do so where nobody sees it.
+    hang_up: Signal,
+}
+
+impl Signals {
+    fn catch() -> io::Result<Self> {
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            interrupt: signal(SignalKind::interrupt())?,
+            hang_up: signal(SignalKind::hangup())?,
+        })
+    }
+
+    /// Waits for the next one, and gives its name.
+    async fn next(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.terminate.recv() => "SIGTERM",
+            _ = self.interrupt.recv() => "SIGINT",
+            _ = self.hang_up.recv() => HANG_UP,
+        }
+    }
+}
+
+/// The first signal asks the node to stop. The second one ends the process at once, unless it is only that the terminal
+/// closes: nobody asks for an end without the releases by that.
+async fn follow_signals(mut signals: Signals, ask: watch::Sender<bool>, log: Log) {
+    let signal = signals.next().await;
+    let until = Instant::now() + ONE_SIGNAL;
+    info!(signal, "told to stop");
+    ask.send_replace(true);
+    while let Ok(signal) = timeout_at(until, signals.next()).await {
+        info!(
+            signal,
+            "told to stop again within a second, which counts as once"
+        );
+    }
+    let signal = loop {
+        match signals.next().await {
+            HANG_UP => info!(signal = HANG_UP, "told to stop again, and the stop goes on"),
+            signal => break signal,
+        }
+    };
+    error!(
+        signal,
+        "told to stop a second time, so the node ends now; the next start goes on with the claims that are left"
+    );
+    log.finish(LAST_LINES);
+    process::exit(1);
+}
+
+/// Says what this node goes by.
+fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
+    let version = env!("CARGO_PKG_VERSION");
+    let (store, id) = (configuration.store(), boot.id.as_str());
+    info!(version, ?file, ?store, boot = id, "the node starts");
+    if !boot.is_of_machine {
+        info!("this system does not name its boots, so claims from before this start are released");
+    }
+    for default in configuration.defaults() {
+        info!(place = default.place.to_string(), value = %default.value, "a default applies");
+    }
+    if configuration.level_table().confirmation().is_none() {
+        warn!("the level table is not confirmed, so every write is refused");
+    }
+}

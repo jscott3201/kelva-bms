@@ -1,0 +1,47 @@
+# cargo-deny policy for the Kelva site node. The node is MIT OR Apache-2.0; dependencies must be
+# permissive. Git sources are allowed only for the pinned sibling repositories.
+
+[advisories]
+version = 2
+yanked = "deny"
+# An ignore needs a reason and an issue.
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "CC0-1.0",
+  "Zlib",
+  "BSL-1.0",
+]
+
+[licenses.private]
+# Workspace crates are unpublished until a release decides otherwise.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+  "https://github.com/jscott3201/open-control-engine",
+  "https://github.com/jscott3201/open-control-library",
+  "https://github.com/jscott3201/open-control-ontology",
+  "https://github.com/jscott3201/rusty-bacnet",
+  "https://github.com/jscott3201/rusty-modbus",
+  "https://github.com/jscott3201/rusty-haystack",
+]
