@@ -1,0 +1,296 @@
+//! What the node gets from a file that it takes.
+
+use std::net::Ipv4Addr;
+use std::time::{Duration, UNIX_EPOCH};
+
+use bacnet_types::enums::ObjectType;
+use kelva_base::clock::Clock;
+use kelva_base::id::{DeviceId, EquipmentId, NetworkId};
+use kelva_drivers::bacnet::Limits;
+use kelva_drivers::contract::{PointAddress, StationAddress};
+use kelva_node::configuration::{Confirmation, LevelTable};
+use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
+use kelva_points::table::Intake;
+use kelva_points::text::FieldText;
+use kelva_runtime::binding::{DeviceFault, OutOfService};
+
+use crate::fixture::{
+    COMMAND, RULE, STATUS, accepted, edit, good, id, line_of, point, set, set_in,
+};
+
+#[test]
+fn every_value_of_the_file_is_in_the_configuration() {
+    let configuration = accepted(&good());
+
+    let port = configuration.port();
+    assert_eq!(port.interface, Ipv4Addr::new(192, 0, 2, 10));
+    assert_eq!(port.port, 47_808);
+    assert_eq!(port.broadcast, Ipv4Addr::new(192, 0, 2, 255));
+    let network = configuration.network();
+    assert_eq!(network.network, id::<kelva_base::id::kind::Network>(1));
+    assert_eq!(network.device.id, id::<kelva_base::id::kind::Device>(1));
+    assert_eq!(network.device.instance, 1001);
+    let address = "192.0.2.20:47808".parse().unwrap();
+    assert_eq!(network.device.address, StationAddress::Ip(address));
+    assert_eq!(network.limits, Limits::default());
+
+    let seconds = Duration::from_secs;
+    let celsius = PointUnit {
+        unit: Unit::DegreesCelsius,
+        scale: Scale::Absolute,
+    };
+    let expected = [
+        ("Supply fan command", Accepts::Boolean, 14),
+        ("Supply fan status", Accepts::Boolean, 13),
+        (
+            "Supply air temperature",
+            Accepts::Number {
+                unit: Some(celsius),
+                range: Some(-40.0..=85.5),
+            },
+            60,
+        ),
+        (
+            "Outdoor air damper",
+            Accepts::Number {
+                unit: None,
+                range: Some(0.0..=100.0),
+            },
+            900,
+        ),
+        (
+            "Operating mode",
+            Accepts::Multistate { range: Some(1..=4) },
+            61,
+        ),
+        ("Nöte of the site", Accepts::Text, 62),
+    ];
+    assert_eq!(configuration.points().len(), expected.len());
+    for (number, (found, (name, accepts, stale_after))) in
+        (1..).zip(configuration.points().iter().zip(expected))
+    {
+        assert_eq!(found.point.id, point(number));
+        assert_eq!(found.point.name, FieldText::new(name));
+        assert_eq!(found.point.accepts, accepts);
+        assert_eq!(found.point.stale_after, seconds(stale_after));
+        assert!(found.point.enabled);
+        assert_eq!(found.source.point, point(number));
+        assert_eq!(found.source.device, network.device.id);
+    }
+
+    assert_eq!(configuration.rule().id(), RULE);
+    assert_eq!(configuration.equipment(), id(1));
+    let [command, status] = configuration.inputs() else {
+        panic!("{:?}", configuration.inputs());
+    };
+    assert_eq!((&*command.input, command.point), (COMMAND, point(1)));
+    let reason = FieldText::new("The board reports a fault that it does not have");
+    assert_eq!(command.device_fault, DeviceFault::Pass { reason });
+    assert_eq!(command.out_of_service, OutOfService::Hold);
+    assert_eq!((&*status.input, status.point), (STATUS, point(2)));
+
+    let expected = LevelTable {
+        priorities: vec![
+            ("emergency", 7),
+            ("operator", 8),
+            ("demand", 10),
+            ("agent", 12),
+            ("request", 13),
+            ("sequence", 14),
+            ("schedule", 15),
+        ],
+        confirmation: Some(Confirmation {
+            by: FieldText::new("A. Person"),
+            at: UNIX_EPOCH + seconds(1_797_690_600),
+        }),
+    };
+    assert_eq!(configuration.level_table(), &expected);
+    assert_eq!(configuration.allow_list(), [point(1), point(4)]);
+    assert_eq!(
+        configuration.store().to_str(),
+        Some("/var/lib/kelva/node.db")
+    );
+    assert_eq!(configuration.api(), "127.0.0.1:8080".parse().unwrap());
+    assert_eq!(configuration.same_names(), []);
+}
+
+#[test]
+fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed() {
+    let text = good();
+    let configuration = accepted(&text);
+    let status = &configuration.inputs()[1];
+    assert_eq!(status.device_fault, DeviceFault::Hold);
+    assert_eq!(status.out_of_service, OutOfService::Pass);
+    let listed = |text: &str| -> Vec<(usize, String, &'static str)> {
+        let configuration = accepted(text);
+        let defaults = configuration.defaults().iter();
+        defaults
+            .map(|default| (default.place.line, default.place.key.clone(), default.value))
+            .collect()
+    };
+    let line = line_of(&text, "# of status");
+    assert_eq!(
+        listed(&text),
+        [
+            (line, "rule.inputs[1].device_fault".to_owned(), "hold"),
+            (line, "rule.inputs[1].out_of_service".to_owned(), "pass"),
+        ]
+    );
+
+    // What the file says itself is no default, also when it says the same.
+    let binding = format!("point = \"{}\"\n\n[level_table]", point(2));
+    let said = edit(
+        &text,
+        &binding,
+        &format!(
+            "point = \"{}\"\ndevice_fault = \"hold\"\nout_of_service = \"pass\"\n\n[level_table]",
+            point(2)
+        ),
+    );
+    assert_eq!(listed(&said), []);
+    assert_eq!(accepted(&said).inputs(), configuration.inputs());
+}
+
+#[test]
+fn a_table_that_nobody_confirmed_is_taken_and_has_no_confirmation() {
+    let text = set("[level_table]", "confirmed_by", "");
+    let text = set_in(&text, "[level_table]", "confirmed_at", "");
+    let text = set_in(&text, "[level_table]", "confirmed", "confirmed = false");
+    assert_eq!(accepted(&text).level_table().confirmation, None);
+}
+
+#[test]
+fn an_allow_list_may_be_empty() {
+    let text = good();
+    let begin = text.find("points = [").unwrap();
+    let end = begin + text[begin..].find(']').unwrap();
+    let text = format!("{}points = [{}", &text[..begin], &text[end..]);
+    assert_eq!(accepted(&text).allow_list(), []);
+}
+
+#[test]
+fn two_points_may_have_one_name_and_the_second_is_pointed_out() {
+    let text = set("# mode", "name", "name = \"Supply fan status\"");
+    let configuration = accepted(&text);
+    let [same] = configuration.same_names() else {
+        panic!("{:?}", configuration.same_names());
+    };
+    assert_eq!(same.place.key, "points[4].name");
+    assert_eq!(same.place.line, line_of(&text, "# mode") + 2);
+    assert_eq!(same.first, line_of(&text, "# status") + 2);
+}
+
+#[test]
+fn loopback_addresses_do_for_a_device_on_the_same_machine() {
+    let text = good()
+        .replace("192.0.2.20:47808", "127.0.0.1:47809")
+        .replace("192.0.2.10", "127.0.0.1")
+        .replace("192.0.2.255", "127.0.0.1");
+    assert!(accepted(&text).port().interface.is_loopback());
+    let text = set("[api]", "address", "address = \"[::1]:443\"");
+    assert_eq!(accepted(&text).api(), "[::1]:443".parse().unwrap());
+}
+
+#[test]
+fn the_layout_of_the_file_does_not_matter() {
+    let expected = format!("{:?}", accepted(&good()).points());
+    let windows = good().replace('\n', "\r\n");
+    assert_eq!(format!("{:?}", accepted(&windows).points()), expected);
+    let inline = edit(
+        &good(),
+        "[store]\npath = \"/var/lib/kelva/node.db\"",
+        "[store]\n\"path\" = '/var/lib/kelva/node.db' # the store",
+    );
+    assert_eq!(accepted(&inline).store(), accepted(&good()).store());
+}
+
+/// The names in the file are those of the protocol, and each leads to the number that the driver reads.
+#[test]
+fn every_object_type_has_its_number_and_its_kind() {
+    let unit = "unit = \"none\"\nrange = [0, 1]";
+    let states = "range = [1, 2]";
+    for (name, number, kind, rest) in [
+        ("analog-input", ObjectType::ANALOG_INPUT, "number", unit),
+        ("analog-output", ObjectType::ANALOG_OUTPUT, "number", unit),
+        ("analog-value", ObjectType::ANALOG_VALUE, "number", unit),
+        ("binary-input", ObjectType::BINARY_INPUT, "boolean", ""),
+        ("binary-output", ObjectType::BINARY_OUTPUT, "boolean", ""),
+        ("binary-value", ObjectType::BINARY_VALUE, "boolean", ""),
+        (
+            "multi-state-input",
+            ObjectType::MULTI_STATE_INPUT,
+            "multistate",
+            states,
+        ),
+        (
+            "multi-state-output",
+            ObjectType::MULTI_STATE_OUTPUT,
+            "multistate",
+            states,
+        ),
+        (
+            "multi-state-value",
+            ObjectType::MULTI_STATE_VALUE,
+            "multistate",
+            states,
+        ),
+        (
+            "characterstring-value",
+            ObjectType::CHARACTERSTRING_VALUE,
+            "text",
+            "",
+        ),
+    ] {
+        let point = "\n[[points]] # note";
+        let text = set(point, "object_type", &format!("object_type = {name:?}"));
+        let text = set_in(&text, point, "kind", &format!("kind = {kind:?}\n{rest}"));
+        let configuration = accepted(&text);
+        let address = configuration.points()[5].source.address;
+        let number = u16::try_from(number.to_raw()).unwrap();
+        assert_eq!(address, PointAddress::present_value(number, 6), "{name}");
+    }
+}
+
+/// What the check takes, the crates that get the values take as well.
+#[test]
+fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
+    let configuration = accepted(&good());
+    let points = configuration.points().iter();
+    let intake = Intake::new(points.map(|it| it.point.clone()), Clock::system(), 1).unwrap();
+    let inputs = configuration.inputs().iter().cloned();
+    configuration
+        .rule()
+        .bind(inputs, &intake.latest_values())
+        .unwrap();
+
+    // Nothing drives the runtime, so the driver never gets to open its port.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let _context = runtime.enter();
+    let driver = kelva_drivers::bacnet::start(
+        configuration.port(),
+        configuration.network().clone(),
+        Clock::system(),
+    )
+    .unwrap();
+    let sources = configuration.points().iter().map(|it| it.source.clone());
+    driver.read.watch(sources.collect()).unwrap();
+}
+
+#[test]
+fn an_id_is_of_the_kind_that_its_field_names() {
+    let configuration = accepted(&good());
+    let network: NetworkId = configuration.network().network;
+    let device: DeviceId = configuration.network().device.id;
+    let equipment: EquipmentId = configuration.equipment();
+    for (id, prefix) in [
+        (network.to_string(), "nw_"),
+        (device.to_string(), "dv_"),
+        (equipment.to_string(), "eq_"),
+        (configuration.allow_list()[0].to_string(), "pt_"),
+    ] {
+        assert!(id.starts_with(prefix), "{id}");
+    }
+}

@@ -1,76 +1,61 @@
 //! The Kelva site node binary.
 //!
-//! Today it only reports its version. The checked configuration file and the services arrive with
-//! the thin-slice issues.
+//! Today it checks a configuration file and reports its version. It cannot run a node yet: starting the
+//! parts of one comes next (AIO-451).
 
+mod check_command;
+
+use std::ffi::OsString;
+use std::io::{self, Write as _};
+use std::path::Path;
 use std::process::ExitCode;
 
-/// The node's version, from the workspace manifest.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const USAGE: &str = "Usage:
+  kelva-node --check <file>   Check a configuration file and say everything that is wrong with it
+  kelva-node --help
+  kelva-node --version
 
-/// What the command line asked for.
-#[derive(Debug, PartialEq, Eq)]
-enum Request {
-    /// Print the version and exit.
-    Version,
-    /// Print the usage text and exit.
-    Help,
-    /// An argument the node does not know.
-    Unknown(String),
-}
+--check opens no store and no network. It prints text on stderr and one JSON document on stdout, and
+ends with 0 when the file is accepted, 1 when it is refused, and 2 when there was no file to check.";
 
-/// Reads the first argument after the program name. No argument means help.
-fn parse(mut args: impl Iterator<Item = String>) -> Request {
-    match args.next().as_deref() {
-        Some("--version" | "-V") => Request::Version,
-        None | Some("--help" | "-h") => Request::Help,
-        Some(other) => Request::Unknown(other.to_owned()),
-    }
-}
-
-#[allow(clippy::print_stdout, clippy::print_stderr)]
 fn main() -> ExitCode {
-    match parse(std::env::args().skip(1)) {
-        Request::Version => {
-            println!("kelva-node {VERSION}");
-            ExitCode::SUCCESS
-        }
-        Request::Help => {
-            println!("kelva-node {VERSION}\n\nUsage: kelva-node [--version | --help]");
-            ExitCode::SUCCESS
-        }
-        Request::Unknown(arg) => {
-            eprintln!("kelva-node: unknown argument `{arg}`; try --help");
-            ExitCode::from(2)
-        }
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let (code, output) = run(&args);
+    // With stderr gone, the exit code is all that is left to say it with.
+    if let Err(error) = output.map_or(Ok(()), |output| writeln!(io::stdout(), "{output}")) {
+        say(&format!("kelva-node: cannot write: {error}"));
+        return ExitCode::from(2);
     }
+    ExitCode::from(code)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Request, parse};
+/// Does what the arguments ask for. Returns the exit code and what goes to stdout.
+fn run(args: &[OsString]) -> (u8, Option<String>) {
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    // An argument that is not UTF-8 is none of the names below. It can be the path of a file.
+    let names: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
+    let error = match names.as_slice() {
+        ["--help" | "-h"] => return (0, Some(format!("kelva-node {VERSION}\n\n{USAGE}"))),
+        ["--version" | "-V"] => return (0, Some(format!("kelva-node {VERSION}"))),
+        ["--check", _] => {
+            let answer = check_command::run(Path::new(&args[1]));
+            say(&answer.text);
+            let document = answer.document.map(|document| document.to_string());
+            return (answer.code, document);
+        }
+        ["--check"] => "`--check` needs the path of a configuration file".to_owned(),
+        ["--check", ..] => "`--check` takes one file".to_owned(),
+        [] => "this build cannot run a node yet; `kelva-node --check <file>` checks its \
+               configuration file"
+            .to_owned(),
+        // Debug form: an argument may hold terminal control characters.
+        _ => format!("unknown arguments {args:?}; try --help"),
+    };
+    say(&format!("kelva-node: {error}"));
+    (2, None)
+}
 
-    fn request(args: &[&str]) -> Request {
-        parse(args.iter().map(|arg| (*arg).to_owned()))
-    }
-
-    #[test]
-    fn version_flags_ask_for_the_version() {
-        assert_eq!(request(&["--version"]), Request::Version);
-        assert_eq!(request(&["-V"]), Request::Version);
-    }
-
-    #[test]
-    fn no_argument_asks_for_help() {
-        assert_eq!(request(&[]), Request::Help);
-        assert_eq!(request(&["--help"]), Request::Help);
-    }
-
-    #[test]
-    fn an_unknown_argument_is_refused_by_name() {
-        assert_eq!(
-            request(&["--serve"]),
-            Request::Unknown("--serve".to_owned())
-        );
-    }
+/// Writes a line for a person.
+fn say(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
 }

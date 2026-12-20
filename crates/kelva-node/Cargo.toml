@@ -9,5 +9,26 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+kelva-base = { path = "../kelva-base" }
+kelva-drivers = { path = "../kelva-drivers" }
+kelva-points = { path = "../kelva-points" }
+kelva-runtime = { path = "../kelva-runtime" }
+open-control-library.workspace = true
+serde_json = "1.0.157"
+# The configuration file, for reading only. The check walks the document itself, because it needs the
+# line of every value, also of one that is wrong in kind. `serde` is for nothing but the name of the type
+# of a date, which `toml` hides without it.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+# The lexer of `toml`, for the limit on nesting that comes before the parser. Keep it at the version that
+# `toml` uses, so that both read the same tokens.
+toml_parser = { version = "1.1.7", default-features = false }
+
+[dev-dependencies]
+bacnet-types.workspace = true
+# Without the default features: they add process forking, which no test here uses.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+tokio = { version = "1.54.2", features = ["rt", "time"] }
+
 [lints]
 workspace = true

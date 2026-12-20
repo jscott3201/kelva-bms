@@ -1,0 +1,226 @@
+//! Bytes that nobody wrote as a configuration.
+
+use std::fmt::Write as _;
+
+use kelva_base::id::kind::{Device, Point};
+use kelva_node::configuration::{MAX_BYTES, MAX_FINDINGS, MAX_POINTS, Pass, Refused, check};
+
+use crate::fixture::{accepted, assert_found, edit, found, good, id, line_of, refused};
+
+fn refused_bytes(file: &[u8]) -> Refused {
+    check(file).err().unwrap()
+}
+
+/// The one finding on bytes that are not looked into.
+fn assert_unread(file: &[u8], line: usize, code: &str) {
+    let refused = refused_bytes(file);
+    let [finding] = refused.findings.as_slice() else {
+        panic!("{refused}");
+    };
+    assert_eq!(finding.pass, Pass::Text);
+    assert_eq!((finding.place.line, &*finding.place.key), (line, ""));
+    assert_eq!(finding.problem.code(), code);
+}
+
+#[test]
+fn a_file_may_be_as_long_as_the_limit_and_no_longer() {
+    let fill = |length: usize| {
+        let text = good();
+        let rest = length - text.len() - 1;
+        format!("{text}#{}", "x".repeat(rest))
+    };
+    assert_eq!(fill(MAX_BYTES).len(), MAX_BYTES);
+    accepted(&fill(MAX_BYTES));
+    assert_unread(fill(MAX_BYTES + 1).as_bytes(), 1, "too_large");
+    assert_unread(&vec![0xFF; 50 * MAX_BYTES], 1, "too_large");
+}
+
+#[test]
+fn bytes_that_are_not_utf8_are_refused_with_their_line() {
+    let mut file = good().into_bytes();
+    let at = good().find("Supply fan status").unwrap();
+    let line = line_of(&good(), "Supply fan status");
+    // Latin-1, as an old editor writes it.
+    file[at] = 0xE9;
+    assert_unread(&file, line, "not_utf8");
+    assert_unread(&[0xFF, 0xFE, b'a', 0], 1, "not_utf8");
+    assert_unread(b"a = 1\n\xC3", 2, "not_utf8");
+}
+
+#[test]
+fn a_byte_order_mark_is_refused() {
+    assert_unread(
+        format!("\u{FEFF}{}", good()).as_bytes(),
+        1,
+        "byte_order_mark",
+    );
+    let utf16: Vec<u8> = "\u{FEFF}a = 1"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_unread(&utf16, 1, "not_utf8");
+}
+
+/// The parser has a limit for brackets and one for dots. With many of both, its result is so deep that
+/// dropping it overflows the stack, which ends the process and is no panic.
+#[test]
+fn text_that_is_nested_too_deep_is_refused_before_it_is_parsed() {
+    let keys = vec!["k"; 79].join(".");
+    let tables = format!("{}1{}", format!("{{{keys}=").repeat(79), "}".repeat(79));
+    for (text, line) in [
+        (format!("a = {tables}"), 1),
+        (format!("a = 1\nb = {}", "[".repeat(100_000)), 2),
+        (format!("a = {}", "{a=".repeat(40_000)), 1),
+        (format!("{} = 1", vec!["a"; 60_000].join(".")), 1),
+        (format!("[{}]", vec!["a"; 60_000].join(".")), 1),
+        (format!("{}a", "[[".repeat(60_000)), 1),
+    ] {
+        assert_unread(text.as_bytes(), line, "too_deep");
+    }
+}
+
+/// A bracket that closes nothing takes the count of the depth back, and the parser goes on behind it.
+#[test]
+fn brackets_that_close_nothing_do_not_hide_the_depth_from_the_check() {
+    for open in [
+        "{k.k.k.k.k.k.k.k=]",
+        "[}",
+        "{k.k.k.k.k.k.k.k=[}",
+        "{k.k.k.k.k.k.k.k=]}{",
+    ] {
+        for begin in ["", "a = ", "[a]\nb = "] {
+            let text = format!("{begin}{}", open.repeat((MAX_BYTES - 10) / open.len()));
+            assert_eq!(refused_bytes(text.as_bytes()).findings[0].pass, Pass::Text);
+        }
+    }
+}
+
+#[test]
+fn text_that_is_not_toml_is_refused_with_a_line_for_each_mistake() {
+    for (old, new, line) in [
+        ("port = 47808", "port 47808", "port 47808"),
+        (
+            "name = \"Operating mode\"",
+            "name = \"Operating mode",
+            "name = \"Operating mode",
+        ),
+        ("[store]", "[store", "[store\n"),
+        ("confirmed = true", "confirmed = yes", "confirmed = yes"),
+        ("2026-12-19T14:30:00Z", "2026-02-30T14:30:00Z", "2026-02-30"),
+        ("2026-12-19T14:30:00Z", "2026-12-19T25:30:00Z", "T25:30"),
+        // A key that is there twice, and a table.
+        ("port = 47808", "port = 47808\nport = 47809", "port = 47809"),
+        ("[api]", "[store]\n[api]", "[store]\n[api]"),
+    ] {
+        let text = edit(&good(), old, new);
+        let refused = refused(&text);
+        let first = &refused.findings[0];
+        assert_eq!(first.problem.code(), "not_toml", "{refused}");
+        assert_eq!(first.place.line, line_of(&text, line), "{refused}");
+        assert!(
+            refused.findings.iter().all(|it| it.pass == Pass::Text),
+            "{refused}"
+        );
+    }
+    let text = edit(&good(), "port = 47808", "port 47808");
+    let text = edit(&text, "[api]\naddress =", "[api]\naddress");
+    assert_found(
+        &text,
+        &[
+            ("port 47808", "", "not_toml"),
+            ("address \"127", "", "not_toml"),
+        ],
+    );
+}
+
+#[test]
+fn the_findings_have_a_limit_and_the_others_are_counted() {
+    let mut text = String::new();
+    for number in 0..5_000 {
+        writeln!(text, "key_{number} = {number}").unwrap();
+    }
+    let refused = refused_bytes(text.as_bytes());
+    assert_eq!(refused.findings.len(), MAX_FINDINGS);
+    // The eight sections are missing as well.
+    assert_eq!(refused.findings.len() + refused.more, 5_008);
+    let last = "5008 findings, of which the first 100 are shown";
+    assert!(refused.to_string().ends_with(last), "{refused}");
+
+    let refused = refused_bytes("=\n".repeat(MAX_BYTES / 2).as_bytes());
+    assert_eq!(refused.findings.len(), MAX_FINDINGS);
+}
+
+/// The good file with more points, `count` in all.
+fn with_points(count: usize) -> String {
+    let mut text = good();
+    for number in (7_u16..).take(count - 6) {
+        write!(
+            text,
+            r#"
+[[points]]
+id = "{}"
+name = "Temperature {number} of the equipment, in degrees"
+device = "{}"
+object_type = "analog-input"
+object_instance = {number}
+property = "present-value"
+kind = "number"
+unit = "DEG_C"
+scale = "absolute"
+range = [-40.0, 120.0]
+stale_after_seconds = 60
+"#,
+            id::<Point>(number),
+            id::<Device>(1),
+        )
+        .unwrap();
+    }
+    text
+}
+
+#[test]
+fn a_list_has_a_limit_and_a_file_with_the_most_points_fits() {
+    let text = with_points(MAX_POINTS);
+    assert!(text.len() < MAX_BYTES * 2 / 3, "{}", text.len());
+    assert_eq!(accepted(&text).points().len(), MAX_POINTS);
+    let text = with_points(MAX_POINTS + 1);
+    assert_found(&text, &[("[[points]] # command", "points", "too_many")]);
+
+    let entries = format!("\"{}\",", id::<Point>(1)).repeat(MAX_POINTS + 1);
+    let text = edit(&good(), "points = [\n", &format!("points = [\n{entries}\n"));
+    assert_found(&text, &[("points = [", "allow_list.points", "too_many")]);
+}
+
+#[test]
+fn values_that_are_huge_or_odd_are_findings_and_no_panic() {
+    let digits = "9".repeat(50_000);
+    for (value, code) in [
+        (digits.as_str(), "out_of_range"),
+        (&format!("0x{}", "F".repeat(50_000)), "out_of_range"),
+        (&format!("{digits}.0"), "wrong_type"),
+        ("1e99999999999", "wrong_type"),
+        (&format!("\"{digits}\""), "wrong_type"),
+        ("9999-12-31T23:59:60+23:59", "wrong_type"),
+        ("0000-01-01", "wrong_type"),
+        ("[]", "wrong_type"),
+        ("{}", "wrong_type"),
+    ] {
+        let text = edit(&good(), "port = 47808", &format!("port = {value}"));
+        let line = line_of(&text, "port = ");
+        assert_eq!(found(&text), [(line, "network.port".to_owned(), code)]);
+    }
+    let text = edit(
+        &good(),
+        "range = [0.0, 100.0]",
+        &format!("range = [0.0, {digits}.0]"),
+    );
+    let key = "points[3].range[1]";
+    assert_found(&text, &[("range = [0.0", key, "out_of_range")]);
+}
+
+#[test]
+fn a_long_key_is_cut() {
+    let text = format!("{} = 1\n", "k".repeat(100_000));
+    let refused = refused(&text);
+    assert!(refused.to_string().len() < 1_000, "{refused}");
+}
