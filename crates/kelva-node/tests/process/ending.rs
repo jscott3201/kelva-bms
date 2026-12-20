@@ -13,7 +13,10 @@ async fn two_signals_within_a_second_are_one() {
     let site = Site::new().await;
     let mut node = site.start();
     node.turn_on_the_fan();
+    // So that the node is still at the release when the second one comes.
+    site.device.answer_after(Duration::from_millis(300));
     node.signal(Signal::INT);
+    node.until_line("told to stop");
     node.signal(Signal::TERM);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert_eq!(
