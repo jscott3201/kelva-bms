@@ -133,7 +133,7 @@ from the start, which the fixed rule must report after its warm-up span.
   fan: on the fan alone it opens a case in every morning warm-up (AIO-77).
 - **Refusals.** In checked mode, rules that divide by outdoor minus return air temperature refuse a
   frame when the two read equal, and VAV-0004 refuses frames with a zero flow setpoint. The library
-  guards them (library #322, library 0.4.0); until that is in the pinned library, those refusals
+  guards them (library #322, in the pin-only release on engine 0.13.0 if it merges in time, else library 0.4.0); until that is in the pinned library, those refusals
   are listed as expected.
 
 ## Time
