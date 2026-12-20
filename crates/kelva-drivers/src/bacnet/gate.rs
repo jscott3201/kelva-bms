@@ -3,7 +3,7 @@
 //! Between the decision to write and the moment at which the request leaves, the stack may hold it back
 //! behind another one, and anything may happen meanwhile: that other request may find that the device was
 //! exchanged, or the time for the write may run out. So the decision is made again here, where the frame
-//! is handed to the link. And here it is known for certain whether one was.
+//! is handed to the link. And here it is known for certain whether one was, and whether the link took it.
 
 use std::io;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use bacnet_encoding::apdu::{Apdu, decode_apdu};
 use bacnet_encoding::npdu::decode_npdu;
 use bacnet_npdu::NetworkMessageType;
+use bacnet_services::write_property::WritePropertyRequest;
 use bacnet_types::enums::{ConfirmedServiceChoice, UnconfirmedServiceChoice};
 use bacnet_types::error::Error;
 use bytes::Bytes;
@@ -19,8 +20,9 @@ use crate::contract::NotSent;
 
 /// Lets a frame out only if it can change nothing on a device, or if an order has opened the gate for it.
 ///
-/// **One opening lets out one frame.** The next one that could change something is stopped, whoever sends
-/// it, so no write goes out twice and none goes out without an order.
+/// **One opening lets out one frame, and only the one that the order is for**: this value, for this place, at
+/// this level. Any other that could change something is stopped, whoever sends it. So no write goes out
+/// twice, none goes out without an order, and none is another than was ordered.
 #[derive(Default)]
 pub(super) struct Gate(Mutex<State>);
 
@@ -31,35 +33,64 @@ pub(super) type Question = Box<dyn FnOnce() -> Result<(), NotSent> + Send>;
 enum State {
     #[default]
     Closed,
-    Open(Question),
-    /// The one frame went out, or the link was at least asked to send it.
-    Passed,
-    /// A frame came, and the answer to the last question was no.
+    Open(WritePropertyRequest, Question),
+    /// The link was asked to send the one frame. It has not said yet that it did.
+    Handed,
+    /// The link took it.
+    Taken,
+    /// The frame came, and the answer to the last question was no.
     Stopped(NotSent),
 }
 
 /// What became of one opening of the gate.
 #[derive(Debug, PartialEq)]
 pub(super) enum Passage {
-    /// No frame came.
+    /// The frame did not come.
     Unused,
-    /// One frame was handed to the link.
-    Passed,
-    /// One came and was stopped, for this reason.
+    /// It was handed to the link, which took it or did not say so.
+    Handed { taken: bool },
+    /// It came and was stopped, for this reason.
     Stopped(NotSent),
 }
 
+/// What a frame is that may go out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Frame {
+    /// It can change nothing.
+    Reads,
+    /// It is the one that the gate was opened for.
+    Writes,
+}
+
+/// The gate while it is open for one order. It closes when this is dropped, however that comes about.
+pub(super) struct Opening<'a>(&'a Gate);
+
+impl Opening<'_> {
+    /// Closes the gate, and tells what became of the opening.
+    pub(super) fn close(self) -> Passage {
+        self.0.close()
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 impl Gate {
-    /// Lets one frame out that can change something, if `question` still allows it when the frame comes.
-    pub(super) fn open(&self, question: Question) {
-        *self.state() = State::Open(question);
+    /// Lets `request` out once, if `question` still allows it when it comes.
+    pub(super) fn open(&self, request: WritePropertyRequest, question: Question) -> Opening<'_> {
+        *self.state() = State::Open(request, question);
+        Opening(self)
     }
 
     /// Closes the gate. Nothing that can change anything goes out from now on.
-    pub(super) fn close(&self) -> Passage {
+    fn close(&self) -> Passage {
         match std::mem::take(&mut *self.state()) {
-            State::Closed | State::Open(_) => Passage::Unused,
-            State::Passed => Passage::Passed,
+            State::Closed | State::Open(..) => Passage::Unused,
+            State::Handed => Passage::Handed { taken: false },
+            State::Taken => Passage::Handed { taken: true },
             State::Stopped(why) => Passage::Stopped(why),
         }
     }
@@ -69,19 +100,22 @@ impl Gate {
     /// # Errors
     ///
     /// When it may not go out.
-    pub(super) fn pass(&self, npdu: &[u8]) -> Result<(), Error> {
-        if changes_nothing(npdu) {
-            return Ok(());
+    pub(super) fn pass(&self, npdu: &[u8]) -> Result<Frame, Error> {
+        let frame = Seen::of(npdu);
+        if matches!(frame, Seen::Harmless) {
+            return Ok(Frame::Reads);
         }
         let mut state = self.state();
         *state = match std::mem::take(&mut *state) {
-            State::Open(question) => match question() {
-                Ok(()) => {
-                    *state = State::Passed;
-                    return Ok(());
+            State::Open(request, question) if frame == Seen::Write(request.clone()) => {
+                match question() {
+                    Ok(()) => {
+                        *state = State::Handed;
+                        return Ok(Frame::Writes);
+                    }
+                    Err(why) => State::Stopped(why),
                 }
-                Err(why) => State::Stopped(why),
-            },
+            }
             other => other,
         };
         Err(Error::Transport(io::Error::new(
@@ -90,39 +124,70 @@ impl Gate {
         )))
     }
 
+    /// The link took the frame that the gate was opened for.
+    pub(super) fn taken(&self) {
+        let mut state = self.state();
+        if matches!(*state, State::Handed) {
+            *state = State::Taken;
+        }
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         // A question that panics leaves the gate closed.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Whether `npdu` is one of the few frames that change nothing on any device. One that cannot be read is
-/// not.
-fn changes_nothing(npdu: &[u8]) -> bool {
-    let Ok(frame) = decode_npdu(Bytes::copy_from_slice(npdu)) else {
-        return false;
-    };
-    if let Some(message) = frame.message_type {
-        // Others change how a router works.
-        return [
-            NetworkMessageType::WHO_IS_ROUTER_TO_NETWORK,
-            NetworkMessageType::WHAT_IS_NETWORK_NUMBER,
-            NetworkMessageType::REJECT_MESSAGE_TO_NETWORK,
-        ]
-        .contains(&message);
-    }
-    match decode_apdu(frame.payload) {
-        Ok(Apdu::ConfirmedRequest(request)) => [
-            ConfirmedServiceChoice::READ_PROPERTY,
-            ConfirmedServiceChoice::READ_PROPERTY_MULTIPLE,
-        ]
-        .contains(&request.service_choice),
-        Ok(Apdu::UnconfirmedRequest(request)) => {
-            request.service_choice == UnconfirmedServiceChoice::WHO_IS
+/// What the gate makes of a frame.
+#[derive(PartialEq)]
+enum Seen {
+    /// One of the few that change nothing on any device.
+    Harmless,
+    /// A write of one property.
+    Write(WritePropertyRequest),
+    /// Anything else, also what cannot be read.
+    Other,
+}
+
+impl Seen {
+    fn of(npdu: &[u8]) -> Self {
+        let Ok(frame) = decode_npdu(Bytes::copy_from_slice(npdu)) else {
+            return Self::Other;
+        };
+        if let Some(message) = frame.message_type {
+            // Others change how a router works.
+            let questions = [
+                NetworkMessageType::WHO_IS_ROUTER_TO_NETWORK,
+                NetworkMessageType::WHAT_IS_NETWORK_NUMBER,
+                NetworkMessageType::REJECT_MESSAGE_TO_NETWORK,
+            ];
+            return Self::harmless_if(questions.contains(&message));
         }
-        // Parts and ends of answers that the device gives.
-        Ok(_) => true,
-        Err(_) => false,
+        match decode_apdu(frame.payload) {
+            Ok(Apdu::ConfirmedRequest(request)) => match request.service_choice {
+                ConfirmedServiceChoice::READ_PROPERTY
+                | ConfirmedServiceChoice::READ_PROPERTY_MULTIPLE => Self::Harmless,
+                ConfirmedServiceChoice::WRITE_PROPERTY => {
+                    let write = WritePropertyRequest::decode(&request.service_request);
+                    write.map_or(Self::Other, Self::Write)
+                }
+                _ => Self::Other,
+            },
+            Ok(Apdu::UnconfirmedRequest(request)) => {
+                Self::harmless_if(request.service_choice == UnconfirmedServiceChoice::WHO_IS)
+            }
+            // Parts and ends of answers that the device gives.
+            Ok(_) => Self::Harmless,
+            Err(_) => Self::Other,
+        }
+    }
+
+    const fn harmless_if(is_harmless: bool) -> Self {
+        if is_harmless {
+            Self::Harmless
+        } else {
+            Self::Other
+        }
     }
 }
 
@@ -135,7 +200,8 @@ mod tests {
     use std::sync::Arc;
 
     use bacnet_transport::port::TransportPort;
-    use bacnet_types::enums::AbortReason;
+    use bacnet_types::enums::{AbortReason, ObjectType, PropertyIdentifier};
+    use bacnet_types::primitives::ObjectIdentifier;
     use bytes::BytesMut;
     use kelva_bench_device::InMemoryLink;
 
@@ -230,13 +296,32 @@ mod tests {
         assert_eq!(gate.close(), Passage::Unused);
     }
 
+    /// A write of 21.0 to the present value of an analog value at priority 8.
+    fn order() -> WritePropertyRequest {
+        WritePropertyRequest {
+            object_identifier: ObjectIdentifier::new(ObjectType::ANALOG_VALUE, 1).unwrap(),
+            property_identifier: PropertyIdentifier::PRESENT_VALUE,
+            property_array_index: None,
+            property_value: vec![0x44, 0x41, 0xA8, 0x00, 0x00],
+            priority: Some(8),
+        }
+    }
+
+    fn frame_of(order: &WritePropertyRequest) -> Vec<u8> {
+        let mut request = BytesMut::new();
+        order.encode(&mut request).unwrap();
+        let mut sent = confirmed(ConfirmedServiceChoice::WRITE_PROPERTY);
+        sent.extend_from_slice(&request);
+        sent
+    }
+
     #[tokio::test]
     async fn no_way_out_of_the_link_goes_around_the_gate() {
         let link = InMemoryLink::new();
         let gate = Arc::new(Gate::default());
         let (mut port, _ended) = Listening::new(link.node_port(), Arc::clone(&gate));
         let _received = port.start().await.unwrap();
-        let write = confirmed(ConfirmedServiceChoice::WRITE_PROPERTY);
+        let write = frame_of(&order());
         let to = InMemoryLink::DEVICE_MAC;
         assert!(port.send_unicast(&write, &to).await.is_err());
         assert!(port.send_broadcast(&write).await.is_err());
@@ -246,32 +331,77 @@ mod tests {
         assert!(sent.await.is_err());
         assert!(link.sent_by_node().is_empty());
 
-        gate.open(Box::new(|| Ok(())));
+        let opening = gate.open(order(), Box::new(|| Ok(())));
         assert!(port.send_unicast(&write, &to).await.is_ok());
-        assert_eq!(link.sent_by_node(), [write]);
+        assert_eq!(opening.close(), Passage::Handed { taken: true });
+        assert_eq!(link.sent_by_node(), std::slice::from_ref(&write));
+
+        // The link fails while it is asked.
+        link.cut_off_node();
+        let opening = gate.open(order(), Box::new(|| Ok(())));
+        assert!(port.send_unicast(&write, &to).await.is_err());
+        assert_eq!(opening.close(), Passage::Handed { taken: false });
     }
 
     #[test]
     fn one_opening_lets_out_one_write_and_tells_whether_it_did() {
-        let write = confirmed(ConfirmedServiceChoice::WRITE_PROPERTY);
+        let write = frame_of(&order());
         let read = confirmed(ConfirmedServiceChoice::READ_PROPERTY);
         let gate = Gate::default();
-        gate.open(Box::new(|| Ok(())));
-        assert!(gate.pass(&read).is_ok());
-        assert!(gate.pass(&write).is_ok());
+        let opening = gate.open(order(), Box::new(|| Ok(())));
+        assert_eq!(gate.pass(&read).unwrap(), Frame::Reads);
+        assert_eq!(gate.pass(&write).unwrap(), Frame::Writes);
         assert!(gate.pass(&write).is_err());
-        assert!(gate.pass(&read).is_ok());
-        assert_eq!(gate.close(), Passage::Passed);
-        assert!(gate.pass(&write).is_err());
-
-        gate.open(Box::new(|| Ok(())));
-        assert_eq!(gate.close(), Passage::Unused);
+        assert_eq!(gate.pass(&read).unwrap(), Frame::Reads);
+        assert_eq!(opening.close(), Passage::Handed { taken: false });
         assert!(gate.pass(&write).is_err());
 
-        gate.open(Box::new(|| Err(NotSent::TooLate)));
+        let opening = gate.open(order(), Box::new(|| Ok(())));
+        assert_eq!(opening.close(), Passage::Unused);
+        assert!(gate.pass(&write).is_err());
+
+        let opening = gate.open(order(), Box::new(|| Err(NotSent::TooLate)));
         assert!(gate.pass(&read).is_ok());
         assert!(gate.pass(&write).is_err());
         assert!(gate.pass(&write).is_err());
-        assert_eq!(gate.close(), Passage::Stopped(NotSent::TooLate));
+        assert_eq!(opening.close(), Passage::Stopped(NotSent::TooLate));
+    }
+
+    #[test]
+    fn the_gate_is_open_for_the_request_that_was_ordered_and_for_no_other() {
+        let gate = Gate::default();
+        let opening = gate.open(order(), Box::new(|| Ok(())));
+        let others: [&dyn Fn(&mut WritePropertyRequest); 6] = [
+            &|one| one.priority = Some(1),
+            &|one| one.priority = None,
+            &|one| one.property_value = vec![0],
+            &|one| one.property_array_index = Some(1),
+            &|one| one.property_identifier = PropertyIdentifier::RELINQUISH_DEFAULT,
+            &|one| {
+                let other = ObjectIdentifier::new(ObjectType::ANALOG_VALUE, 2);
+                one.object_identifier = other.unwrap();
+            },
+        ];
+        for change in others {
+            let mut other = order();
+            change(&mut other);
+            assert!(gate.pass(&frame_of(&other)).is_err(), "{other:?}");
+        }
+        let unreadable = confirmed(ConfirmedServiceChoice::WRITE_PROPERTY);
+        assert!(gate.pass(&unreadable).is_err());
+        // None of them used it up.
+        assert!(gate.pass(&frame_of(&order())).is_ok());
+        assert_eq!(opening.close(), Passage::Handed { taken: false });
+    }
+
+    #[test]
+    fn a_gate_closes_also_when_the_order_ends_in_a_panic() {
+        let gate = Gate::default();
+        let order_fails = std::panic::AssertUnwindSafe(|| {
+            let _opening = gate.open(order(), Box::new(|| Ok(())));
+            panic!("a defect");
+        });
+        assert!(std::panic::catch_unwind(order_fails).is_err());
+        assert!(gate.pass(&frame_of(&order())).is_err());
     }
 }

@@ -181,6 +181,8 @@ pub struct Bench {
     pub stuck: Arc<AtomicBool>,
     /// While it is set, a request that writes is lost on the way to the device.
     pub loses_writes: Arc<AtomicBool>,
+    /// While it is set, the device keeps whole numbers only: every number that is written to it is rounded.
+    pub rounds_writes: Arc<AtomicBool>,
 }
 
 impl Bench {
@@ -195,9 +197,11 @@ impl Bench {
         let closed = Arc::new(AtomicBool::new(false));
         let stuck = Arc::new(AtomicBool::new(false));
         let loses_writes = Arc::new(AtomicBool::new(false));
+        let rounds_writes = Arc::new(AtomicBool::new(false));
         let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
         let is_stuck = Arc::clone(&stuck);
         let loses = Arc::clone(&loses_writes);
+        let rounds = Arc::clone(&rounds_writes);
         let Driver {
             read,
             write,
@@ -210,6 +214,7 @@ impl Bench {
                 closed: Arc::clone(&end),
                 stuck: Arc::clone(&is_stuck),
                 loses_writes: Arc::clone(&loses),
+                rounds_writes: Arc::clone(&rounds),
             })
         })
         .unwrap();
@@ -224,6 +229,7 @@ impl Bench {
             closed,
             stuck,
             loses_writes,
+            rounds_writes,
         }
     }
 
@@ -327,6 +333,27 @@ pub fn values(samples: &[Sample]) -> Vec<Value> {
     samples.iter().map(value).collect()
 }
 
+/// The frame with its number rounded, if it writes one. A device that keeps whole numbers only does the same
+/// when the frame arrives.
+fn with_a_whole_number(npdu: &[u8]) -> Option<Vec<u8>> {
+    let (service, request) = confirmed(Bytes::copy_from_slice(npdu))?;
+    if service != ConfirmedServiceChoice::WRITE_PROPERTY {
+        return None;
+    }
+    let value = WritePropertyRequest::decode(&request)
+        .unwrap()
+        .property_value;
+    // The tag of a number of four octets.
+    let [0x44, number @ ..] = value.as_slice() else {
+        return None;
+    };
+    let number = f32::from_be_bytes(number.try_into().unwrap()).round();
+    let at = npdu.windows(value.len()).position(|part| part == value);
+    let mut npdu = npdu.to_vec();
+    npdu[at.unwrap() + 1..][..4].copy_from_slice(&number.to_be_bytes());
+    Some(npdu)
+}
+
 /// The node's port with a defect to set off: it panics in the task that sends.
 pub struct Trapped {
     port: NodePort,
@@ -334,6 +361,7 @@ pub struct Trapped {
     closed: Arc<AtomicBool>,
     stuck: Arc<AtomicBool>,
     loses_writes: Arc<AtomicBool>,
+    rounds_writes: Arc<AtomicBool>,
 }
 
 impl Trapped {
@@ -364,6 +392,9 @@ impl TransportPort for Trapped {
         if is_lost {
             return Ok(());
         }
+        let rounded = self.rounds_writes.load(Ordering::Relaxed);
+        let rounded = rounded.then(|| with_a_whole_number(npdu)).flatten();
+        let npdu = rounded.as_deref().unwrap_or(npdu);
         self.port.send_unicast(npdu, mac).await
     }
 

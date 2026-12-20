@@ -16,7 +16,7 @@ use bacnet_types::sc_port::ScPortStatus;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::AbortHandle;
 
-use super::gate::Gate;
+use super::gate::{Frame, Gate};
 
 /// Frames that wait between the transport and the client, as many as the transports queue.
 const QUEUE_FRAMES: usize = 256;
@@ -61,6 +61,15 @@ impl Drop for End {
     }
 }
 
+impl<T: TransportPort> Listening<T> {
+    /// Tells the gate that the link took a frame.
+    fn took(&self, frame: Frame) {
+        if frame == Frame::Writes {
+            self.gate.taken();
+        }
+    }
+}
+
 /// Passes frames on until either side ends.
 async fn relay(
     mut from_transport: mpsc::Receiver<ReceivedNpdu>,
@@ -101,8 +110,10 @@ impl<T: TransportPort> TransportPort for Listening<T> {
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
-        self.gate.pass(npdu)?;
-        self.transport.send_unicast(npdu, mac).await
+        let frame = self.gate.pass(npdu)?;
+        self.transport.send_unicast(npdu, mac).await?;
+        self.took(frame);
+        Ok(())
     }
 
     async fn send_unicast_with_data_attributes<'a>(
@@ -111,15 +122,19 @@ impl<T: TransportPort> TransportPort for Listening<T> {
         mac: &'a [u8],
         data_attributes: &'a [DataAttribute],
     ) -> Result<(), Error> {
-        self.gate.pass(npdu)?;
+        let frame = self.gate.pass(npdu)?;
         self.transport
             .send_unicast_with_data_attributes(npdu, mac, data_attributes)
-            .await
+            .await?;
+        self.took(frame);
+        Ok(())
     }
 
     async fn send_broadcast(&self, npdu: &[u8]) -> Result<(), Error> {
-        self.gate.pass(npdu)?;
-        self.transport.send_broadcast(npdu).await
+        let frame = self.gate.pass(npdu)?;
+        self.transport.send_broadcast(npdu).await?;
+        self.took(frame);
+        Ok(())
     }
 
     async fn send_broadcast_with_data_attributes<'a>(
@@ -127,10 +142,12 @@ impl<T: TransportPort> TransportPort for Listening<T> {
         npdu: &'a [u8],
         data_attributes: &'a [DataAttribute],
     ) -> Result<(), Error> {
-        self.gate.pass(npdu)?;
+        let frame = self.gate.pass(npdu)?;
         self.transport
             .send_broadcast_with_data_attributes(npdu, data_attributes)
-            .await
+            .await?;
+        self.took(frame);
+        Ok(())
     }
 
     fn data_link(&self) -> Option<DataLink> {

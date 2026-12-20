@@ -194,7 +194,7 @@ async fn without_an_order_to_write_only_reads_and_one_who_is_leave_the_node() {
 
     // The write half only reads as well, until it gets an order.
     let place = bench.write.place_of(point(1)).unwrap();
-    let inspected = bench.write.inspect(point(1), place).await;
+    let inspected = bench.write.inspect(place).await;
     assert_eq!(inspected.unwrap().in_control(), None);
     let refused = |call| NotOffered { call };
     let principal = Principal::Person(PersonId::mint(UNIX_EPOCH, [1; 10]).unwrap());

@@ -139,6 +139,9 @@ pub enum Outcome {
     NoRoute,
     /// The node's own link failed.
     LinkFailed,
+    /// The driver sent nothing of what was to change the device: what it read before spoke against it, or
+    /// something that happened meanwhile.
+    Withheld,
     /// Nobody waited for the end: the caller left or had no more time, or the driver failed.
     Abandoned,
 }

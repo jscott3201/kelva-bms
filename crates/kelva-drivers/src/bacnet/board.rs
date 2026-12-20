@@ -26,6 +26,7 @@
 //! configured device.
 
 mod call;
+mod line;
 mod reads;
 mod state;
 #[cfg(test)]
@@ -41,6 +42,8 @@ use kelva_base::id::{DeviceId, PointId};
 use tokio::sync::Notify;
 
 pub(super) use self::call::{AllTurns, Call, Turn, Turns};
+use self::line::Line;
+pub(super) use self::line::{InLine, Wants};
 pub(super) use self::reads::{Blame, Round, Verdict, Which};
 use self::state::{Device, State, Stream, Watched, not_collected};
 pub(super) use self::state::{Mark, Place, Target};
@@ -59,6 +62,8 @@ pub(super) struct Board {
     /// Tells the network's task that points are new.
     pub(super) news: Notify,
     pub(super) turns: Turns,
+    /// Who may ask the device now.
+    pub(super) line: Line,
     /// The share of the request rate that whoever looks for a fault may use.
     diagnose_share: Arc<TokenBucket>,
     state: Mutex<State>,
@@ -72,6 +77,7 @@ impl Board {
             log: ExchangeLog::new(settings.exchanges_kept, limits.text_octets_kept),
             news: Notify::new(),
             turns: Turns::new(),
+            line: Line::default(),
             diagnose_share: Arc::new(TokenBucket::new((limits.requests_per_second / 4).max(1), 1)),
             state: Mutex::new(State {
                 network: NetworkState::Starting,
@@ -210,16 +216,38 @@ impl Board {
             return Err(WriteBlocked::UnknownDevice(device));
         }
         let state = self.state();
-        let is_open = matches!(state.network, NetworkState::Up | NetworkState::Degraded);
-        let device = &state.device;
-        if device.is_replaced {
-            Err(WriteBlocked::Replaced)
-        } else if !is_open {
-            Err(WriteBlocked::NotRunning)
-        } else if let Some(reason) = device.lost {
-            Err(WriteBlocked::DeviceLost(reason))
-        } else if !state.is_confirmed() {
+        state.is_there()?;
+        if state.is_confirmed() {
+            Ok(())
+        } else {
             Err(WriteBlocked::NotConfirmed)
+        }
+    }
+
+    /// Whether what was written to `device` may be released, or looked at, by what is known now. `since` is
+    /// where the question began that was to say who is there, once it was asked.
+    ///
+    /// While points are collected, the regular reads say who is there, as for a write. But no point needs
+    /// to be read for it: whoever releases asks the device who it is anyway. And when none is collected no
+    /// regular read comes that could end a loss or a replacement. Then only that question counts, and what
+    /// was found after it.
+    pub(super) fn may_release(
+        &self,
+        device: DeviceId,
+        since: Option<Place>,
+    ) -> Result<(), WriteBlocked> {
+        if device != self.settings.device {
+            return Err(WriteBlocked::UnknownDevice(device));
+        }
+        let state = self.state();
+        if state.is_asked() {
+            return state.is_there();
+        }
+        let is_found_since = |since| state.device.is_replaced && state.device.newest > since;
+        if !state.is_open() {
+            Err(WriteBlocked::NotRunning)
+        } else if since.is_some_and(is_found_since) {
+            Err(WriteBlocked::Replaced)
         } else {
             Ok(())
         }

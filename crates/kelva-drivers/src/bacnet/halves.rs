@@ -4,16 +4,17 @@ use std::collections::BTreeMap;
 use std::panic::resume_unwind;
 use std::sync::Arc;
 
-use bacnet_ops::{Discover, InventoryOptions, PointRecord, PropertyRef, Reading};
+use bacnet_ops::client::MAX_OBJECTS;
+use bacnet_ops::{Discover, InventoryOptions, PointRecord, PropertyError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
 use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
-use bacnet_types::primitives::ObjectIdentifier;
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::id::{DeviceId, PointId};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 
-use super::board::{Mark, Turn};
+use super::board::{Call, InLine, Mark, Turn, Wants};
 use super::connection::{Connection, MOST_POINTS, Why, answered};
 use super::network::Network;
 use super::scanning::discover;
@@ -100,11 +101,13 @@ impl<T: TransportPort + 'static> Reader<T> {
         F: Future<Output = Result<V, CallError>> + Send + 'static,
     {
         let mut end = self.0.end_of_calls();
+        // A call that is made after the end finds out by itself what it cannot do.
+        let is_running = !end.is_here();
         let call = call(self.clone());
         let call = async move {
             tokio::select! {
                 biased;
-                _ = end.changed() => Err(CallError::NotRunning),
+                () = end.came(), if is_running => Err(CallError::NotRunning),
                 result = call => result,
             }
         };
@@ -138,6 +141,15 @@ impl<T: TransportPort + 'static> Reader<T> {
         Ok((turn, connection))
     }
 
+    /// Waits until the device may be asked. That lasts for as long as the place is kept: until the board
+    /// has heard what the answer says of the device.
+    async fn place(&self) -> InLine {
+        let place = self.0.board.line.stand(Wants::ToRead);
+        place.turn().await;
+        place
+    }
+
+    /// A scan asks everybody and not the device, so it has no place in the line before it.
     async fn scan(&self, scope: ScanScope, cause: Cause) -> Result<Vec<FoundDevice>, CallError> {
         let ScanScope::BacnetInstances(instances) = scope;
         let last = ObjectIdentifier::MAX_ADDRESSABLE_INSTANCE;
@@ -197,6 +209,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             // have had it for long.
             is_there()?;
             let (_turn, connection) = self.turn(cause).await?;
+            let _place = self.place().await;
             is_there()?;
             let Some(part) = connection.calls(&rest, MOST_POINTS).into_iter().next() else {
                 break;
@@ -246,6 +259,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         let identity = board.settings.identity;
         let about = |property| PropertyRef::new(identity, property);
         let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
+        let _place = in_time(deadline, self.place()).await?;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         // A call that is cut off here is recorded as abandoned.
         let wanted = FACTS.map(about).into_iter();
@@ -273,6 +287,9 @@ impl<T: TransportPort + 'static> Reader<T> {
     }
 
     /// The device's list of its objects, without the Device object itself.
+    ///
+    /// Many devices cannot send the whole list in one answer. It is then read element by element, which can
+    /// take minutes. So each request has a place of its own in the line before the device.
     async fn objects(
         &self,
         deadline: Instant,
@@ -281,25 +298,80 @@ impl<T: TransportPort + 'static> Reader<T> {
         let board = &self.0.board;
         let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        let list = call.charge(connection.device.list_objects_whole());
-        let list = in_time(deadline, list).await?;
-        let ended = board.mark();
+        let list = in_time(deadline, self.list(&connection, &call)).await?;
+        let ended = board.clock.now();
         match list {
             Ok(mut objects) => {
-                call.end(ended.at, Outcome::Answered, Vec::new());
+                call.end(ended, Outcome::Answered, Vec::new());
                 objects.retain(|object| *object != board.settings.identity);
                 Ok(objects)
             }
-            Err(error) => {
-                // The list is a property of the Device object, which only another device does not know.
-                let why = if error.remote().is_some_and(is_unknown_object) {
-                    Why::WrongDevice { instance: None }
-                } else {
-                    connection.why(&error).await
-                };
-                call.end(ended.at, why.outcome(), Vec::new());
-                Err(self.failed(ended, why))
+            Err(why) => {
+                call.end(ended, why.outcome(), Vec::new());
+                Err(why.into())
             }
+        }
+    }
+
+    /// The whole list, in one answer or element by element.
+    async fn list(
+        &self,
+        connection: &Connection<T>,
+        call: &Call<'_>,
+    ) -> Result<Vec<ObjectIdentifier>, Why> {
+        let is_object = |value| match value {
+            PropertyValue::ObjectIdentifier(object) => Some(object),
+            _ => None,
+        };
+        let whole = match self.element(connection, call, None).await? {
+            Ok(PropertyValue::List(objects)) => {
+                return Ok(objects.into_iter().filter_map(is_object).collect());
+            }
+            Ok(one) => return Ok(is_object(one).into_iter().collect()),
+            Err(why) => why,
+        };
+        // Element 0 is the number of the others.
+        let Ok(Ok(PropertyValue::Unsigned(count))) = self.element(connection, call, Some(0)).await
+        else {
+            return Err(whole);
+        };
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        if count > MAX_OBJECTS {
+            return Err(Why::Unreadable);
+        }
+        let mut objects = Vec::new();
+        for index in 1..=count {
+            let element = self.element(connection, call, Some(index)).await??;
+            objects.extend(is_object(element));
+        }
+        Ok(objects)
+    }
+
+    /// The list of objects or one element of it, in one request with a place of its own in the line. The
+    /// inner error is what the device said instead.
+    async fn element(
+        &self,
+        connection: &Connection<T>,
+        call: &Call<'_>,
+        index: Option<u32>,
+    ) -> Result<Result<PropertyValue, Why>, Why> {
+        let board = &self.0.board;
+        let identity = board.settings.identity;
+        let list = PropertyRef {
+            index,
+            ..PropertyRef::new(identity, PropertyIdentifier::OBJECT_LIST)
+        };
+        let _place = self.place().await;
+        let read = connection.one(call, list).await;
+        match read.map_err(|(why, _)| why)?.value {
+            Ok(value) => Ok(value.decode().map_err(|_| Why::Unreadable)),
+            // The list is a property of the Device object, which only another device does not know.
+            Err(PropertyError::Remote(error)) if is_unknown_object(error) => {
+                board.found_another(board.mark(), None);
+                Err(Why::WrongDevice { instance: None })
+            }
+            Err(PropertyError::Remote(error)) => Ok(Err(Why::refused(error))),
+            Err(_) => Ok(Err(Why::Unreadable)),
         }
     }
 
@@ -315,6 +387,10 @@ impl<T: TransportPort + 'static> Reader<T> {
         let (_turn, connection) = match in_time(deadline, self.turn(cause)).await {
             Ok(Ok(turn)) => turn,
             Ok(Err(error)) | Err(error) => return (Vec::new(), Some(error)),
+        };
+        let _place = match in_time(deadline, self.place()).await {
+            Ok(place) => place,
+            Err(error) => return (Vec::new(), Some(error)),
         };
         let options = InventoryOptions::new();
         let device = &connection.device;

@@ -2,15 +2,17 @@
 
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
 use bacnet_ops::limits::RequestLimits;
-use bacnet_ops::{Client, Device, OpsError, PropertyRef, Reading};
+use bacnet_ops::{Client, Device, OpsError, PropertyError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::{Error, RemoteError};
 use bacnet_types::primitives::ObjectIdentifier;
+use kelva_base::clock::{Clock, Moment};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
@@ -56,8 +58,34 @@ pub(super) struct Connection<T: TransportPort + 'static> {
     /// What lets a request out that writes.
     pub(super) gate: Arc<Gate>,
     identity: ObjectIdentifier,
+    /// A question for a few properties at once took several requests, whatever the reason.
+    takes_several: AtomicBool,
     /// Notified when the link hears nothing any more.
     ended: Arc<Notify>,
+}
+
+/// Notes whether one question took several requests. It does so when it is dropped, because a question that
+/// takes several may be given up before its end.
+struct Count<'a> {
+    call: &'a Call<'a>,
+    /// The requests of the call before the question.
+    before: u32,
+    takes_several: &'a AtomicBool,
+}
+
+impl Drop for Count<'_> {
+    fn drop(&mut self) {
+        if self.call.requests() > self.before + 1 {
+            self.takes_several.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// What was read with one property last.
+pub(super) struct Dated {
+    pub(super) readings: Vec<Reading>,
+    /// A moment before the last property was asked for. What it says was so at some time after that.
+    pub(super) asked: Moment,
 }
 
 /// Points and what is read for them in one call.
@@ -136,6 +164,7 @@ impl<T: TransportPort + 'static> Connection<T> {
             device,
             gate,
             identity,
+            takes_several: AtomicBool::new(false),
             ended,
         })
     }
@@ -191,7 +220,7 @@ impl<T: TransportPort + 'static> Connection<T> {
         any: Option<PropertyRef>,
         wanted: impl Iterator<Item = PropertyRef>,
     ) -> Result<Vec<Reading>, (Why, String)> {
-        let name = PropertyRef::new(self.identity, PropertyIdentifier::OBJECT_IDENTIFIER);
+        let name = self.name();
         let wanted = std::iter::once(name).chain(any).chain(wanted).collect();
         let before = call.requests();
         let readings = self.request(call, wanted).await?;
@@ -201,6 +230,78 @@ impl<T: TransportPort + 'static> Connection<T> {
             self.is_configured(None, &last)?;
         }
         Ok(readings)
+    }
+
+    /// The property by which the device says who it is.
+    fn name(&self) -> PropertyRef {
+        PropertyRef::new(self.identity, PropertyIdentifier::OBJECT_IDENTIFIER)
+    }
+
+    /// Reads `wanted` and then `last` as a part of `call`, from the configured device as [`ask`](Self::ask)
+    /// does.
+    ///
+    /// That is one request if the device can answer it. If it takes several, `last` is the last of them
+    /// but for the question who answered, and both of these are requests of their own. So the answer to
+    /// `last` is as young as it can be, and the moment before which it was not asked for is known.
+    ///
+    /// # Errors
+    ///
+    /// As [`ask`](Self::ask).
+    pub(super) async fn ask_with_last(
+        &self,
+        clock: &Clock,
+        call: &Call<'_>,
+        wanted: Vec<PropertyRef>,
+        last: PropertyRef,
+    ) -> Result<Dated, (Why, String)> {
+        let takes_several = self.takes_several.load(Ordering::Relaxed)
+            || self.client.refused_rpm(&self.device.address());
+        if !takes_several {
+            let asked = clock.now();
+            let _count = Count {
+                before: call.requests(),
+                call,
+                takes_several: &self.takes_several,
+            };
+            let wanted = wanted.into_iter().chain([last]);
+            let readings = self.ask(call, None, wanted).await?;
+            return Ok(Dated { readings, asked });
+        }
+        let name = self.name();
+        let wanted = std::iter::once(name).chain(wanted).collect();
+        let mut readings = self.request(call, wanted).await?;
+        self.is_configured(None, &readings)?;
+        let asked = clock.now();
+        readings.push(self.one(call, last).await?);
+        let closing = self.one(call, name).await?;
+        self.is_configured(None, &[closing])?;
+        Ok(Dated { readings, asked })
+    }
+
+    /// Reads one property in one request of its own. What the device says instead of the value is in the
+    /// reading.
+    ///
+    /// # Errors
+    ///
+    /// As [`ask`](Self::ask), but nothing is asked of who answers.
+    pub(super) async fn one(
+        &self,
+        call: &Call<'_>,
+        wanted: PropertyRef,
+    ) -> Result<Reading, (Why, String)> {
+        let value = match call.charge(self.device.read(wanted)).await {
+            Ok(value) => Ok(value),
+            Err(error) => match error.remote() {
+                Some(refused) => Err(PropertyError::Remote(refused)),
+                None => return Err((self.why(&error).await, own_text(&error))),
+            },
+        };
+        Ok(Reading {
+            object: wanted.object,
+            property: wanted.property,
+            index: wanted.index,
+            value,
+        })
     }
 
     async fn request(

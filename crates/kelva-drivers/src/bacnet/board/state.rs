@@ -11,7 +11,7 @@ use kelva_base::id::PointId;
 use crate::bacnet::values::ObjectAddress;
 use crate::contract::{
     Collected, CollectionState, DeviceState, Down, DownReason, ExchangeId, Failure, LastError,
-    NetworkState, Reason, Replacement, Update, UpdateSink, Usage,
+    NetworkState, Reason, Replacement, Update, UpdateSink, Usage, WriteBlocked,
 };
 
 pub(super) struct State {
@@ -188,18 +188,44 @@ impl Device {
 }
 
 impl State {
+    /// Whether the driver has an open link.
+    pub(super) const fn is_open(&self) -> bool {
+        matches!(self.network, NetworkState::Up | NetworkState::Degraded)
+    }
+
+    /// Whether nothing speaks against the device: the link is open, and it is neither lost nor replaced.
+    pub(super) fn is_there(&self) -> Result<(), WriteBlocked> {
+        if self.device.is_replaced {
+            Err(WriteBlocked::Replaced)
+        } else if !self.is_open() {
+            Err(WriteBlocked::NotRunning)
+        } else if let Some(reason) = self.device.lost {
+            Err(WriteBlocked::DeviceLost(reason))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Whether the device that was configured answers at its address, by what is known from the points.
     ///
     /// A point that is collected has to have an answer of it, and none of these since: the device was
     /// lost, the point went down alone, the driver failed, or the collection of the point ended or began
     /// anew. While no point is collected nothing asks who is there, so nothing is confirmed then either.
     pub(super) fn is_confirmed(&self) -> bool {
-        let is_collected = |one: &Watched| {
+        self.collected().any(|one| one.is_read)
+    }
+
+    /// Whether the regular reads ask the device: it has a point that is collected.
+    pub(super) fn is_asked(&self) -> bool {
+        self.collected().next().is_some()
+    }
+
+    /// The points that somebody still collects.
+    fn collected(&self) -> impl Iterator<Item = &Watched> {
+        self.points.values().filter(|one| {
             let stream = self.streams.get(&one.stream);
             stream.is_some_and(|stream| stream.sink.has_reader())
-        };
-        let mut points = self.points.values();
-        points.any(|one| one.is_read && is_collected(one))
+        })
     }
 
     /// The point to ask for when the answer, or none, decides whether the device is there.
@@ -335,7 +361,7 @@ impl State {
         } else {
             NetworkState::Up
         };
-        if matches!(self.network, NetworkState::Up | NetworkState::Degraded) {
+        if self.is_open() {
             self.network_is(network, at);
         }
     }

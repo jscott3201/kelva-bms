@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, DeviceId, PointId};
@@ -39,15 +40,20 @@ use super::updates::DownReason;
 ///   node does not learn of it. That is a matter of milliseconds on most networks, and BACnet offers no
 ///   way to write only if nothing has changed.
 /// - **Whether it was sent.** An error says that nothing that writes went out. Everything else is a
-///   [`Report`]: the request was handed to the link.
+///   [`Report`]: the request was handed to the link, and the report says whether the link took it.
+/// - **The order.** Orders are carried out one after the other, in the order in which they were given. The
+///   place in that order is taken at the call, also when nobody polls what it returns. Nothing else is asked
+///   of the device from the first step of an order to its last. Every order that waits holds up the regular
+///   reads, so whoever gives them waits for one before giving the next.
 ///
 /// A device may know no levels, such as one whose registers hold one value each. Orders then have no
 /// level, and the value that the point has is the one that counts.
 pub trait WriteHalf: Send + Sync {
     /// Whether something may be written to `device` now.
     ///
-    /// This is the one question that counts before every write and every release of one, whoever asked
-    /// for it. The state in the [health](super::DeviceHealth::state) is for people to read. The right
+    /// This is the one question that counts before every write, whoever asked for it. The end of one has a
+    /// question of its own, [`may_release`](Self::may_release). The state in the
+    /// [health](super::DeviceHealth::state) is for people to read. The right
     /// to write needs a point that is collected now and that the configured device answered for, with no
     /// more than the usual few misses since. So it is refused while none of its points is collected,
     /// however their collection ended, and then until a new answer. It is refused as soon as any call
@@ -55,13 +61,25 @@ pub trait WriteHalf: Send + Sync {
     /// that began after that.
     ///
     /// It asks no device. **A yes is as old as the last regular read**, which can be a day, and the
-    /// device may have been replaced since. [`apply`](Self::apply) and [`release`](Self::release)
-    /// therefore look for themselves.
+    /// device may have been replaced since. [`apply`](Self::apply) therefore looks for itself.
     ///
     /// # Errors
     ///
     /// [`WriteBlocked`]. Nothing may be sent then.
     fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked>;
+
+    /// Whether a write at `place` may be released now, or looked at.
+    ///
+    /// **What was written can be ended for as long as the device is there**, whatever became of the point:
+    /// it may be collected no more, or be somewhere else now. So this does not need an answer for a point
+    /// that is collected. As long as any point is, it says no while the device is lost or replaced, until a
+    /// regular read says otherwise. When none is, no such read comes, and [`release`](Self::release) finds
+    /// out who is there.
+    ///
+    /// # Errors
+    ///
+    /// [`WriteBlocked`]. Nothing may be sent then.
+    fn may_release(&self, place: &WritePlace) -> Result<(), WriteBlocked>;
 
     /// How often the driver has lost a device so far: it fell silent, another one answered in its place, or
     /// the driver's own link failed. The number only grows.
@@ -70,12 +88,27 @@ pub trait WriteHalf: Send + Sync {
     /// cleared it, or it may have been out of reach while somebody else wrote to it.
     fn losses(&self) -> u64;
 
+    /// How long a request that was given up without an answer may still be on its way and land on the device.
+    ///
+    /// It is an estimate, and has to be a generous one: a slot without the value says that the write has
+    /// failed only when it was asked for after this time. No network promises a limit.
+    fn in_flight(&self) -> Duration;
+
     /// Where a write of `point` goes. It asks no device.
     ///
     /// # Errors
     ///
     /// [`NotSent::NotCollected`] and [`NotSent::NotCommandable`].
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent>;
+
+    /// The place whose [text](WritePlace) is `text`, on the device that has the name in it. It asks no
+    /// device.
+    ///
+    /// # Errors
+    ///
+    /// [`NotSent::OtherDevice`] when the driver has no device of that name now, and
+    /// [`NotSent::NotCommandable`] when the text names no place that can be commanded.
+    fn place_named(&self, text: &str) -> Result<WritePlace, NotSent>;
 
     /// The value that the device would be given for `value`, which is in the device's own unit. It asks no
     /// device.
@@ -91,21 +124,18 @@ pub trait WriteHalf: Send + Sync {
 
     /// Writes one approved value, and reads back what came of it.
     ///
-    /// The slot has to be empty or to hold one of the order's [`ours`](WriteOrder::ours). Dropping what is
-    /// returned does not end the write: it goes on, and nobody learns what came of it.
+    /// The slot has to be empty or to hold one of the order's [`ours`](WriteOrder::ours). It begins with the
+    /// call. Dropping what is returned does not end it: it goes on, and nobody learns what came of it.
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>>;
 
     /// Ends one write, if the slot still holds one of the order's [`ours`](ReleaseOrder::ours), and reads
-    /// back what came of it. Dropping what is returned does not end it, as for [`apply`](Self::apply).
+    /// back what came of it. It goes to the place in the order, wherever the point is now. It begins with the
+    /// call, and dropping what is returned does not end it, as for [`apply`](Self::apply).
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>>;
 
-    /// Reads who holds the point at `place` now, and that it is the configured device that answers. It
-    /// changes nothing on any device, so any error but this is one of the read.
-    fn inspect(
-        &self,
-        point: PointId,
-        place: WritePlace,
-    ) -> Pending<'static, Result<Levels, NotSent>>;
+    /// Reads what every level holds at `place` now, and that it is the configured device that answers. It
+    /// stands in line with the orders, and changes nothing on any device.
+    fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>>;
 }
 
 /// Where a point is written: one place on one device, by the names that both have in the protocol.
@@ -121,6 +151,26 @@ pub struct WritePlace {
     pub identity: DeviceIdentity,
     /// The place on the device.
     pub address: PointAddress,
+}
+
+impl WritePlace {
+    /// The name of the device and the place on it that `text` gives, if it is the text of a place.
+    pub(crate) fn parts(text: &str) -> Option<(DeviceIdentity, PointAddress)> {
+        let (instance, rest) = text.strip_prefix("bacnet:")?.split_once('/')?;
+        let (object, property) = rest.split_once('/')?;
+        let (object_type, object) = object.split_once(':')?;
+        let (property, index) = match property.split_once('[') {
+            Some((property, index)) => (property, Some(index.strip_suffix(']')?)),
+            None => (property, None),
+        };
+        let address = PointAddress::Bacnet {
+            object_type: object_type.parse().ok()?,
+            instance: object.parse().ok()?,
+            property: property.parse().ok()?,
+            index: index.map(str::parse).transpose().ok()?,
+        };
+        Some((DeviceIdentity::Bacnet(instance.parse().ok()?), address))
+    }
 }
 
 impl fmt::Display for WritePlace {
@@ -149,7 +199,8 @@ pub struct WriteOrder {
     /// The value, as [`as_sent`](WriteHalf::as_sent) gave it.
     pub value: Value,
     /// The unit that `value` is in. The device has to have the point in the same one, or nothing is
-    /// written. `None` when there is nothing to compare: the value has no unit.
+    /// written. `None` when the value has none: then the device has to say so too, or has to know no units
+    /// for such a point at all. So a number is never written without a word of what it means.
     pub unit: Option<DeviceUnit>,
     /// The device's level to write at, such as a BACnet priority. `None` for a device without.
     pub level: Option<u8>,
@@ -164,9 +215,7 @@ pub struct WriteOrder {
 pub struct ReleaseOrder {
     /// The claim that ends. Its end is decided before the order is given.
     pub claim: ClaimId,
-    /// The point that was written.
-    pub point: PointId,
-    /// Where it was when the claim was stored.
+    /// Where it was written. The point may be somewhere else now.
     pub place: WritePlace,
     /// The device's level that it was written at.
     pub level: Option<u8>,
@@ -180,10 +229,16 @@ pub struct ReleaseOrder {
 pub struct Report {
     /// What was read right before.
     pub before: Levels,
+    /// Whether the link took the request. If not, the link failed while it was asked to, or the driver was
+    /// stopped meanwhile, and nobody can tell how far the request came.
+    pub taken: bool,
     /// What the device said to the request.
     pub answer: WriteAnswer,
     /// What was read after it, from the configured device. An error says why it is not known, and then
     /// nothing is known of what the request did.
+    ///
+    /// When the [answer](Self::answer) is [`Nothing`](WriteAnswer::Nothing), this is not the last word
+    /// either: the request may still be on its way, and land after the read.
     pub after: Result<Levels, CallError>,
 }
 
@@ -198,7 +253,7 @@ pub enum WriteAnswer {
     Nothing,
 }
 
-/// What a point held, level by level, when one answer of the device came.
+/// What a point held, level by level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Levels {
     /// The value of every level of the device that is in use, the strongest first. Empty for a device
@@ -206,7 +261,8 @@ pub struct Levels {
     pub in_use: Vec<(u8, Result<Value, ReadProblem>)>,
     /// The value that the point has.
     pub present: Result<Value, ReadProblem>,
-    /// When it was read.
+    /// A moment right before the device was asked for its levels. They were so at some time after it. What
+    /// somebody wrote later than this may be missing here.
     pub read: Moment,
 }
 
@@ -238,8 +294,10 @@ pub enum NotSent {
     NotOffered,
     /// The point is not collected now, so the driver does not know where it is.
     NotCollected(PointId),
-    /// The point is at another place now than the order says.
+    /// The point is at another place now than the order to write says.
     Moved,
+    /// The driver has no device now that has the name in the place.
+    OtherDevice,
     /// Nothing is written to the device now.
     Blocked(WriteBlocked),
     /// The point is not one that can be commanded, or not at this level.
@@ -248,15 +306,16 @@ pub enum NotSent {
     ValueNotHeld,
     /// It could not be read who the device is and what the slot holds.
     Unread(CallError),
-    /// The device has the point in another unit than the order, or does not say in which.
+    /// The device has the point in another unit than the order, or does not say in which, or the order has
+    /// none for a number that has one.
     UnitDiffers,
     /// The slot holds a value that is not one of the order's. This was read.
     SlotTaken(Levels),
     /// There is nothing to release: the slot is empty. This was read.
     SlotEmpty(Levels),
-    /// The deadline of the order was over.
+    /// The time for it was over: the deadline of the order, or the longest time for one call.
     TooLate,
-    /// The node's own link took nothing. This was read before.
+    /// The node's own side failed before the request came to the link. This was read before.
     LinkFailed(Levels),
 }
 
@@ -279,6 +338,7 @@ impl fmt::Display for NotSent {
             Self::NotOffered => f.write_str("this driver writes nothing"),
             Self::NotCollected(point) => write!(f, "the point {point} is not collected"),
             Self::Moved => f.write_str("the point is at another place now"),
+            Self::OtherDevice => f.write_str("the driver has no device of that name now"),
             Self::Blocked(blocked) => blocked.fmt(f),
             Self::NotCommandable => f.write_str("the point cannot be commanded"),
             Self::ValueNotHeld => f.write_str("the point cannot hold the value"),
@@ -351,6 +411,29 @@ mod tests {
         };
         assert_eq!(place(None).to_string(), "bacnet:1001/2:1/85");
         assert_eq!(place(Some(3)).to_string(), "bacnet:1001/2:1/85[3]");
+        for place in [place(None), place(Some(3))] {
+            let parts = WritePlace::parts(&place.to_string());
+            assert_eq!(parts, Some((place.identity, place.address)));
+        }
+    }
+
+    #[test]
+    fn a_text_that_names_no_place_gives_none() {
+        for text in [
+            "",
+            "bacnet:1001",
+            "bacnet:1001/2:1",
+            "bacnet:/2:1/85",
+            "bacnet:1001/2/85",
+            "bacnet:1001/2:1/85[",
+            "bacnet:1001/2:1/85[3",
+            "bacnet:1001/2:1/85[]",
+            "bacnet:1001/2:1/85/3",
+            "bacnet:99999999999/2:1/85",
+            "modbus:1001/2:1/85",
+        ] {
+            assert_eq!(WritePlace::parts(text), None, "{text}");
+        }
     }
 
     #[test]

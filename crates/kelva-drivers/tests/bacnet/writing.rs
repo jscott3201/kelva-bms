@@ -1,80 +1,20 @@
 //! One write and one release on the simulated device, and everything that stops them.
 
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
 
-use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
+use bacnet_types::enums::{ErrorClass, ErrorCode, ObjectType, PropertyIdentifier};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_base::id::ClaimId;
 use kelva_bench_device::{Instead, Point, SimulatedDevice};
+use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    CallError, Cause, DeviceUnit, DownReason, NotSent, Operation, Outcome, Pending, ReleaseOrder,
-    Report, ScanScope, Updates, Value, WriteAnswer, WriteBlocked, WriteOrder,
+    CallError, Cause, DownReason, NotSent, Operation, Outcome, Report, ScanScope, Updates, Value,
+    WriteAnswer, WriteBlocked, WriteOrder,
 };
 
+use crate::orders::{SETPOINT, claim, collecting, finished, release, services_since, slots, write};
 use crate::support::{
-    Bench, INSTANCE, POLL, SECOND, confirmed, device_id, i_am, point, source, waiting, written,
+    Bench, INSTANCE, POLL, SECOND, device_id, i_am, point, source, waiting, written,
 };
-
-const SETPOINT: Point = Point::SupplyAirTemperatureSetpoint;
-const CELSIUS: DeviceUnit = DeviceUnit::Bacnet(62);
-
-/// A bench that collects the setpoint as point 1, the fan command as point 2 and the temperature as point
-/// 3, each read once.
-async fn collecting() -> (Bench, SimulatedDevice, Updates) {
-    let (bench, device) = Bench::with_device().await;
-    let points = [
-        SETPOINT,
-        Point::SupplyFanCommand,
-        Point::SupplyAirTemperature,
-    ];
-    let updates = bench.watch(&points);
-    bench.settle().await;
-    (bench, device, updates)
-}
-
-fn claim() -> ClaimId {
-    ClaimId::mint(UNIX_EPOCH, [1; 10]).unwrap()
-}
-
-/// A write of the setpoint at level 8 that has a minute.
-fn write(bench: &Bench, value: f64) -> WriteOrder {
-    WriteOrder {
-        claim: claim(),
-        point: point(1),
-        place: bench.write.place_of(point(1)).unwrap(),
-        value: Value::Number(value),
-        unit: Some(CELSIUS),
-        level: Some(8),
-        ours: Vec::new(),
-        deadline: bench.now().monotonic().saturating_add(60 * SECOND),
-    }
-}
-
-fn release(bench: &Bench, ours: &[f64]) -> ReleaseOrder {
-    ReleaseOrder {
-        claim: claim(),
-        point: point(1),
-        place: bench.write.place_of(point(1)).unwrap(),
-        level: Some(8),
-        ours: ours.iter().copied().map(Value::Number).collect(),
-    }
-}
-
-/// What `call` gives, while time passes on both clocks.
-async fn finished<T: Send + 'static>(bench: &Bench, call: Pending<'static, T>) -> T {
-    let call = tokio::spawn(call);
-    while !call.is_finished() {
-        bench.pass(Duration::from_millis(50)).await;
-    }
-    call.await.unwrap()
-}
-
-/// What the slots 8 and 16 of the setpoint hold.
-async fn slots(device: &SimulatedDevice) -> (PropertyValue, PropertyValue) {
-    let slots = device.priority_array(SETPOINT).await.unwrap();
-    (slots[7].clone(), slots[15].clone())
-}
 
 #[tokio::test(start_paused = true)]
 async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_each() {
@@ -87,10 +27,12 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     let report = finished(&bench, bench.write.apply(write(&bench, 21.0)));
     let Report {
         before: was,
+        taken,
         answer,
         after,
     } = report.await.unwrap();
     let after = after.unwrap();
+    assert!(taken);
     assert_eq!(answer, WriteAnswer::Accepted);
     assert_eq!(was.in_control(), Some(16));
     assert_eq!(was.at(Some(8)), None);
@@ -100,12 +42,7 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     assert_eq!(slots(&device).await.0, PropertyValue::Real(21.0));
 
     // Who it is and what the slots hold, the write, and the same again.
-    let frames = bench.link.sent_by_node().split_off(before);
-    let services = |frames: Vec<bytes::Bytes>| -> Vec<u8> {
-        let services = frames.into_iter().filter_map(confirmed);
-        services.map(|(service, _)| service.to_raw()).collect()
-    };
-    assert_eq!(services(frames), [14, 15, 14]);
+    assert_eq!(services_since(&bench, before), [14, 15, 14]);
 
     let before = bench.link.sent_by_node().len();
     let report = finished(&bench, bench.write.release(release(&bench, &[21.0])));
@@ -118,8 +55,7 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     let empty = (PropertyValue::Null, PropertyValue::Real(14.0));
     assert_eq!(slots(&device).await, empty);
     // The stack reads the slots by itself after a release.
-    let frames = bench.link.sent_by_node().split_off(before);
-    assert_eq!(services(frames), [14, 15, 14, 14]);
+    assert_eq!(services_since(&bench, before), [14, 15, 14, 14]);
 
     let sent = written(&bench.link);
     assert_eq!(sent.len(), 2);
@@ -234,7 +170,7 @@ async fn a_write_whose_answer_is_lost_is_sent_once_and_nobody_claims_to_know_mor
     device.answer_truly();
     bench.pass(60 * SECOND).await;
     let place = bench.write.place_of(point(1)).unwrap();
-    let levels = finished(&bench, bench.write.inspect(point(1), place)).await;
+    let levels = finished(&bench, bench.write.inspect(place)).await;
     let held = levels.unwrap().at(Some(8)).cloned();
     assert_eq!(held, Some(Ok(Value::Number(21.0))));
 }
@@ -293,7 +229,7 @@ async fn another_device_at_the_address_sees_no_request_that_writes() {
     let applied = finished(&bench, bench.write.apply(write(&bench, 22.0))).await;
     assert_eq!(applied, Err(NotSent::Blocked(WriteBlocked::Replaced)));
     let place = bench.write.place_of(point(1)).unwrap();
-    let inspected = finished(&bench, bench.write.inspect(point(1), place)).await;
+    let inspected = finished(&bench, bench.write.inspect(place)).await;
     assert_eq!(inspected, Err(NotSent::Blocked(WriteBlocked::Replaced)));
     assert_eq!(written(&bench.link), []);
 
@@ -307,7 +243,7 @@ async fn another_device_at_the_address_sees_no_request_that_writes() {
     assert_eq!(slots(&device).await.0, PropertyValue::Real(22.0));
 }
 
-/// A write whose slot was read, and that waits behind a regular read that the device is at.
+/// A write that waits in the line behind a regular read that the device is at.
 async fn waiting_behind_a_read() -> (
     Bench,
     SimulatedDevice,
@@ -317,14 +253,13 @@ async fn waiting_behind_a_read() -> (
     let (bench, device, updates) = collecting().await;
     // The device takes a second for each request.
     device.answer_after(SECOND);
-    bench.pass(POLL - SECOND / 2).await;
-    let applied = tokio::spawn(bench.write.apply(write(&bench, 21.0)));
-    bench.pass(SECOND * 3 / 4).await;
+    bench.pass(POLL).await;
     let sent = bench.link.sent_by_node().len();
+    let applied = tokio::spawn(bench.write.apply(write(&bench, 21.0)));
     bench.pass(SECOND / 2).await;
-    assert_eq!(bench.link.sent_by_node().len(), sent + 1);
+    // Nothing is asked for it yet, not even what the slot holds.
+    assert_eq!(bench.link.sent_by_node().len(), sent);
     assert!(!applied.is_finished());
-    assert_eq!(written(&bench.link), []);
     (bench, device, updates, applied)
 }
 
@@ -334,6 +269,20 @@ async fn a_write_waits_for_one_regular_read_and_goes_out_after_it() {
     let applied = finished(&bench, Box::pin(applied)).await.unwrap();
     assert_eq!(applied.unwrap().answer, WriteAnswer::Accepted);
     assert_eq!(slots(&device).await.0, PropertyValue::Real(21.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_that_waits_for_a_read_that_finds_another_device_asks_and_sends_nothing() {
+    let (bench, device, _updates, applied) = waiting_behind_a_read().await;
+    let sent = bench.link.sent_by_node().len();
+    let named = |instance| ObjectIdentifier::new(ObjectType::DEVICE, instance).unwrap();
+    let (name, other) = (PropertyIdentifier::OBJECT_IDENTIFIER, named(INSTANCE + 1));
+    let other = Instead::Value(PropertyValue::ObjectIdentifier(other));
+    device.answer_with(named(INSTANCE), name, other);
+    let applied = finished(&bench, Box::pin(applied)).await.unwrap();
+    assert_eq!(applied, Err(NotSent::Blocked(WriteBlocked::Replaced)));
+    assert_eq!(bench.link.sent_by_node().len(), sent);
+    assert_eq!(slots(&device).await.0, PropertyValue::Null);
 }
 
 #[tokio::test(start_paused = true)]
@@ -348,25 +297,83 @@ async fn a_write_that_waits_while_the_device_is_exchanged_is_not_sent() {
     assert_eq!(applied, Err(NotSent::Unread(CallError::WrongDevice)));
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_write_that_waits_while_anything_tells_of_another_device_is_not_sent() {
-    let (bench, device, _updates, applied) = waiting_behind_a_read().await;
-    let (read, one) = (Arc::clone(&bench.read), INSTANCE..=INSTANCE);
-    let scan = async move {
-        let scope = ScanScope::BacnetInstances(one);
-        read.scan(scope, Cause::Collection).await
+/// A write or a release whose slot was read, and that the pace of the requests holds back for half a second
+/// more.
+async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) {
+    let (bench, device) = Bench::with_limits(Limits {
+        requests_per_second: 1,
+        ..Limits::default()
+    })
+    .await;
+    let updates = bench.watch(&[SETPOINT]);
+    bench.pass(2 * SECOND).await;
+    let order = if is_release {
+        let ours = PropertyValue::Real(21.0);
+        device.write_slot(SETPOINT, 8, ours).await.unwrap();
+        bench.write.release(release(&bench, &[21.0]))
+    } else {
+        bench.write.apply(write(&bench, 21.0))
     };
-    let scan = tokio::spawn(scan);
-    bench.pass(SECOND / 10).await;
-    bench.link.hand_to_node(i_am(INSTANCE + 1, 1476, None));
-    bench.pass(SECOND / 10).await;
-    let blocked = Err(WriteBlocked::Replaced);
-    assert_eq!(bench.write.may_write(device_id()), blocked);
-    let applied = finished(&bench, Box::pin(applied)).await.unwrap();
-    assert_eq!(applied, Err(NotSent::Blocked(WriteBlocked::Replaced)));
+    let held = tokio::spawn(order);
+    bench.pass(SECOND / 2).await;
+    assert!(!held.is_finished());
     assert_eq!(written(&bench.link), []);
-    assert_eq!(slots(&device).await.0, PropertyValue::Null);
-    scan.abort();
+    (bench, device, updates, held)
+}
+
+type Held = tokio::task::JoinHandle<Result<Report, NotSent>>;
+
+#[tokio::test(start_paused = true)]
+async fn the_last_question_before_a_request_leaves_stops_it_when_another_device_was_found() {
+    for is_release in [false, true] {
+        let (bench, device, _updates, held) = held_back(is_release).await;
+        let (read, one) = (Arc::clone(&bench.read), INSTANCE..=INSTANCE);
+        let scan = async move {
+            let scope = ScanScope::BacnetInstances(one);
+            read.scan(scope, Cause::Collection).await
+        };
+        let scan = tokio::spawn(scan);
+        bench.pass(SECOND / 10).await;
+        bench.link.hand_to_node(i_am(INSTANCE + 1, 1476, None));
+        bench.pass(SECOND / 10).await;
+        let blocked = Err(WriteBlocked::Replaced);
+        assert_eq!(bench.write.may_write(device_id()), blocked);
+        let held = finished(&bench, Box::pin(held)).await.unwrap();
+        assert_eq!(held, Err(NotSent::Blocked(WriteBlocked::Replaced)));
+        assert_eq!(written(&bench.link), []);
+        let slot = slots(&device).await.0;
+        assert_eq!(slot == PropertyValue::Null, !is_release);
+        let record = bench.exchanges().into_iter().rev();
+        let mut record = record.filter(|one| one.cause == Cause::CommandAuthority);
+        assert_eq!(record.next().unwrap().outcome, Outcome::Withheld);
+        scan.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_driver_that_stops_before_the_request_leaves_says_that_nothing_was_sent() {
+    let (bench, _device, _updates, held) = held_back(false).await;
+    let Bench { link, task, .. } = bench;
+    task.stop().await;
+    let stopped = Err(NotSent::Blocked(WriteBlocked::NotRunning));
+    assert_eq!(held.await.unwrap(), stopped);
+    assert_eq!(written(&link), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_that_fails_at_the_write_leaves_open_what_came_of_it() {
+    for is_release in [false, true] {
+        let (bench, device, _updates, held) = held_back(is_release).await;
+        let slot = slots(&device).await.0;
+        bench.link.cut_off_node();
+        // The frame was handed to a link that did not take it. Nobody can tell how far it came.
+        let report = finished(&bench, Box::pin(held)).await.unwrap().unwrap();
+        assert!(!report.taken);
+        assert_eq!(report.answer, WriteAnswer::Nothing);
+        let ended = [Err(CallError::NotRunning), Err(CallError::LinkFailed)];
+        assert!(ended.contains(&report.after), "{report:?}");
+        assert_eq!(slots(&device).await.0, slot);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -470,13 +477,14 @@ async fn a_driver_that_stops_sends_nothing_more_and_says_what_it_does_not_know()
     let Bench {
         link, write, task, ..
     } = bench;
+    let sent = link.sent_by_node().len();
     task.stop().await;
     let report = applied.await.unwrap().unwrap();
     assert_eq!(report.answer, WriteAnswer::Nothing);
-    let ended = [Err(CallError::NotRunning), Err(CallError::LinkFailed)];
-    assert!(ended.contains(&report.after), "{report:?}");
-    // It collects nothing any more.
-    let refused = Err(NotSent::NotCollected(point(1)));
+    // The read of what came of it is not begun any more.
+    assert_eq!(report.after, Err(CallError::NotRunning));
+    assert_eq!(link.sent_by_node().len(), sent);
+    let refused = Err(NotSent::Blocked(WriteBlocked::NotRunning));
     assert_eq!(write.apply(late).await, refused);
     assert_eq!(written(&link).len(), 1);
 }
@@ -548,22 +556,6 @@ async fn every_way_to_lose_the_device_is_counted_and_none_twice() {
     let _other = bench.start_device(INSTANCE + 1).await;
     bench.pass(POLL).await;
     assert_eq!(bench.write.losses(), losses + 1);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_link_that_fails_at_the_write_leaves_open_what_came_of_it() {
-    let (bench, device, _updates) = collecting().await;
-    device.answer_after(SECOND / 2);
-    let applied = tokio::spawn(bench.write.apply(write(&bench, 21.0)));
-    bench.pass(SECOND / 4).await;
-    bench.link.cut_off_node();
-    let report = finished(&bench, Box::pin(applied)).await.unwrap();
-    // The frame was handed to a link that did not take it. Nobody can tell how far it came.
-    if let Ok(report) = report {
-        assert_eq!(report.answer, WriteAnswer::Nothing);
-        assert!(report.after.is_err());
-    }
-    assert_eq!(slots(&device).await.0, PropertyValue::Null);
 }
 
 /// The object of the setpoint with another instance, which the device does not have.
