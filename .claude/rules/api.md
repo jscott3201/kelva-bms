@@ -23,6 +23,10 @@ decision, the note wins: tell the lead so this file is corrected.
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).
+- Settings operations (`settings.list`, `settings.explain`, `settings.change`) come from the settings
+  register ([`settings-and-rights.md`](../../docs/design/settings-and-rights.md), AIO-548). Agents read,
+  explain and draft settings; `settings.change` refuses every agent. Each catalog operation names its
+  Cedar action from the rights register.
 - The MCP route lives in the node on rmcp and is not mounted with AI off. There is no model client in
   the node; the assistant is a separate optional process.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
