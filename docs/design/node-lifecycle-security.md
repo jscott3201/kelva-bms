@@ -175,7 +175,7 @@ Decided 2026-12-19 (owner question 2): at first boot the node makes a small auth
 
 The node’s authority signs nothing but the node’s own listener certificate. A site with its own authority replaces it: from the workspace or the `kelva` tool, an administrator asks the node for a signing request, takes it to the site’s authority, and uploads the issued chain. The node checks that the chain matches its key and names, swaps it in without a restart, and audits the change. ACME with a DNS challenge follows after the first release, because it adds outbound access and a stored DNS credential.
 
-The node renews its listener certificate a month before it ends, and re-issues it when an address changes, from the same authority, so devices that trust it see no change. Not checked: that every current browser honours name constraints on an authority installed by hand. Where one does not, the limit is kept by the node, not enforced by the browser.
+The node renews its node-issued listener certificate at half its 90-day life (amended 2026-12-20, [certificates-and-keys.md](certificates-and-keys.md)), and re-issues it when an address changes, from the same authority, so devices that trust it see no change. Not checked: that every current browser honours name constraints on an authority installed by hand. Where one does not, the limit is kept by the node, not enforced by the browser.
 
 ### The node signing key
 
