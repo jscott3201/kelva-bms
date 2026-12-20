@@ -10,6 +10,8 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-409). This file
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** Section 6 is designed there: an outer tunnel from the node to a paired relay, carrying one stream per client connection that the node terminates. L6 is met by a separate site-link key made at pairing on site, the relay's key pinned at pairing, and signed challenges in both directions with Ed25519 and ML-DSA-65. A TLS-inspecting proxy may be trusted for the outer tunnel only; inner sessions stay end to end. L2 reads, as decided by the owner on 2026-12-20: a relay compromise yields no sessions for clients that pin the node's key (the `kelva` tool, agent hosts, the project's services), and is detected through Certificate Transparency for browsers on a name in the relay's domain; a site may give the node a name under a domain it controls for browser use.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** G3 and F8 narrow: every agent credential the assistant holds (its own renewal secret, each role's, the access tokens they are exchanged for and every Front desk token) is bound to the `local-agent` road and refused on the HTTPS listener and the site link, so a credential taken from the assistant works only on the agent socket from the `kelva-assistant` user; they are systemd encrypted credentials sealed to the TPM where the box has one. The assistant unit joins S12's `systemd-analyze security` list, and the host firewall profile (F3) gains a rule dropping inbound traffic to its cgroup.
+
 ## Summary
 
 The accepted notes already hold most of the controls a site node needs. What was missing is the attacker’s view across all of them, and a test plan that proves each control before the milestone that depends on it. This document supplies both. The owner accepted it on 2026-12-19. It is design only: nothing here is built or measured.
@@ -178,7 +180,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | B5 | BBMD or foreign device table poisoning | A1 | Toolbox reads BDT and FDT (read forms only) | Alarm when the BDT or FDT changes; test S8 |
 | B6 | Broadcast flood or slow device starves collection | A1 | Request budgets per network; collection before diagnostics (AIO-8, toolbox) | Test S8 with a flood generator |
 | B7 | Any field device writes a served Load Control object | A1 | Off by default, source cap, opt-out, journaled (AIO-58); stack cannot filter by writer | Stack ask already noted in AIO-58 (after v1) |
-| B8 | Modbus write or restore fooled by a forged response | A1 | Restore only if the register still holds the node’s value (AIO-15) | Same as F2; rusty-modbus fuzzing exists (5 targets) |
+| B8 | Modbus write fooled by a forged response | A1 | Write only if the register holds one of the node’s values (AIO-15, virtual arrays since AIO-780) | Same as F2; rusty-modbus fuzzing exists (5 targets) |
 | B9 | The node used as a pivot between management and field | A2, A7 | Listeners bound by interface role; no routing; install warns if IP forwarding is on (AIO-177) | F3, question 3 |
 | B10 | Decrypted BACnet/SC traffic leaks through a capture | A3 | SC frames never exported; capture right only, 7 days (toolbox) | Test S8 |
 | B11 | A BACnet/SC certificate revoked at the site still works | A1 | 90-day SC certificates by default, ceiling 398 days; the site authority writes a revocation list with every signing batch (AIO-576) | The stack checks no lists yet: asked of rusty-bacnet |

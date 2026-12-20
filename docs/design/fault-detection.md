@@ -519,6 +519,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 - another slot that the site declared at commissioning as used for manual overrides is held;
 - the vendor’s operator-override flag is set;
 - the node itself holds an Operator or Emergency claim on the point.
+- on a point with a virtual priority array, the device holds an outside value: a value that is not one of the node’s values (command-authority.md, “Outside values”; AIO-780, 2026-12-20).
 
 The node’s Demand, Agent, Request, Sequence and Schedule claims never count. Slots 2, 5 and 6 (life safety, critical equipment control, minimum on and off times) are not overrides unless the site declares them. The rule waits for library #309 and fits v0.6 or later. For exchange, the ten case states map onto the shared six (open, acknowledged, re-test, closed, dismissed, snoozed), and verified or unverified is a separate fact on a closed case.
 
