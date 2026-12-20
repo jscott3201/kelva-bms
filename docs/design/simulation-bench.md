@@ -17,7 +17,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
 | v0.2 claims a pipeline proof on physical signals: the first set of nine fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
-| The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500 |
+| The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
 The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.5.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
@@ -38,9 +38,11 @@ definitions are reused.
   fallback is BOPTEST's prebuilt FMU, which runs on x86-64 Linux only.
 - **Closed-loop receipts.** The fidelity host can run one program revision with its outputs written
   to the plant, beside a run of the plant's own baseline control over the same windows, and write
-  the receipt that the promotion check reads (sequence deployment note). A receipt run is by hand
-  or nightly for the routines Kelva supports, and an integrator can run one for a site's own
-  program. The receipt's KPIs follow BOPTEST's definitions of energy and thermal and CO2
+  the receipt that the promotion check reads (sequence deployment note). A receipt holds for one
+  set of parameters, and most sites tune some, so most receipts come from an integrator's own run:
+  one command runs a program revision on the plant, beside the baseline, and writes the receipt
+  (AIO-501). A nightly run covers the routines Kelva supports. A program for equipment the plant
+  does not model cannot get a receipt; the site's waiver, with that reason, is the way then. The receipt's KPIs follow BOPTEST's definitions of energy and thermal and CO2
   discomfort, plus zone airflow shortfall and how often each override and branch acted.
 
 ## The adapter and the devices

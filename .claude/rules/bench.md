@@ -30,3 +30,6 @@ wins: tell the lead so this file is corrected.
   same windows, never across different windows, and records the content id, engine version, plant
   source hash and bench binding. Comfort, ventilation and logic that never acted are reported
   beside energy, never left out (sequence deployment note, "Closed-loop bench evidence").
+- A receipt is written by one command an integrator can run for a site's own program (AIO-501).
+  A program with a point the plant does not model is refused before the run with a typed error
+  that names the point; it never gets a partial receipt.
