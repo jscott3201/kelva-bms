@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothing here is built or measured. All eight owner decisions at the end were answered on 2026-12-19. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An agent's grant carries the remote flag like a person's. Agents are never local, whatever road their requests take.
+
 **Since acceptance.** The [agent experience note](agent-experience.md) (AIO-569, accepted 2026-12-20) corrected four statements in “What the Rust SDK gives us” that the 2026-07-28 protocol revision and the SDK's defaults overtook: watching is the `kelva_watch` tool, not subscriptions; sampling is deprecated and elicitation travels inside multi round-trip requests, and none is used; serving every revision statelessly needs the SDK's legacy session mode off; and `/mcp` publishes OAuth protected resource metadata. In review it also changed four rows here: a person may make their own Observe agent under the Connect own agent right; the credential is exchanged with the client credentials grant and lasts 15 minutes on a remote road; `kelva_watch` has no subscription form; and `kelva_stop_agents` is removed, because the rights register says an agent never trips a stop switch. That note also settles how agent hosts sign in, self-serve sponsored agents, how the workspace reaches the assistant, the stdio bridge in the `kelva` tool and agents on a remote road; where the two disagree, it wins.
 
 ## Summary and recommendation

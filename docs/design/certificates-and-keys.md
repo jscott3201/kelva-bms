@@ -27,7 +27,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 | Releases signed keylessly with Sigstore (AIO-177, question 4), checked by the updater, not the node ([node-updater.md](node-updater.md)) | Unchanged; the updater takes whatever algorithms its shipped trusted root allows |
 | Bundles encrypted with age to a site recovery key held by the owner (AIO-17) | The recipient is age's hybrid post-quantum one |
 | One settings register; safety groups; fixed floors; one rights register ([settings-and-rights.md](settings-and-rights.md)) | Certificates and cryptography is a safety group; Manage certificates joins the rights register |
-| Remote ceiling: looser changes never from a remote session; console-only acts (owner answers of 2026-12-20 on AIO-560) | Applied below. **Pending:** no remote administration note is on `development` yet; the origin rules below stand pending that note, as in [settings-and-rights.md](settings-and-rights.md) |
+| Remote ceiling: looser changes never from a remote session; console-only acts (owner answers of 2026-12-20 on AIO-560) | Applied below: every looser change in this group is marked in the register as widening remote reach, so `setting.remote_cannot_widen` refuses it remotely ([remote-administration.md](remote-administration.md), [settings-and-rights.md](settings-and-rights.md)) |
 | A fault stays inside the part that has it; supervision classes core, service and job ([supervision-recovery.md](supervision-recovery.md)) | A refused or ended BACnet/SC certificate is a link loss for that network only; the core and other networks run on |
 | Formats stay at revision 1 until 1.0 | The signing batch and the key register change in place |
 
@@ -113,7 +113,7 @@ The verifier is configured to match: whole chain, unknown status allowed only wh
 
 **Clock.** Every certificate check waits for a trusted clock (AIO-83). A node whose clock is not trusted dials no SC hub and renews nothing; it keeps serving its current listener certificate.
 
-**An expired listener certificate.** A node that was off past its renewal point at a site with no time source would serve an expired certificate, and browsers refuse it outright because HSTS is sent on every response. Two things prevent a lockout. The console shows the listener certificate's end date and offers `kelva certs listener reissue`, which issues a fresh node-issued certificate once the person at the console confirms the current time, recorded as a manual clock confirmation under AIO-83. And the `kelva` tool on the site network accepts the node authority by fingerprint, so an Administrator can sign in to fix the clock without a browser.
+**An expired listener certificate.** A node that was off past its renewal point at a site with no time source would serve an expired certificate, and browsers refuse it outright because HSTS is sent on every response. Two things prevent a lockout. The console shows the listener certificate's end date and offers `kelva certs listener reissue`, where the person at the console types the current date and time and the node issues a fresh node-issued certificate whose validity starts a day before that time and runs 90 days from it. Browsers judge the certificate against their own clocks, so it works however wrong the box's clock is. The node does not set the system clock: the operating system keeps it ([node-lifecycle-security.md](node-lifecycle-security.md), "Time"), and the typed time is used only for this certificate and journaled with who typed it. The clock stays untrusted until the host's time source is fixed. Meanwhile the `kelva` tool on the site network accepts the node authority by fingerprint, so an Administrator can still sign in to read the clock state and health without a browser.
 
 ## Signatures that must last
 
@@ -157,7 +157,7 @@ TPM-held keys and the post-quantum algorithms of TPM library version 185 wait fo
 | `kelva certs trust add`, `remove` | A trust anchor for a purpose | Remove remote; add local only |
 | `kelva crypto report` | Register, negotiated sessions by kind, quantum status per surface, the bill of materials | Anywhere |
 | `kelva node-authority rotate`, `kelva signing-key rotate`, `kelva recovery rotate`, `kelva keys rotate` | The four rotations | Console only |
-| `kelva certs listener reissue` | A fresh node-issued listener certificate after the person confirms the current time, for a node whose certificate ended while its clock was untrusted | Console only |
+| `kelva certs listener reissue` | A fresh node-issued listener certificate dated from a time the person types at the console (the system clock is not set), for a node whose certificate ended while its clock was untrusted | Console only |
 
 **The offline authority,** `kelva authority`, is built with the `kelva` tool and shipped both in the node package and as its own archive for a laptop. It refuses to run on a box that holds a node store:
 
@@ -214,7 +214,7 @@ One page under node administration, **Certificates and keys**, for Administrator
 
 **Changes that could drop a link.** A change to the listener's key exchange policy or its TLS 1.2 setting is a reachability change and reverts unless confirmed inside the window. Moving an SC network to `hybrid-required` is refused with `setting.precondition_unmet` while the hub's latest session report shows a classical key exchange.
 
-**Origin** (agreed with the remote administration design pass; pending that note, as above):
+**Origin** (agreed with [remote-administration.md](remote-administration.md)):
 
 | Act | Remote | Site network | Console |
 | --- | --- | --- | --- |

@@ -26,7 +26,7 @@ The owner's stance (2026-12-20): tighter controls are fine, but most parts of th
 | Cedar is the permission engine; shipped refusals are forbid policies with reason codes; grants become permits built from typed fields (AIO-59, AIO-113) | Settings add resources, actions and shipped rules in the same form |
 | Agents publish only label and additive changes (AIO-17 question 3) | Settings are neither. Every settings row in a publish is checked as a settings change, so an agent's label publishing never carries a setting |
 | Node settings, interface roles, recover and decommission stay console only (owner, 2026-12-20, AIO-177) | The node settings file keeps that rule; box settings in the store are a separate home |
-| Remote administration: the owner's answers of 2026-12-20 that changes widening remote reach are never made from a remote session. **Open:** no remote administration note is in the repository yet; these answers stand pending that note | A shipped rule below, with its acceptance case held until that note lands |
+| Remote administration: a change that widens remote reach is never made from a remote session; remote ranges and interface roles are never changed from one ([remote-administration.md](remote-administration.md), AIO-560) | A shipped rule below; that note's "Site settings" lists which settings widen remote reach |
 | A second factor on every remote sign-in, whatever the role's setting ([threat-model.md](threat-model.md), L4) | A fixed floor, not a setting |
 | Formats stay at revision 1 until 1.0 | The register and the `settings/` files of the site directory change in place |
 
@@ -42,6 +42,7 @@ A setting is a typed value with a key, a default and rules, declared in a regist
 | Bounds | The range a site may choose from. A value outside is refused with the reason, never clamped | 5 min to 7 d |
 | Safer direction | Lower, higher, on, off, a declared order of choices, or none. A setting in a safety group has no "none": every change there is an authority change (see Safer and looser changes) | Lower |
 | Fixed floor | A limit no setting can pass, where one exists | None |
+| Widens remote reach | Whether a change in the looser direction widens what can be done from outside the site; set by the owning note. Such a change is never made from a remote session | No |
 | Scopes | Where it may be set | Site, class, role |
 | Personal | Whether a person may set it for themselves | No |
 | Group | Its settings group, which names its Cedar action | Alarm operations |
@@ -102,7 +103,7 @@ The node works out the direction of every change from the register, never from t
 | Toward the safer side, adding a range or a lock | Applied first and at once, like any narrowing of authority | The group's right |
 | Away from the safer side, any change in a safety group, removing a lock, widening a site range | Authority: a fresh sign-in and a written reason | Both the group's Change settings right and Administer access |
 | The site time zone | Authority, because it moves every schedule; the plan lists each schedule, calendar and window it shifts | Administrator |
-| Identity providers; remote address ranges once the remote administration note lands | Reachability, with the confirm window ([configuration-identity.md](configuration-identity.md), "The confirm window") | Administrator, under the remote rules above |
+| Identity providers; remote address ranges | Reachability, with the confirm window ([configuration-identity.md](configuration-identity.md), "The confirm window") | Administrator; remote ranges never from a remote session ([remote-administration.md](remote-administration.md)) |
 
 Listeners and interface roles are in the node settings file, so they are console only and never a store setting. The host firewall profile follows the interfaces and is shown only.
 
@@ -127,7 +128,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
 | Remote access | The remote administration settings | Administrator |
 | Supervision and resources | The supervision note's box settings | Administrator: Administer node is this group's Change settings right |
-| Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin | Administrator |
+| Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin, no `ml-dsa-required` without `hybrid-required` | Administrator |
 | Platform | Update check and window, chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability | Administrator |
 | Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
@@ -187,8 +188,8 @@ Settings use Cedar the way grants do: typed rows become entities and policies bu
 - **Schema.** A resource type `Setting` whose parent is a `SettingGroup`, under the site tree, so a grant can scope to a group and to a building or class. A personal preference is a resource owned by the person.
 - **Actions.** One action per group (`settings.change.collection` and so on) inside an action group "Change settings". The operations are list, explain and change; the action `settings.read` covers list and explain and sits in Read. Box settings and parts operations sit in "Administer node".
 - **Context the node computes.** Before the engine is asked, Rust reads the register and works out the change's direction (safer, looser, neutral), whether it adds or removes a lock or widens a site range, and whether it widens remote reach. That joins the context beside origin, freshness and second factor.
-- **Shape and bounds first, in Rust.** Before Cedar, the node refuses with a typed code: a key the register does not hold (`setting.unknown`), a value of the wrong type or unit, or a list longer than its maximum (`setting.wrong_type`), a scope the setting does not declare (`setting.scope_not_allowed`), an attempt to change a fixed floor (`setting.fixed_floor`), a value outside the register's bounds (`setting.out_of_bounds`), outside a site range (`setting.outside_site_range`) under a lock (`setting.locked`), or a value whose declared precondition on live state does not hold, such as a BACnet/SC network moved to `hybrid-required` while its hub still negotiates classically (`setting.precondition_unmet`; [certificates-and-keys.md](certificates-and-keys.md)). A profile, a plan or a site directory holding one unknown key is refused whole, never applied in part.
-- **Shipped forbid rules.** A looser change, and any change in a safety group, needs the group's right and Administer access, a fresh sign-in and a reason (`setting.loosen_needs_admin`). A change that widens remote reach is refused from a remote session (`setting.remote_cannot_widen`; open until the remote administration note lands). An agent may not change a setting (`setting.agent`, owner question 5). A person changes their own preferences and nobody else's (`setting.not_yours`).
+- **Shape and bounds first, in Rust.** Before Cedar, the node refuses with a typed code: a key the register does not hold (`setting.unknown`), a value of the wrong type or unit, or a list longer than its maximum (`setting.wrong_type`), a scope the setting does not declare (`setting.scope_not_allowed`), an attempt to change a fixed floor (`setting.fixed_floor`), a value outside the register's bounds (`setting.out_of_bounds`), outside a site range (`setting.outside_site_range`), under a lock (`setting.locked`), or a value whose declared precondition on live state does not hold, such as a BACnet/SC network moved to `hybrid-required` while its hub still negotiates classically (`setting.precondition_unmet`; [certificates-and-keys.md](certificates-and-keys.md)). A profile, a plan or a site directory holding one unknown key is refused whole, never applied in part.
+- **Shipped forbid rules.** A looser change, and any change in a safety group, needs the group's right and Administer access, a fresh sign-in and a reason (`setting.loosen_needs_admin`). A change the register marks as widening remote reach is refused from a remote session (`setting.remote_cannot_widen`); any owning note sets the mark, as [remote-administration.md](remote-administration.md) does for the Remote access group and [certificates-and-keys.md](certificates-and-keys.md) does for every looser change in Certificates and cryptography, adding a trust anchor included. Other looser changes follow the rule above. A remote range changed from a remote session is refused as a fixed floor (`setting.fixed_floor`). An agent may not change a setting (`setting.agent`, owner question 5). A person changes their own preferences and nobody else's (`setting.not_yours`).
 - **Settings the shipped rules read.** Which origins count as local, second factor per role, agent publishing, second person per section: attributes of the site and role entities, rebuilt at each publish. A setting that must bite on the next request, such as agent publishing switched off, is given with each request like the stop switches.
 - **Proofs.** The solver proofs extend to two more safety rules: no grant set lets a looser change pass without Administer access and freshness, and no grant set lets an agent change a setting.
 
@@ -205,7 +206,7 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 45 | Operator | Set their own units to US customary | Personal preference | Allow |
 | 46 | Operator | Change the site units of display | No Display right | Refuse: right |
 | 47 | Person | Set their own clock format | Locked by the site | Refuse: locked |
-| 48 | Administrator | Declare a new remote address range | Remote session | Refuse: remote cannot widen. Held until the remote administration note lands |
+| 48 | Administrator | Declare a new remote address range | Remote session | Refuse: `setting.fixed_floor` (remote ranges are never changed from a remote session) |
 | 49 | Agent | Change any setting | Holds every grant its sponsor holds | Refuse: agent |
 | 50 | Administrator | Raise a service's restart limit to 20 in 10 min | Fresh sign-in, reason given | Allow, journaled with old and new value |
 | 51 | Administrator | Turn off restricted start | Fresh sign-in | Refuse: `setting.fixed_floor` |
@@ -223,10 +224,11 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 63 | Engineer | Set an SC network to `hybrid-required` | Certificates and cryptography is Administrator's group | Refuse: right |
 | 64 | Administrator | Set an SC network to `hybrid-required` | The hub's latest session report shows a classical key exchange | Refuse: `setting.precondition_unmet` |
 | 65 | Administrator | Set an SC network to `ml-dsa-required` | The network is `prefer-hybrid` | Refuse: `setting.fixed_floor` |
-| 66 | Administrator | Add a trust anchor | Remote session, fresh second factor | Refuse: remote cannot widen. Held until the remote administration note lands |
+| 66 | Administrator | Add a trust anchor | Remote session, fresh second factor | Refuse: `setting.remote_cannot_widen` (adding a trust anchor is marked as widening remote reach) |
 | 67 | Administrator | Import a signing batch reply whose issuers are all trusted | Remote session, fresh second factor | Allow |
 | 68 | Administrator | Import a reply that brings a new issuing CA | Remote session | Install held: the new issuer needs a local trust add |
 | 69 | Agent | Request a signing request or read a private key | Any grant | Refuse: Manage certificates is never held by an agent; no right reads a private key |
+| 70 | Administrator | Turn on BACnet routing sessions | Remote session, fresh sign-in, reason given | Refuse: `setting.remote_cannot_widen` |
 
 ## Agents
 
@@ -282,4 +284,4 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | Settings profiles | `v0.6` |
 | Site-defined roles | `v0.10` |
 
-The supervision, node updater and remote administration notes, still on open branches, take their settings groups from this note when they land.
+The supervision, node updater, remote administration and certificates notes take their settings groups from this note.
