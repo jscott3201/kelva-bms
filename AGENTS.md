@@ -161,7 +161,10 @@ design note; where they disagree, the note wins and the rule is corrected.
    messages, pull requests and comments carry no such link either: name the document instead.
    Generate identifiers in tests instead of pasting them.
 10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place:
-    no importer, no dual-read path.
+    no importer, no dual-read path. One exception begins with the first build installed at a real
+    site, planned as the `v0.6` pilot: from then each release ships one forward conversion of the
+    node store from the release before, which the updater runs once. A running node still reads
+    only its own layout (owner, 2026-12-19; `docs/design/configuration-identity.md`, question 7).
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
 12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
     widen `deny.toml` without an issue.
