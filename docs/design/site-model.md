@@ -396,7 +396,7 @@ An agent uses the same API, through MCP. It can read the model and its history, 
 
 ### Rights
 
-Reading the model, editing a draft, accepting proposed facts and publishing are four separate rights. A site can let a junior technician classify and require a lead to publish. The rights are enforced by the permission layer under trial in AIO-59.
+Reading the model, editing a draft, accepting proposed facts and publishing are four separate rights. A site can let a junior technician classify and require a lead to publish. The rights are enforced by the one permission check, on Cedar (AIO-113).
 
 ## What the node takes from open-building-model
 

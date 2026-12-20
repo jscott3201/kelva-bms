@@ -32,13 +32,13 @@ The owner has settled these, and they are not reopened here.
 | Agents may command outputs directly, within bounds | Bounds, leases and the stop switch are enforced by the node, not by the agent |
 | The mechanism for bounded agent writes is open core | Everything in this note is open |
 | BACnet write priorities are set per site and can be edited live | Priority numbers are data in a site table, never constants in code |
-| The permission engine is chosen after a Cedar trial (AIO-59) | This note states the rights model and the test cases. It does not pick the engine |
+| The permission engine is Cedar, chosen after a trial (AIO-59, decided 2026-12-20) | This note states the rights model and the cases. [Configuration and identity](configuration-identity.md) says how the node uses Cedar |
 | Demand response acts through a demand state below the operator (AIO-58) | The level table has a Demand level |
 | Occupants and tenants reach the platform through the API only | Their requests arrive as bounded actions, not as point writes. A request action claims at its own Request level (decided 2026-12-19) |
 
 **In scope:** writes from the node to field devices by any writer, the rights and bounds that gate them, how they end, what happens on failure, and the audit record.
 
-**Out of scope, with the owning note:** which permission engine (AIO-59), driver and point mapping detail (AIO-8), input staleness inside the control runtime (AIO-7), what the demand state contains (AIO-58), how a sequence is deployed and bound (AIO-31), the API and agent tool shapes (AIO-18), the operator screens (AIO-37), and writes that outside systems make into objects the node serves over BACnet (AIO-8 and AIO-19).
+**Out of scope, with the owning note:** how the permission engine is used (AIO-17), driver and point mapping detail (AIO-8), input staleness inside the control runtime (AIO-7), what the demand state contains (AIO-58), how a sequence is deployed and bound (AIO-31), the API and agent tool shapes (AIO-18), the operator screens (AIO-37), and writes that outside systems make into objects the node serves over BACnet (AIO-8 and AIO-19).
 
 ## The model: writers, points, claims and one write path
 
@@ -479,9 +479,9 @@ What this note asks of other platform notes:
 - **AIO-18, the API and agent interface:** the write, release, dry run and “what may I do” calls, and structured refusals.
 - **AIO-37, the operator workspace (now designed in AIO-175):** the override register and the “who is in control” marker on every point.
 
-## Cases for the Cedar trial (AIO-59)
+## Cases for the permission check
 
-The trial compares Cedar with plain role tables on these cases. Each must give the stated answer, and the trial also measures how readable the policy is and what it adds to the binary.
+The Cedar trial (AIO-59) ran these cases in Cedar and in role tables written in Rust, and both gave every stated answer. They stay part of the acceptance set of the permission check (AIO-113), each with its reason code.
 
 | # | Writer | Request | Context | Expected |
 | --- | --- | --- | --- | --- |
@@ -506,7 +506,7 @@ The trial compares Cedar with plain role tables on these cases. Each must give t
 | 19 | Administrator | Edit the level table so Agent is stronger than Operator | Fresh sign-in | Refuse: order rule |
 | 20 | Data specialist | Read a point’s claims and audit trail | Read on the site | Allow, and any write is refused |
 
-Bounds that depend on live values (cases 8 and 12) may sit better outside the policy engine, as checks the write path makes after the engine has answered who and where. The trial should say where that line falls.
+The trial drew the line. The engine answers who, where, at which level and whether a stop switch is tripped, so case 12 is a shipped rule. A bound that depends on a live value, as in case 8, is checked by the write path after the engine allows, and the refusal states the allowed range.
 
 ## Owner decisions needed
 
@@ -527,7 +527,7 @@ Eight questions, all answered by the owner on 2026-12-19. Each answer is recorde
 
 The decisions are answered, so these can now be cut from a settled note.
 
-- AIO-59, the Cedar trial, is unblocked by the cases above.
+- AIO-59, the Cedar trial, ran the cases above; Cedar was chosen on 2026-12-20.
 - AIO-58, demand response, and AIO-31, sequence deployment, can rely on the level table and the standing claim contract.
 - One check in rusty-bacnet: reading `Value_Source_Array` and `Current_Command_Priority` from a remote device through `bacnet-ops`. An RB issue only if the check finds a gap.
 - A model check of the lease and release rules under crash, restart and clock faults. An earlier private research proposal describes this in TLA+ and is the natural start. It is a test of this design, not part of the first release scope unless the owner wants it.

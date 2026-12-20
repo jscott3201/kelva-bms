@@ -41,7 +41,7 @@ The owner has settled these, and they are not reopened here.
 | The Emergency level works only for a signed-in person on the site network or at the console | Every session records how it reached the node |
 | A reboot never re-enables writes; stop switches survive a restart | A restore is treated like the hardest restart |
 | A node update stops and lists deployed revisions that fail requalification | Update and restore share one preflight |
-| The permission engine is chosen after a Cedar trial (AIO-59) | This note states the identity model and adds trial cases. It does not pick the engine |
+| The permission engine is Cedar, chosen after a trial (AIO-59, decided 2026-12-20) | This note states the identity model, its cases and how the node uses Cedar |
 | The platform works fully with AI off; agents reach the node only through the API | No configuration or sign-in path depends on an agent |
 | Everything for one site is open; fleet rollout and organisation-wide audit are reserved | Nothing here assumes a hub. Digests and ids are shaped so a portfolio service could collect them later |
 | Regulated compliance is designed for and certified later | The audit chain and signing leave room; no claim is made |
@@ -49,7 +49,7 @@ The owner has settled these, and they are not reopened here.
 
 **In scope:** entity identity, what counts as configuration, configuration as text, how a change is applied, drift, the backup bundle and restore, principals and sign-in, roles and grants as data, the audit trail as a whole, and the version policy for formats, the store and the API.
 
-**Out of scope, with the owning note:** which permission engine (AIO-59); the API and agent tool shapes (AIO-18); the write path and its bounds (AIO-15, accepted); what the site model contains (AIO-9, accepted); the requalification pass itself (AIO-64); signed updates, certificates and hardening (FS-24, no note yet); install, update mechanics and health (FS-28, no note yet); schedules (AIO-56), alarms (AIO-10) and histories (AIO-55), which each say which of their data is configuration.
+**Out of scope, with the owning note:** the API and agent tool shapes (AIO-18); the write path and its bounds (AIO-15, accepted); what the site model contains (AIO-9, accepted); the requalification pass itself (AIO-64); signed updates, certificates and hardening (FS-24, no note yet); install, update mechanics and health (FS-28, no note yet); schedules (AIO-56), alarms (AIO-10) and histories (AIO-55), which each say which of their data is configuration.
 
 ## Entity identity
 
@@ -412,7 +412,7 @@ An integrator and an owner both use the same node, and the integrator usually ar
 
 ## Roles, grants and the permission check
 
-A role is a named set of rights, a grant gives a role or a right to a principal over a scope, and one function answers every permission question. The engine behind that function is chosen by the Cedar trial; nothing else in this note depends on the choice.
+A role is a named set of rights, a grant gives a role or a right to a principal over a scope, and one function answers every permission question. Cedar sits behind that function (owner decision, 2026-12-20, after the trial in AIO-59); the last part of this section says how the node uses it.
 
 ### Rights
 
@@ -459,17 +459,21 @@ The context carries what the write path and this note need: the level asked for,
 
 Any principal can ask what it may do. “What can I do here” and “why was this refused” are ordinary read operations, for people and for agents.
 
-### What the Cedar trial needs from this note
+### The permission engine: Cedar
 
-The trial (AIO-59) asks whether Cedar can express role and scope rules for identity without a second mechanism. The entity model it should test:
+The trial (AIO-59) ran the twenty command authority cases, the twenty below and cases of its own, 57 in all, once in Cedar and once as role tables written in Rust. Both gave every expected answer with the same reason. The owner chose Cedar on 2026-12-20: the rules are short text a reviewer can read, every grant is checked against a schema when it is published, and a solver can prove the safety rules for any set of grants. The cost is a larger binary and more memory, measured below.
 
-- **Principals:** Person, Agent, Application, Service. Roles are groups a principal belongs to.
-- **Resources:** a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle and AuditTrail.
-- **Actions:** the operation catalog (AIO-18), grouped by the rights above.
+- **Schema.** Principals: Person, Agent, Application, Service. Resources: a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle, AuditTrail and the level table. Actions: the operation catalog (AIO-18), grouped by the rights above. The six roles are action groups, each holding the one below it: Viewer sits in Operator and in Auditor, Operator in Technician, Technician in Engineer, Engineer in Administrator. Read audit sits in both Administrator and Auditor, as the table of roles says.
+- **Shipped rules.** The refusals this note and the command authority note define ship with the node as forbid policies, one per rule, each annotated with its stable reason code. A site does not edit them. The site settings they read, such as which origins count as local for the Emergency level, are attributes of entities, so they stay configurable while the node runs.
+- **Grants.** Grant rows are the `access` section of site configuration: revisioned, diffed and reviewed like the rest. Each row becomes one permit policy, built in Cedar’s JSON form from the row’s typed fields and never by pasting text into policy source, so a grant cannot carry policy of its own. Cedar templates are not used, because a template cannot carry a grant’s end date.
+- **Validation.** A revision’s policies are validated strictly against the schema when it is published, so a misspelled role, right or attribute refuses the revision before it applies. They are validated again at every start, because an update brings a new schema to an accepted revision. The preflight of an update checks the accepted revision against the new schema and refuses the update if it does not fit. If validation still fails at a start, the node refuses every request except recovery at the console, and its running control and the release of its writes go on.
+- **What is kept, and what is given with each request.** The node keeps one policy set per principal and the site’s structure (the tree, classes, roles, grants) in memory, and rebuilds them at each publish. A fact that must take effect at once never comes from that copy: the stop switches, the session and its token, sign-in freshness and the time are context given with every request, and the principal and an agent’s sponsor, with whether each is disabled, are entities read fresh for every request. A grant ends by its permit’s own condition on the request time, so no publish is needed. Tripping a stop switch or disabling a person takes effect on the next request.
+- **An error refuses.** Cedar leaves out a policy that fails while it is evaluated and reports the error beside the decision, so a forbid rule that fails would count as no rule. The solver proves that the shipped rules cannot fail on valid input, but grants and entities come from the site. Any error in the engine’s answer therefore refuses the request with a reason code of its own, and is journaled as an event.
+- **Around the engine.** The decision function keeps two checks in Rust: an agent never holds more than its sponsor holds now, asked as a second query over grants alone (case 29); and a default deny is explained by its cause (out of scope, grant expired, or a missing right). A disabled sponsor (case 28) is a shipped rule inside the engine, reading the sponsor entity given with the request. A bound that depends on a live value is checked by the write path after the engine allows, and the refusal states the allowed range (command authority case 8). A grant to an outside party with no end date is refused when the revision is published.
+- **Tests and proofs.** The gate runs every case with its reason code, including an engine error that refuses and a stop switch tripped and a sponsor disabled between two requests with no publish between them; a mutation check that drops each shipped rule in turn, after which some case must fail; and solver proofs (`cedar-policy-symcc` with `cvc5` at a pinned release and checksum) that the safety rules hold for any set of grants and that no shipped rule can raise an error. The proofs run only when a shipped rule, the schema or the pin changes.
+- **Measured cost.** On an x86\_64 cloud core: about 8 MB more stripped binary (about 7 MB on aarch64), about 40 MB of entity memory at 10,000 points, 0.3 s to load, and 31 to 44 µs median for one decision. The budget is under 100 µs at the 99th percentile at 10,000 points on the small-site hardware class.
 
-If policies are Cedar text, they are part of the `access` section: revisioned, diffed and reviewed like the rest. That is the main argument for Cedar from this note’s side. If the trial chooses role tables, the same rows are the configuration.
-
-These cases extend the twenty in the command authority note.
+These cases extend the twenty in the command authority note. With the trial’s own cases they are the acceptance set of the permission check (AIO-113).
 
 | # | Principal | Request | Context | Expected |
 | --- | --- | --- | --- | --- |
@@ -494,7 +498,7 @@ These cases extend the twenty in the command authority note.
 | 39 | Agent | Publish a draft that renames equipment | Holds Publish; sponsor holds it on that equipment; label class | Allow |
 | 40 | Agent | Publish a draft that renames equipment | Agent stop switch is tripped | Refuse: agents stopped |
 
-Case 35 proposes that a restore, like the Emergency level, needs a person on the site network or at the console. Cases 28 and 29 depend on live state about another principal. The trial should say whether that sits inside the policy engine or in the function around it, as it does for bounds that depend on live values.
+Case 35 proposes that a restore, like the Emergency level, needs a person on the site network or at the console. Cases 28 and 29 depend on live state about another principal. Case 28 is a shipped rule inside the engine, on a sponsor entity read fresh for each request. Case 29 is the decision function’s second query around the engine, beside bounds that depend on live values. The locality rules for restore and the Emergency level sit inside the engine.
 
 ## One audit trail
 
@@ -652,7 +656,7 @@ Implementation issues are cut only after the owner’s answers. Expected, by mil
 
 - `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
 - `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; first boot, local accounts, OpenID Connect sign-in and sessions; the audit envelope; drift findings.
-- `v0.3`: grants and roles on the chosen permission engine, after AIO-59; fresh sign-in; the confirm window.
+- `v0.2`, added by owner decision of 2026-12-19 (roles ship with sign-in): grants, roles and the one decision function on Cedar, with fresh sign-in (AIO-113). The confirm window is AIO-470.
 - `v0.5`: agent principals, sponsors and tokens.
 - `v0.6`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
 
@@ -671,6 +675,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 7. The store is the node store, one SQLite file for configuration, ledger and journal; history is kept apart (loose ends; AIO-180).
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
+10. The permission engine is Cedar (owner decision, 2026-12-20, after the trial in AIO-59). “The permission engine: Cedar” under roles and grants says how the node uses it (AIO-113).
 
 ## Sources, and what was not checked
 
@@ -690,4 +695,4 @@ Not checked:
 - Whether SQLite’s online backup holds up under the node’s write load.
 - How the protocol stacks take certificates and keys.
 - How existing BMS products handle backups and passphrases is described from the owner’s issue text and general knowledge, not from a source read for this note.
-- The Cedar trial has not run. The roles and cases here are inputs to it.
+- The Cedar trial ran on an x86\_64 cloud core and an aarch64 cross build. Decision times on the edge hardware class were not measured.
