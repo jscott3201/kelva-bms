@@ -477,3 +477,7 @@ Not checked:
 - Nothing was built, so the claim that the catalog can generate both the routes and the tools is untested. The thin slice (AIO-72) is the place to prove it with one operation.
 - Stream buffer sizes, caps, token lifetimes and the plan token lifetime are guesses to be set on the bench.
 - The Haystack server side, and the OpenID Connect crate against a real provider.
+
+### Amendment on supervision (2026-12-20)
+
+The supervision note ([`supervision-recovery.md`](supervision-recovery.md), AIO-537) adds the `parts.*` operations (list, get, restart, park and unpark a service), `node.restart` (a planned restart that keeps claims, with a fresh sign-in) and `node.diagnose`. Part control is of the administer class: people only, never offered to an agent (owner, 2026-12-20, AIO-537); an agent reads part state and may recommend an action. Under overload the API answers new calls of the supervision note's last group (reads, streams, reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`. Every release, whoever asks, and the stop switches keep a reserved lane and are never refused for load; the console socket offers people the same, and is the only route when the service runtime is wedged.
