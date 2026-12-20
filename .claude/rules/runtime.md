@@ -78,6 +78,15 @@ later decision, the note wins: tell the lead so this file is corrected.
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
   the node works out from the site model which sequences these are.
+- A sequence that moves a setpoint other equipment follows (the node works the list out from the
+  site model) is promoted only with a closed-loop bench receipt for its exact revision and this
+  engine version, unless the site or the deployment carries a recorded waiver (owner, 2026-12-20).
+  An unclassed setpoint or equipment gets a named yes or no at promotion. A receipt from an earlier
+  engine never parks or stops an active deployment; only the next promotion needs a new one. Whoever
+  imports a receipt is recorded (a person, or an agent with its sponsor); it is read with a bounded
+  size and refused with a typed error. The promoter sees who imported it; an agent never waives or
+  acknowledges. A waiver records its kind of reason
+  (the bench has no such equipment, or another reason).
 - Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold
   has lasted as long as the lease and, for the one that becomes active, at promotion and rollback;
   active sequences also to memory on a timer and to flash inside their share of the daily write budget.

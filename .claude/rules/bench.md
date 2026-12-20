@@ -26,3 +26,10 @@ wins: tell the lead so this file is corrected.
   finding: report it, never edit the file to pass. The file changes only in the pull request that
   changes the cause (a pin, a gate, the plant), with the reason in its description.
 - A fault-free day that is poorly controlled is a plant defect, fixed in the plant.
+- A closed-loop receipt compares a program revision with the plant's baseline control over the
+  same windows, never across different windows, and records the content id, engine version, plant
+  source hash and bench binding. Comfort, ventilation and logic that never acted are reported
+  beside energy, never left out (sequence deployment note, "Closed-loop bench evidence").
+- A receipt is written by one command an integrator can run for a site's own program (AIO-501).
+  A program with a point the plant does not model is refused before the run with a typed error
+  that names the point; it never gets a partial receipt.
