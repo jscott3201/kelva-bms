@@ -1,7 +1,8 @@
 //! What somebody does to the files while a store is open. SQLite itself says of none of it that anything is
 //! wrong: a change counts as committed, and the next start does not find it.
 
-use std::os::unix::fs::symlink;
+use std::fs::Permissions;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 use super::*;
 
@@ -125,16 +126,47 @@ fn a_start_beside_a_process_that_still_has_the_lost_log_is_refused() {
         .unwrap();
     drop((store, writer));
 
+    let log = fs::read(folder.log()).unwrap();
     remove(&folder.log());
-    for _ in 0..2 {
+    // None at all, an empty one that the start before left there, and the beginning of one.
+    for length in [None, Some(0), Some(32), Some(1000)] {
+        if let Some(length) = length {
+            fs::write(folder.log(), &log[..length]).unwrap();
+        }
         let refused = Store::open(&folder.file()).map(drop);
-        assert_eq!(refused, Err(StoreError::Gone));
+        assert_eq!(refused, Err(StoreError::Gone), "{length:?}");
     }
     drop(other);
     let (_store, mut writer) = open(&folder);
     write(&mut writer, "three").unwrap();
     let left = folder.as_after_a_kill();
     assert_eq!(notes(&left), ["one", "two", "three"]);
+}
+
+/// SQLite makes the log with the rights of the database, also for a reader. So it can be one that nobody may
+/// write to when the database itself is in order again, and then every change would fail.
+#[test]
+fn a_file_whose_log_may_not_be_written_to_is_refused_at_open() {
+    let folder = Folder::new();
+    drop(open(&folder));
+    let allow = |path: &Path, rights| {
+        fs::set_permissions(path, Permissions::from_mode(rights)).unwrap();
+    };
+    allow(&folder.file(), 0o444);
+    if fs::File::options().write(true).open(folder.file()).is_ok() {
+        // This user may write to anything.
+        return;
+    }
+    let refused = Err(StoreError::ReadOnly);
+    assert_eq!(Store::open(&folder.file()).map(drop), refused);
+    assert!(notes(&folder).is_empty());
+    allow(&folder.file(), 0o644);
+    assert_eq!(Store::open(&folder.file()).map(drop), refused);
+    for path in [folder.log(), folder.index()] {
+        allow(&path, 0o644);
+    }
+    write(&mut open(&folder).1, "one").unwrap();
+    assert_eq!(notes(&folder), ["one"]);
 }
 
 /// SQLite writes a log from its beginning again and leaves the rest, or cuts it off. Both are in order.

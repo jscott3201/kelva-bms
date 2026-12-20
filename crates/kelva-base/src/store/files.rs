@@ -71,7 +71,8 @@ impl Files {
     /// # Errors
     ///
     /// [`StoreError::Gone`] when the log is too short for the pages that the index counts. A longer one is
-    /// usual: it is written from its beginning again and again.
+    /// usual: it is written from its beginning again and again. [`StoreError::ReadOnly`] when nobody may
+    /// write to one of the two.
     pub(super) fn check_log(&self, connection: &Connection) -> Result<(), StoreError> {
         // It moves nothing into the database: the pages could be those of another log.
         let count = "PRAGMA wal_checkpoint(NOOP)";

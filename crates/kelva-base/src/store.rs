@@ -53,7 +53,7 @@ pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// What SQLite keeps in the header of the file as the number of the program that it belongs to: `Klva`.
 pub const APPLICATION_ID: i32 = i32::from_be_bytes(*b"Klva");
 
-/// How long a statement that SQLite does not wait with waits before it is tried again.
+/// How long to wait before a statement is tried again for which SQLite itself does not wait.
 const PAUSE: Duration = Duration::from_millis(10);
 
 /// The most bytes of an error's own text that are kept.
@@ -102,7 +102,7 @@ impl Store {
     /// # Errors
     ///
     /// [`StoreError::OtherProgram`] when the file is a database of another program, and
-    /// [`StoreError::ReadOnly`] when it may not be written to. Nothing was changed then.
+    /// [`StoreError::ReadOnly`] when it or its log may not be written to. Nothing was changed then.
     /// [`StoreError::Gone`] when a file was replaced meanwhile, or since this process opened it, and when
     /// another process still has a log open that is no longer at its path.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
@@ -383,7 +383,7 @@ pub enum StoreError {
     Busy,
     /// The disk is full. It passes when there is room again.
     Full,
-    /// The file may not be written to.
+    /// The database, its write-ahead log or the index of the log may not be written to.
     ReadOnly,
     /// The database, its write-ahead log or the index of the log is not at its path: it was deleted, moved
     /// or replaced while it was open, or there never was one.

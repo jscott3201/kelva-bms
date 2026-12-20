@@ -30,7 +30,10 @@ fn a_file_that_may_not_be_written_to_is_refused_at_open() {
     // What is in it can still be read.
     assert_eq!(stored(&folder), []);
 
-    fs::set_permissions(folder.file(), Permissions::from_mode(0o644)).unwrap();
+    // The reading has made a log with the rights of the file.
+    for file in fs::read_dir(folder.file().parent().unwrap()).unwrap() {
+        fs::set_permissions(file.unwrap().path(), Permissions::from_mode(0o644)).unwrap();
+    }
     assert_eq!(open(&folder), Ok(()));
 }
 

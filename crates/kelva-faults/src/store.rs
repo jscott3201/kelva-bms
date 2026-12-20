@@ -97,7 +97,7 @@ pub enum StoreError {
     /// The file, its write-ahead log or the index of the log is not at its path: it was deleted, moved or
     /// replaced while it was open, or there never was one. Nothing is stored until the very same files are
     /// back, and the last events that were stored before may be missing too. A node that starts again takes
-    /// what is at the path then.
+    /// what is at the path then, once no other process has the old files open.
     Gone,
     /// The file is a database of another program. Nothing was changed.
     OtherProgram,
