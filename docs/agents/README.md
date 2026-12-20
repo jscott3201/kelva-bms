@@ -127,23 +127,44 @@ they appear in the lead's session, name the specialist that asks, and are the ow
 
 ## The lead
 
-Two roles share the lead, and the owner carries messages between them:
+Two roles share the lead. They work together in Linear and through pull requests, and the owner only
+has to say "look at Linear" (agreed on AIO-489, 2026-12-20):
 
-- **The design project** (the Kelva project in Claude) owns design and planning. It keeps the design
-  notes, cuts new issues, shapes them to Ready and records decisions in Linear. An issue makes one
-  promise and states its expected size, 2,000 to 5,000 lines with tests.
-- **The implementation lead** (the Claude Code session in the main checkout) always orchestrates and
-  does not build issues itself. It picks the next Ready issue for a free slot, writes the brief (the
-  issue text, its blockers, the design note to read and anything decided since), starts and
-  continues the specialists, has each branch reviewed, merges, and prepares upstream asks. It writes
-  no product code. Documents and the `.claude/` kits it may change directly, through the same gate,
-  review and pull request. It brings decisions to the owner one at a time, each with a recommendation.
-  It keeps the issues being built current in Linear: their status from In Progress to Done, links
-  and blockers, and text that the build has shown to be wrong (owner decision, 2026-12-19). Moving
-  an issue to Ready stays with the design project. It does not reopen a recorded decision there. A
-  change that grows well past the size its issue states is its cue to stop and ask for a split. A
-  design question, a change of scope or a new issue goes in a short note for the owner to pass to the
-  design project.
+- **The design lead** (the Kelva project in Claude, with a thread for each topic) owns design and
+  planning. It opens the pull requests that change a design note, writes the text of an issue until
+  somebody builds it, splits issues and decides what is Ready. An issue makes one promise and states
+  its expected size, 2,000 to 5,000 lines with tests.
+- **The build lead** (the Claude Code session in the main checkout) always orchestrates and does not
+  build issues itself. It picks the next Ready issue for a free slot, writes the brief (the issue
+  text, its blockers, the design note to read and anything decided since), starts and continues the
+  specialists, has each branch reviewed, merges, and prepares upstream asks. It writes no product
+  code. Documents and the `.claude/` kits it may change directly, through the same gate, review and
+  pull request. It brings decisions to the owner one at a time, each with a recommendation. A change
+  that grows well past the size its issue states is its cue to stop and ask for a split.
+
+| What | Design lead | Build lead |
+| --- | --- | --- |
+| A design note | opens the pull request, with the path rule in `.claude/rules/` and every old passage changed too | has it reviewed, fixes wording, merges |
+| An issue before In Progress | writes text, scope, split and milestone | asks with `Needs design` |
+| An issue from In Progress to Done | asks with `Needs build` | writes status, links and text that the build has shown to be wrong |
+| Something found while building | shapes the issue or closes it | files it in Backlog with `Needs design`: what was seen, where, and a proposal |
+
+How the two keep in step:
+
+- **A question is a comment on the issue it is about.** It says who asks whom and gives a
+  recommendation. The label `Needs design`, `Needs build` or `Needs decision` (the owner) says who
+  answers. Whoever answers changes the issue text or the note, replies in one line and takes the
+  label off. A question about an open design pull request goes on that pull request.
+- **`Shaped` in Backlog** means that the text is final and the issue waits only for the issues that
+  block it. Whoever sees the last of them merge moves it to Ready and takes the label off.
+- **While a design pull request is open,** the issue names it in one line, and that text is the
+  intended note.
+- **The scope of an issue does not change under its builder.** A change is a comment with
+  `Needs build`. The build lead takes it into the round or asks for a follow-up issue.
+- **Each looks for its label** at the start of a session and whenever a piece of work ends. The build
+  lead ends a session with a project update in Linear, the design lead ends a design pass with one.
+- **Both write under the owner's account.** Every comment names its author, and only
+  "Decision (owner, date)" is the owner's word. An action that needs the owner's yes is asked in chat.
 
 Specialists may read Linear and never write it.
 

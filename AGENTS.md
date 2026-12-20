@@ -20,8 +20,12 @@ Read in this order before the first change, as the lead session or as a speciali
 3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
    crate's `//!` header names it.
 
-Decisions recorded on an issue or in the decision log are settled. Do not re-litigate one inside
-a pull request: comment on the issue and keep building.
+A decision is in force when it stands in the issue text or in the design note, and then it is
+settled. The issue says what a piece delivers, the note says how it works and why. Comments, briefs
+and older documents are history. Do not re-litigate a decision inside a pull request: comment on the
+issue and keep building. Where the issue, its comments and the note differ, or a comment holds a
+decision that neither of the two has, do not guess: a specialist tells the lead, and the lead asks
+on the issue.
 
 ## Layout
 
