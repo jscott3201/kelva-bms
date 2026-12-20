@@ -13,7 +13,7 @@ Recommendation: use Haxall as the Haystack **interop target and conformance orac
 - **Ops.** Haxall serves 14 of the 15 standard Haystack 4 ops; the one it does not serve is `invokeAction`. Watches have a 1-minute default lease, capped at 1 hour. `pointWrite` and `commit` need the admin role. Authentication is SCRAM SHA-256.
 - **Seeding.** One bench site fixture generates a Zinc grid, posted through the `commit` op. Live values are driven by transient `curVal` and `curStatus` updates from the bench adapter, with Haxall’s demo mode off.
 - **Findings already, from reading code only (H1 to H5).** Against Haxall, rusty-haystack’s `watch_sub` would be refused on a new watch (no `watchDis`). Its `lease` would be silently ignored (sent as a string, not a duration). It has no `refresh` poll, no typed read of the whole priority array, and its `formats()` call names a Haystack 3 op. These are the kind of defects the oracle exists to catch before a real site does.
-- **What it cannot prove.** Haxall is the open core of one vendor’s server. Other BMS Haystack servers differ in auth (HTTP Basic), status mapping, ids, nav trees and limits, so real-BMS evidence still comes from the v0.6 pilot and captured exchanges.
+- **What it cannot prove.** Haxall is the open core of one vendor’s server. Other BMS Haystack servers differ in auth (HTTP Basic), status mapping, ids, nav trees and limits, so real-BMS evidence still comes from the v0.12 pilot and captured exchanges.
 
 Nothing here was built or run. Haxall was read at commit `a21237a` (2026-12-19, build 4.0.7 released 2026-10-23, 4.0.8 on `main`), and rusty-haystack at `bda6630` (0.10.1).
 
@@ -198,20 +198,20 @@ Haxall proves that the Kelva driver speaks Haystack 4 the way its reference serv
 | Field behaviour behind the server | Nothing: values are what the bench commits | Shows real sensor behaviour, controller restarts and network loss |
 | Scale and timing | Only the container’s own numbers | Shows thousands of points, real latency and a busy station |
 
-Haxall is a test server, not a BMS stand-in: it runs on wall time and cannot sit on the bench segment beside the stand-ins, which share the bench clock. The recorded Haystack grid of the BMS stand-in (AIO-497, v0.6) serves a BMS’s own model for import tests; the replay double here (HX3, AIO-424) serves Haxall’s recorded replies for the driver kit. Where the two need the same Zinc reader they share it, but they are two pieces with two jobs.
+Haxall is a test server, not a BMS stand-in: it runs on wall time and cannot sit on the bench segment beside the stand-ins, which share the bench clock. The recorded Haystack grid of the BMS stand-in (AIO-497, v0.12) serves a BMS’s own model for import tests; the replay double here (HX3, AIO-424) serves Haxall’s recorded replies for the driver kit. Where the two need the same Zinc reader they share it, but they are two pieces with two jobs.
 
-So the evidence for the Haystack driver comes in three layers: the per-PR kit, the nightly Haxall oracle, and, at v0.6, captured exchanges from the pilot site’s BMS. Those captures, redacted, become extra recordings for the per-PR double, so each vendor quirk found in the field stays tested afterwards.
+So the evidence for the Haystack driver comes in three layers: the per-PR kit, the nightly Haxall oracle, and, at v0.12, captured exchanges from the pilot site’s BMS. Those captures, redacted, become extra recordings for the per-PR double, so each vendor quirk found in the field stays tested afterwards.
 
 ## Proposed issues and owner questions
 
-Four build issues and three owner questions follow from this note. The Haystack client driver is a v0.6 item (AIO-193), so the oracle lands in v0.5 to confirm H1 to H5 before that build starts.
+Four build issues and three owner questions follow from this note. The Haystack client driver is a v0.12 item (AIO-193), so the oracle lands in v0.11 to confirm H1 to H5 before that build starts.
 
 | # | Issue | Milestone | Blocks |
 | --- | --- | --- | --- |
-| HX1 | Haxall oracle lane: image from the pinned release ZIP on a pinned Temurin JRE, `HAXALL_PIN`, a nightly `bench-haystack` gate part on x86-64 and ARM; record start-up time and memory | v0.5 | HX2, HX4 |
-| HX2 | Haystack seed from the bench fixture (Zinc via `commit`), history backfill via `hisWrite`, and live values from the adapter via transient `commit`; `op` and `admin` accounts | v0.5 | HX4 |
-| HX3 | Haystack fault logic (in process per PR, an HTTP forwarder nightly) and replay double in `bench/crates`, with the recorder and compare step for the nightly run | v0.5 | HX4 |
-| HX4 | Haystack scenarios in the driver conformance kit (the table above) and the `CurStatus` mapping golden | v0.6 | AIO-193 acceptance |
+| HX1 | Haxall oracle lane: image from the pinned release ZIP on a pinned Temurin JRE, `HAXALL_PIN`, a nightly `bench-haystack` gate part on x86-64 and ARM; record start-up time and memory | v0.11 | HX2, HX4 |
+| HX2 | Haystack seed from the bench fixture (Zinc via `commit`), history backfill via `hisWrite`, and live values from the adapter via transient `commit`; `op` and `admin` accounts | v0.11 | HX4 |
+| HX3 | Haystack fault logic (in process per PR, an HTTP forwarder nightly) and replay double in `bench/crates`, with the recorder and compare step for the nightly run | v0.11 | HX4 |
+| HX4 | Haystack scenarios in the driver conformance kit (the table above) and the `CurStatus` mapping golden | v0.12 | AIO-193 acceptance |
 
 Also: a comment on AIO-60 carrying H1 to H5 for rusty-haystack, and an amendment to the accepted bench note adding the Haystack lane, made in [simulation-bench.md](simulation-bench.md) when this note landed.
 
@@ -219,7 +219,7 @@ Also: a comment on AIO-60 carrying H1 to H5 for rusty-haystack, and an amendment
 | --- | --- | --- | --- |
 | 1 | How is Haxall used in the bench? | A nightly oracle with a Rust replay double per PR, as above | Decided 2026-12-19, as recommended |
 | 2 | When do the rusty-haystack findings go upstream? | Now, on AIO-60, marked as predicted from code and to be confirmed on the first run | Decided 2026-12-19, as recommended |
-| 3 | When does the Haxall lane land? | v0.5, before the Haystack driver build | Decided 2026-12-19, as recommended |
+| 3 | When does the Haxall lane land? | v0.11, before the Haystack driver build | Decided 2026-12-19, as recommended |
 
 ## Sources
 

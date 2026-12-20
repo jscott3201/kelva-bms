@@ -138,7 +138,7 @@
 //! requests, and nothing tells the caller of each one and what came of it, so neither a cause nor an
 //! exchange record could be given for them. This driver therefore reads with the device handle, and
 //! writes one record for each call of it ([`Covers::Call`]), with the number of requests that the
-//! call made. It returns to the hub in v0.2, once the stack reports every request, those of the hub
+//! call made. It returns to the hub in v0.3, once the stack reports every request, those of the hub
 //! too.
 //!
 //! [`Covers::Call`]: crate::contract::Covers::Call

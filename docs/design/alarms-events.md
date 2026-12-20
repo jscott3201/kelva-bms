@@ -271,7 +271,7 @@ Alarm rules are edited live by a person with the right, and each change is journ
 
 ## Routing, escalation and notification
 
-Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in (v0.8 Sequences), web push is sent by the node itself, routes can name people by place (“responsible for the place”), each delivery id is unique per recipient and cannot be guessed, and SMS, voice and chat stay behind a webhook.
+Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in (v0.10 Sequences), web push is sent by the node itself, routes can name people by place (“responsible for the place”), each delivery id is unique per recipient and cannot be guessed, and SMS, voice and chat stay behind a webhook.
 
 The list in the workspace is always the truth and needs no network beyond the site. Email and webhook are best-effort copies of it. The node never depends on a cloud service to alarm.
 
@@ -468,20 +468,20 @@ To be cut when this note is accepted. Milestones are proposals against the first
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.3 Watch |
-| Alarm record and the five algorithms, with full test tables | Site services | v0.3 Watch |
-| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.3 Watch |
-| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.2 Collect |
-| Classes, acknowledgement, notes, and the alarm API | Site services | v0.3 Watch |
-| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.3 Watch |
-| Shelving, out of service and suppression by design | Site services | v0.7 Notify |
-| Routes, queues, email, webhook and heartbeat | Site services | v0.7 Notify |
-| Acknowledge on device as a device action through command authority | Points and commands | v0.4 Command |
-| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.4 Command |
-| Attention list across alarms and fault cases | API and agents | v0.8 Sequences |
-| Sequence alarm outputs from active deployments | Runtime and sequences | v0.8 Sequences |
-| Chatter, flood and stale handling; the monthly report | Site services | v0.8 Sequences |
-| Agent access: notes and proposals | API and agents | v0.9 Agents |
+| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.5 Watch |
+| Alarm record and the five algorithms, with full test tables | Site services | v0.5 Watch |
+| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.5 Watch |
+| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.3 Collect |
+| Classes, acknowledgement, notes, and the alarm API | Site services | v0.5 Watch |
+| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.5 Watch |
+| Shelving, out of service and suppression by design | Site services | v0.9 Notify |
+| Routes, queues, email, webhook and heartbeat | Site services | v0.9 Notify |
+| Acknowledge on device as a device action through command authority | Points and commands | v0.6 Command |
+| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.6 Command |
+| Attention list across alarms and fault cases | API and agents | v0.10 Sequences |
+| Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
+| Chatter, flood and stale handling; the monthly report | Site services | v0.10 Sequences |
+| Agent access: notes and proposals | API and agents | v0.11 Agents |
 
 ## Amendments after the cross-feature reviews
 

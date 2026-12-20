@@ -61,7 +61,7 @@ wins: tell the lead so this file is corrected.
 - A published change of a point's driver binding (its device or object) voids the point's write
   qualification; a new address for the same device instance and object keeps it (owner,
   2026-12-20).
-- Until v0.4 Command closes, every write to a device that is not on loopback is refused, with no
+- Until v0.6 Command closes, every write to a device that is not on loopback is refused, with no
   switch (owner, 2026-12-20; AIO-536 builds it, AIO-526 lifts it).
 - Closed by default: a per-point allow list and grants, with Read, Write and Invoke as separate
   rights. The permission check (Cedar) answers who, where, at which level and under which switch;

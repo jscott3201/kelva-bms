@@ -216,10 +216,10 @@ A site moves through five stages. Each one is useful if the site stops there, an
 | Stage | The node | The integrator | The operator | BMS changes | Release |
 | --- | --- | --- | --- | --- | --- |
 | 1. Survey | Listens passively, then runs scoped scans. Reads priority arrays. Writes nothing | Gives the node a checked device instance and a read-only BMS user. Reviews the survey | Nothing changes | A service user; a Haystack module if wanted | v0.3 |
-| 2. Watch | Collects enabled points directly, imports names and tags, backfills history, runs fault rules | Reviews and accepts proposed matches, classes and equipment. Picks which system notifies | Works in the BMS as before. Reads faults and trends in the node | None | v0.3 |
-| 3. Command by people | Accepts operator commands on tested points at the confirmed levels | Confirms the level table against the survey. Records a test write per point | May override from either system. Sees both systems’ overrides in the node | None | v0.4 |
-| 4. Shadow | Runs sequences in shadow against BMS-owned equipment and reports divergence from what the BMS commanded | Binds sequence inputs, reads divergence reports, tunes by new revision | Nothing changes | None | v0.8 |
-| 5. Handover, unit by unit | Commands handed-over units. Yields to a BMS override it can see | Moves the automation owner per unit. With option B, disables the BMS’s logic for it | Overrides in the node, or in the BMS where rule 4 holds | Per unit, only with option B | v0.8 |
+| 2. Watch | Collects enabled points directly, imports names and tags, backfills history, runs fault rules | Reviews and accepts proposed matches, classes and equipment. Picks which system notifies | Works in the BMS as before. Reads faults and trends in the node | None | v0.5 |
+| 3. Command by people | Accepts operator commands on tested points at the confirmed levels | Confirms the level table against the survey. Records a test write per point | May override from either system. Sees both systems’ overrides in the node | None | v0.6 |
+| 4. Shadow | Runs sequences in shadow against BMS-owned equipment and reports divergence from what the BMS commanded | Binds sequence inputs, reads divergence reports, tunes by new revision | Nothing changes | None | v0.10 |
+| 5. Handover, unit by unit | Commands handed-over units. Yields to a BMS override it can see | Moves the automation owner per unit. With option B, disables the BMS’s logic for it | Overrides in the node, or in the BMS where rule 4 holds | Per unit, only with option B | v0.10 |
 
 Two things hold at every stage.
 
@@ -265,7 +265,7 @@ Three design consequences follow.
 
 Nothing is asked of the engine or the library. The automation owner, the slot survey, the BMS import and the divergence report against observed commands are all node work. The engine positions of 2026-12-19 apply unchanged: the node takes its engine commit from the library’s pin, and shadow runs at a site with a BMS use the same frame timing as anywhere else.
 
-The asks are of the protocol stacks and of the bench. They were filed on 2026-12-19 with the owner’s go-ahead: RB-3129 (priority array survey), RB-3130 (interoperability run against the BMS’s BACnet export), AIO-76 (bench BMS), and the two Haystack client asks as a comment on AIO-60. The owner has since made the bench BMS a stretch goal: AIO-76 is low priority and blocks nothing, and AIO-150 builds a scripted BMS stand-in on the simulator in its place, at v0.3.
+The asks are of the protocol stacks and of the bench. They were filed on 2026-12-19 with the owner’s go-ahead: RB-3129 (priority array survey), RB-3130 (interoperability run against the BMS’s BACnet export), AIO-76 (bench BMS), and the two Haystack client asks as a comment on AIO-60. The owner has since made the bench BMS a stretch goal: AIO-76 is low priority and blocks nothing, and AIO-150 builds a scripted BMS stand-in on the simulator in its place, at v0.7.
 
 | Ask | Of | Why |
 | --- | --- | --- |
@@ -297,7 +297,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 2. A BMS override status that cannot be read: read the device’s priority array first, else count the point as overridden, withhold automation, and alarm after two BMS read periods (G15, data flow 19; AIO-147).
 3. The likely priority 8 clash with the default table of the studied BMS is refused by the survey and checked on the stand-in (G14; AIO-144, AIO-150).
 4. Device actions, time synchronisation included, are off at a site with a BMS unless enabled per device, through command authority (C3; AIO-15).
-5. The scripted BMS stand-in (AIO-150) is the v0.3 replacement for the bench BMS (AIO-76). AIO-148 is folded into AIO-134 as a duplicate (plan check).
+5. The scripted BMS stand-in (AIO-150) is the v0.7 replacement for the bench BMS (AIO-76). AIO-148 is folded into AIO-134 as a duplicate (plan check).
 
 ## What was checked and what was not
 

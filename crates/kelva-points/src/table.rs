@@ -101,7 +101,7 @@
 //! The sequence numbers begin at 1 in every table, so a second table in one start of the node would
 //! give a second sample the same boot counter and sequence number. The set of points, their ranges
 //! and their stale-after times are fixed when the table is made. Changing them while the node runs
-//! comes with v0.2, as methods of the [`Intake`].
+//! comes with v0.3, as methods of the [`Intake`].
 //!
 //! # What the table does not promise
 //!
