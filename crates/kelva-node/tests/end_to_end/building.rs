@@ -12,7 +12,7 @@
 use std::fs;
 use std::io;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -27,6 +27,7 @@ use kelva_node::configuration::{Configuration, check};
 use kelva_node::node::{Health, Node, Outside, Stopped, bind};
 use kelva_points::command::BootId;
 use kelva_runtime::frame::Answer;
+use kelva_runtime::rule::FaultRule;
 use serde_json::Value as Json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -119,22 +120,17 @@ impl Building {
             clock: None,
         };
         let device = SimulatedDevice::start_on(&link, options).await.unwrap();
-        let folder = Folder::new();
-        let period = configuration(&folder.0.join("node.db"), "127.0.0.1:1".parse().unwrap())
-            .rule()
-            .period()
-            .seconds();
         let pace = Arc::new(Mutex::new(Pace {
             node: None,
             next_frame: None,
-            period: Duration::from_secs(period),
+            period: Duration::from_secs(rule().period().seconds()),
         }));
         let time = tokio::spawn(keep_time(clock.clone(), Arc::clone(&pace)));
         Self {
             clock,
             device,
             link,
-            folder,
+            folder: Folder::new(),
             pace,
             time,
             running: None,
@@ -216,15 +212,19 @@ impl Building {
     }
 }
 
+/// The rule of the library that watches the fan.
+fn rule() -> FaultRule {
+    let bundle = open_control_library::bundle("AHU-0039").unwrap();
+    FaultRule::load(bundle).unwrap()
+}
+
 /// The file of the node: the fan and its status feed the rule, and the fan may be commanded.
-fn configuration(store: &std::path::Path, api: SocketAddr) -> Configuration {
+fn configuration(store: &Path, api: SocketAddr) -> Configuration {
     let network: NetworkId = id(1);
     let device: DeviceId = id(1);
     let equipment: EquipmentId = id(1);
     let (fan, status) = (fan(), status());
-    let bundle = open_control_library::bundle("AHU-0039").unwrap();
-    let rule = kelva_runtime::rule::FaultRule::load(bundle).unwrap();
-    let key = rule.identity().key;
+    let key = rule().identity().key;
     let file = format!(
         r#"
 [network]
