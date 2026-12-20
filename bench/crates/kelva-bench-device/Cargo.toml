@@ -18,7 +18,7 @@ bacnet-services.workspace = true
 bacnet-transport.workspace = true
 bacnet-types.workspace = true
 bytes = "1.10.1"
-tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.54.2", features = ["macros", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
 bacnet-client.workspace = true
