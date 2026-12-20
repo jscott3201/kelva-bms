@@ -103,9 +103,26 @@ impl SimulatedDevice {
     ///
     /// [`DeviceError::Bacnet`] when the stack refuses `options` or the socket does not bind.
     pub async fn start_on_loopback_udp(options: DeviceOptions) -> Result<Self, DeviceError> {
+        Self::start_on_loopback_udp_port(options, 0).await
+    }
+
+    /// Starts the device on UDP at 127.0.0.1 and `port`, or on a free port when `port` is 0. Use
+    /// this one in real time only.
+    ///
+    /// The device takes only what is sent to 127.0.0.1, which nothing beyond this machine can
+    /// reach, and broadcasts to 127.0.0.1 alone. It holds the port while it runs: no other socket
+    /// can bind it then, on any address.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the stack refuses `options`, or the port is taken.
+    pub async fn start_on_loopback_udp_port(
+        options: DeviceOptions,
+        port: u16,
+    ) -> Result<Self, DeviceError> {
         // Its own address as the broadcast address: a broadcast comes back to the device alone.
         let loopback = Ipv4Addr::LOCALHOST;
-        Self::start(options, BipTransport::new(loopback, 0, loopback)).await
+        Self::start(options, BipTransport::new(loopback, port, loopback)).await
     }
 
     async fn start(
