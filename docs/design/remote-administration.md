@@ -117,7 +117,7 @@ Decided 2026-12-20 (owner question 2).
   second-factor floor holds for an agent, which never signs in by itself: only an Administrator
   with a second factor in the last 5 minutes sets the remote flag on an agent grant, a self-serve
   agent never carries it, a remote access token lasts 15 minutes, and an agent never counts as a
-  fresh second factor, so every act that needs one is refused to it (`agent-experience.md`,
+  fresh second factor, so every act that needs one is refused to it ([agent-experience.md](agent-experience.md),
   "Agents off the site network").
 
 ## Seeing and ending remote sessions

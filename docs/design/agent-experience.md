@@ -124,7 +124,7 @@ self-serve agents already made are refused on their next call.
 
 ### Agents off the site network (owner question 5, decided)
 
-An agent's grant carries the same remote flag as a person's grant (the remote administration note,
+An agent's grant carries the same remote flag as a person's grant (the [remote administration note](remote-administration.md),
 AIO-560). Without it, calls that arrive on a remote road are refused. With it, the agent holds only
 its grant's rights inside the remote ceiling. Threat model L4 asks for a second factor on every
 remote sign-in; an agent never signs in interactively, so L4 holds for it this way:
@@ -296,7 +296,7 @@ rusty-bacnet.
   row says a person makes their own Observe agent under Connect own agent; the credential row says how
   the renewal secret is exchanged; `kelva_watch` has no subscription form; `kelva_stop_agents` is
   removed from the first tool set, since the register's never wins.
-- The remote administration note (AIO-560): agents carry the remote flag, and L4 holds for them as
+- The [remote administration note](remote-administration.md) (AIO-560): agents carry the remote flag, and L4 holds for them as
   "Agents off the site network" says (question 5).
 
 ## Build order
