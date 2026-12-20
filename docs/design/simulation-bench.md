@@ -59,7 +59,7 @@ definitions are reused.
 - Serving the gate plant as devices, and the fault script that switches faults on and off at
   simulated times, is AIO-495. A fault script names faults and times only, never a rule or an
   expected result.
-- The BMS stand-in is three pieces: the export device (AIO-150, v0.3), the scripted writer
+- The BMS stand-in is three pieces: the export device (AIO-150, v0.7), the scripted writer
   (AIO-496, v0.6) and a recorded Haystack grid (AIO-497, v0.12). They, the schedule controller
   (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
 - Haystack has its own lane ([haxall-bench.md](haxall-bench.md)): a pinned Haxall release runs

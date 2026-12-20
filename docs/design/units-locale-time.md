@@ -10,7 +10,7 @@ Kelva stores every number in the unit the point has and every time as a UTC inst
 
 **Owner questions:** five, all decided on 19 December as recommended, listed at the end. The owner accepted the note on 19 December. Design only: nothing is built.
 
-**Since acceptance.** The lost-time rule for a paused virtual machine was refined after this note, with the note on engine time and outages. [runtime-host.md](runtime-host.md) (“Lost time”) and [command-authority.md](command-authority.md) (which clock a lease runs on) now hold it, and this note keeps only what is its own: detecting lost time by the wall clock against the boot clock, and the default 2 s limit. The sentences that restated the old lease rule are replaced by pointers. The clock port (AIO-244) has merged on the boot clock; it calls UTC `Moment::civil()`, so this note’s clock table now says “Wall (the port’s civil time)” and “Local (site) time”. Lost-time handling and the virtual machine refusal (AIO-361, AIO-405, AIO-406) moved to v0.12 on 2026-12-20 (owner), because real equipment is first written at the pilot. The build lead’s review of 20 December also corrected the driver’s part in units, the write-path rules (with AIO-535), a unit change on a point, the zone rules and four passages in older notes, amended in this change.
+**Since acceptance.** The lost-time rule for a paused virtual machine was refined after this note, with the note on engine time and outages. [runtime-host.md](runtime-host.md) (“Lost time”) and [command-authority.md](command-authority.md) (which clock a lease runs on) now hold it, and this note keeps only what is its own: detecting lost time by the wall clock against the boot clock, and the default 2 s limit. The sentences that restated the old lease rule are replaced by pointers. The clock port (AIO-244) has merged on the boot clock; it calls UTC `Moment::civil()`, so this note’s clock table now says “Wall (the port’s civil time)” and “Local (site) time”. Lost-time handling and the virtual machine refusal (AIO-405, AIO-406, AIO-478) moved to v0.12 on 2026-12-20 (owner), because real equipment is first written at the pilot; the clock discipline checks themselves (AIO-361) are in v0.2 Core. The build lead’s review of 20 December also corrected the driver’s part in units, the write-path rules (with AIO-535), a unit change on a point, the zone rules and four passages in older notes, amended in this change.
 
 ## Units
 
@@ -220,7 +220,7 @@ These lines were written onto the issues in the AIO team; the milestones below a
 | Issue | What it gets | When |
 | --- | --- | --- |
 | AIO-244 (merged) | Boot clock, not `std::time::Instant`; the port gives UTC only; reword the daylight saving test | Done in the build of AIO-244 |
-| AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.12 (moved 2026-12-20) |
+| AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.2 Core; lost time and the VM refusal (AIO-405, AIO-406, AIO-478) v0.12 (moved 2026-12-20) |
 | AIO-7 note amendment | Runtime host note: replace the suspended virtual machine sentence and add a paused row to the failure table | With AIO-361 |
 | AIO-67 (merged) | The point’s unit field holds a register identity and a difference flag | v0.1 |
 | AIO-179, AIO-201 | The unit register, engine goldens, percent to fraction, difference flag from the point’s meaning | v0.3 |

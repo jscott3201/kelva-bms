@@ -58,7 +58,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.12 | Designed (AIO-193, AIO-149, AIO-134) |
 | Modbus driver | Samples from register maps | Read half | After the stack refresh | Designed in AIO-8; no build issue |
 | Read back after a write | The value the device now holds | Write half returns it as a sample | v0.6 | Designed (AIO-192) |
-| Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.5; Load Control after v1 | Designed (AIO-191, AIO-173) |
+| Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.6; Load Control after v1 | Designed (AIO-191, AIO-173) |
 | HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.4 to v0.10 | Designed (AIO-18) |
 | MCP | The same operations for agents | The same application layer | v0.11 | Designed (AIO-160) |
 | Content | Library data package, device profiles, templates, integrator file packs | Schema-checked data with a digest, through the API | As services land | Designed (AIO-18, AIO-260) |
@@ -78,7 +78,7 @@ Values from devices and outside systems enter through one intake; services read 
 | History export and archive | CSV and Parquet files; sealed files to a path or an S3 bucket | Pull; push to the archive | v0.5; archive v0.12 | Designed (AIO-122, AIO-135) |
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
 | Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key | v0.12 | Designed (AIO-261, AIO-275) |
-| BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.5; later | Designed (AIO-191, AIO-173, AIO-19) |
+| BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
 | Haystack server | Read-only view generated from the site model | Pull | After v1 | Designed (AIO-156) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | systemd journal; health as published points | Journal; point table | v0.3 | Designed (AIO-266) |

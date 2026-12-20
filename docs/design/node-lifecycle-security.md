@@ -446,7 +446,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 ## Follow-up work
 
-Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.3 Collect and v0.4 Serve), AIO-267 to AIO-270 (v0.6), AIO-271 (v0.12, in Linear), AIO-272 (v0.11, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.12), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
+Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (AIO-264 v0.4 Serve, AIO-266 v0.3 Collect, AIO-263 and AIO-265 v0.12), AIO-267 to AIO-270 (v0.6), AIO-271 (v0.12, in Linear), AIO-272 (v0.11, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.12), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
 
 - **v0.3 Collect:** the Debian package, archive, service unit and file layout; interface roles; the data key, TPM sealing and key file (the secrets table is in place before OpenID Connect needs it); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there; it lands in v0.2 Core); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
 - **v0.4 Serve** (moved from v0.2 to v0.3 Watch when the milestones were first re-cut on 2026-12-20, and to v0.4 Serve when they were re-cut again that day; sign-in opens with the listener): the HTTPS listener with the first-boot certificate and fingerprint (AIO-264), beside first boot, local accounts and OpenID Connect sign-in (AIO-112).
