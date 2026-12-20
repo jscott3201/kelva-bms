@@ -455,12 +455,13 @@ All in v0.12 First release.
 | 4 | How does a site skip versions? | Every build carries every conversion since the first site layout until 1.0; a floor at 1.0. Owner, 2026-12-20, as recommended |
 | 5 | How far may automatic updates go? | Off by default; at most security patch releases of the running minor version in the window. Owner, 2026-12-20, as recommended |
 | 6 | How does the package reach sites? | From the GitHub release only in the first release; an apt repository later. Owner, 2026-12-20, as recommended |
+| 7 | How do store layouts and conversions follow releases? (raised by the build lead's review) | The layout is frozen per minor version and changes only at a minor version's first candidate; patches and later candidates convert nothing; one forward conversion per layout change, tested against that release's fixture site; a security fix that needs a layout change ships as a minor version and needs a person to apply it. Rule 10 and `configuration-identity.md` question 7 are reworded to match. Owner, 2026-12-20, through the build lead |
 
 The fix round's changes (the `issued` bounds, TUF version floors and the N+1 walk, the release file layout and
-bounds, the assistant and the `product` field, the channel from the manifest, layouts frozen across a minor version,
+bounds, the assistant and the `product` field, the channel from the manifest,
 asking before the Version step contacts the index, numeric repository identifiers, the root versions carried and
 where the node reads them, the timestamp authority requirement) are design-lead corrections within those answers,
-from the build lead's review of 2026-12-20.
+from the build lead's review of 2026-12-20. Freezing layouts per minor version went to the owner as question 7.
 
 ## Sources, and what was not checked
 

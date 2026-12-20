@@ -168,10 +168,11 @@ design note; where they disagree, the note wins and the rule is corrected.
 10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first build installed at a real site,
     planned as the `v0.12` pilot (the first release): from then the node store's layout is frozen
-    from a minor version's first candidate through its release and every patch, so a store layout
-    changes only in a new minor version, and that version ships one forward conversion from the
-    layout before, which the updater runs once. Until 1.0 every build carries every conversion
-    since the first site layout. A running node still reads only its own layout (owner, 2026-12-19
+    per minor version and changes only at a minor version's first candidate; patches and later
+    candidates convert nothing. Each layout change ships one forward conversion from the layout
+    before, tested against that release's fixture site, which the updater runs once; a security
+    fix that needs a layout change ships as a minor version and needs a person to apply it. Until
+    1.0 every build carries every conversion since the first site layout. A running node still reads only its own layout (owner, 2026-12-19
     and 2026-12-20; `docs/design/configuration-identity.md`, question 7;
     `docs/design/releases-and-channels.md`).
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
