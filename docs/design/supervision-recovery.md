@@ -97,8 +97,10 @@ services; the core keeps that rule. A child is declared once, when the node is w
   the core runtime, is then the only route for people. A stalled core thread is never abandoned; the process restarts.
 - **Fencing an abandoned writer.** An abandoned writer thread that wakes later must not commit with its old
   connection, or one crate's tables would have two writers. Each crate's writer carries a generation number, stored
-  in the node store and raised by the supervisor, under the write lock, when it starts a replacement. Every change
-  checks its generation inside its transaction and is refused with a typed error when it is stale.
+  in the node store. The supervisor only decides on a replacement; the replacement writer raises the generation
+  itself, as its first change, before it takes any work, so a slow statement never delays the supervisor's loop or
+  its ping decision. Every change checks its generation inside its transaction and is refused with a typed error when
+  it is stale.
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
   transaction would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
@@ -109,10 +111,12 @@ services; the core keeps that rule. A child is declared once, when the node is w
   transaction; a service transaction that holds the lock for more than 2 s is interrupted, rolls back with a typed
   error, and counts as a fault of that service. The data patterns note's 50 ms per transaction stays the target; 2 s
   is a guard.
-- **A core write that finds the lock taken.** A write that would raise authority (a new claim, a higher level, a
-  renewal of a sequence claim) waits at most its own short limit and then fails with a typed busy error: the write is
+- **A core write that finds the lock taken.** A write that would raise authority (a new claim, a higher level)
+  waits at most its own short limit and then fails with a typed busy error: the write is
   not sent, and the caller sees why. A release never waits on the store: it goes to the device from memory and is
-  recorded when the lock frees, as data patterns pattern 10 says. Only a core write that cannot finish inside the
+  recorded when the lock frees, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
+  database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. Only a
+  core write that cannot finish inside the
   store's busy timeout while no service holds the lock counts as a core stall. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time still delays core writes for up to the busy timeout; the
   guard then faults that service, and a second trip of the guard parks it.
@@ -167,23 +171,28 @@ restart"), with the start-up grace for sequence claims. A self-restart takes sec
 override in the building and rewrite it on each core defect. A driver that panics during a write leaves an unconfirmed
 write, as command authority defines it, and the start-up check treats it so.
 
-**A planned restart and a stop look the same to the process.** The service manager sends the same signal for a stop, a
-restart, a host reboot and a package upgrade, so the node never guesses from the signal. A planned restart is one that
-was asked for through the node: `node.restart`, the `kelva` tool, or a console-socket request with its reason, which is
-how `kelva-updater` stops the node for an update, a return or a restore (updater note, `node-updater.md`). The node
-records a restart intent with its cause in the start log (below) and then asks the service manager to restart the
-unit, or stops for the updater. On the
-signal, the node looks for an intent younger than its stop budget:
+**A planned restart and a stop look the same to the service manager's signal.** It sends the same signal for a stop,
+a restart, a host reboot and a package upgrade, so the node never reads the signal for intent: a stop signal is always
+command authority's planned shutdown. Claims are kept only when the node is told so in-band and ends the process
+itself:
+
+- `node.restart` and the `kelva` tool ask the node, which ends with its own exit code for a planned restart. The unit
+  restarts on failure, so the service manager brings it back; the node never asks the service manager to restart its
+  own unit, which its sandbox would not allow.
+- `kelva-updater` asks over the console socket to stop for an update, a return or a restore (updater note,
+  `node-updater.md`). The node ends cleanly, and the updater starts the unit again when its step is done.
 
 | What ends the process | Claims |
 | --- | --- |
-| A planned restart (intent found) | Kept and checked at the next start (command authority) |
+| A planned restart (`node.restart`, its own exit code) | Kept and checked at the next start (command authority) |
 | A core fault, ending the process from inside | Kept and checked at the next start (question 1) |
-| A stop with no intent: `systemctl stop`, a host shutdown or reboot, a package removal | Treated as the planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
+| A stop for an update or a restore (console request) | Kept and checked at the next start (updater note) |
+| A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
+| A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
-overrides in place. An upgrade through the package manager that bypasses `kelva-updater` is a stop.
+overrides in place.
 
 systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartSteps` and `RestartMaxDelaySec`
 (systemd 254 and later). It never gives up: no start limit leaves the node down.
@@ -195,10 +204,13 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
   (short text, at most 200 bytes).
 - Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
-  journal); `intent` (a planned restart was asked for, with who asked); `end`; `cleared` (a person cleared the stop
+  journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
+  claims); `end`; `cleared` (a person cleared the stop
   that a restricted start tripped).
-- The node writes `start` before it opens the store. The unit's `ExecStopPost=` writes `end` from the exit status
-  systemd passes, so a killed node still gets one.
+- The node writes `start` before it opens the store. One `end` line closes each start. When the node ends the process
+  itself (a core fault, a planned restart, a console stop) it writes `end` with its cause just before it exits. The
+  unit's `ExecStopPost=` then writes `end` from the exit status systemd passes only when the last line for this start
+  is not already an end, checked under the file's lock, so a killed node still gets one and no start gets two.
 - Each line is one `write` of at most 512 bytes to a file opened with `O_APPEND` and synced. Every writer holds an
   advisory lock on the file. The node keeps the last 512 lines: at start, under the lock, it writes the kept lines to
   a new file and renames it into place, so a reader sees the old file or the new one.
@@ -237,8 +249,8 @@ A restricted start trips Stop all automation before anything that could act:
 3. Record Stop all automation as tripped by the node, with the crashes as its cause. There is no start-up grace:
    nothing re-asserts a claim.
 4. Start the driver write half alone and run the release sweep of every automation claim, one network at a time, each
-   release recorded before and after. A release that panics is caught, the claim is marked as failed to release and
-   skipped by every later sweep, and the sweep goes on. A network whose driver fails to start is marked down, and its
+   release recorded before and after. A release that panics is caught, the claim is marked in the store as failed to
+   release and skipped by every later sweep until a person resolves it, and the sweep goes on. A network whose driver fails to start is marked down, and its
    claims are listed in the alarm as not released.
 5. Only then start collection, the scan threads and the services. The core reads, alarms and history run, the API and
    the workspace serve, people's claims are honoured, and a High node alarm names the crashes and every claim the sweep
@@ -252,8 +264,9 @@ write stays on the equipment for the length of the loop:
 - a driver panics while it starts, before or during the sweep;
 - the sweep itself fails in a way the per-claim catch does not contain.
 
-A driver that panics in step 4 is retried at each start without the network that failed, so a single bad network
-cannot keep the others from being released. Where the store itself refuses, the node can release nothing: the field
+Before the sweep starts a network's driver it records that network as sweeping in the store, and clears the mark
+when the network is done. A start that finds a network still marked, because the process died there, skips that
+network and lists it in the alarm, so a single bad network cannot keep the others from being released. Where the store itself refuses, the node can release nothing: the field
 relies on the node heartbeat object falling silent and on each device's own fallbacks, and the only signals are the
 system journal and the console screen. The install guide says so, and the commissioning checklist asks that each
 commanded device's own fallback be confirmed.
@@ -332,7 +345,9 @@ from v0.3 Watch (owner, 2026-12-20, question 4). Nothing else leaves the process
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
 and administrators to work off them). Each is a box setting (settings and rights note, `settings-and-rights.md`): kept in the node
 store, changed live through the API by a person with the Administer node right, journaled, and shown on the node page
-beside its default. A change toward the looser side also needs a fresh sign-in and a written reason. Agents change no
+beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
+Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
+stops has no safe direction. Agents change no
 setting. A setting has a floor or a ceiling where going past it would let a
 fault reach the equipment or hide one; a value outside it is refused with the reason, never clamped. Three kinds of figure differ in how they take effect, marked in the last column:
 
@@ -376,7 +391,7 @@ Until these land, v0.1's rule stands: any part that ends stops the node in order
 | AIO-539 | Two runtimes and the reserved lane | v0.2 Collect |
 | AIO-540 | The store guard: service writes without closures, the 2 s interrupt, writer generations, the typed busy error for raising writes | v0.2 Collect |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.3 Watch |
-| AIO-542 | The `parts.*` operations, `node.restart` with its restart intent, `node.diagnose`, the console | v0.3 Watch |
+| AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.3 Watch |
 | AIO-543 | Overload signals and `503` on the API | v0.3 Watch |
 | AIO-544 | The parser child process | v0.3 Watch |
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.4 Command |
@@ -392,8 +407,8 @@ A fault-injection kit in test builds makes any child panic, stall, block a worke
 memory. Each issue that adds a child ships its tests with it. The bench proves at each milestone that a stalled or
 panicking service never stops a lease renewal, a release or a frame; that a core stall restarts the process in the
 stated time with claims kept; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
-lock past the guard; an abandoned writer that wakes is refused by its generation; a stop with no intent releases
-automation and a planned restart keeps every claim; a restricted start releases before collection starts; a driver
+lock past the guard; an abandoned writer that wakes is refused by its generation; a stop signal releases
+automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping.
 
@@ -404,8 +419,8 @@ restricted start; a suspended host is not read as every core child stalled; the 
 | 1 | When the node restarts itself after a core fault, what happens to the claims? | Keep them for the start-up check | Decided 2026-12-20: keep |
 | 2 | What happens when the node keeps crashing? | Restricted start after 3 unclean ends in 30 minutes | Decided 2026-12-20: restricted start |
 | 3 | May an agent restart or park a service? | No: read and recommend | Decided 2026-12-20: read and recommend only |
-| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 | Decided 2026-12-20: yes |
-| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 | Decided 2026-12-20: yes, in v0.4 |
+| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 Watch | Decided 2026-12-20: yes |
+| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 Command | Decided 2026-12-20: yes, in v0.4 Command |
 
 ## Options rejected
 

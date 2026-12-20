@@ -62,7 +62,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 
 ### The service unit
 
-- `kelva-node.service`, `Type=notify`, with `WatchdogSec` as the supervision note (`supervision-recovery.md`) sets. Restarts on failure after `RestartSec=1s`, doubling to 60 s, and never gives up; a restart loop ends in a restricted start with Stop all automation tripped (owner, 2026-12-20, AIO-537). `TimeoutStopSec` lies above the stop budget, and the node extends it while releases make progress.
+- `kelva-node.service`, `Type=notify`, with `WatchdogSec` as the runtime host note sets. Restarts on failure with a rate limit; after the limit, it stays down and the operating system’s own logs say why.
 - Runs as its own system user `kelva`, never as root. The only capability it keeps is binding port 443.
 - Hardened with systemd’s sandbox settings: no new privileges, read-only system directories, write access only to its own directories, private temporary files, no access to home directories, address families limited to IP, Unix sockets and netlink, and the system-service call filter.
 - A memory limit is a node setting, so a leak on a small board ends in a watchdog restart, not in the kernel killing something else: `MemoryHigh` throttles and raises a node alarm, `MemoryMax` with `OOMPolicy=kill` ends the whole unit. On the reference image systemd also drives the board's hardware watchdog.
