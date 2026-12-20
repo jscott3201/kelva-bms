@@ -36,8 +36,10 @@ decision, the note wins: tell the lead so this file is corrected.
 - Acknowledging makes a person the owner of the occurrence; ownership moves only by an act (pass
   to, take over, the shift handover).
 - Suppression has eight causes in one table, "in commissioning" among them, with shelved and out of
-  service as overlays of their own. A maintenance mark quiets Medium and Low; High stays live, and
-  Critical too unless a person with the Critical shelve right names them (owner, 2026-12-19).
+  service as overlays of their own. A maintenance mark quiets Medium and Low; High stays live, as
+  the accepted note implies, and Critical too unless a person with the Critical shelve right
+  names them (owner, 2026-12-19). Any act that ends an active Critical occurrence needs the
+  Critical shelve right (owner, 2026-12-20).
   Floods and chatter change how alarms are grouped and sent, never whether they are recorded or
   shown.
 - Acknowledging an alarm means seen; it never moves its fault case. "Acknowledge and take" is two
