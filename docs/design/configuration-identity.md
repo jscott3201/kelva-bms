@@ -339,7 +339,7 @@ A restore is treated as the hardest kind of restart. The risk is two nodes comma
 2. Give the recovery key. The node verifies every digest before it writes anything.
 3. Preflight, the same one an update runs: the bundle’s node version is this one or an earlier one this build can convert; the store converts on a copy; deployed revisions requalify on this engine.
 4. Choose the kind of restore (table below).
-5. The node starts with the all-automation stop switch tripped and driver writes off, whatever the bundle says. Reads start.
+5. The node updater swaps the converted store in under the stopped node, the same way as an update’s switch (node lifecycle note, decided 2026-12-20). The node starts with the all-automation stop switch tripped and driver writes off, whatever the bundle says. Reads start.
 6. The boot sweep of the command authority note compares every claim in the ledger with the devices and lists orphans. Deployments start fresh, since snapshots are not restored.
 7. An administrator reviews the sweep and resets the stop switch, with a fresh sign-in.
 
@@ -579,7 +579,7 @@ The repository’s standing rule says formats change in place with no importer. 
 
 The recommendation: conversions begin with the first build installed at a real site, which the release plan puts at the `v0.6` pilot. From then each release ships one forward conversion from the release before, tested against a stored copy of that release’s fixture site. Until then nothing is converted and nothing is promised. The rule in the repository is reworded to say so. This is owner question 7.
 
-A conversion is not a second reader. The updater converts the store and then the new binary starts; no running node accepts two layouts. Updates go release by release, and the updater refuses a jump it has no chain for and names the releases in between. There is no downgrade: going back means restoring the bundle taken before the update, with the earlier binary.
+A conversion is not a second reader. The new build converts a copy of the store in check mode, the node updater (node lifecycle note, "The node updater") swaps it in, and then the new binary starts; no running node accepts two layouts. Updates go release by release, and the updater refuses a jump it has no chain for and names the releases in between. There is no downgrade: going back means restoring the bundle taken before the update, with the earlier binary.
 
 ### One preflight for update and restore
 
