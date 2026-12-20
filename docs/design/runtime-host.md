@@ -108,7 +108,7 @@ The host always uses the engine’s checked execution mode, which is the engine�
 
 Holding is entered and left automatically, frame by frame. Parked is left only by a person or by a new deployment action. Each change of state is recorded with its reason and is visible through the API, so “why is this sequence not running” always has an answer. These are instance states: runtime facts, never published. The deployment mode (shadow, active, retired) is configured and changes only through a published revision (AIO-31, AIO-17). A site model change edits neither: fault rules and shadows run on, flagged, and the publisher chooses hold or run for each active sequence (owner decision on AIO-9).
 
-Warming has a time limit, by default five minutes. An instance that cannot gather its inputs in that time is reported as unable to start and keeps trying; it does not run on partial data.
+Warming has a time limit, by default five minutes. An instance that cannot gather its inputs in that time is reported as unable to start and keeps trying; it does not run on partial data. So that a slow poll class does not use up the limit, the drivers read every bound input once at start, ahead of its poll class, active sequences’ inputs first. The sweep stays inside each network’s request budget, on MS/TP as on IP (AIO-397; performance budget, finding 4).
 
 ### Scheduling
 
@@ -313,7 +313,7 @@ A fault rule continues only when no reading was missed (see “Continue or start
 
 A held sequence accepts no frame, so its state when the lease ends is its state when the hold began. The capture at promotion and rollback goes to memory only: nothing is restored at that moment, but without it a crash in the first minute after a promotion would find only shadow captures and start the active sequence fresh.
 
-The flash cadence of the active sequences is worked out from a share of the daily write budget, and is never shorter than 60 s. The proposed share is 0.5 GB of the 1 GB, a setting. At the design load, ten air handlers at about 91 KB and 190 other sequences at 3.9 KB, one round is at least 1.65 MB and the cadence near five minutes or longer: the 91 KB were measured on one part of an air handler controller. The node works the cadence out from its own load and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
+The flash cadence of the active sequences is worked out from a share of the daily write budget, and is never shorter than 60 s. The share is 0.3 GB of the 1 GB, a setting, which leaves the rest of the budget to history, the node store, logs and a reserve (performance budget, finding 3). At the design load, ten air handlers at about 91 KB and 190 other sequences at 3.9 KB, one round is at least 1.65 MB and the cadence near eight minutes or longer: the 91 KB were measured on one part of an air handler controller. The node works the cadence out from its own load and shows it. Many snapshots go into one write, because flash wears by the block and not by the byte. Captures are spread over the instances, so that their memory peaks do not coincide. All of this is configuration.
 
 Sizes, as the engine measured them at its commit `377524cf`, which is newer than the one this node pins:
 
@@ -421,7 +421,7 @@ No hardware has been chosen (AIO-21). This section assumes a 64-bit ARM board wi
 
 **No allocation on the scan path.** Input copies, output batches and the due list use buffers sized at admission. Capture mode is the stated exception.
 
-**Storage wear.** The node has a daily write budget, which snapshots share with history and the journal: 1 GB of logical writes a day for the smallest class of box (AIO-393). Snapshots of 200 sequences every 60 seconds would break it: at least 1.1 GB a day compressed, and 14.9 GB uncompressed. So that timer writes to memory. Active sequences have a share of the budget, proposed at 0.5 GB, and it sets how often they go to flash. Everything else goes to flash once, at an orderly stop. A deployment that would break the budget is refused at admission, like one that breaks the processor or memory budget.
+**Storage wear.** The node has a daily write budget, which snapshots share with history and the journal: 1 GB of logical writes a day for the smallest class of box (AIO-393). Snapshots of 200 sequences every 60 seconds would break it: at least 1.1 GB a day compressed, and 14.9 GB uncompressed. So that timer writes to memory. Active sequences have a share of the budget, 0.3 GB at the smallest class, and it sets how often they go to flash. Everything else goes to flash once, at an orderly stop. A deployment that would break the budget is refused at admission, like one that breaks the processor or memory budget.
 
 **Scheduling class.** The scan threads run at normal priority by default. With one-second periods and leases three periods long, the node does not need a real-time kernel. A raised priority is a configuration option for a busy board, not a requirement.
 

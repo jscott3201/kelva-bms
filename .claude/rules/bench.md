@@ -44,6 +44,10 @@ wins: tell the lead so this file is corrected.
   finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
   attached.
 - Until the pilot hardware (AIO-21), runs use containers held to a class's cores and memory and
-  cloud virtual machines; they never claim flash wear, eMMC startup, Arm core timing or heat.
+  cloud virtual machines; they never claim flash wear, eMMC startup, Arm core timing or heat,
+  except on the owner's 8 GB stand-in board, booted from an SSD or eMMC, never a microSD card. The
+  stand-in never claims device flash wear.
+- Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
+  files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository.

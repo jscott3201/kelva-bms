@@ -113,7 +113,7 @@ The recommendation is a hot store in SQLite for recent samples and sealed, immut
 
 | Option | For | Against | Verdict |
 | --- | --- | --- | --- |
-| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with its index. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
+| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with a per-series index on disk. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
 | SQLite hot store plus sealed Parquet files | Columnar compression suits slow signals. The stored files are an open format that pandas, Polars, DuckDB and Spark read directly, so export is a file copy. Sealed files are immutable, which suits digests and offload. | Two tiers to merge on read. Late samples need a rule. | **Recommended** |
 | DuckDB embedded | Reads Parquet, strong SQL and rollups. | A large C++ library behind unsafe bindings, in a binary that forbids unsafe code and must stay small on ARM. | Not in the node. Anyone may point DuckDB at the files. |
 | DataFusion in the node | Pure Rust SQL over Parquet. | A heavy dependency for build time and binary size. The reads this service needs are a time range over named series, which Parquet statistics already answer. | Defer. Revisit when ad hoc query on the node is a real need. |
@@ -135,9 +135,11 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
 
+The in-memory index covers up to 1.25 days of rows, since a day closes 6 hours after its midnight: about 73 MB at the mid-size site and 3 GB at 100,000 points (performance budget, finding 2). It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the boot counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting.
+
 ### Sealed files
 
-A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job reads that day from `hot_sample` in key order, writes one Parquet file, records its digest in `segment`, then deletes the day’s hot rows. It streams one row group at a time, so memory stays bounded whatever the site size.
+A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job walks the day’s series in series-number order, a batch of series at a time sized to one row group. For each batch it finds the rows through the in-memory index (time and row id), reads them by row id, sorts each series by time and sequence number, and writes the row group. Memory stays bounded by one row group whatever the site size; reading by row id costs read time, not writes. It then records the file’s digest in `segment` and deletes the day’s hot rows.
 
 | Column | Type and encoding | Note |
 | --- | --- | --- |
@@ -158,7 +160,7 @@ At seal time the job also writes a rollup file: one row per series per 15-minute
 
 A mid-size site should need roughly 3 to 5 GB of disk a year, which a commodity SSD holds for decades. Every figure below is arithmetic on assumptions, not a measurement.
 
-Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each with their index. Rollups add about 10 % to sealed size.
+Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each on disk, where they have no index, and about 16 bytes each in memory for the per-series index. Rollups add about 10 % to sealed size.
 
 | Site | Enabled points | Average rate per point | Samples a year | Sealed a year | Hot store at any time |
 | --- | --- | --- | --- | --- | --- |

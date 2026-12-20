@@ -9,8 +9,9 @@ paths:
 
 Source: [`docs/design/runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
 [`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
-[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31) and the engine facts
-recorded on them. If a rule here disagrees with a note or a
+[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
+snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393)
+and the engine facts recorded on them. If a rule here disagrees with a note or a
 later decision, the note wins: tell the lead so this file is corrected.
 
 ## The engine and its pin
