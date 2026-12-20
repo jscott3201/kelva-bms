@@ -1,0 +1,322 @@
+//! How the parts that run are doing, and the lines in the log when that changes.
+//!
+//! Nobody reads a line for each value, frame or message, so there is none. Each part has one line at the start and
+//! one for each change of its state after that, with the counts as they are then. The node looks once a second, so
+//! a part that changes all the time fills no disk.
+//!
+//! The streams of the API are not here, because `kelva-api` says nothing about them.
+
+use std::convert::Infallible;
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kelva_base::store::StoreError;
+use kelva_drivers::contract::{
+    DeviceHealth, DeviceIdentity, DeviceState, FailureKind, NetworkHealth, NetworkState, ReadHalf,
+};
+use kelva_faults::recorder::{self, Monitor, Now, Unknown};
+use kelva_points::collection::{Collector, Counts};
+use kelva_points::command::{Commands, Orphans};
+use tokio::time::sleep;
+use tracing::{error, info, warn};
+
+/// How often the node looks.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// How the parts of a node are doing.
+#[derive(Clone, Debug)]
+pub struct Health {
+    /// The driver and its devices.
+    pub network: NetworkHealth,
+    /// What became of the updates of the driver.
+    pub values: Counts,
+    /// The frames of the rule, and the events that are stored of them.
+    pub rule: recorder::Status,
+    /// The ledger of the claims.
+    pub ledger: Ledger,
+}
+
+/// How the ledger of the claims is doing.
+#[derive(Clone, Debug)]
+pub struct Ledger {
+    /// How many claims are not over.
+    pub open: usize,
+    /// How many of them stand in the store as they did before. Nothing more can be stored while that is so for
+    /// longer than a moment.
+    pub unrecorded: usize,
+    /// Why nothing can be stored, until something can be again. The node writes nothing new meanwhile.
+    pub storage_error: Option<StoreError>,
+    /// The slots of the node's levels that hold a value which no claim stands for.
+    pub orphans: Orphans,
+}
+
+/// Where the health of a node comes from. It also says how a part is doing that has ended.
+pub(super) struct Sources {
+    pub(super) read: Arc<dyn ReadHalf>,
+    pub(super) collector: Arc<Collector>,
+    pub(super) monitor: Monitor,
+    pub(super) commands: Commands,
+}
+
+impl Sources {
+    pub(super) fn health(&self) -> Health {
+        let open = self.commands.open_claims();
+        Health {
+            network: self.read.health(),
+            values: self.collector.counts(),
+            rule: self.monitor.status(),
+            ledger: Ledger {
+                open: open.len(),
+                unrecorded: open.iter().filter(|claim| !claim.is_recorded).count(),
+                storage_error: self.commands.storage_error(),
+                orphans: self.commands.orphans(),
+            },
+        }
+    }
+}
+
+/// Logs the health of a node when it changes.
+pub(super) struct Told {
+    pub(super) sources: Sources,
+    /// What the log says.
+    last: Option<Health>,
+}
+
+impl fmt::Debug for Told {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Told").finish_non_exhaustive()
+    }
+}
+
+impl Told {
+    pub(super) const fn new(sources: Sources) -> Self {
+        Self {
+            sources,
+            last: None,
+        }
+    }
+
+    /// Looks at the parts once a second. Nothing is lost when this is dropped.
+    pub(super) async fn follow(&mut self) -> Infallible {
+        loop {
+            let health = self.sources.health();
+            health.tell(self.last.as_ref());
+            self.last = Some(health);
+            sleep(LOOK).await;
+        }
+    }
+}
+
+impl Health {
+    /// Logs each part that is in another state than `before`, or all of them without one.
+    fn tell(&self, before: Option<&Self>) {
+        let network = &self.network;
+        if before.map(|it| state_of_network(&it.network)) != Some(state_of_network(network)) {
+            tell_network(network);
+        }
+        for (place, device) in network.devices.iter().enumerate() {
+            let before = before.and_then(|it| it.network.devices.get(place));
+            if before.map(state_of_device) != Some(state_of_device(device)) {
+                tell_device(device);
+            }
+        }
+        if before.map(|it| state_of_values(&it.values)) != Some(state_of_values(&self.values)) {
+            tell_values(&self.values);
+        }
+        if before.map(|it| state_of_rule(&it.rule)) != Some(state_of_rule(&self.rule)) {
+            tell_rule(&self.rule);
+        }
+        if before.map(|it| it.ledger.state()) != Some(self.ledger.state()) {
+            self.ledger.tell();
+        }
+    }
+}
+
+const fn state_of_network(network: &NetworkHealth) -> (NetworkState, u64) {
+    (network.state, network.restarts)
+}
+
+fn tell_network(health: &NetworkHealth) {
+    let (id, restarts, reopened) = (health.network, health.restarts, health.reopened);
+    let (late_polls, superseded) = (health.late_polls, health.superseded);
+    let failure = health.last_failure.as_ref().map(|it| match it.kind {
+        FailureKind::Link => "the link",
+        FailureKind::Panicked => "a panic",
+    });
+    let state = match health.state {
+        NetworkState::Starting => "starting",
+        NetworkState::Up => "up",
+        NetworkState::Degraded => "degraded",
+        NetworkState::Down { .. } => "down",
+        NetworkState::Stopped => "stopped",
+    };
+    if matches!(health.state, NetworkState::Starting | NetworkState::Up) {
+        info!(%id, state, restarts, reopened, failure, late_polls, superseded, "network");
+    } else {
+        warn!(%id, state, restarts, reopened, failure, late_polls, superseded, "network");
+    }
+}
+
+/// The last one is the name of the device that took its place. It says that name later than it is found out.
+fn state_of_device(device: &DeviceHealth) -> (DeviceState, u64, usize, Option<&DeviceIdentity>) {
+    let replaced_by = device.last_replacement.as_ref();
+    let replaced_by = replaced_by.and_then(|it| it.by.as_ref());
+    let (state, down) = (device.state, device.points_down);
+    (state, device.replacements, down, replaced_by)
+}
+
+pub(super) fn tell_device(health: &DeviceHealth) {
+    let name = |identity: &DeviceIdentity| match identity {
+        DeviceIdentity::Bacnet(instance) => instance.to_string(),
+        other => format!("{other:?}"),
+    };
+    let id = health.device;
+    let identity = health.identity.as_ref().map(name);
+    let (points, points_down, missed) = (health.points, health.points_down, health.missed);
+    let replacements = health.replacements;
+    let replaced_by = health.last_replacement.as_ref();
+    let replaced_by = replaced_by.and_then(|it| it.by.as_ref()).map(name);
+    let state = match health.state {
+        DeviceState::NotAsked => "not asked",
+        DeviceState::Online => "online",
+        DeviceState::Offline => "offline",
+        DeviceState::Replaced => "replaced",
+    };
+    let is_well = match health.state {
+        DeviceState::NotAsked => true,
+        DeviceState::Online => points_down == 0,
+        DeviceState::Offline | DeviceState::Replaced => false,
+    };
+    if is_well {
+        info!(%id, state, identity, points, points_down, replacements, replaced_by, "device");
+    } else {
+        // It can quote the device, and a text in a field is escaped.
+        let error = health.last_error.as_ref().map(|it| it.text.as_str());
+        warn!(
+            %id, state, identity, points, points_down, missed, replacements, replaced_by, error, "device"
+        );
+    }
+}
+
+/// Whether there are any of the updates that should never come.
+const fn state_of_values(counts: &Counts) -> [bool; 3] {
+    let Counts {
+        unknown,
+        after_now,
+        device_ahead,
+        ..
+    } = counts;
+    [*unknown > 0, *after_now > 0, *device_ahead > 0]
+}
+
+fn tell_values(counts: &Counts) {
+    let Counts {
+        samples,
+        downs,
+        outdated,
+        disabled,
+        unknown,
+        after_now,
+        device_ahead,
+        furthest_ahead,
+    } = *counts;
+    let ahead_s = furthest_ahead.as_secs();
+    if state_of_values(counts) == [false; 3] {
+        info!(samples, downs, outdated, disabled, "values");
+    } else {
+        warn!(
+            samples,
+            downs, outdated, disabled, unknown, after_now, device_ahead, ahead_s, "values"
+        );
+    }
+}
+
+/// How the frames come.
+const fn frames(status: &recorder::Status) -> &'static str {
+    match status.now {
+        Now::Says { .. } => "come",
+        Now::Unknown(Unknown::NoFrameYet) => "none yet",
+        Now::Unknown(Unknown::Silent { .. }) => "silent",
+        Now::Unknown(Unknown::Ended) => "ended",
+    }
+}
+
+/// How the events are stored.
+const fn storage(status: &recorder::Status) -> &'static str {
+    if status.file_is_gone {
+        "file is gone"
+    } else if status.events_waiting > 0 && status.last_error.is_some() {
+        "fails"
+    } else {
+        "works"
+    }
+}
+
+const fn state_of_rule(status: &recorder::Status) -> (&'static str, &'static str, [bool; 3]) {
+    let is_lost = [
+        status.events_lost > 0,
+        status.frames_dropped > 0,
+        status.frames_refused > 0,
+    ];
+    (frames(status), storage(status), is_lost)
+}
+
+fn tell_rule(status: &recorder::Status) {
+    let (frames, storage, is_lost) = state_of_rule(status);
+    let recorder::Status {
+        frames_dropped,
+        frames_refused,
+        events_waiting,
+        events_lost,
+        ..
+    } = *status;
+    let is_well = matches!(frames, "come" | "none yet") && is_lost == [false; 3];
+    let error = status.last_error.as_ref().map(|it| it.error.to_string());
+    if storage != "works" {
+        error!(
+            frames,
+            storage,
+            events_waiting,
+            events_lost,
+            frames_dropped,
+            frames_refused,
+            error,
+            "fault rule"
+        );
+    } else if is_well {
+        info!(frames, storage, "fault rule");
+    } else {
+        warn!(
+            frames,
+            storage, events_waiting, events_lost, frames_dropped, frames_refused, "fault rule"
+        );
+    }
+}
+
+impl Ledger {
+    /// Whether it can store, and how many slots hold a value without a claim.
+    const fn state(&self) -> (bool, usize) {
+        (self.storage_error.is_some(), self.orphans.found.len())
+    }
+
+    fn tell(&self) {
+        let (open, unrecorded) = (self.open, self.unrecorded);
+        let (orphans, not_read) = (self.orphans.found.len(), self.orphans.not_read.len());
+        match &self.storage_error {
+            Some(error) => {
+                let error = error.to_string();
+                error!(
+                    open,
+                    unrecorded, orphans, not_read, error, "the ledger cannot store"
+                );
+            }
+            None if orphans > 0 => warn!(open, orphans, not_read, "ledger"),
+            None => info!(open, orphans, not_read, "ledger"),
+        }
+        for orphan in &self.orphans.found {
+            let (point, level, slot) = (orphan.point, orphan.level.code(), orphan.slot);
+            warn!(%point, level, slot, "a slot of the node holds a value without a claim");
+        }
+    }
+}

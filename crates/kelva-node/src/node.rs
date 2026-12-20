@@ -47,6 +47,7 @@
 //! `docs/design/command-authority.md` (AIO-8).
 
 pub mod claims;
+pub mod health;
 mod lock;
 mod parts;
 mod start;
@@ -71,6 +72,8 @@ use tokio::sync::watch;
 use tracing::error;
 
 pub use self::claims::ClaimLeft;
+pub use self::health::Health;
+use self::health::Told;
 pub use self::lock::NotLocked;
 use self::parts::Parts;
 use crate::configuration::Configuration;
@@ -177,6 +180,7 @@ pub enum Why {
 #[derive(Debug)]
 pub struct Node {
     parts: Parts,
+    health: Told,
     asked: watch::Receiver<bool>,
 }
 
@@ -201,7 +205,11 @@ impl Node {
     {
         let mut parts = Parts::default();
         match start::start(&configuration, outside, &asked, &mut parts).await {
-            Ok(()) => Ok(Self { parts, asked }),
+            Ok(sources) => Ok(Self {
+                parts,
+                health: Told::new(sources),
+                asked,
+            }),
             Err(why) => Err(NotStarted {
                 why,
                 stopped: Box::new(parts.stop().await),
@@ -211,16 +219,25 @@ impl Node {
 
     /// Waits until the node is to stop: somebody asks for it, or a part ends without being asked.
     /// [Stop](Self::stop) it then in either case.
+    ///
+    /// The log says how the parts are doing while this runs.
     pub async fn until_it_is_to_stop(&mut self) -> Why {
         let ended = select! {
             // Without its sender nobody could ask for it any more.
             _ = self.asked.wait_for(|asked| *asked) => return Why::Asked,
             ended = self.parts.until_one_ends() => ended,
+            never = self.health.follow() => match never {},
         };
         let Ended { part, cause } = &ended;
         error!(%part, cause, "a part ended without being asked, and the node stops");
         self.parts.ended = Some(ended.clone());
         Why::Ended(ended)
+    }
+
+    /// How the parts are doing now.
+    #[must_use]
+    pub fn health(&self) -> Health {
+        self.health.sources.health()
     }
 
     /// Stops every part in [order](self), and says how that went. It takes a minute at most.

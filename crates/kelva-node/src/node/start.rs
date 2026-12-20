@@ -24,6 +24,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tracing::{info, warn};
 
+use super::health::Sources;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
 use super::{Ended, Outside, Part, StartFailed, claims};
@@ -39,13 +40,14 @@ const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 /// How many connections wait at the port until the API takes them.
 const BACKLOG: u32 = 128;
 
-/// Starts every part and puts it into `parts`. After an error, those that are there run.
+/// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
+/// `parts` run.
 pub(super) async fn start<Connect>(
     configuration: &Configuration,
     outside: Outside<Connect>,
     asked: &watch::Receiver<bool>,
     parts: &mut Parts,
-) -> Result<(), StartFailed>
+) -> Result<Sources, StartFailed>
 where
     Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
 {
@@ -116,9 +118,10 @@ where
     let sources = configuration.points().iter().map(|it| it.source.clone());
     let updates = read.watch(sources.collect());
     let mut updates = updates.map_err(StartFailed::Watch)?;
-    let collector = Collector::new(intake);
+    let collector = Arc::new(Collector::new(intake));
+    let taking = Arc::clone(&collector);
     let collection = async move {
-        collector.run(&mut updates).await;
+        taking.run(&mut updates).await;
         Ok(())
     };
     parts.collection = Some(Task::spawn(collection));
@@ -145,6 +148,12 @@ where
     started(Part::Scan);
 
     go_on(asked)?;
+    let sources = Sources {
+        read,
+        collector,
+        monitor: monitor.clone(),
+        commands: commands.clone(),
+    };
     let events = on_disk(Part::Api, move || EventReader::open(&file)).await?;
     let state = State {
         clock,
@@ -175,7 +184,7 @@ where
         task: Task::spawn(api),
     });
     started(Part::Api);
-    Ok(())
+    Ok(sources)
 }
 
 fn started(part: Part) {

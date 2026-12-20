@@ -17,7 +17,8 @@ kelva-faults = { path = "../kelva-faults" }
 kelva-points = { path = "../kelva-points" }
 kelva-runtime = { path = "../kelva-runtime" }
 open-control-library.workspace = true
-tokio = { version = "1.54.2", features = ["macros", "net", "rt", "sync", "time"] }
+rustix = { version = "1.1.6", features = ["process"] }
+tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 # The configuration file, for reading only. The check walks the document itself, because it needs the
 # line of every value, also of one that is wrong in kind. `serde` is for nothing but the name of the type
 # of a date, which `toml` hides without it.

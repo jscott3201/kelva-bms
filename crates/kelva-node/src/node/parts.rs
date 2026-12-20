@@ -259,6 +259,10 @@ impl Stopping {
             return Vec::new();
         };
         let left = self.until.saturating_duration_since(Instant::now());
+        let claims = commands.open_claims().len();
+        if claims > 0 {
+            info!(claims, "releasing every claim that is open");
+        }
         let release = async {
             match driver {
                 Some(driver) => release_all(&commands, &by, &*driver).await,

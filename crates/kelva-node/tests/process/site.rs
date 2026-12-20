@@ -1,0 +1,317 @@
+//! A site with one device, and the node that runs there.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use bacnet_types::primitives::PropertyValue;
+use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
+use kelva_bench_device::{DeviceOptions, Point, SimulatedDevice};
+use rustix::process::{Pid, Signal, kill_process};
+use serde_json::{Value as Json, json};
+
+/// How long anything may take that these tests wait for. The node reads its device each five seconds.
+pub const LONG: Duration = Duration::from_secs(30);
+
+/// How long to wait between two looks.
+const PAUSE: Duration = Duration::from_millis(20);
+
+const DEVICE: u32 = 1001;
+const FAN: Point = Point::SupplyFanCommand;
+const ON: PropertyValue = PropertyValue::Enumerated(1);
+
+fn id<K: Kind>(number: u8) -> Id<K> {
+    Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+fn free_tcp_port() -> u16 {
+    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    free.local_addr().unwrap().port()
+}
+
+fn free_udp_port() -> u16 {
+    let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    free.local_addr().unwrap().port()
+}
+
+/// What is there without the node: its folder, the device, and the ports that are free for it.
+pub struct Site {
+    pub folder: PathBuf,
+    pub device: SimulatedDevice,
+    pub api: SocketAddr,
+    own_port: u16,
+}
+
+impl Drop for Site {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+impl Site {
+    pub async fn new() -> Self {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let number = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = format!("kelva-node-process-{}-{number}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        // One that a killed test of an earlier process with this number left behind.
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir(&folder).unwrap();
+        let options = DeviceOptions {
+            instance: DEVICE,
+            clock: None,
+        };
+        let device = SimulatedDevice::start_on_loopback_udp(options).await;
+        Self {
+            folder,
+            device: device.unwrap(),
+            api: (Ipv4Addr::LOCALHOST, free_tcp_port()).into(),
+            own_port: free_udp_port(),
+        }
+    }
+
+    pub fn store(&self) -> PathBuf {
+        self.folder.join("node.db")
+    }
+
+    /// The file of the node. The fan may be commanded.
+    pub fn file(&self) -> String {
+        let network: NetworkId = id(1);
+        let device: DeviceId = id(1);
+        let equipment: EquipmentId = id(1);
+        let (fan, status): (PointId, PointId) = (id(1), id(2));
+        let bundle = open_control_library::bundle("AHU-0039").unwrap();
+        let rule = kelva_runtime::rule::FaultRule::load(bundle).unwrap();
+        let key = rule.identity().key;
+        let (api, own_port, store) = (self.api, self.own_port, self.store());
+        let address = self.device.udp_address().unwrap();
+        format!(
+            r#"
+[network]
+id = "{network}"
+interface = "127.0.0.1"
+port = {own_port}
+broadcast = "127.0.0.1"
+
+[device]
+id = "{device}"
+instance = {DEVICE}
+address = "{address}"
+
+[[points]]
+id = "{fan}"
+name = "Supply fan command"
+device = "{device}"
+object_type = "binary-output"
+object_instance = 1
+property = "present-value"
+kind = "boolean"
+stale_after_seconds = 14
+
+[[points]]
+id = "{status}"
+name = "Supply fan status"
+device = "{device}"
+object_type = "binary-input"
+object_instance = 1
+property = "present-value"
+kind = "boolean"
+stale_after_seconds = 14
+
+[rule]
+library_id = "AHU-0039"
+program_key = "{key}"
+equipment = "{equipment}"
+
+[[rule.inputs]]
+input = "Start_Stop_Command__Supply_Fan"
+point = "{fan}"
+
+[[rule.inputs]]
+input = "Fan_On_Off_Status__Supply_Fan"
+point = "{status}"
+
+[level_table]
+confirmed = true
+confirmed_by = "Grace"
+confirmed_at = 2026-12-19T14:30:00Z
+
+[level_table.priorities]
+emergency = 7
+operator = 8
+demand = 10
+agent = 12
+request = 13
+sequence = 14
+schedule = 15
+
+[allow_list]
+points = ["{fan}"]
+
+[store]
+path = {store:?}
+
+[api]
+address = "{api}"
+"#
+        )
+    }
+
+    /// Starts the node of this site. It may not be up yet.
+    pub fn launch(&self) -> Node {
+        self.launch_from(&self.file())
+    }
+
+    /// Starts a node from a file with this text.
+    pub fn launch_from(&self, text: &str) -> Node {
+        let file = self.folder.join("node.toml");
+        fs::write(&file, text).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
+        Node::spawn(command.arg("--config").arg(&file), self.api)
+    }
+
+    /// Starts the node and waits until it runs and has read the fan.
+    pub fn start(&self) -> Node {
+        let mut node = self.launch();
+        node.until_line("the node runs");
+        let end = Instant::now() + LONG;
+        loop {
+            let (status, point) = node.get(&format!(
+                "/api/v0/points/{}",
+                id::<kelva_base::id::kind::Point>(1)
+            ));
+            assert_eq!(status, 200, "{point}");
+            if point["state"]["quality"] == "ok" {
+                return node;
+            }
+            assert!(Instant::now() < end, "{point}");
+            thread::sleep(PAUSE);
+        }
+    }
+
+    /// Whether the node's slot for an operator holds the fan on.
+    pub async fn fan_is_held(&self) -> bool {
+        self.device.priority_array(FAN).await.unwrap()[7] == ON
+    }
+}
+
+/// A node that was started as a process. It is killed when this is dropped.
+pub struct Node {
+    process: Child,
+    lines: Receiver<String>,
+    /// What came from `lines` so far.
+    pub log: Vec<String>,
+    api: SocketAddr,
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+impl Node {
+    pub fn spawn(command: &mut Command, api: SocketAddr) -> Self {
+        let command = command.stdin(Stdio::null()).stdout(Stdio::null());
+        let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
+        let stderr = BufReader::new(process.stderr.take().unwrap());
+        let (sender, lines) = channel();
+        thread::spawn(move || {
+            for line in stderr.lines() {
+                // The test may have ended, and then nobody wants to know.
+                let _ = sender.send(line.unwrap());
+            }
+        });
+        Self {
+            process,
+            lines,
+            log: Vec::new(),
+            api,
+        }
+    }
+
+    /// Waits for a line with these words, and gives it.
+    pub fn until_line(&mut self, words: &str) -> String {
+        let end = Instant::now() + LONG;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            let Ok(line) = self.lines.recv_timeout(left) else {
+                panic!("there is no {words:?} in {:#?}", self.log);
+            };
+            self.log.push(line.clone());
+            if line.contains(words) {
+                return line;
+            }
+        }
+    }
+
+    pub fn signal(&self, signal: Signal) {
+        kill_process(Pid::from_child(&self.process), signal).unwrap();
+    }
+
+    /// Waits until the process has ended by itself, for `limit` at most. Gives its exit code, and the rest of its log
+    /// is in `log` then. The code is `None` when a signal ended it.
+    pub fn end_within(&mut self, limit: Duration) -> Option<i32> {
+        let end = Instant::now() + limit;
+        let status = loop {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                break status;
+            }
+            let running = Instant::now() < end;
+            self.log.extend(self.lines.try_iter());
+            assert!(running, "it still runs: {:#?}", self.log);
+            thread::sleep(PAUSE);
+        };
+        self.log.extend(self.lines.iter());
+        assert!(status.code().is_some() || status.signal().is_some());
+        status.code()
+    }
+
+    /// The lines with these words.
+    pub fn lines_with(&self, words: &str) -> Vec<&str> {
+        let lines = self.log.iter().map(|line| &**line);
+        lines.filter(|line| line.contains(words)).collect()
+    }
+
+    pub fn get(&self, path: &str) -> (u16, Json) {
+        self.ask(&format!("GET {path} HTTP/1.1"), "")
+    }
+
+    /// Turns the fan on at the level of an operator, which succeeds. Gives the id of the claim.
+    pub fn turn_on_the_fan(&self) -> String {
+        let value = json!({"kind": "boolean", "boolean": true});
+        let body =
+            json!({"value": value, "level": "operator", "by": "Ada", "reason": "Filter change"});
+        let body = body.to_string();
+        let fan: PointId = id(1);
+        let head = format!(
+            "POST /api/v0/points/{fan}/commands HTTP/1.1\r\nIdempotency-Key: one\r\n\
+             Content-Type: application/json\r\nContent-Length: {}",
+            body.len()
+        );
+        let (status, claim) = self.ask(&head, &body);
+        assert_eq!(status, 200, "{claim}");
+        claim["id"].as_str().unwrap().to_owned()
+    }
+
+    fn ask(&self, head: &str, body: &str) -> (u16, Json) {
+        let mut stream = TcpStream::connect(self.api).unwrap();
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        let host = self.api;
+        let request = format!("{head}\r\nHost: {host}\r\nConnection: close\r\n\r\n{body}");
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(body).unwrap())
+    }
+}

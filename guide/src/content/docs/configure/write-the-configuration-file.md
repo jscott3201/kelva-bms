@@ -6,8 +6,8 @@ description: Describe the network, the points, the fault rule and the command le
 One file tells a node which device it reads, what it watches, and what it may command. It is a
 [TOML](https://toml.io) file. Check it with `kelva-node --check` before you use it.
 
-This version of the node checks the file and cannot run from it yet. It takes one BACnet/IP device
-and one fault rule.
+The file takes one BACnet/IP device and one fault rule. When the check accepts it,
+[run the node](/configure/run-and-stop-the-node/) with it.
 
 ## Write and check a file
 

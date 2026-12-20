@@ -9,12 +9,11 @@ change. Every operation on this page reads, and none sends anything to a device.
 
 :::caution[For the simulator only]
 There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
-one. It listens on loopback, which only programs on the same machine can reach. The `kelva-node`
-program does not start the API yet.
+one. It listens on loopback, which only programs on the same machine can reach.
 :::
 
-The steps use [curl](https://curl.se) and the address `http://127.0.0.1:8470`. Put the address and
-port of your node in its place.
+[Run the node](/configure/run-and-stop-the-node/) first. The steps use [curl](https://curl.se) and the address
+`http://127.0.0.1:8470`. Put the address and port of your node in its place.
 
 ## Read a point
 
