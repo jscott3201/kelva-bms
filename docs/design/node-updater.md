@@ -147,20 +147,22 @@ is a health point and its failures a node alarm (lifecycle note, health table, r
 
 **Stage.** The updater copies `release` into its own directory while hashing it, then checks only that copy, under the
 release file layout and bounds of [`releases-and-channels.md`](releases-and-channels.md): fixed members in a fixed order,
-each within its bound, before anything is parsed. It verifies the manifest and its bundle first: the manifest's
-`product` is `node` for `release` (`assistant` for `assistant-release`), its `arch` is the box's, the bundle carries a
-timestamp authority's timestamp, and the identity is exact (the certificate's source ref is `refs/tags/v` and the
-manifest's version, the source digest its commit, the numeric repository and owner identifiers the Kelva
-repository's, a GitHub-hosted runner), checked against the newest trusted root it holds. Then it walks the Sigstore
-TUF snapshot by the TUF client rules (each root version N+1, signed by a threshold of the old and of its own keys;
-targets checked against the newest root and refused below the kept targets version; the trusted root replaced only
-from a higher targets version), keeps the result in `updater/` and copies it to `updater-out/trust/`; a snapshot that
-fails leaves the current trust material in place. Then: every file the manifest lists present in the build exactly
-once, the manifest's file hashes,
+each within its bound, before anything is parsed. It walks the Sigstore TUF snapshot first, by the TUF client rules
+(each root version N+1, signed by a threshold of the old and of its own keys; targets checked against the newest
+root and refused below the kept targets version; the trusted root replaced only from a higher targets version),
+keeps the result in `updater/` and copies it to `updater-out/trust/`; a snapshot that fails leaves the current trust
+material in place, and a walk that succeeds is kept even if the release is then refused. Then it verifies the
+manifest and its bundle against the trusted root the walk leaves, so a release logged in a new log shard verifies:
+the manifest's `product` is `node` for `release` (`assistant` for `assistant-release`), its `channel` agrees with its
+version's suffix, it lists a build for the box's architecture, the bundle carries a timestamp authority's
+timestamp, and the identity is exact (the certificate's source ref is `refs/tags/v` and the manifest's version, the
+source digest its commit, the numeric repository and owner identifiers the Kelva repository's, a GitHub-hosted
+runner). Then: every manifest entry of kind `build` for the box's architecture present in the build exactly once
+and nothing else, their hashes,
 the version pattern, the version equal to the manifest's, newer than the running build, and not in its list of
 failed versions unless the request carries `retry_failed`. Unpacking:
 
-- Only regular files that the manifest lists, with the hash it gives. No links, devices, named pipes, set-user or
+- Only regular files that the manifest lists as builds for the box's architecture, with the hash it gives. No links, devices, named pipes, set-user or
   set-group bits, absolute names or `..`. Modes become 0644, or 0755 where the manifest marks a file executable.
 - At most 2,000 entries, 256 MiB a file, 512 MiB in all, and 120 seconds.
 - Free space checked first: twice the unpacked size, plus the store's size for the copy the switch will make.

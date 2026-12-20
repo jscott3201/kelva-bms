@@ -167,10 +167,13 @@ design note; where they disagree, the note wins and the rule is corrected.
    Generate identifiers in tests instead of pasting them.
 10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first build installed at a real site,
-    planned as the `v0.12` pilot (the first release): from then each release ships one forward
-    conversion of the node store from the release before, which the updater runs once. A running
-    node still reads only its own layout (owner, 2026-12-19;
-    `docs/design/configuration-identity.md`, question 7).
+    planned as the `v0.12` pilot (the first release): from then the node store's layout is frozen
+    from a minor version's first candidate through its release and every patch, so a store layout
+    changes only in a new minor version, and that version ships one forward conversion from the
+    layout before, which the updater runs once. Until 1.0 every build carries every conversion
+    since the first site layout. A running node still reads only its own layout (owner, 2026-12-19
+    and 2026-12-20; `docs/design/configuration-identity.md`, question 7;
+    `docs/design/releases-and-channels.md`).
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
 12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
     widen `deny.toml` without an issue.

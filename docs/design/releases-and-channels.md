@@ -1,7 +1,7 @@
 # Kelva design note: releases, channels and choosing a version
 
-Status: accepted by the owner on 2026-12-20, all six owner questions answered as recommended (AIO-788). Fix round 1
-after the build lead's review the same day. Design only: nothing here is built. It builds on
+Status: accepted by the owner on 2026-12-20, all six owner questions answered as recommended (AIO-788). Fix rounds 1
+and 2 after the build lead's reviews the same day. Design only: nothing here is built. It builds on
 [`node-lifecycle-security.md`](node-lifecycle-security.md) ("Signed updates and the update path"),
 [`node-updater.md`](node-updater.md) and [`assistant-process.md`](assistant-process.md) and reopens none of them:
 releases stay signed keylessly with Sigstore, the node updater does the check that counts, no older build ever
@@ -86,11 +86,12 @@ This table replaces the one in the lifecycle note, "What a release contains".
 | Plain archive | x86\_64, arm64 | Other distributions, appliance builders |
 | Laptop tool archive | macOS arm64, Windows x86\_64, Linux x86\_64 and arm64 | The `kelva` tool alone, for `kelva release`, `kelva update` from afar and `kelva authority` |
 | Container image | x86\_64, arm64 | The bench and evaluation only (decided) |
-| `manifest-node.json`, `manifest-assistant.json`, each with its `.sigstore.json` bundle | Version | The signed objects, also inside each release file |
-| Bill of materials, provenance bundles, release notes | Version | Reviewers; listed with their hashes in the node manifest |
+| `manifest-node.json`, `manifest-assistant.json`, each with its `.sigstore.json` bundle | Version, covering every architecture | The signed objects, also inside each release file. The node manifest lists the node's builds, Debian package, plain archives, laptop tool archives and records; the assistant manifest lists the assistant's builds and its package |
+| Bill of materials, provenance bundles, release notes | Version | Reviewers; listed by hash in the node manifest |
 
-A carried-in file for a box with the assistant marker holds both release files (`kelva release fetch
---with-assistant`); the node puts each at its inbox name, `release` and `assistant-release`.
+For a box with the assistant marker, two files are carried in side by side, the node's release file and the
+assistant's (`kelva release fetch --with-assistant` writes both). There is no outer container to parse. The node
+puts each at its inbox name, `release` and `assistant-release`.
 
 ### A release file's layout
 
@@ -100,19 +101,23 @@ bound, before it parses anything:
 
 | Order | Member | Bound |
 | --- | --- | --- |
-| 1 | `manifest.json` | 64 KiB |
+| 1 | `manifest.json` | 1 MiB |
 | 2 | `manifest.sigstore.json` | 64 KiB |
 | 3 | `sigstore-tuf/root-<n>.json` in rising `n`, then `sigstore-tuf/targets.json`, then `sigstore-tuf/trusted_root.json` | 64 root files of 64 KiB each; targets 256 KiB; trusted root 256 KiB |
 | 4 | `build.tar`, the build itself, unpacked under the updater note's rules | The updater note's unpack bounds |
 
-The manifest and its bundle are verified first; only then is the TUF snapshot walked and the build read. Every file
-the manifest lists must be present exactly once inside `build.tar`, and nothing else, so a tar cut at an entry
-boundary or holding a repeated name is refused even though each present file's hash matches. A release file whose
-manifest names another architecture than the box's is refused.
+After the layout, the TUF snapshot is walked first ("Keeping Sigstore's trusted root current"): it proves itself by
+TUF signatures and is bounded above. The manifest and its bundle are then verified against the trusted root that
+walk leaves, so a release logged in a log shard the node has not seen yet still verifies. Only then is the build
+read. Every manifest entry of kind `build` for the box's architecture must be present exactly once inside
+`build.tar`, and `build.tar` holds nothing else, so a tar cut at an entry boundary or holding a repeated name is
+refused even though each present file's hash matches. A manifest that lists no build for the box's architecture is
+refused.
 
 ### The manifest
 
-One JSON object per product, revision 1, at most 64 KiB, parsed strictly with unknown fields refused.
+One JSON object per product and version, covering every architecture, revision 1, at most 1 MiB, parsed strictly with
+unknown fields refused. The same manifest sits in each architecture's release file.
 
 | Field | Meaning |
 | --- | --- |
@@ -120,12 +125,11 @@ One JSON object per product, revision 1, at most 64 KiB, parsed strictly with un
 | `version` | Equal to the tag without its `v`, and to the version in the signing certificate's source ref |
 | `channel` | `stable` or `candidate`; a `candidate` version has a pre-release suffix and a `stable` one never has |
 | `commit` | The source commit; must equal the certificate's source digest |
-| `arch` | The one architecture this release file is for |
 | `min_updater` | The lowest updater version that may install it (decided) |
 | `store_layout`, `converts_from_layout` | Node only: the store layout this build writes, and the oldest layout it converts |
 | `engine`, `library`, `bacnet` | Node only: the pinned engine commit and version, library commit and rusty-bacnet commit, so a person sees a requalification coming before preflight |
 | `security` | Advisory ids this release fixes; empty when none. Drives automatic apply |
-| `files[]` | Name, kind, size, SHA-256, executable flag |
+| `files[]` | Name, kind, architecture (`x86_64`, `arm64`, a laptop platform, or `any`), size, SHA-256, executable flag. Kinds: `build` (inside a release file's `build.tar`), `package` (a Debian package), `archive` (a plain or laptop tool archive) and `record` (bill of materials, provenance bundle, release notes). Only `build` entries are looked for inside a release file; the rest are checked by hash where they are used: a package or archive by `kelva release fetch` and `verify`, a record by a reviewer. Release files are not listed, since each carries the manifest, and the container image is not listed, since it is for the bench only |
 
 ### What the verifier requires
 
@@ -173,8 +177,10 @@ whose manifest says `candidate`; a person may still carry one in as a file and i
 **The index** is `index.json`, revision 1, at most 256 KiB, at a fixed address on the repository's GitHub Pages,
 signed by its own workflow, `release-index.yml`, with a timestamp authority's timestamp in its bundle:
 
-- It lists each version with its date and, per product and architecture, the manifest digest, size, security flag,
-  `min_updater` and the release file's name. Download addresses are not taken from the index: the node and the tool
+- It lists each version with its date and, per product, the manifest digest and size, security flag and
+  `min_updater`, and per architecture the release file's name and size. It carries no channel: Find sorts a version
+  by its suffix (a pre-release suffix is `candidate`), and Verify refuses a manifest whose `channel` disagrees with
+  its version's suffix. Download addresses are not taken from the index: the node and the tool
   build them from the version on the fixed release origin (`https://github.com/jscott3201/kelva/releases/download/`),
   over HTTPS, through the egress guard (threat model F6), and fetch the index from the fixed Pages origin the same
   way.
@@ -202,8 +208,10 @@ version through its release and every patch of it. A change to the store's layou
 whose first candidate carries the conversion from the previous layout. So the pilot site, which follows `candidate`
 and holds the first real store at `0.12.0-rc.N`, converts like any other site: its layout is 0.12's, and
 `converts_from_layout` names 0.12's layout until 1.0. A release that keeps its minor version's layout converts
-nothing, which is what the repository's rule of one forward conversion per release means for it; each new layout
-adds one forward conversion from the layout before, tested against that release's fixture site.
+nothing; each new layout adds one forward conversion from the layout before, tested against that release's fixture
+site. The owner chose this on 2026-12-20 after the build lead's review, and the repository's rule 10 and
+[`configuration-identity.md`](configuration-identity.md) are reworded to match. A security fix that needs a layout
+change ships as a minor version, so it never applies automatically.
 
 At 1.0 the project sets a floor, and the index then names the stepping-stone versions a site below it passes
 through. The preflight runs the whole chain on a copy, so a broken chain shows before the node stops. This amends
@@ -231,6 +239,9 @@ metadata and the `trusted_root.json` it names. At `stage` and `stage-assistant` 
 4. **Ignores TUF's expiry times**, because the version floors above stop replay of older metadata (which could
    otherwise name a trusted root still trusting a retired key), and freshness of Kelva's releases comes from
    newest-wins and the index.
+5. **Then verifies the manifest** and its bundle against the trusted root the walk leaves. A walk that succeeds is
+   kept even when the release is then refused, because the snapshot proves itself and owes nothing to the
+   manifest.
 
 Bounds: at most 64 root versions of 64 KiB each, at most 32 keys and 32 signatures per role, targets 256 KiB,
 trusted root 256 KiB. A snapshot that fails any step leaves the current trust material in place; the node then says
@@ -337,12 +348,14 @@ Administrator, every change audited:
 | Apply automatically in the update window | never; security patch releases of the running minor version | never |
 
 Decided 2026-12-20 (owner question 5): automatic apply goes no further than a release whose **verified manifest**
-has `channel` equal to the node's channel, lists a security advisory, and is a patch of the running minor version;
-on `stable` it must also carry no pre-release suffix. It runs inside the update window with the decided conditions
+lists a security advisory, is a patch of the running minor version, and has `channel` `stable`, or `candidate` on a
+node that follows `candidate`. A candidate node takes stable security patches automatically too, because every
+stable release lands on its channel. It runs inside the update window with the decided conditions
 (an all-same preflight, no demand response event, no tripped stop switch, no Emergency claim). A minor or major
 release always waits for a person, because the engine or library inside it can change sequence behaviour. Turning
 automatic apply on, or changing the channel, from a remote session needs an owner Administrator with a fresh second
-factor, as a remote apply does.
+factor, as a remote apply does, and as the site's remote update apply setting widens it
+([`settings-and-rights.md`](settings-and-rights.md), cases 71 and 72).
 
 ## The package
 
@@ -358,7 +371,7 @@ signing key for its package index; it may follow after the first release, signin
 Agreed with the certificate tooling pass on 2026-12-20. There is one `kelva` binary, also built for laptops; this
 note owns `kelva release` and `kelva update`, and `certificate-tooling.md` owns `kelva authority`. `kelva setup` has
 the Version step before the certificates step; `kelva console` has the Updates and Certificates panes side by side.
-The terminal rules are unchanged except rule 1's exceptions. The updater never holds a TLS key or reads a
+The terminal rules are unchanged except rule 1's one exception, the Version step. The updater never holds a TLS key or reads a
 certificate, and the release verifier has no certificate store.
 
 ## Threats and tests
@@ -374,21 +387,22 @@ targets.
 | A bundle without a timestamp authority's timestamp, or a certificate not valid at that time | Refused |
 | A manifest commit that differs from the certificate's source digest | Refused |
 | A node manifest at `assistant-release`, or the reverse | Refused by the `product` check |
-| A release file for another architecture | Refused |
+| A release file for another architecture | Refused: its manifest lists no build for the box's architecture that is present in `build.tar` |
+| A manifest whose `channel` disagrees with its version's suffix | Refused |
 | A release file cut at an entry boundary, with a repeated or unknown member, out of order, or over a bound | Refused before any parse of the build |
 | The two builds of the rebuild job differ | Nothing is signed or published |
 | A stolen index job dates an index into the future | Refused: `issued` must match the timestamp and the node's trusted clock |
 | A stolen index job marks a candidate stable | No effect: the channel comes from the manifest |
 | An older index from a mirror or proxy | Refused when a newer one was seen; past expiry shown as out of date |
 | A compromised laptop | Can only hand over a file, which the updater checks again with its own trust material |
-| A Sigstore log rotation | The release file's TUF snapshot carries the new trusted root |
+| A Sigstore log rotation | The release file's TUF snapshot carries the new trusted root, and it is walked before the manifest is checked, so the first release logged in the new shard verifies |
 | A TUF snapshot with a skipped, forged or under-signed root, a lower targets version, or older targets naming an older trusted root | Refused; the current trust material stays |
 | A TUF snapshot over a bound | Refused |
 | Sigstore down on release day | The release waits; no site changes |
 | An untrusted node clock | Signatures are checked against the timestamp authority's time; only the index's freshness is shown as unknown |
 | A site several versions behind, or the pilot on a candidate | One switch converts through the layout chain; a broken chain shows in preflight, before the stop |
 | A candidate carried onto a stable site | Installed with a warning; the site moves on at the next stable release |
-| Automatic apply of a minor release, a patch without an advisory, a candidate on stable, or a manifest of another channel | Never: waits for a person |
+| Automatic apply of a minor release, a patch without an advisory, or a candidate on a stable node | Never: waits for a person |
 | The Version step before the person answers | Contacts nothing |
 
 New parsers for S2's fuzz targets: the release file reader (layout and bounds), both manifests, the index, the TUF

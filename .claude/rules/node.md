@@ -115,7 +115,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   `release.yml@refs/tags/v<manifest version>` (source ref checked too), the source digest equal to the manifest's
   commit, the numeric repository and owner identifiers, a GitHub-hosted runner and a timestamp authority's
   timestamp, and has no network client. A release file is read by fixed members in a fixed order within bounds
-  before anything is parsed, and every listed file must be present exactly once. Each manifest names its `product`,
+  before anything is parsed; the TUF snapshot is walked before the manifest is verified; every `build` entry for the
+  box's architecture must be present exactly once in `build.tar`, and nothing else. One manifest per product and
+  version covers every architecture. Each manifest names its `product`,
   checked against the inbox name. The index is signed with `issued` tied to its timestamp and an expiry of at most
   14 days, and only says what exists: channel and automatic apply read the verified manifest, never the index. The
   Sigstore TUF snapshot is walked by the TUF client rules (root N+1, threshold of old and new keys; targets version
