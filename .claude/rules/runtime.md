@@ -100,6 +100,11 @@ later decision, the note wins: tell the lead so this file is corrected.
   has lasted as long as the lease and, for the one that becomes active, at promotion and rollback;
   active sequences also to memory on a timer and to flash inside their share of the daily write budget.
   They are compressed and restore to exactly the engine's bytes.
+- Memory budget: measure an instance's footprint per program revision and engine version; an engine
+  pin advance re-measures before admission (engine #1286 grew the checked reservation for a `Line`
+  without moving content ids). A load refused for memory is a refused deployment, never a frame failure.
+- Run-time warnings are counted per instance and code; one that repeats every frame raises one
+  condition while it lasts, never an event per frame.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
   after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.

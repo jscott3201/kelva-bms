@@ -6,7 +6,7 @@ paths:
 # The simulation bench
 
 Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
-the gate plant's physics and the v0.2 fault set),
+the gate plant's physics and the v0.5 fault set),
 [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
 [`haxall-bench.md`](../../docs/design/haxall-bench.md) (the Haystack lane). If a rule here
 disagrees with the note, the note

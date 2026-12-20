@@ -136,7 +136,7 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
-| [Simulation bench](simulation-bench.md) | AIO-212 | How v0.1 to v0.9 are proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
+| [Simulation bench](simulation-bench.md) | AIO-212 | How v0.1 to v0.11 are proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
 | [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | A pinned Haystack server as the nightly interop target and conformance oracle for the Haystack driver, never a dependency |
 
 ## How the notes are kept
@@ -162,11 +162,24 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
   other documents the notes name, such as the reviews and the platform outline. The originals still
   hold the diagrams the export left out; in a note, a line in italics marks where each one stands.
 
-**Milestone names.** On 2026-12-20 the owner replaced the six milestones with ten: v0.1 Thin slice,
-v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6 Operate, v0.7 Notify, v0.8 Sequences,
-v0.9 Agents and v0.10 First release. The notes were converted the same day: the old v0.2 Watch
-became v0.2 Collect (storage, the model, drivers, runtime) or v0.3 Watch
-(services, the API and pages, first boot and sign-in), the old v0.3 Command became v0.4 Command (v0.5 Commission in the
-commissioning note, v0.7 Notify for routes and shelving), and the old v0.4 Sequences, v0.5 Agents
-and v0.6 First release, the pilot, became v0.8, v0.9 and v0.10. Where a note's milestone for a
-piece of work differs from its issue's milestone in Linear, the issue's milestone wins.
+**Milestone names.** The releases were re-cut twice on 2026-12-20. First the owner replaced the six
+milestones with ten: v0.1 Thin slice, v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6
+Operate, v0.7 Notify, v0.8 Sequences, v0.9 Agents and v0.10 First release. The notes were converted
+the same day: the old v0.2 Watch became v0.2 Collect (storage, the model, drivers, runtime) or v0.3
+Watch (services, the API and pages, first boot and sign-in), the old v0.3 Command became v0.4 Command
+(v0.5 Commission in the commissioning note, v0.7 Notify for routes and shelving), and the old v0.4
+Sequences, v0.5 Agents and v0.6 First release, the pilot, became v0.8, v0.9 and v0.10. Then the owner
+replaced the ten with twelve: v0.1 Thin slice, v0.2 Core, v0.3 Collect, v0.4 Serve, v0.5 Watch, v0.6
+Command, v0.7 Commission, v0.8 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents and v0.12 First
+release, the pilot. The ten-milestone v0.2 Collect became v0.2 Core (the store, the node journal, the
+change pipeline and site revisions, clock trust, the runtime host, supervision, fault-rule shedding under overload,
+the settings register, the resource meter, the scale bench and the budget runner) or v0.3 Collect
+(drivers, BACnet collection, discovery, points and latest values, the site model, the simulated
+controllers and node health points). The ten-milestone v0.3 Watch became v0.4 Serve (the operation
+catalog and API conventions, principals, accounts, sign-in, rights and roles, the HTTPS listener, the
+settings and parts operations, site export, the crypto policy, the key register and the security
+gate) or v0.5 Watch (alarms, history reads and export, fault rules and cases, the workspace pages). v0.4 Command to
+v0.10 First release each moved up two numbers, to v0.6 Command to v0.12 First release. The notes were
+converted the same day; a line that records what was decided under an older name keeps that name.
+Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
+issue's milestone wins.

@@ -10,7 +10,7 @@ Kelva stores every number in the unit the point has and every time as a UTC inst
 
 **Owner questions:** five, all decided on 19 December as recommended, listed at the end. The owner accepted the note on 19 December. Design only: nothing is built.
 
-**Since acceptance.** The lost-time rule for a paused virtual machine was refined after this note, with the note on engine time and outages. [runtime-host.md](runtime-host.md) (“Lost time”) and [command-authority.md](command-authority.md) (which clock a lease runs on) now hold it, and this note keeps only what is its own: detecting lost time by the wall clock against the boot clock, and the default 2 s limit. The sentences that restated the old lease rule are replaced by pointers. The clock port (AIO-244) has merged on the boot clock; it calls UTC `Moment::civil()`, so this note’s clock table now says “Wall (the port’s civil time)” and “Local (site) time”. Lost-time handling and the virtual machine refusal (AIO-361, AIO-405, AIO-406) moved to v0.6 on 2026-12-20 (owner), because real equipment is first written at the pilot. The build lead’s review of 20 December also corrected the driver’s part in units, the write-path rules (with AIO-535), a unit change on a point, the zone rules and four passages in older notes, amended in this change.
+**Since acceptance.** The lost-time rule for a paused virtual machine was refined after this note, with the note on engine time and outages. [runtime-host.md](runtime-host.md) (“Lost time”) and [command-authority.md](command-authority.md) (which clock a lease runs on) now hold it, and this note keeps only what is its own: detecting lost time by the wall clock against the boot clock, and the default 2 s limit. The sentences that restated the old lease rule are replaced by pointers. The clock port (AIO-244) has merged on the boot clock; it calls UTC `Moment::civil()`, so this note’s clock table now says “Wall (the port’s civil time)” and “Local (site) time”. Lost-time handling and the virtual machine refusal (AIO-405, AIO-406, AIO-478) moved to v0.12 on 2026-12-20 (owner), because real equipment is first written at the pilot; the clock discipline checks themselves (AIO-361) are in v0.2 Core. The build lead’s review of 20 December also corrected the driver’s part in units, the write-path rules (with AIO-535), a unit change on a point, the zone rules and four passages in older notes, amended in this change.
 
 ## Units
 
@@ -38,7 +38,7 @@ A point whose class is a difference (a setpoint adjustment, a deadband, an appro
 2. **Kelva’s register is a superset.** It adds what buildings report and the engine table lacks: Btu/h, tons of refrigeration, kWh, therms, gallons, psi, ft/min, ppm and so on. An unlisted pair is refused with a typed error, never passed through.
 3. **Absolute and difference never convert into each other.** 2 °F as a reading is 256.48 K; 2 °F as a difference is 1.11 K. Every deadband, deviation limit, setpoint adjustment, hysteresis and rate of change is stored as a difference, in the difference counterpart of its point’s unit.
 4. **Percent to fraction is a conversion.** Devices report 0 to 100 %; library routines take a fraction from 0 to 1 at every Real boundary (library schema rule RB-3). The binding names the `% → 1` step like any other, and a binding without it is refused by the unit check.
-5. **Stored values are never rounded.** A value a person types in display units is converted to the point’s unit before the node plans the write, and the plan shows both. The write goes out in the device’s type (a BACnet REAL is 32-bit). A write’s range applies to the value as the device will hold it: the driver owns the number type and gives the held form as a pure function; the check narrows the value and the range bounds the same way and compares the narrowed forms, so 21.1 at a maximum of 21.1 passes; the claim records the held value; and the read-back is compared exactly with that held value (AIO-535, v0.4 Command).
+5. **Stored values are never rounded.** A value a person types in display units is converted to the point’s unit before the node plans the write, and the plan shows both. The write goes out in the device’s type (a BACnet REAL is 32-bit). A write’s range applies to the value as the device will hold it: the driver owns the number type and gives the held form as a pure function; the check narrows the value and the range bounds the same way and compares the narrowed forms, so 21.1 at a maximum of 21.1 passes; the claim records the held value; and the read-back is compared exactly with that held value (AIO-535, v0.6 Command).
 6. **Missing stays missing.** A missing value stays missing. A conversion of NaN returns NaN and its callers refuse it: the intake refuses a non-finite number and a write is refused as `not_finite`. A finite value whose conversion is not finite is refused.
 
 ### Where conversion happens
@@ -87,7 +87,7 @@ These live in the `settings` section of the configuration note (AIO-17), as site
 
 - Numbers, dates and times are formatted with the browser’s `Intl` in the person’s locale. React Aria Components, the decided component base, takes the locale too.
 - **A typed number is parsed in the person’s locale, and the plan shows what was understood.** “1,5” is one and a half in `de-DE` and fifteen in `en-US`. The write plan already shows the value in both units before the person confirms; it shows the parsed number, never the typed text.
-- Catalogues use Lingui (6.13.0, MIT) with plural rules. From v0.2 a pseudo-locale runs in the tests: accented, 30 % longer strings catch any text that is not in a catalogue and any layout that breaks when words grow.
+- Catalogues use Lingui (6.13.0, MIT) with plural rules. From v0.3 a pseudo-locale runs in the tests: accented, 30 % longer strings catch any text that is not in a catalogue and any layout that breaks when words grow.
 - Right-to-left layout is not in the first release (decided).
 
 ### Text the node makes
@@ -179,7 +179,7 @@ Two facts from the review go to AIO-361 itself: the release check must inspect t
 
 ## Gaps and conflicts
 
-Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. When it was written the most urgent were U11 (AIO-244, since built with the fix) and T6, which must be settled before the node first writes to real equipment, at the pilot (v0.10 First release).
+Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. When it was written the most urgent were U11 (AIO-244, since built with the fix) and T6, which must be settled before the node first writes to real equipment, at the pilot (v0.12 First release).
 
 | # | Finding | Kind | Resolution and where it lands |
 | --- | --- | --- | --- |
@@ -220,18 +220,18 @@ These lines were written onto the issues in the AIO team; the milestones below a
 | Issue | What it gets | When |
 | --- | --- | --- |
 | AIO-244 (merged) | Boot clock, not `std::time::Instant`; the port gives UTC only; reword the daylight saving test | Done in the build of AIO-244 |
-| AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.6 (moved 2026-12-20) |
+| AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.2 Core; lost time and the VM refusal (AIO-405, AIO-406, AIO-478) v0.12 (moved 2026-12-20) |
 | AIO-7 note amendment | Runtime host note: replace the suspended virtual machine sentence and add a paused row to the failure table | With AIO-361 |
 | AIO-67 (merged) | The point’s unit field holds a register identity and a difference flag | v0.1 |
-| AIO-179, AIO-201 | The unit register, engine goldens, percent to fraction, difference flag from the point’s meaning | v0.2 |
-| AIO-81, AIO-117 | Deadbands, deviations and rates stored as differences | v0.2, v0.4 |
-| AIO-139, AIO-224, AIO-228 | API units (question 1); site locale settings; zone offsets from the node; locale number parsing; pseudo-locale test | v0.2 |
-| AIO-87, AIO-84 | Zone rule source and version (question 3); device daylight saving status check; UTC time sync where supported | v0.2 |
-| AIO-98, AIO-122, AIO-225 | Messages per recipient; fixed export format with zone and version | v0.2, v0.3 |
-| AIO-128, AIO-133, AIO-134 | Local-time imports, Trend Log timestamps, Haystack zone names | v0.3, v0.6 |
-| AIO-339 | Energy units, currency (question 4) | v0.5 |
+| AIO-179, AIO-201 | The unit register, engine goldens, percent to fraction, difference flag from the point’s meaning | v0.3 |
+| AIO-81, AIO-117 | Deadbands, deviations and rates stored as differences | v0.5, v0.10 |
+| AIO-139, AIO-224, AIO-228 | API units (question 1); site locale settings; zone offsets from the node; locale number parsing; pseudo-locale test | v0.4, v0.5 |
+| AIO-87, AIO-84 | Zone rule source and version (question 3); device daylight saving status check; UTC time sync where supported | v0.8 |
+| AIO-98, AIO-122, AIO-225 | Messages per recipient; fixed export format with zone and version | v0.4, v0.5, v0.9 |
+| AIO-128, AIO-133, AIO-134 | Local-time imports, Trend Log timestamps, Haystack zone names | v0.6, v0.12 |
+| AIO-339 | Energy units, currency (question 4) | v0.11 |
 | New: time profile for the install | chrony leap slew, the virtual machine profile, parser tests for a second of 60 | v0.2, Node platform |
-| New: guide locale groundwork | English root locale in Starlight; both unit systems in examples | v0.2, Low |
+| New: guide locale groundwork | English root locale in Starlight; both unit systems in examples | v0.3, Low |
 
 Relayed, not written by Kelva: the library’s mixed `unit` spellings (U3) go to the library lead; the clock default and the personal units choice (L2) go to the theme’s next pass.
 

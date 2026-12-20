@@ -252,7 +252,7 @@ export declare function SinceSummary(props: SinceSummaryProps): React.ReactEleme
 export declare function SchematicStrip(props: SchematicStripProps): React.ReactElement;
 export declare function AlarmDetail(props: AlarmDetailProps): React.ReactElement;
 
-// ---- v0.2 parts, review fixes and the Simple / Detailed view ----
+// ---- v0.5 parts, review fixes and the Simple / Detailed view ----
 export type View = 'simple' | 'detailed';
 export declare function ViewProvider(props: { view?: View; children?: React.ReactNode }): React.ReactElement;
 export declare function ViewSwitch(props: { value?: View; onChange?: (v: View) => void }): React.ReactElement;

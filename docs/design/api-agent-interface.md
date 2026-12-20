@@ -57,7 +57,7 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | Its effect class | read, plan, change, administer |
 | Whether a fresh sign-in is required | yes for grants, the level table and a stop switch reset |
 | Its audit class | recorded always, recorded on refusal, or counted |
-| Whether it is idempotent, and whether it takes an idempotency key | key required |
+| Whether it is idempotent, and whether it takes an idempotency key | key required, kept as long as the claim; or idempotent by nature, no key |
 | Its agent exposure | none, or the tool it belongs to and the lowest autonomy level |
 | Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
@@ -96,7 +96,7 @@ The conventions below apply to every operation. The notes for alarms, histories,
 | Time | RFC 3339 in UTC. The site’s time zone is read once from the site description. |
 | Lists | Paged with an opaque cursor signed by the node, bound to the caller and to the operation, with an expiry. Page sizes are capped by the node. |
 | Filters | One language everywhere: the Haystack filter plus a class test. |
-| Changes | Every changing call takes an `Idempotency-Key`, kept 24 hours. The same key with the same body returns the first result. The same key with a different body is refused. |
+| Changes | A change that creates a record or sends something to a device takes an `Idempotency-Key`. The same key with the same body returns the first result; the same key with a different body is refused. A key is kept as long as the record that holds it: a command's key lives in its claim row, which is never deleted, so a repeat after a restart or days later still gets the first claim and is never written twice. A key whose record does not hold it is kept in a `kelva-api` table for 7 days from first use, then the same key is a new call. An operation whose repeat cannot change the outcome takes no key: a release (a claim that is over is given as it is, and nothing is sent). A draft edit takes no key either; `If-Match` refuses its repeat as stale. Each catalog entry says which of these it is (amended 2026-12-20, AIO-583). |
 | Edits to drafts | The caller sends the revision it read (`If-Match`). A stale revision is refused, never merged silently. |
 | Text from devices and people | Returned only in typed fields, cleaned, capped in length and marked untrusted. It is never spliced into a message the node writes. |
 | Limits | Per caller: a request rate, a cap on open streams and a page budget. A refusal for rate says how long to wait. |
@@ -226,7 +226,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 - A site with an identity provider can use it through OpenID Connect. The node is a client of that provider and is not itself a provider for others.
 - Tokens are opaque random strings, stored hashed and looked up on every call. Revocation is therefore immediate. One node has no need for self-contained signed tokens.
 - Administrator operations need a fresh sign-in, as the command authority note requires.
-- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.3 Watch, when the listener opens to the management network.
+- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.4 Serve, when the listener opens to the management network.
 
 The detail of session lifetime, lockout, password rules and certificate handling belongs to platform security (FS-24), which has no design note yet.
 
@@ -356,16 +356,16 @@ The node is extended at four seams. None of them puts another party’s applicat
 
 | Seam | What it adds | How | When |
 | --- | --- | --- | --- |
-| API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.3 |
+| API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.4 |
 | Content | Sequences and fault rules from the library, equipment templates, device profiles, request types, report templates | Schema-checked data with a digest, imported through the API | As each service lands |
 | Driver | A new protocol or device family | A compiled-in Rust crate now; a sandboxed component later (AIO-8) | Loader after three drivers exist |
-| Agent | Model-driven work | The agent interface | v0.9 |
+| Agent | Model-driven work | The agent interface | v0.11 |
 
 A commercial product, a hosted or portfolio service included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
 
 Not offered: plugins that run inside the node, scripts stored and run by the node, and routes mounted by a third party. Each would widen the safety case of a process that commands equipment. If in-process extensions are wanted later, they follow the driver loader and use the same sandbox.
 
-Clients are generated from the OpenAPI document. The TypeScript client is the one the workspace uses, so it is exercised every day. A Python SDK for notebooks and data work follows at v0.10. A command line client is one more API client.
+Clients are generated from the OpenAPI document. The TypeScript client is the one the workspace uses, so it is exercised every day. A Python SDK for notebooks and data work follows at v0.12. A command line client is one more API client.
 
 ## Haystack as an external interface
 
@@ -387,17 +387,16 @@ Not checked: what rusty-haystack’s core crate offers on the server side, and H
 | Description | Site, vocabulary, rights, all readable | The same answers, as tools |
 | When the model or its network is lost | Nothing | Leases run out and claims release; proposals stay queued; the route keeps answering |
 
-The catalog, the error shape, the stream and plan and commit are all needed with AI off. The agent work at v0.9 is then mostly exposure.
+The catalog, the error shape, the stream and plan and commit are all needed with AI off. The agent work at v0.11 is then mostly exposure.
 
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.2 Collect | The describe operations, paging and filters, the generated TypeScript client. |
-| v0.3 Watch | Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. |
-| v0.4 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
-| v0.8 Sequences | Deployment operations, model drafts through the API. |
-| v0.9 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
-| v0.10 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The Haystack adapter follows the release. |
+| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. |
+| v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
+| v0.10 Sequences | Deployment operations, model drafts through the API. |
+| v0.11 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
+| v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The Haystack adapter follows the release. |
 
 ## What the service notes hand to the API
 
@@ -459,7 +458,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114).
 6. One rights register lists every right with its note, default roles and whether an agent may hold it (G4; AIO-113).
 7. The stop switch state the API shows is the state held in the command ledger (plan check; AIO-157, AIO-183).
-8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check). Amended 2026-12-20 (design lead, AIO-548): the trial is done, and the rights register is built with sign-in and the permission check in v0.3 Watch, as the milestones re-cut on 20 December place them; v0.2 Collect opens no listener.
+8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check). Amended 2026-12-20 (design lead, AIO-548): the trial is done, and the rights register is built with sign-in and the permission check in v0.4 Serve, as the milestones re-cut on 20 December place them; v0.2 Core and v0.3 Collect open no listener.
 9. The assistant’s packaging and providers, loose ends questions 5 and 6, were decided by the owner on 2026-12-19 (AIO-161): its own package at the node’s version, with Claude and an OpenAI-compatible endpoint both in the first release.
 
 ## Sources, and what was not checked

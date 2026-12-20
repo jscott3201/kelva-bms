@@ -2,8 +2,8 @@
 
 Status: accepted by the owner on 2026-12-20, from the station and platform split pass (questions 10 to 12 of
 [`node-lifecycle-security.md`](node-lifecycle-security.md), all as recommended). Design only: nothing here is built.
-The build is AIO-571 (units, request channel and the limits act, v0.3 Watch) and AIO-546 (installs, windows,
-return, restore and rollback, v0.10); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
+The build is AIO-571 (units, request channel and the limits act, v0.4 Serve) and AIO-546 (installs, windows,
+return, restore and rollback, v0.12); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
 updater, this note wins.
 
 ## Summary
@@ -239,8 +239,8 @@ only, like a restore. Going back
 further, or once `previous` is gone, is a restore of a bundle with the running build.
 
 **Limits.** Decided by the owner on 2026-12-20 (lifecycle note, question 13): the updater also takes this duty, and its
-units, request channel, lock, result and this act ship first, in v0.3 Watch (AIO-571), for the box settings of AIO-553;
-the other acts follow in v0.10 (AIO-546). The node's box settings let a person change the figures of the node's own unit: the watchdog interval, the restart delay and the two memory limits (supervision note; AIO-553). They are changed under the right Administer node, and every change in their Supervision and resources group is an authority change ([the settings and rights note](settings-and-rights.md)); the node records the figures and the updater writes the drop-in. The node is sandboxed and cannot write its unit, so it records the wanted values and sends `limits`. The updater checks each against its bounds again, writes them as one drop-in, `/etc/systemd/system/kelva-node.service.d/50-settings.conf` (the only file it writes outside its own directories), asks the service manager to reload, and the values take effect at the node's next restart. This is the node's own unit, not a host setting: the hardware watchdog (`RuntimeWatchdogSec`) and everything else of the host stay with the host, and the node only shows them.
+units, request channel, lock, result and this act ship first, in v0.4 Serve (AIO-571), for the box settings of AIO-553;
+the other acts follow in v0.12 (AIO-546). The node's box settings let a person change the figures of the node's own unit: the watchdog interval, the restart delay and the two memory limits (supervision note; AIO-553). They are changed under the right Administer node, and every change in their Supervision and resources group is an authority change ([the settings and rights note](settings-and-rights.md)); the node records the figures and the updater writes the drop-in. The node is sandboxed and cannot write its unit, so it records the wanted values and sends `limits`. The updater checks each against its bounds again, writes them as one drop-in, `/etc/systemd/system/kelva-node.service.d/50-settings.conf` (the only file it writes outside its own directories), asks the service manager to reload, and the values take effect at the node's next restart. This is the node's own unit, not a host setting: the hardware watchdog (`RuntimeWatchdogSec`) and everything else of the host stay with the host, and the node only shows them.
 
 **Cancel** abandons a staged or preflighted update and deletes its build directory. It does nothing during a switch
 or a window.

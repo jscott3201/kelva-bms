@@ -59,35 +59,35 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 
 | Budget | Edge | Industrial PC | Server | Basis | First checked |
 | --- | --: | --: | --: | --- | --- |
-| Node memory, steady (resident) | 1 GB | 4 GB | 12 GB | Derived: the edge sum below, with room | v0.4 Command (AIO-400) |
-| Node memory, peak | 1.5 GB | 6 GB | 16 GB | Derived: steady plus the peak extras below | v0.4 Command (AIO-400) |
-| Scan threads, all together | 0.5 core | 0.5 core | 1 core | Chosen ([runtime-host.md](runtime-host.md), “Processor budget”) | v0.8 Sequences |
-| Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.4 Command (AIO-400) |
-| Whole node, worst minute (daily seal aside) | 60 % | 60 % | 60 % | Chosen | v0.4 Command (AIO-400) |
-| Daily seal of history | 10 min of one core | 10 min | 15 min | Chosen | v0.4 Command (AIO-400) |
-| Logical writes to storage a day | 1 GB (64 GB eMMC) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.4 Command (AIO-400) |
-| Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.10 First release |
-| Sealed history a year | 3 to 5 GB | 26 to 52 GB | 100 to 200 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.4 Command, extrapolated from 24 h (AIO-123 measures at v0.3) |
-| Power on to node process started | 30 s | 20 s | not set | Chosen | v0.6 Operate on a candidate box if AIO-21 has chosen one; v0.10 at the latest (AIO-200) |
-| Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.4 Command (AIO-400) |
-| Process start to every instance built | 30 s | 30 s | 60 s | Chosen | v0.4 Command (AIO-400) |
-| Process start to active sequences running (IP field networks) | 90 s | 90 s | 120 s | Chosen | v0.8 Sequences |
-| Update across an engine pin, requalification included (not counting the agent drain of up to 60 min, the 15-minute health window or the orderly shutdown) | 15 min | 10 min | 10 min | Chosen | v0.8 Sequences |
-| Orderly shutdown, automation claims released | 5 min | 10 min | 15 min | Derived: 250 claims took about 2 minutes on the v0.1 node (build lead, 20 December), with releases paced ([command-authority.md](command-authority.md), “Budgets” and “What happens when things fail”) | v0.6 Operate (AIO-401) |
-| Frame start lateness, 99th percentile | 5 % of the period | 5 % | 5 % | Chosen, well inside the engine row below | v0.8 Sequences |
-| Frame start lateness, never above | 25 % of the period | 25 % | 25 % | Engine: frame continuity tolerance | v0.8 Sequences |
-| Accepted frame to write handed to the driver, 99th percentile | 250 ms | 250 ms | 250 ms | Chosen | v0.8 Sequences |
-| A person’s command to device write sent, 95th percentile | 1 s | 1 s | 1 s | Chosen | v0.6 Operate (AIO-401) |
-| Stop switch to every automation output withheld | 1 s | 1 s | 1 s | Chosen | v0.6 Operate (AIO-401) |
-| Sample to alarm on the event stream, 95th percentile | 2 s | 2 s | 2 s | Chosen | v0.6 Operate (AIO-401) |
-| Point read in the workspace, 95th percentile | 100 ms | 50 ms | 50 ms | Chosen | v0.4 Command (AIO-400) |
-| One year of one point as a chart | 2 s | 1 s | 1 s | Chosen | v0.4 Command (AIO-400), on generated history |
-| 24 hours raw of 10 series | 1 s | 0.5 s | 0.5 s | Chosen | v0.4 Command (AIO-400) |
-| No thermal throttling at enclosure air of | 50 °C | 45 °C | not set | Chosen | v0.6 Operate on a candidate box if chosen; v0.10 at the latest (AIO-200) |
+| Node memory, steady (resident) | 1 GB | 4 GB | 12 GB | Derived: the edge sum below, with room | v0.6 Command (AIO-400) |
+| Node memory, peak | 1.5 GB | 6 GB | 16 GB | Derived: steady plus the peak extras below | v0.6 Command (AIO-400) |
+| Scan threads, all together | 0.5 core | 0.5 core | 1 core | Chosen ([runtime-host.md](runtime-host.md), “Processor budget”) | v0.10 Sequences |
+| Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.6 Command (AIO-400) |
+| Whole node, worst minute (daily seal aside) | 60 % | 60 % | 60 % | Chosen | v0.6 Command (AIO-400) |
+| Daily seal of history | 10 min of one core | 10 min | 15 min | Chosen | v0.6 Command (AIO-400) |
+| Logical writes to storage a day | 1 GB (64 GB eMMC) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.6 Command (AIO-400) |
+| Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.12 First release |
+| Sealed history a year | 3 to 5 GB | 26 to 52 GB | 100 to 200 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
+| Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8 Operate on a candidate box if AIO-21 has chosen one; v0.12 at the latest (AIO-200) |
+| Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.6 Command (AIO-400) |
+| Process start to every instance built | 30 s | 30 s | 60 s | Chosen | v0.6 Command (AIO-400) |
+| Process start to active sequences running (IP field networks) | 90 s | 90 s | 120 s | Chosen | v0.10 Sequences |
+| Update across an engine pin, requalification included (not counting the agent drain of up to 60 min, the 15-minute health window or the orderly shutdown) | 15 min | 10 min | 10 min | Chosen | v0.10 Sequences |
+| Orderly shutdown, automation claims released | 5 min | 10 min | 15 min | Derived: 250 claims took about 2 minutes on the v0.1 node (build lead, 20 December), with releases paced ([command-authority.md](command-authority.md), “Budgets” and “What happens when things fail”) | v0.8 Operate (AIO-401) |
+| Frame start lateness, 99th percentile | 5 % of the period | 5 % | 5 % | Chosen, well inside the engine row below | v0.10 Sequences |
+| Frame start lateness, never above | 25 % of the period | 25 % | 25 % | Engine: frame continuity tolerance | v0.10 Sequences |
+| Accepted frame to write handed to the driver, 99th percentile | 250 ms | 250 ms | 250 ms | Chosen | v0.10 Sequences |
+| A person’s command to device write sent, 95th percentile | 1 s | 1 s | 1 s | Chosen | v0.8 Operate (AIO-401) |
+| Stop switch to every automation output withheld | 1 s | 1 s | 1 s | Chosen | v0.8 Operate (AIO-401) |
+| Sample to alarm on the event stream, 95th percentile | 2 s | 2 s | 2 s | Chosen | v0.8 Operate (AIO-401) |
+| Point read in the workspace, 95th percentile | 100 ms | 50 ms | 50 ms | Chosen | v0.6 Command (AIO-400) |
+| One year of one point as a chart | 2 s | 1 s | 1 s | Chosen | v0.6 Command (AIO-400), on generated history |
+| 24 hours raw of 10 series | 1 s | 0.5 s | 0.5 s | Chosen | v0.6 Command (AIO-400) |
+| No thermal throttling at enclosure air of | 50 °C | 45 °C | not set | Chosen | v0.8 Operate on a candidate box if chosen; v0.12 at the latest (AIO-200) |
 
 The never-above lateness of a quarter period is the engine’s frame continuity tolerance (engine PR #1256), so a frame later than that is reported as not continuous. The 5 % figure keeps the node far from that edge.
 
-**The orderly shutdown row** covers a planned shutdown, where automation claims are released, paced, before the process exits. Releases are paced per field network, so the time follows the number of claims on the busiest network; the figures are first estimates scaled from the v0.1 measurement (250 claims in about 2 minutes) and assume at most 600, 1,200 and 1,800 claims on the busiest network for the three classes; they are set from the v0.6 run. The update row does not include it: a planned restart or update keeps its claims and checks them at start-up ([command-authority.md](command-authority.md)). The stop timeout of the packaged service unit (AIO-263) is set from this row with a margin, so the service manager never kills a node that is still releasing.
+**The orderly shutdown row** covers a planned shutdown, where automation claims are released, paced, before the process exits. Releases are paced per field network, so the time follows the number of claims on the busiest network; the figures are first estimates scaled from the v0.1 measurement (250 claims in about 2 minutes) and assume at most 600, 1,200 and 1,800 claims on the busiest network for the three classes; they are set from the v0.8 run. The update row does not include it: a planned restart or update keeps its claims and checks them at start-up ([command-authority.md](command-authority.md)). The stop timeout of the packaged service unit (AIO-263) is set from this row with a margin, so the service manager never kills a node that is still releasing.
 
 ### Terms
 
@@ -206,18 +206,18 @@ Each milestone tag needs a recorded bench run that meets the rows due by then, o
 | Milestone | What the bench proves | Where | Passes when |
 | --- | --- | --- | --- |
 | v0.1 Thin slice | A first baseline; the thin slice builds and passes on arm64 (AIO-360) | Measured on 20 December by the build lead: macOS and a 2-core Linux container, debug build, one device, one rule, at rest | Recorded: 24 to 27 MB resident, 0.1 to 0.2 % of one core, memory flat over a minute. Logical bytes written were not measured at v0.1. No budget gate |
-| v0.3 Watch | Measurements, not gates: snapshot size, child memory and capture time of every library fault rule on arm64 (AIO-398); hot store bytes written a day and history timings (AIO-123) | x86-64 and an arm64 cloud VM | Tables recorded; the snapshot table sent to the engine team |
-| v0.4 Command | Points, devices, history and 2,000 fault rules at the edge design load, read only. Startup to API and to every instance built. History read times (AIO-400, after AIO-395 and AIO-396) | A container held to 4 cores and 4 GB, and an arm64 cloud VM | 24 h run: memory, logical daily writes, startup and read budgets met |
-| v0.6 Operate | Command, stop switch and alarm latency under the edge design load; ledger and audit writes inside the store budget; the orderly shutdown row (AIO-401). The first boundary search (AIO-399). Rows only real hardware shows begin on the candidate boxes once AIO-21 has chosen them | Same, plus the candidate boxes if chosen | 7-day run with every row due by then met; the load at which each class first breaks a budget, recorded |
-| v0.8 Sequences | The full instance load: 2,000 fault rules, 200 sequences (10 air handlers), 40 shadows. Frame lateness. Shedding under a forced overload. An update across an engine pin with requalification. Snapshot tiers, with 50 killed processes and 50 simulated power cuts (the VM stopped hard) | Same, plus the industrial PC and server loads on larger VMs | Lateness 99th percentile under 5 %; update under 15 min; every stop ends in a correct continue or fresh start and an intact store |
-| v0.9 Agents | Agents and 10 workspace sessions on top of the full load. The generated graph’s memory (AIO-205) | Same | Lateness 99th percentile moves by under one percentage point; the edge default for the graph path decided |
-| v0.10 First release | Every budget for 30 days at the edge design load on the edge box; 7 days at the industrial PC and server loads; 7 days on a 4 GB floor box. The rows only real hardware shows: flash wear and life estimate, startup from power on with eMMC, Arm frame timing on the edge module, heat at 50 °C, 200 real power cuts | The boxes chosen with the pilot (AIO-21), and VMs for the server class | All rows green; flash life estimate implies at least 10 years; the board measurement pass (AIO-200) closed |
+| v0.5 Watch | Measurements, not gates: snapshot size, child memory and capture time of every library fault rule on arm64 (AIO-398); hot store bytes written a day and history timings (AIO-123) | x86-64 and an arm64 cloud VM | Tables recorded; the snapshot table sent to the engine team |
+| v0.6 Command | Points, devices, history and 2,000 fault rules at the edge design load, read only. Startup to API and to every instance built. History read times (AIO-400, after AIO-395 and AIO-396) | A container held to 4 cores and 4 GB, and an arm64 cloud VM | 24 h run: memory, logical daily writes, startup and read budgets met |
+| v0.8 Operate | Command, stop switch and alarm latency under the edge design load; ledger and audit writes inside the store budget; the orderly shutdown row (AIO-401). The first boundary search (AIO-399). Rows only real hardware shows begin on the candidate boxes once AIO-21 has chosen them | Same, plus the candidate boxes if chosen | 7-day run with every row due by then met; the load at which each class first breaks a budget, recorded |
+| v0.10 Sequences | The full instance load: 2,000 fault rules, 200 sequences (10 air handlers), 40 shadows. Frame lateness. Shedding under a forced overload. An update across an engine pin with requalification. Snapshot tiers, with 50 killed processes and 50 simulated power cuts (the VM stopped hard) | Same, plus the industrial PC and server loads on larger VMs | Lateness 99th percentile under 5 %; update under 15 min; every stop ends in a correct continue or fresh start and an intact store |
+| v0.11 Agents | Agents and 10 workspace sessions on top of the full load. The generated graph’s memory (AIO-205) | Same | Lateness 99th percentile moves by under one percentage point; the edge default for the graph path decided |
+| v0.12 First release | Every budget for 30 days at the edge design load on the edge box; 7 days at the industrial PC and server loads; 7 days on a 4 GB floor box. The rows only real hardware shows: flash wear and life estimate, startup from power on with eMMC, Arm frame timing on the edge module, heat at 50 °C, 200 real power cuts | The boxes chosen with the pilot (AIO-21), and VMs for the server class | All rows green; flash life estimate implies at least 10 years; the board measurement pass (AIO-200) closed |
 
 A failed row is a finding, like a failed library vector: the budget is not loosened to pass. Either the node changes, or the budget changes by an owner decision with the run attached.
 
 **Boundary runs in containers and cloud VMs** (owner, 19 December). Besides the pass-or-fail runs above, the bench raises load step by step until a budget breaks, to find where each class’s limit really is. These runs need no box: locally in Docker with the container held to a class’s cores and memory, and on cloud virtual machines (Arm VMs for the edge rows, small x86 for the industrial PC, larger ones for the server class and long soaks). They prove memory, processor, scan lateness, history throughput and read times. They cannot prove flash wear, eMMC startup time, Arm timing on the edge module or heat, which need the edge box itself.
 
-**An interim edge stand-in.** The owner has an 8 GB single-board computer with the edge module’s processor. Booted from an SSD or eMMC module, never a microSD card, it joins the runs from v0.3 for what a VM cannot show: Arm frame timing on a small core, startup on real hardware, and heat. Its timing carries over to the edge module. Device-level flash wear still waits for the boxes chosen with the pilot.
+**An interim edge stand-in.** The owner has an 8 GB single-board computer with the edge module’s processor. Booted from an SSD or eMMC module, never a microSD card, it joins the runs from v0.5 for what a VM cannot show: Arm frame timing on a small core, startup on real hardware, and heat. Its timing carries over to the edge module. Device-level flash wear still waits for the boxes chosen with the pilot.
 
 ## Owner questions
 
@@ -229,13 +229,13 @@ Three choices were the owner’s. Each went to the owner as a card, one at a tim
 | 2 | How should instance snapshots be stored, given they are about 100 times larger than assumed? | Two tiers: memory at the accepted cadence for process restarts, flash at every orderly stop and at the slowest cadence the write budget allows | Keep flash snapshots at the accepted cadence and require industrial PC storage; hold sequences back until engine #1261 lands | Decided 19 December 2026: two tiers, as recommended |
 | 3 | When should the bench get its reference boxes? | At v0.2: one edge box (8 GB, 64 GB), one 4 GB edge floor board and one industrial PC. The server class runs as a virtual machine | With the pilot hardware (AIO-21); measure only on GitHub’s arm64 runners, which are server cores with no eMMC | Decided 19 December 2026: wait for AIO-21, not as recommended. Until then the bench runs in capped containers and cloud VMs |
 
-The bench stays simulation only for the field (decided 19 December). Question 3 was about the computer the node runs on. With the boxes chosen with the pilot, every row that a container or VM can show is proven before then, and the risk carried to the boxes is the rows only the edge box shows: device-level flash wear, eMMC startup, Arm timing on the edge module and heat. Logical bytes written a day are counted from v0.3, so the snapshot and hot-store fixes are checked early.
+The bench stays simulation only for the field (decided 19 December). Question 3 was about the computer the node runs on. With the boxes chosen with the pilot, every row that a container or VM can show is proven before then, and the risk carried to the boxes is the rows only the edge box shows: device-level flash wear, eMMC startup, Arm timing on the edge module and heat. Logical bytes written a day are counted from v0.5, so the snapshot and hot-store fixes are checked early.
 
 ## What was checked and what was not
 
 Checked on 19 December 2026: the engine’s byte and time figures (`docs/benchmarks.md`, engine development at 377524cf); the size of every fault-rule graph (library development at 37b6f1f); engine issues #1261 and #1262 are open with no milestone; the hardware facts in the first table, from the pages below; the frame timing rules from the engine agent’s update of 19 December, relayed by the owner. On 20 December: the v0.1 baseline, measured by the build lead, and the orderly release of 250 claims.
 
-Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification (arithmetic only); whether the candidate edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.6 and the larger server VMs need that check before they are scheduled.
+Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification (arithmetic only); whether the candidate edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.8 and the larger server VMs need that check before they are scheduled.
 
 ### Sources
 
