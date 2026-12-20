@@ -15,6 +15,11 @@ Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AI
 decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
+Every service is a supervised child ([`supervision-recovery.md`](../../docs/design/supervision-recovery.md),
+AIO-537): it declares its child specification, marks its heartbeat, restarts as a fresh start
+(stored state, live conditions unknown, nothing raised), holds no claim without an end, and ships
+tests that make it panic, stall and hold the store lock while the core keeps renewing leases.
+
 ## Alarms and the journal
 
 - One alarm record per subject and condition, with occurrences. Condition, acknowledgement and

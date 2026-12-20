@@ -105,6 +105,12 @@ later decision, the note wins: tell the lead so this file is corrected.
 - Shedding order under load: shadows, then fault rules, never an active sequence; report what was
   shed.
 
+## Supervision
+
+- The scan threads, the loader and the state writer are core children of the node's supervisor
+  ([`supervision-recovery.md`](../../docs/design/supervision-recovery.md), AIO-537). The runtime's
+  watchdog reports each scan thread's progress to it; the supervisor alone talks to systemd.
+
 ## Fault rules and cases
 
 - A fault rule never writes. Each frame answers fault, clear or not evaluated, with one reason from

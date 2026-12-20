@@ -61,6 +61,25 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   no telemetry ever. The update check is off by default.
 - Releases are signed keylessly in CI (no TUF in v1).
 
+## Supervising the parts
+
+Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537).
+
+- Every running part is a child of the one supervisor in `kelva-node`, declared with its class
+  (core, service or job), restart rule, restart limit (3 in 10 minutes), back-off (1 s to 60 s),
+  stall limit, stop limit and group. A child marks progress on its heartbeat; a silent child is
+  stalled.
+- A core fault ends the process with a crash record and keeps every claim; the next start checks
+  them. A service fault restarts the service in place; past its limit it is parked and the core
+  runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+- Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
+  the node. The unit never gives up restarting.
+- Core and services run on two Tokio runtimes; the console socket and the watchdog ping are on the
+  core one. The ping goes out only while every core child shows progress.
+- Release builds unwind: never set `panic = "abort"`. Change shared state only in steps that cannot
+  panic halfway; never hold a lock across an await.
+- A service transaction that holds the node store's write lock for more than 2 s is interrupted.
+
 ## Repository tooling
 
 - `.agents/gate.sh` is the single source of the build, lint and test commands. CI calls it; the

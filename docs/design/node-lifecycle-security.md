@@ -62,10 +62,10 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 
 ### The service unit
 
-- `kelva-node.service`, `Type=notify`, with `WatchdogSec` as the runtime host note sets. Restarts on failure with a rate limit; after the limit, it stays down and the operating system’s own logs say why.
+- `kelva-node.service`, `Type=notify`, with `WatchdogSec` as the supervision note (`supervision-recovery.md`) sets. Restarts on failure after `RestartSec=1s`, doubling to 60 s, and never gives up; a restart loop ends in a restricted start with Stop all automation tripped (owner, 2026-12-20, AIO-537). `TimeoutStopSec` lies above the stop budget, and the node extends it while releases make progress.
 - Runs as its own system user `kelva`, never as root. The only capability it keeps is binding port 443.
 - Hardened with systemd’s sandbox settings: no new privileges, read-only system directories, write access only to its own directories, private temporary files, no access to home directories, address families limited to IP, Unix sockets and netlink, and the system-service call filter.
-- A memory limit is a node setting, so a leak on a small board ends in a watchdog restart, not in the kernel killing something else.
+- A memory limit is a node setting, so a leak on a small board ends in a watchdog restart, not in the kernel killing something else: `MemoryHigh` throttles and raises a node alarm, `MemoryMax` with `OOMPolicy=kill` ends the whole unit. On the reference image systemd also drives the board's hardware watchdog.
 
 ### File layout
 
@@ -266,6 +266,7 @@ The node reports on itself through the same machinery it uses for a building: he
 | Process | Uptime, restarts in 24 h, watchdog restarts, build version | Any watchdog restart |
 | Resources | CPU, resident memory, free disk for store and history, store and history size | Free disk under 10 % |
 | Runtime | Load per scan thread, overruns, shed instances (AIO-7) | Any active sequence shed (cannot happen by decision, so it means a defect) |
+| Parts | Per part: state, restarts in 24 h, last cause, heartbeat age, queue depth and drops; how late each runtime runs (AIO-537) | A service parked (High); a restricted start (High); a service over its daily restarts or the store lock guard tripped (Medium) |
 | Drivers | Link state per network, request error rate, subscriptions in use | Network down (already in AIO-8 and AIO-10) |
 | Clock | Sync state, estimated offset, trusted or not (AIO-83); on a virtual machine, proven or not | Clock untrusted; a virtual machine without the clock profile (High, AIO-405) |
 | Certificates | Days to expiry, per certificate | Under 30 days |
