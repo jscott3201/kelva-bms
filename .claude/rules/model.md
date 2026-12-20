@@ -16,6 +16,9 @@ wins: tell the lead so this file is corrected.
   `urn:kelva:<site>:<id>`. Display paths are labels only.
 - Typed SQLite tables are the working store. The Brick graph is generated from them on each publish,
   loaded into Oxigraph with no reasoner, inverse edges written, and never edited directly.
+- Oxigraph is the in-memory store (default features off, no RocksDB). Shifty validates the generated
+  graph at publish and imported models, off the frame thread and bounded; a failing graph keeps the
+  previous revision serving. Oxigraph's version is the one the Shifty release names.
 - Every class, owner and relation row is proposed or accepted, with its source and basis in words
   and no confidence score. Only people accept (in bulk by template). Only accepted facts reach the
   binder, the graph or automation.
