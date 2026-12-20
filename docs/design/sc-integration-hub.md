@@ -105,7 +105,7 @@ rusty-bacnet already has a standalone hub (`bacnet-transport`, `sc_hub`), read a
 9. **The node's own device refuses writes on this network** (owner question 4). A server policy
    refuses every mutation, DeviceCommunicationControl and ReinitializeDevice arriving over the hosted
    network's port, routed or not, with a test. The policy knows the port from an ingress port id the
-   stack adds to its mutation context (Ask 8): today that context carries the source MAC, the source
+   stack adds to its policy contexts (Ask 8, rusty-bacnet #863): today the mutation context carries the source MAC, the source
    network, the provenance and the trust, and a request relayed by the node's own hub has the same
    provenance as one relayed by a hub the node joins, while a 6-byte VMAC looks like a 6-byte
    BACnet/IP MAC. Like Ask 1, Ask 8 must land before the hosted hub ships. This includes a served Load Control object: a BMS shed
@@ -220,7 +220,7 @@ Standing rule 1 applies to the build: bad input, loss of a peer, restart.
 ## Asks of rusty-bacnet
 
 The stack's lead checked asks 1 to 5 against its code on 2026-12-20: one is built, two are half
-built, one is in an open issue and one is not built. Asks 6 and 7 were filed the same day; Ask 8 came from review.
+built, one is in an open issue and one is not built. Asks 6 and 7 were filed the same day; Ask 8 came from review and joined #863.
 
 | # | Ask | Why | Stack state (2026-12-20) |
 | --- | --- | --- | --- |
@@ -231,7 +231,7 @@ built, one is in an open issue and one is not built. Asks 6 and 7 were filed the
 | 5 | Session facts with the peer leaf's digest and end date, and the negotiated key exchange group | Renewal alarms; closing an expired peer; the hybrid precondition | Half built: the key exchange group is in `sessions()`; digest and end date are #3177 (0.18.0) |
 | 6 | Replace the certificate bindings of a running hub, closing sessions they no longer allow | An enrolment change without dropping every peer | Filed: rusty-bacnet #3178, later |
 | 7 | A relay policy that delivers peers' frames only to one destination (the attached local port) and drops the rest, with counts per peer; the local port's frames still reach every peer; and a unicast budget per peer in the peer-to-node direction | Peer-to-node only (owner question 5 as amended); lifts the one-peer limit; B13 | Filed: rusty-bacnet #3179, later |
-| 8 | The ingress port (its Network Port instance) in the server's mutation authorization context | The server policy of point 9 refuses mutations by port; B15 | New |
+| 8 | The receiving port (its Network Port identifier, or an id the host maps to one) in every server policy context and in the ReinitializeDevice check | The server policy of point 9 refuses mutations, DeviceCommunicationControl and ReinitializeDevice by port; B15 | Folded into rusty-bacnet #863 (0.17.0 plan, backlog): an unknown port is empty, never guessed |
 
 ## Owner questions
 
