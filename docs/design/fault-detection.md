@@ -167,10 +167,17 @@ Every card states a precondition the host must enforce, and none of it is machin
 
 The service records both kinds on the deployment.
 
-- **A frame condition** is a comparison on one bound point: a Boolean point is true, an enumerated point is one of a set, a number is above or below a value, optionally for a minimum time. A gate is a short list of these, all of which must hold. That is the whole language.
+- **A frame condition** is a test on one bound point: a Boolean point is true or false, an operating state is one of a set (through the site's map of its own codes to G36 OS#1 to OS#5), a number is above or below a value, or the point is known (bound and good, any value). A condition may add `steady_for_s`: the point's value has not changed for that long, which is how G36's delay after a state change is written. Its point is on the unit the rule runs on, or on the air handler that serves it, by the site model's feeds relation. A condition may be optional: used where the site has such a point, and otherwise replaced by an installation fact a person confirms. A gate is a short list of these, all of which must hold. There is no arithmetic between points; that is the whole language.
+- **A gate must have held for the rule's warm-up span** before an answer counts. Until then the answer is not evaluated, gate unmet. Without this, a persistence timer that ran while the fan was off could fault the moment the fan starts.
 - **An installation fact** is a statement a named person confirms at binding, such as “speed feedback is a drive readback”. It is recorded with the name and date and shown on every case.
 
 A rule cannot leave trial without a gate, or without a named person recording that the card’s precondition needs no frame condition on this equipment and why. The service ships a suggested gate per rule where the card’s wording maps onto a point class, so an integrator confirms a gate far more often than writing one.
+
+**The suggested gate file.** The suggested gates are one data file, `fault-gates.json` (format `kelva/fault-gates/v1`), with an entry for each of the 41 rules that have a complete binding plan at library `37b6f1f4`. The draft is [`fault-gates.json`](fault-gates.json) beside this note; the build moves it into `kelva-faults` (AIO-77). Each entry quotes the card’s precondition and operating states and holds the gate or the reason there is none, the installation facts, the kinds of period a person should mark as excluded, the card obligations the gate does not express and how the node handles each, the parameters to set per site, and the role of every output (verdict, evaluation gate or diagnostic). The file says once that the gates are Kelva’s reading of the cards, not the library’s. The runtime’s list of admitted rules is derived from its output roles, so a person records having read a card in one place. It is replaced in place by the library’s host contract when that lands, with no dual read.
+
+**The first set (owner decision, 2026-12-20).** A new site is offered nine rules first, and v0.2 proves them end to end: AHU-0039, AHU-0016, AHU-0028, AHU-0025, AHU-0030, AHU-0002, AHU-0003, AHU-0022 and VAV-0003. Their gates need only a supply fan status (VAV-0003 that of the air handler serving it); AHU-0039 needs no frame condition. AHU-0028 is in the set because it suppresses AHU-0002, AHU-0003 and AHU-0030. Fourteen air handler rules gated on the operating state (AHU-0005 to AHU-0015, AHU-0021, AHU-0032, AHU-0033) ship their gates in the same file and are proven in v0.3. The other 18 have an entry with the reason they wait: a gate the language cannot write (AHU-0017, AHU-0034, AHU-0037), logic that changes at engine 0.13.0 (AHU-0004), or plant the v0.2 bench does not model.
+
+**Where the operating state comes from (owner decision, 2026-12-20).** From the BMS where it exposes one, bound to the library's `Operating_Mode_Status` row. Where it does not, from a library program that classifies the state from the valve and damper commands, which the node runs like a rule and publishes as a point. The node writes no such logic of its own. Until the library has the program, the operating state rules run only where the BMS exposes a state.
 
 This is the weakest part of the design, because the suggested gates are this project’s reading of prose. The lasting fix is in the library: a card that declares its gate as data, or a rule that takes an enable input the binder can bind. The library’s own event-counter decision already names an enable input as a follow-up. See “Requests to the library and engine”.
 
@@ -454,6 +461,8 @@ The design asks four things of the library, nothing new of the engine, and nothi
 
 Request 1 is the one that matters most, and it is not small: it touches all 137 cards, and an enable input changes content ids. The library’s event-counter decision already lists an enable input as a follow-up, so the request is to scope that follow-up with a host’s needs in view, not to start something new.
 
+Four more were asked of the library on 2026-12-20, none blocking v0.2: an in-rule evaluability output for AHU-0017 and AHU-0034 (|OAT − RAT| at least a minimum, as AHU-0006 has), the operating state classifier, an AHU dictionary row for freeze protection status, and that the host contract carry the gate refinements of the first gate set (held span, steady for, serving unit, known, optional).
+
 ### Engine
 
 Nothing new. The design leans on work already in the engine queue: the nominal frame instants helper and the frame continuity helper (engine #1190, #1239), vectors at irregular recorded times (#1223), published memory figures (#1243), and the binder items already raised. Until the helpers land, the node forms frame time as start plus k times period itself, as the engine side advised.
@@ -520,6 +529,8 @@ The node’s Demand, Agent, Request, Sequence and Schedule claims never count. S
 The thin slice drives the fail-to-start direction, whose 15 s does not change with the split. Its tests assert on the frame answer, not on severity or the stop timer, and its event stores `yFailToStart` and `yUnexpectedRun` as values (AIO-70).
 
 **Amendment after the engine lead’s closing hand-off (2026-12-20).** A daily rule restored after an orderly stop, with no slot missed, keeps that day’s close when its own day records were saved with the snapshot, its inputs are read again and the clock is trusted, and the engine version and parameters are those of the snapshot (runtime host note, “Continue or start fresh”). The warm-up span is computed by arrival time, and 13 rules with no time-only figure keep the handling named in the runtime host note, which also names three rules for which this is open (AIO-70, AIO-196, AIO-198).
+
+**Amendment for the first gate set (2026-12-20, AIO-77).** The frame condition language gained the tests false and known, `steady_for_s`, a point on the serving unit and optional conditions, and every gate must hold for the rule's warm-up span before an answer counts (design lead). The suggested gates became one data file for the 41 rules with a complete binding plan, which also records each output's role. The owner decided the first set of nine rules and that the operating state, where the BMS has none, comes from a library program. See “The precondition gate”.
 
 ## What was and was not verified
 

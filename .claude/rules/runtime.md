@@ -92,6 +92,12 @@ later decision, the note wins: tell the lead so this file is corrected.
   a closed ordered list, stored as intervals.
 - A rule opens cases only after a trial (default 7 days silent, 1,000 evaluated frames), with a
   gate or a named waiver, made live by a named person.
+- A gate is data (`fault-gates.json`, one entry per rule): tests on one bound point each (true,
+  false, operating state in a set, above, below, known), optionally steady for a time, on the unit
+  or the air handler serving it, optional with a fallback fact. No arithmetic between points. It
+  must have held for the rule's warm-up span before an answer counts; an unmet gate or a gate point
+  that is not good gives "not evaluated: gate unmet", never clear. The file also records each
+  output's role, and the admitted rules come from it. The node computes no operating state itself.
 - One case per rule and subject: the equipment, or the point for a rule that runs per point. Its
   evidence is frozen and replayable. Never key a case on a rule's diagnostic outputs. It closes on a
   passing re-test, or unverified with a person's reason, and nothing else closes it. A re-test cannot

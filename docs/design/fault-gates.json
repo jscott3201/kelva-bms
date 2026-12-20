@@ -1,0 +1,1590 @@
+{
+  "schema": "kelva/fault-gates/v1",
+  "library_commit": "37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500",
+  "reading": "Kelva's reading of each card's prose precondition, not the library's. A person confirms it on site. Replaced in place by the library's host contract once OCL-272 lands; no dual read.",
+  "gate_language": {
+    "of": {
+      "unit": "the equipment the rule instance runs on",
+      "serving_unit": "the air handler that supplies it, by the site model's feeds relation"
+    },
+    "test": {
+      "true": "Boolean point is true",
+      "false": "Boolean point is false",
+      "in": "operating state is one of the listed G36 states, through the site's state map",
+      "above": "number strictly above value",
+      "below": "number strictly below value",
+      "known": "point is bound and good, any value"
+    },
+    "steady_for_s": "the point's value has not changed for at least this long (G36 ModeDelay)",
+    "held": "every gate must have held continuously for the rule's warm-up span before an answer counts; until then the answer is not evaluated, gate unmet",
+    "optional": "used when the site has such a point; otherwise the fact named in if_absent_fact is confirmed instead",
+    "point_not_good": "a gate point that is stale, down or missing makes the gate unmet"
+  },
+  "facts": {
+    "mat-measured": "The mixed air temperature is a measured sensor in the mixing plenum, not a value computed from a mixing model.",
+    "sat-sp-active": "The supply air temperature setpoint bound is the one the sequence is holding now, reset included, not a design constant.",
+    "oat-local": "The outdoor air sensor is local to this unit. If it is a shared or global sensor, the threshold named in tuning was retuned.",
+    "return-path": "The unit has a return air path; it is not a 100% outdoor air or makeup air unit.",
+    "has-heating-coil": "The unit has a heating coil.",
+    "clg-cmd-is-command": "The cooling valve input is the command the controller issues, not a position feedback.",
+    "freeze-protection-rare": "The site has no freeze protection status point; freeze protection runs are rare and shorter than the rule's alarm delay.",
+    "no-ventilation-override": "The site has no demand-controlled ventilation or ventilation override that holds outdoor air above minimum; or its periods are marked as exclusions.",
+    "os-map": "The site's operating state codes are mapped to G36 OS#1 to OS#5 as this unit's controller defines them, and the encoding is stable.",
+    "fan-cmd-is-run-enable": "The command input is the run enable written to the starter or drive, not a speed reference or a unit enable.",
+    "fan-status-independent": "The status input is an independent proof of operation (current switch with a field-set trip, differential pressure switch, or drive run feedback that means turning), not an echo of the command.",
+    "proof-times-fit": "The start and stop proof times exceed the drive ramp or start sequence, coast-down, and the status device's response.",
+    "one-instance-per-machine": "One instance per machine: both inputs belong to the same fan, pump, boiler, chiller or cell, never an OR across several.",
+    "firing-status": "The boiler status is the burner firing (flame) status, not the boiler enable.",
+    "no-dhw-load": "The plant serves no domestic hot water load, or DHW periods are marked as exclusions.",
+    "hws-sp-plant": "The hot water setpoint bound is the plant controller's live, plant-level setpoint.",
+    "same-plant": "All inputs belong to the same configured plant.",
+    "active-zone-setpoints": "The zone heating and cooling setpoints bound are the active ones the zone loop tracks, not schedule defaults.",
+    "rat-from-zones": "The return air sensor reads air returning from the zones this unit serves, not a ceiling plenum.",
+    "chiller-cmd-final": "The chiller command is the final per-machine request after lead/lag, anti-recycle and interlocks, not a plant enable.",
+    "chiller-status-proof": "The chiller status is independent per-machine proof of capacity-producing operation.",
+    "boiler-enable-means-fire": "The boiler enable bound means 'should be firing now'; a satisfied but enabled boiler does not keep it true.",
+    "pump-status-proof": "The pump status proves rotation or work (current switch above no-load current, DP switch, or drive run feedback).",
+    "real-starts": "Status edges are real machine starts, not communication loss or replay.",
+    "fcu-active-fan": "The fan coil has an actively commanded fan.",
+    "fpb-fan-final": "The terminal fan command is the final command after fan delay, occupancy and interlocks.",
+    "tower-per-fan": "One instance per fan motor or winding, with a run proof, not the enable command."
+  },
+  "exclusions": {
+    "commissioning": "Commissioning or functional testing",
+    "maintenance": "Maintenance or service",
+    "manual": "Local hand or manual operation",
+    "exercise": "Scheduled exercise runs",
+    "seasonal": "Seasonal shutdown or switchover",
+    "dhw": "Domestic hot water demand periods",
+    "purge": "Smoke control, purge or emergency operation"
+  },
+  "rules": {
+    "AHU-0002": {
+      "tier": "first",
+      "name": "Mixed air temperature too low",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running — MAT means nothing in still air. The host must not evaluate during coil freeze-protection or within a few minutes of an economizer mode transition, when MAT lags the mixture it is supposed to report, and must silence this rule while AHU-0028 is active. When a gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS 1-5",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Frost_Protection_Status",
+          "of": "unit",
+          "test": "false",
+          "optional": true,
+          "bound_by_hand": "no AHU dictionary row; a site point a person picks",
+          "if_absent_fact": "freeze-protection-rare"
+        }
+      ],
+      "facts": [
+        "mat-measured"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Do not evaluate within a few minutes of an economizer mode transition.",
+          "how": "Not a condition: the 30 min alarm delay outlasts the lag. Where an operating state point is bound, add steady_for_s 300 on it."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0003": {
+      "tier": "first",
+      "name": "Mixed air temperature too high",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running — MAT means nothing in still air. The host must not evaluate during coil freeze-protection or within a few minutes of an economizer mode transition, when MAT lags the mixture it is supposed to report, and must silence this rule while AHU-0028 is active. When a gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS 1-5",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Frost_Protection_Status",
+          "of": "unit",
+          "test": "false",
+          "optional": true,
+          "bound_by_hand": "no AHU dictionary row; a site point a person picks",
+          "if_absent_fact": "freeze-protection-rare"
+        }
+      ],
+      "facts": [
+        "mat-measured"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Do not evaluate within a few minutes of an economizer mode transition.",
+          "how": "As AHU-0002."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0016": {
+      "tier": "first",
+      "name": "Simultaneous heating and cooling",
+      "severity": 2,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Equipment is in occupied mode or supply fan is running. Host gates evaluation; when unmet, the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "all",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        }
+      ],
+      "facts": [],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "The card allows 'occupied or fan running'.",
+          "how": "The gate keeps only 'fan running', which is narrower and needs no schedule point. Overlap with the fan off is not judged."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0022": {
+      "tier": "first",
+      "name": "Supply air temperature hunting / oscillation",
+      "severity": 3,
+      "clock_s": 150,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running — SAT scatter means nothing in a dead air stream. No verdict within long_window (2 h) of engine start: both moving averages divide by elapsed time while their windows fill, so the baseline is not yet established and the ratio test can be satisfied by a warmup artifact — the host reports NO_EVAL for that period. SAT sensor integrity is a precondition, not a conclusion: a sensor that flatlines and then jumps produces this same scatter signature (diagnosis 4), so sensor checks clear first. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "all (fan running)",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        }
+      ],
+      "facts": [],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "No verdict within long_window (2 h) of engine start.",
+          "how": "Not a gate: the 'restarted' reason. The warm-up span of this rule must be at least 7200 s; check that the runtime's span counts the moving-average windows."
+        },
+        {
+          "obligation": "SAT sensor integrity first.",
+          "how": "No SAT sensor-health rule is eligible at this pin; stated on the case."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0025": {
+      "tier": "first",
+      "name": "Heating or cooling coil lockout not active by OAT",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running — a coil lockout only matters while the unit moves air. The OAT reading must be trustworthy: a biased outdoor sensor produces this exact signature with no lockout defect present (diagnosis 4), so hosts should gate on OAT data quality. When either gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "all (fan running)",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        }
+      ],
+      "facts": [
+        "oat-local"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "The outdoor air reading must be trustworthy.",
+          "how": "Input quality only. A biased sensor is not detected here; a sensor-health rule is outside v0.2."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0028": {
+      "tier": "first",
+      "name": "Mixing box damper fault — MAT outside the OAT/RAT envelope",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running and the dampers commanded to a mixing state. The host must not evaluate during coil freeze-protection or within 2 min of an economizer mode transition, when MAT lags the mixture it is supposed to report. When the fan is off or damper state is unknown, the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "all (supply fan running)",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Damper_Position_Command__Outside_Damper",
+          "of": "unit",
+          "test": "known"
+        },
+        {
+          "point": "Frost_Protection_Status",
+          "of": "unit",
+          "test": "false",
+          "optional": true,
+          "bound_by_hand": "no AHU dictionary row; a site point a person picks",
+          "if_absent_fact": "freeze-protection-rare"
+        }
+      ],
+      "facts": [
+        "mat-measured"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Do not evaluate within 2 min of an economizer mode transition.",
+          "how": "Not a condition: the rule's own 15 min alarm delay outlasts a 2 min lag. Where an operating state point is bound, add steady_for_s 120 on it."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0030": {
+      "tier": "first",
+      "name": "Excess outdoor air during heating mode",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yTempDeltaOk": "evaluation-gate"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running. MAT must pass its integrity gate (AHU-0028, see suppressed_by) — the reference names that rule as this one's prerequisite, because the outdoor air fraction is a ratio of temperature differences and a biased mixed-air reading moves it directly. The temperature-difference gate is signalled in-rule by yTempDeltaOk; when it is false the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "heating (htg_vlv_cmd is tested in-rule; deeper mode gating stays host-side)",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        }
+      ],
+      "facts": [
+        "mat-measured"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0039": {
+      "tier": "first",
+      "name": "Supply fan proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 5,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind sf_cmd to the run enable the BAS writes to the starter or drive, not to the speed reference (sf_speed carries that) — a percentage written into a boolean is either always-on or always-off. Bind sf_status to an INDEPENDENT proof of operation; a starter auxiliary contact or a software echo of the command makes the two inputs one input, and the start direction can then never fire while the card looks healthy. The status device TYPE decides what a passing proof means, and the rule cannot tell which device it is reading. A CURRENT SWITCH proves the motor is drawing current: a broken belt or a sheared coupling leaves the motor spinning at no load, so it is caught only where the switch's trip point was field-set above that motor's measured no-load current — a fixed-setpoint switch, or an adjustable one left at the factory minimum, reports 'running' with no air moving and this rule stays silent. A DIFFERENTIAL PRESSURE SWITCH across the fan proves air is moving and therefore catches the broken belt directly, but it can be held true by wind or stack pressure through an open OA damper on a stopped fan, which reads here as an unexpected run. On a VFD reporting its own run feedback, 'running' may mean 'drive enabled', which some configurations assert at zero speed. start_proof_time must exceed the drive's accel ramp plus the status device's own response; stop_proof_time must exceed coast-down plus whatever backdraft the status device can still see. One instance per fan — a dual-fan or fan-array AHU needs one per bound pair. Delivery quality is the host's job and there is no in-rule evaluability output: the rule is evaluable whenever both booleans arrive fresh, and a stale status held at its last value either fakes a proof failure or hides one.",
+      "card_operating_states": "all — the pair is judged in every hour and every mode. A fan that will not start at 06:00 and a fan running at 03:00 are both findings, and there is no operating state in which command and status may disagree past their proof time.",
+      "gate": null,
+      "no_gate_reason": "The card judges the pair in every state: there is no state in which command and proof may disagree past their proof times. The obligations are binding facts and input freshness, not frame conditions.",
+      "facts": [
+        "fan-cmd-is-run-enable",
+        "fan-status-independent",
+        "proof-times-fit",
+        "one-instance-per-machine"
+      ],
+      "exclusions": [
+        "commissioning",
+        "maintenance",
+        "manual"
+      ],
+      "not_covered": [
+        {
+          "obligation": "A status held at its last value fakes or hides a proof failure.",
+          "how": "Covered by the node, not the gate: the binding refuses a poll slower than 5 s or a stale-after of 15 s or more (fault detection note, how fresh an input must be)."
+        }
+      ],
+      "tuning": [
+        {
+          "param": "start_proof_time",
+          "why": "Raise on a belt-drive or slow-ramp fan; the card says so."
+        }
+      ]
+    },
+    "VAV-0003": {
+      "tier": "first",
+      "name": "Reheat valve open with zone satisfied",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "The AHU serving this VAV box is running — with no supply air moving, a reheat valve position means nothing thermally and the zone temperature is drifting on envelope loads rather than on anything the box is doing. The host must bind the ACTIVE occupied-mode heating and cooling setpoints the zone loop is tracking, not schedule defaults: during setback the effective band is wider than the occupied one and reheat inside the occupied band can be legitimate. The zone temperature sensor must be trustworthy — VAV-0010 territory — since a sensor reading high while the space is genuinely cold produces exactly this signature with nothing wrong.",
+      "card_operating_states": "deadband / satisfied (host-gated)",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "serving_unit",
+          "test": "true"
+        }
+      ],
+      "facts": [
+        "active-zone-setpoints"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Zone sensor trustworthy (VAV-0010).",
+          "how": "VAV-0010 is not eligible at this pin."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0005": {
+      "tier": "operating-state",
+      "name": "SAT too low vs MAT in heating",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "The unit must have a MAT sensor; G36 omits FC#5 where there is none. Evaluate only in OS#1, whose actuator signature per G36 Table 5.16.14.2 is heating coil > 0, cooling coil = 0, OA damper at minimum position — outside it a SAT below MAT is the intended result of cooling, not a fault. Supply fan running, since neither MAT nor SAT means anything in still air. Suspend evaluation for ModeDelay (30 min) after any operating-state change, while the coils and damper are still stroking and the sensors still report the previous state's mixture. Silence this rule while AHU-0028 is active: MAT is an input here and FC-062 is its integrity gate. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#1 (heating) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os1"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "has-heating-coil",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0006": {
+      "tier": "operating-state",
+      "name": "OA fraction deviation",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yTempDeltaOk": "evaluation-gate"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running, and the unit in one of the two minimum-OA operating states G36 defines by actuator signature: OS#1 (HC > 0, CC = 0, OA damper at minimum) or OS#4 (HC = 0, CC > 0, OA damper at minimum). The rule must not be evaluated in OS#2 or OS#3, where the outdoor-air fraction is supposed to exceed the minimum — economizing looks identical to a stuck damper from these three temperatures — nor in OS#5, where no damper position is defined at all. Suspend evaluation for ModeDelay (30 min) after any mode or operating-state change in a zone group the AHU serves, while the dampers are still stroking and the mixing box has not settled. Silence the rule while AHU-0028 is active: the fraction is a ratio of temperature differences, so a MAT outside the OAT/RAT envelope moves it directly. `min_oa_fraction` must be retuned to track the active minimum-OA setpoint whenever the ventilation reset moves it (see Deviations). The temperature-difference conjunct is signalled in-rule by yTempDeltaOk; when it is false the verdict is NO_EVAL, not healthy, and the same is true whenever any of the gates above is unmet. Additionally suspend evaluation (NO_EVAL) while demand-controlled ventilation or a ventilation-demand override holds outdoor-air flow above the minimum-OA state — at VAV turndown a constant ventilation flow becomes a large OA fraction and this rule fires on healthy operation (fleet-validated FP mechanism; see the validation block).",
+      "card_operating_states": "OS#1 and OS#4 (minimum outdoor air states) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os1",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        },
+        {
+          "point": "Demand_Override_Status",
+          "of": "unit",
+          "test": "false",
+          "optional": true,
+          "bound_by_hand": "unflagged row in the system dictionary",
+          "if_absent_fact": "no-ventilation-override"
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": [
+        {
+          "param": "min_oa_fraction",
+          "why": "Must track the active minimum outdoor air setpoint; a ventilation reset needs a retune."
+        }
+      ]
+    },
+    "AHU-0007": {
+      "tier": "operating-state",
+      "name": "SAT too low at full heating",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "The unit must have a heating coil; G36 omits FC#7 where there is none. Evaluate only in OS#1, whose actuator signature per G36 Table 5.16.14.2 is heating coil > 0, cooling coil = 0, OA damper at minimum position — in any cooling state SAT is meant to sit below its heating setpoint. Supply fan running, since SAT means nothing in still air. Suspend evaluation for ModeDelay (30 min) after any operating-state change, while the coil is still stroking and SAT still reflects the previous state. sat_sp must be the setpoint the unit is actively controlling to: a host that binds a design constant while the sequence follows a reset schedule is comparing SAT against a number nothing is chasing. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#1 (heating) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os1"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "has-heating-coil",
+        "sat-sp-active",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0008": {
+      "tier": "operating-state",
+      "name": "SAT ≠ MAT in economizer mode",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "The unit must have a MAT sensor; G36 omits FC#8 where there is none. Evaluate only in OS#2, which G36 Table 5.16.14.2 defines by actuator signature: heating coil = 0, cooling coil = 0, minimum OA position < OA damper < 100%. Outside that state a coil is legitimately working and SAT is supposed to differ from MAT, so the equation means nothing. Supply fan running, since neither temperature describes a stream that is not moving. Per §5.16.14.11 the host suspends evaluation while the AHU is off and for ModeDelay (30 min) after a mode change in any zone group the AHU serves, while the coils and damper are still stroking. Silence this rule while AHU-0028 is active: MAT is an input here and FC-062 is its integrity gate. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#2 (free cooling, modulating OA) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os2"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0009": {
+      "tier": "operating-state",
+      "name": "OAT too high for free cooling",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Evaluate only in G36 OS#2, which Table 5.16.14.2 defines by actuator signature: heating coil = 0, cooling coil = 0, minimum OA position < OA damper < 100%. Per §5.16.14.11 the host suspends evaluation while the AHU is not operating and for ModeDelay (30 min) after a mode change in any zone group the AHU serves; per §5.16.14.12 fault conditions not applicable to the current OS are not evaluated at all. Verdicts outside OS#2, and verdicts inside a transition window, are NO_EVAL — never healthy. `sat_sp` must be the setpoint the economizer is controlling to (G36's SATsp for heating-coil and economizer control), not the cooling-coil setpoint SATsp-C. The 1.0 °C default threshold assumes a local OAT sensor at the unit; a site on a global OAT sensor must retune it before trusting the verdict.",
+      "card_operating_states": "OS#2 (free cooling, modulating OA) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os2"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "sat-sp-active",
+        "oat-local",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": [
+        {
+          "param": "threshold for OAT",
+          "why": "1.0 °C assumes a local outdoor sensor."
+        }
+      ]
+    },
+    "AHU-0010": {
+      "tier": "operating-state",
+      "name": "OAT ≠ MAT in mechanical + economizer cooling",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "The unit must have a MAT sensor; G36 omits FC#10 where there is none. Evaluate only in OS#3, which G36 Table 5.16.14.2 defines by actuator signature: heating coil = 0, cooling coil > 0, OA damper at 100%. At any smaller damper position return air is supposed to be in the mixture and the equation is simply false. Supply fan running, since neither temperature describes a stream that is not moving. Per §5.16.14.11 the host suspends evaluation while the AHU is off and for ModeDelay (30 min) after a mode change in any zone group the AHU serves — a damper still stroking toward 100% leaves return air in the plenum that no fault caused. Silence this rule while AHU-0028 is active: MAT is an input here and FC-062 is its integrity gate. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#3 (mechanical + economizer cooling, damper at 100%) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os3"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0011": {
+      "tier": "operating-state",
+      "name": "OAT too low for mechanical cooling",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Evaluate only in G36 OS#3, which Table 5.16.14.2 defines by actuator signature: heating coil = 0, cooling coil > 0, OA damper = 100%. Per §5.16.14.11 the host suspends evaluation while the AHU is not operating and for ModeDelay (30 min) after a mode change in any zone group the AHU serves; per §5.16.14.12 fault conditions not applicable to the current OS are not evaluated at all. Verdicts outside OS#3, and verdicts inside a transition window, are NO_EVAL — never healthy. `sat_sp` must be the setpoint the economizer is controlling to (G36's SATsp for heating-coil and economizer control), not the cooling-coil setpoint SATsp-C. The 3.0 °C default threshold assumes a local OAT sensor at the unit; a site on a global OAT sensor must retune it before trusting the verdict.",
+      "card_operating_states": "OS#3 (mechanical + economizer cooling) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os3"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "sat-sp-active",
+        "oat-local",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": [
+        {
+          "param": "threshold for OAT",
+          "why": "3.0 °C assumes a local outdoor sensor."
+        }
+      ]
+    },
+    "AHU-0012": {
+      "tier": "operating-state",
+      "name": "SAT too high vs MAT in cooling",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running, and the unit in one of the cooling-side operating states G36 defines by actuator signature: OS#2 (HC = 0, CC = 0, minimum < OA damper < 100%), OS#3 (HC = 0, CC > 0, OA damper = 100%), or OS#4 (HC = 0, CC > 0, OA damper at minimum). Omit the rule on a unit with no MAT sensor — G36 marks FC#12 `omit if no MAT sensor`, and a MAT inferred from a mixing model rather than measured makes the comparison circular. Suspend evaluation for ModeDelay (30 min) after any mode or operating-state change in a zone group the AHU serves, while actuators are still stroking to their new positions. Silence the rule while AHU-0028 is active: a MAT outside the OAT/RAT envelope is not a number to compare anything against. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#2-#4 (any cooling-side state) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os2",
+            "os3",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0013": {
+      "tier": "operating-state",
+      "name": "SAT too high at full cooling",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running, and the unit in one of the two mechanical-cooling operating states G36 defines by actuator signature: OS#3 (HC = 0, CC > 0, OA damper = 100%) or OS#4 (HC = 0, CC > 0, OA damper at minimum). Suspend evaluation for ModeDelay (30 min) after any mode or operating-state change in a zone group the AHU serves, while actuators are still stroking and the coil has not caught up. `clg_vlv_cmd` must be the command the AHU controller is issuing, not a position feedback: this rule asks whether the loop has run out of capacity to ask for, and a feedback that disagrees with its command is a stuck-actuator finding (AHU-0020), not this one. `sat_sp` must be the active setpoint, including any reset — comparing against a design value the sequence is no longer holding produces a fault every mild afternoon. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#3-#4 (mechanical cooling) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os3",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "sat-sp-active",
+        "clg-cmd-is-command",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0014": {
+      "tier": "operating-state",
+      "name": "Inactive cooling coil temperature drop",
+      "severity": 2,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running, and the unit in one of the two states where G36 requires the cooling coil to be off: OS#1 heating (Table 5.16.14.2: HC > 0, CC = 0, OA damper at minimum) or OS#2 free cooling (HC = 0, CC = 0, minimum < OA damper < 100%). In OS#3 and OS#4 the coil is commanded to cool and a drop across it is the intended result, not a fault. Suspend evaluation for ModeDelay (30 min) after any mode or operating-state change in a zone group the AHU serves, and whenever the AHU is not operating (G36 §5.16.14.11) — a coil coasting down still shows its drop. This binding reads the coil through MAT and SAT, so a unit with no MAT sensor cannot run the rule as shipped: install dedicated coil sensors and rebind, or omit. Silence the rule while AHU-0028 is active: a MAT outside the OAT/RAT envelope is not a coil entering temperature. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#1-#2 (cooling coil commanded off) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os1",
+            "os2"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0015": {
+      "tier": "operating-state",
+      "name": "Inactive heating coil temperature rise",
+      "severity": 2,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running, and the unit in one of the three states where G36 requires the heating coil to be off (Table 5.16.14.2): OS#2 free cooling (HC = 0, CC = 0, minimum < OA damper < 100%), OS#3 mechanical plus economizer cooling (HC = 0, CC > 0, OA damper = 100%), or OS#4 mechanical cooling on minimum OA (HC = 0, CC > 0, OA damper at minimum). In OS#1 the coil is commanded to heat and a rise across it is the intended result, not a fault. Suspend evaluation for ModeDelay (30 min) after any mode or operating-state change in a zone group the AHU serves, and whenever the AHU is not operating (G36 §5.16.14.11) — a coil coasting down still shows its rise, and a preheat coil in freeze protection shows one on purpose. This binding reads the coil through MAT and SAT, so a unit with no MAT sensor cannot run the rule as shipped: install dedicated coil sensors and rebind, or omit. Silence the rule while AHU-0028 is active: a MAT outside the OAT/RAT envelope is not a coil entering temperature. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#2-#4 (heating coil commanded off) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os2",
+            "os3",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        },
+        {
+          "point": "Frost_Protection_Status",
+          "of": "unit",
+          "test": "false",
+          "optional": true,
+          "bound_by_hand": "no AHU dictionary row; a site point a person picks",
+          "if_absent_fact": "freeze-protection-rare"
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0021": {
+      "tier": "operating-state",
+      "name": "Excess outdoor air during occupied hours",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yTempDeltaOk": "evaluation-gate"
+      },
+      "suppressed_by": [
+        "AHU-0028"
+      ],
+      "card_precondition": "Supply fan running. The host must not evaluate during economizer operation — bringing in more than the design minimum is the point of economizing, and this rule cannot tell that apart from a stuck damper. MAT must pass its integrity gate (AHU-0028, see suppressed_by): the fraction is a ratio of temperature differences, so a biased mixed-air reading moves it directly. The temperature-difference gate is signalled in-rule by yTempDeltaOk; when it is false the verdict is NO_EVAL, not healthy. Additionally suspend evaluation (NO_EVAL) while demand-controlled ventilation or a ventilation-demand override holds outdoor-air flow above the minimum-OA state — at VAV turndown a constant ventilation flow becomes a large OA fraction and this rule fires on healthy operation (fleet-validated FP mechanism; see the validation block).",
+      "card_operating_states": "occupied, non-economizer operation (host-gated); reference OS 1, OS 4",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Occupancy_Command",
+          "of": "unit",
+          "test": "true",
+          "bound_by_hand": "provisional row in the library dictionary (library #298)"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os1",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        },
+        {
+          "point": "Demand_Override_Status",
+          "of": "unit",
+          "test": "false",
+          "optional": true,
+          "bound_by_hand": "unflagged row in the system dictionary",
+          "if_absent_fact": "no-ventilation-override"
+        }
+      ],
+      "facts": [
+        "mat-measured",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "AHU-0032": {
+      "tier": "operating-state",
+      "name": "SAT too high vs RAT in cooling",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running, the unit occupied, and the unit in a cooling-side state identified the way APAR identifies it — from the actuator signals alone: heating valve closed and either the OA damper modulating between minimum and full with both coils off (Mode 2 / OS#2), or the cooling valve open with the OA damper at 100% (Mode 3 / OS#3) or at minimum (Mode 4 / OS#4). Suspend evaluation for a mode-transition window (30 min, G36's ModeDelay) after any change of mode or operating state, while the actuators are still stroking. `rat` must be the air actually coming back from the zones this AHU serves: a single return sensor on a multi-zone unit reads a flow-weighted mixture and this rule inherits that averaging, and a sensor sitting in a ceiling plenum reads roof and lighting heat rather than the space, which biases the comparison toward silence. `return_fan_rise` must match the installation, not the shipped 1.1 °C — set it to 0 on a unit with no return fan and on any unit whose return-air sensor is upstream of the return fan, since in both cases there is no fan heat in the reading to credit back. Both temperatures must be in °C; the rule converts nothing. Unlike its MAT-based cousins this rule needs no mixed-air sensor and is not disturbed by a faulted one, so AHU-0028 does not silence it. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "APAR Modes 2-4, equivalently G36 OS#2-#4 (any cooling-side state) — host-gated",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Occupancy_Command",
+          "of": "unit",
+          "test": "true",
+          "bound_by_hand": "provisional row in the library dictionary (library #298)"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os2",
+            "os3",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "rat-from-zones",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": [
+        {
+          "param": "return_fan_rise",
+          "why": "0 with no return fan or with the sensor upstream of it; the shipped 1.1 °C otherwise."
+        }
+      ]
+    },
+    "AHU-0033": {
+      "tier": "operating-state",
+      "name": "Supply air temperature tracking error",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running and the unit occupied — a supply temperature describes nothing in still air, and an unoccupied unit is not chasing a setpoint. The unit must be in one of the four defined occupied modes, which APAR derives from the coil-valve and damper commands exactly the way this library derives its operating states, and the host must suspend evaluation for the usual ModeDelay (30 min) after any mode or operating-state change, plus through morning warmup and cooldown. That gate matters more here than on AHU-0007 or AHU-0013: this rule carries no actuator conjunct, so nothing inside it distinguishes a unit still stroking toward a new mode from a unit that cannot hold setpoint. `sat_sp` must be the setpoint the sequence is actively holding, reset included; bind a design constant against a unit that follows a reset schedule and the rule reports a fault every hour of every day. SAT sensor integrity is a precondition, not a conclusion — a sensor reading 2 K off produces a permanent tracking error at a perfectly tuned loop, and this rule reads no second signal that could tell the two apart, so clear whatever sensor-health rule the host runs on `sat` before believing the verdict. The rule discards the sign of the miss; a host that wants the direction reads `sat` and `sat_sp` alongside the verdict. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "Occupied, in one of the four defined AHU modes — heating, cooling with outdoor air, mechanical cooling on 100% outdoor air, mechanical cooling at minimum outdoor air (APAR Modes 1-4, this library's OS#1-#4) — host-gated. The unknown-mode case is excluded; see Deviations.",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Occupancy_Command",
+          "of": "unit",
+          "test": "true",
+          "bound_by_hand": "provisional row in the library dictionary (library #298)"
+        },
+        {
+          "point": "Operating_Mode_Status",
+          "of": "unit",
+          "test": "in",
+          "states": [
+            "os1",
+            "os2",
+            "os3",
+            "os4"
+          ],
+          "steady_for_s": 1800
+        }
+      ],
+      "facts": [
+        "sat-sp-active",
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Suspend through morning warm-up and cool-down.",
+          "how": "Needs the AHU mode (library #315), not the operating state; mark those periods as exclusions or wait for the mode routine."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0004": {
+      "tier": "later",
+      "name": "Excessive operating state changes per hour",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": true,
+      "outputs": {
+        "yFault": "verdict",
+        "yWindowValid": "evaluation-gate"
+      },
+      "suppressed_by": [],
+      "card_precondition": "The host must deliver a frame at every 300 s sample instant or more often (the clock condition), and must report NO_EVAL while yWindowValid is false. A frame interval that holds two sample instants skips one, and the count can then miss or merge changes, so yWindowValid stays false from the frame that reads the skip for the window, one sample period and the alarm delay (7500 s); it is false for the first hour after a start at t = 0, and for 7800 s after a start at any other time without a snapshot. The operating_state encoding must be stable for the life of the deployment — re-mapping the enum mid-stream registers as a transition on every point that moved. Operator activity is not a fault: periods of commissioning, manual mode forcing, or scheduled occupancy testing must be excluded host-side, since every deliberate mode change counts the same as an oscillation. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS 1–5 (all)",
+      "gate": null,
+      "no_gate_reason": "Its only input is the operating state; evaluability is its own yWindowValid. Its logic changes with the library's move to engine 0.13.0 (#310).",
+      "facts": [
+        "os-map"
+      ],
+      "exclusions": [
+        "commissioning",
+        "manual"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Manual mode forcing and occupancy testing count as changes.",
+          "how": "Mark them as exclusions."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0017": {
+      "tier": "later",
+      "name": "Economizer not operational when favorable",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running. The outdoor/return comparison must be evaluable: |oat - rat| >= TMIN (PNNL-27338 uses 5 °F for its outdoor-air-fraction work), since two sensors reading within their combined error of each other cannot establish which air is cooler. Hosts also gate on OAT sensor quality — a control sensor biased high can lock out free cooling while an independent, valid OAT input still shows favorable conditions (diagnosis 4). When either gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS 4 (mechanical cooling)",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        }
+      ],
+      "facts": [],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "|oat - rat| >= TMIN before the comparison means anything.",
+          "how": "A difference of two points is outside the gate language. Ask the library for an in-rule evaluability output, as AHU-0006 has (yTempDeltaOk). Until then a waiver with this reason."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0034": {
+      "tier": "later",
+      "name": "Economizing past changeover",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running, and the unit must have a return-air path — a 100%-outdoor-air or makeup-air unit has no changeover to miss and reads as a permanent fault. The outdoor/return comparison must be evaluable: |oat - rat| >= TMIN (APAR's own ∆Tmin is 5.6 °C / 10 °F, §4.2.3 p. 11; AHU-0017 cites PNNL-27338's 5 °F for the same gate), since two sensors reading within their combined error of each other cannot establish which air is warmer. Hosts also gate on OAT sensor quality — a sensor reading low produces this fault's signature with the economizer control working correctly (diagnosis 3). When either gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "OS#3 (mechanical cooling with 100% outdoor air) — host-gated. The actuator half of that signature, a modulating cooling coil with the OA damper open, is also tested in-rule by clgOn and dmprHigh; the mode determination itself is the host's.",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        }
+      ],
+      "facts": [
+        "return-path"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "|oat - rat| >= TMIN.",
+          "how": "As AHU-0017."
+        }
+      ],
+      "tuning": []
+    },
+    "AHU-0037": {
+      "tier": "later",
+      "name": "Economizing when it should not (damper position)",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Supply fan running, and the unit past its start-up transient — a morning warm-up purge or a scheduled pre-occupancy flush opens the damper by design and needs a host NO_EVAL, not a fault. min_damper_sp must be set to the unit's own commissioned minimum damper position before deployment: the default 20% minimum gives a strict threshold of 30%. A command at 30% does not alarm; a higher commissioned minimum left unconfigured can cause a false alarm during unfavorable conditions. OAT sensor quality is a host gate, since a sensor reading high manufactures this fault out of a working economizer. Do not bind the rule to a unit with no return-air path (100%-outdoor-air or makeup-air): it has no minimum position to hold. The rule reads the damper command, so it is silent on a damper commanded to minimum and stuck open — that is AHU-0020 and AHU-0028. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "occupied, supply fan running — host-gated. Whether outdoor conditions favor economizing is not a host mode here: it is tested in-rule from oat and rat. Unoccupied hours belong to AHU-0026, where the damper expectation is closed rather than minimum.",
+      "gate": [
+        {
+          "point": "Fan_On_Off_Status__Supply_Fan",
+          "of": "unit",
+          "test": "true"
+        },
+        {
+          "point": "Occupancy_Command",
+          "of": "unit",
+          "test": "true",
+          "bound_by_hand": "provisional row in the library dictionary (library #298)"
+        }
+      ],
+      "facts": [
+        "return-path"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Past the start-up transient (warm-up purge, pre-occupancy flush).",
+          "how": "Needs the AHU mode (library #315). Until then mark those periods as exclusions."
+        }
+      ],
+      "tuning": [
+        {
+          "param": "min_damper_sp",
+          "why": "Set to this unit's commissioned minimum before going live."
+        }
+      ]
+    },
+    "CHW-0008": {
+      "tier": "later",
+      "name": "Chiller proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind chiller_cmd to the final per-machine request issued downstream of plant enable, lead/lag selection, normal anti-recycle logic, and applicable BAS interlocks; a plant enable or cooling demand cannot say which machine was requested. Bind chiller_status to independent proof that this chiller is actually producing cooling or operating a compressor, not availability, alarm-free, enable-ready, an echoed command, or a fleet OR. For modular/multi-circuit equipment, define the rule instance boundary consistently. Both points must be fresh and time-aligned, and each proof time must exceed worst-case delivery latency plus the normal sequence for that direction. Exclude approved anti-recycle lockout, pump/valve pre-run and post-run, oil-system preparation, shutdown unloading/coast-down, demand response, emergency or manufacturer safety actions, manual/local operation, maintenance, and functional tests. When ownership, authority, or mode is unknown the host reports NO_EVAL.",
+      "card_operating_states": "all states in which the final individual-machine stage command and independent chiller run proof are authoritative",
+      "gate": null,
+      "no_gate_reason": "A proof-of-operation pair: no frame condition. Its exclusions (anti-recycle, pre-run and post-run, oil preparation, unloading) are states of the plant sequence that no point names today.",
+      "facts": [
+        "chiller-cmd-final",
+        "chiller-status-proof",
+        "proof-times-fit",
+        "one-instance-per-machine"
+      ],
+      "exclusions": [
+        "commissioning",
+        "maintenance",
+        "manual",
+        "purge"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "CHW-0009": {
+      "tier": "later",
+      "name": "Chiller short-cycling",
+      "severity": 2,
+      "clock_s": 60,
+      "sampled": true,
+      "outputs": {
+        "yFault": "verdict",
+        "yWindowValid": "evaluation-gate"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind chiller_status to independent per-machine proof of capacity-producing operation, not availability, command, a fleet OR, or an enumeration that changes while continuously running. Status edges must represent real machine starts rather than communication loss or integration replay. The host must deliver a frame at every 60 s sample instant or more often (the clock condition), and must report NO_EVAL while yWindowValid is false. A frame interval that holds two sample instants skips one, and the count can then miss or merge starts, so yWindowValid stays false from the frame that reads the skip until a window has passed from the next sample: 3660 s on a host that frames every 60 s, and less than two of its frame intervals longer on a faster host. It is false for the first hour after a start at t = 0, and for up to 3720 s after a start at any other time without a snapshot, one inside the first sample period included (3660 s after a start on a sample instant; less than two frame intervals longer on a faster host). A host that frames exactly every 60 s with timestamps that jitter across the sample instants skips on every other frame and reads NO_EVAL permanently. Acquire fast enough to observe the shortest real OFF/ON dwell. Exclude approved exercise, tests, seasonal switchover, and maintenance. Commission max_starts and minimum on/off behavior against the chiller manufacturer's limits and the actual staging sequence.",
+      "card_operating_states": "all plant states in which this individual chiller may legitimately start; seasonal shutdown with no starts is a valid clear result",
+      "gate": null,
+      "no_gate_reason": "Evaluability is its own yWindowValid; no frame condition.",
+      "facts": [
+        "chiller-status-proof",
+        "real-starts"
+      ],
+      "exclusions": [
+        "exercise",
+        "commissioning",
+        "seasonal",
+        "maintenance"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "FCU-0006": {
+      "tier": "later",
+      "name": "FCU fan proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 10,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "The FCU must have an actively commanded fan; passive/convection units are not applicable. Bind fan_cmd to the final fan output after occupancy, mode, condensate, freeze, and local interlock logic, not to unit enable or thermostat demand. Bind fan_status to independent motor-current, airflow, speed, rotation, or auxiliary-contact proof for the same fan, never to a command echo. Exclude fan coast-down, exercise, maintenance, condensate-alarm shutdown, freeze protection, and local hand operation unless represented in the final command. For ECM and multi-speed fans, Boolean normalization proves only operation and must not hide a failed requested speed stage. Inputs must be fresh and aligned; unmet obligations are NO_EVAL, not healthy.",
+      "card_operating_states": "all states in which this FCU has an actively controlled fan and its final individual fan command and independent run proof are authoritative",
+      "gate": null,
+      "no_gate_reason": "Proof-of-operation pair.",
+      "facts": [
+        "fcu-active-fan",
+        "fan-cmd-is-run-enable",
+        "fan-status-independent",
+        "one-instance-per-machine"
+      ],
+      "exclusions": [
+        "exercise",
+        "maintenance",
+        "manual"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "FPB-0001": {
+      "tier": "later",
+      "name": "Terminal fan proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 10,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind fan_cmd after subtype sequence ownership, fan delay, occupancy, low-flow/heating logic, and normal interlocks. Bind independent fan_status for the same fan; command echo is invalid. A series fan may run continuously while occupied, whereas a parallel fan may legitimately remain off in many modes. Exclude smoke/emergency, freeze/condensate protection, exercise, maintenance, local hand operation, and any intentional fan delay not represented in the final command. Inputs must be fresh and aligned; unmet obligations are NO_EVAL, not healthy.",
+      "card_operating_states": "series or parallel fan-powered terminal states in which the final terminal-fan command and same-fan independent proof are authoritative",
+      "gate": null,
+      "no_gate_reason": "Proof-of-operation pair.",
+      "facts": [
+        "fpb-fan-final",
+        "fan-status-independent",
+        "one-instance-per-machine"
+      ],
+      "exclusions": [
+        "purge",
+        "exercise",
+        "maintenance",
+        "manual"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "HW-0001": {
+      "tier": "later",
+      "name": "Boiler short-cycling",
+      "severity": 2,
+      "clock_s": 300,
+      "sampled": true,
+      "outputs": {
+        "yFault": "verdict",
+        "yWindowValid": "evaluation-gate"
+      },
+      "suppressed_by": [],
+      "card_precondition": "The host must deliver a frame at every 300 s sample instant or more often (the clock condition), and must report NO_EVAL while yWindowValid is false. A frame interval that holds two sample instants skips one, and the count can then miss or merge starts, so yWindowValid stays false from the frame that reads the skip until the window and the alarm delay have passed from the next sample: 4800 s on a host that frames every 300 s, and less than two of its frame intervals longer on a faster host. It is false for the first hour after a start at t = 0, and for up to 5100 s after a start at any other time without a snapshot, one inside the first sample period included (4800 s after a start on a sample instant; less than two frame intervals longer on a faster host). A host that frames exactly every 300 s with timestamps that jitter across the sample instants skips on every other frame and reads NO_EVAL permanently. The plant must be enabled and in heating season: a boiler idle because nothing is calling for heat produces zero starts, and reporting that as healthy cycling is the opposite of information. boiler_status must be the burner's FIRING (flame) status, not the boiler's enable status — an enable that stays true across an entire morning hides every burner cycle inside it, which is the point dictionary's warning on this point. Bind it per boiler: on a multi-boiler plant the OR of the statuses never falls while any boiler is firing, so every lag-boiler start is invisible and each boiler's own cycling is undercounted. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "heating season / HW plant enabled",
+      "gate": [
+        {
+          "point": "Pump_On_Off_Status__Hot_Water_Pump",
+          "of": "unit",
+          "test": "true",
+          "note": "stands in for 'plant enabled'"
+        }
+      ],
+      "facts": [
+        "firing-status",
+        "one-instance-per-machine"
+      ],
+      "exclusions": [
+        "seasonal"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Heating season.",
+          "how": "No site season calendar in v0.2; mark the cooling season as an exclusion."
+        }
+      ],
+      "tuning": []
+    },
+    "HW-0003": {
+      "tier": "later",
+      "name": "Boiler or HW pump operating above OAT lockout temperature",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict"
+      },
+      "suppressed_by": [],
+      "card_precondition": "oat must be a trustworthy outdoor reading. The reference's own diagnosis 5 is an OAT sensor reading low, and this rule cannot tell that from a correctly-programmed lockout — a sensor in afternoon sun or above a warm roof fails the other way and hides the fault instead. Cross-check against a nearby weather station or a second outdoor sensor before dispatching on a fleet of these. The plant must not be serving a domestic hot water load: diagnosis 4 is DHW demand legitimately keeping a boiler firing in July, and nothing in three points distinguishes a boiler making 60 °C service water from a boiler heating an empty building. Sites with combined heating/DHW plants must exclude this rule, gate it on the DHW valve position host-side, or accept that the summer months are noise. boiler_status and hw_pump_status must belong to the same plant as oat; on a multi-boiler plant either may legitimately be bound to the OR across boilers, which is the one place in this library where that aggregation is correct (contrast HW-0001, where it destroys the measurement). Both status points should be proof of operation — a current switch or a flow proof — rather than the command echoed back from a relay.",
+      "card_operating_states": "all",
+      "gate": null,
+      "no_gate_reason": "The rule looks for a plant running when it should not, so it applies in every state.",
+      "facts": [
+        "no-dhw-load",
+        "same-plant"
+      ],
+      "exclusions": [
+        "dhw"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Outdoor sensor trustworthy (cross-check a second source).",
+          "how": "Input quality only."
+        }
+      ],
+      "tuning": []
+    },
+    "HW-0008": {
+      "tier": "later",
+      "name": "HWS temperature reset not functioning",
+      "severity": 3,
+      "clock_s": 300,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yOatVaried": "evaluation-gate"
+      },
+      "suppressed_by": [],
+      "card_precondition": "hws_temp_sp must be the active setpoint the boilers track — the plant controller's live value, not a design figure in a schedule table or a boiler's local panel setting that the BAS overrides. On a multi-boiler plant bind the plant-level setpoint; an individual boiler's leaving-water setpoint is set by staging logic and reads flat while the plant resets. oat must be a trustworthy outdoor reading: the whole evaluability test rests on it, and the same sensor that HW-0003's diagnosis 5 warns about (in the sun, above a warm roof, or dead at its last value) feeds this rule too. A plant that must hold a fixed supply temperature for a domestic hot water load has a legitimate reason to keep the setpoint flat — Legionella control sets a floor no reset may cross — and combined heating/DHW plants must either be excluded, be bound to a heating-only boiler where the plant has one, or be gated host-side on the DHW load. The plant must be running for most of the window; a boiler off for the season holds the setpoint still for reasons this rule cannot see. Evaluability is signalled in-rule by yOatVaried: when it is false the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "Heating season — boiler plant enabled and serving the loop for the bulk of the evaluation window",
+      "gate": null,
+      "no_gate_reason": "Evaluability is its own yOatVaried over a 7-day window.",
+      "facts": [
+        "hws-sp-plant",
+        "no-dhw-load"
+      ],
+      "exclusions": [
+        "seasonal",
+        "dhw"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Plant running for most of the window.",
+          "how": "Not a frame condition; mark shutdown weeks as exclusions."
+        }
+      ],
+      "tuning": []
+    },
+    "HW-0009": {
+      "tier": "later",
+      "name": "Boiler proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 30,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Four bindings and one gate. (1) boiler_cmd must be the enable the BAS actually writes to THIS boiler: a lead/lag sequencer's internal stage command changes state with no DO behind it, and a plant enable broadcast to several boilers makes an idle lag boiler look commanded without firing. (2) boiler_status must be the burner's FIRING (flame) status, HW-0001's contract. A status echoed back from the enable relay makes the two conjuncts one conjunct and the rule can never fire — PMP-0001's warning, and it bites harder here because the enable and the flame are separated by a whole burner-management sequence. (3) One instance per boiler, both points from the same boiler; the OR across a multi-boiler plant destroys the measurement exactly as it does in HW-0001. (4) start_proof_time must clear this burner's published light-off sequence including any listed recycle attempt (see Deviations). THE GATE: an enabled boiler that is satisfied stops firing while its enable stays true — its own operating control cycles the burner underneath the BAS. Every satisfied interval longer than start_proof_time then reads as a failure to start. The host must suspend yFailToStart while the boiler is enabled and satisfied (leaving water at or above its own setpoint, or the plant staged with no call), or bind an enable that already means *should be firing now*. G36 makes the same carve-out for chillers by evaluating status only at the first start; a two-point graph cannot see a first start, so the gate is host-side. Delivery quality is also host-side: a status held at its last value through a comms outage reads as a fault in whichever direction the stale value points, and the rule cannot tell that from the real thing.",
+      "card_operating_states": "all — the rule watches the enable itself, so there is no plant state in which it has nothing to say. The one state it must not be evaluated in is an enabled boiler that has stopped firing because it is satisfied (see preconditions).",
+      "gate": null,
+      "no_gate_reason": "The card's gate (suspend fail-to-start while the boiler is enabled and satisfied) compares two points or reads a staging state; neither fits the gate language. Bind an enable that means 'should be firing now', or waive.",
+      "facts": [
+        "boiler-enable-means-fire",
+        "firing-status",
+        "one-instance-per-machine",
+        "proof-times-fit"
+      ],
+      "exclusions": [
+        "maintenance",
+        "manual"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "HW-0010": {
+      "tier": "later",
+      "name": "Hot-water supply temperature tracking failure",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yTooCold": "diagnostic",
+        "yTooHot": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "hws_temp and hws_temp_sp must describe the same controlled outlet or common header and final active target. A common header plus an OR of firing statuses is valid only when all points belong to the same configured plant; it is not an individual-boiler outlet comparison. Exclude warm-up and setback recovery, setpoint/reset ramps, stage or pump changes, minimum-flow transitions, tuning tests, and intentional demand, high-limit, fuel, flame-safeguard, freeze, emissions, or other capacity limits until the plant has settled. boiler_status must represent firing rather than enable, and hw_pump_status must establish distribution circulation. Temperature, status, and setpoint signals must be fresh, aligned, calibrated, and in the declared units. When any obligation is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "normal automatic hot-water operation after startup, with at least one boiler proven firing and distribution circulation established",
+      "gate": null,
+      "no_gate_reason": "Firing and circulation are tested in-rule (plant_active).",
+      "facts": [
+        "hws-sp-plant",
+        "same-plant",
+        "firing-status"
+      ],
+      "exclusions": [
+        "commissioning"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Exclude warm-up, setback recovery, ramps and stage changes until settled.",
+          "how": "No plant state point; the 900 s sustain covers short ones. Longer ones are exclusions."
+        }
+      ],
+      "tuning": []
+    },
+    "PMP-0003": {
+      "tier": "later",
+      "name": "Pump proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 5,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Both points must belong to the same pump and both must be fresh, and the freshness obligation is sharper here than on any other pump card because the shipped windows are G36's controller-native 15 s and 60 s. The rule is a pure agreement test between two booleans and has no way to tell a real mismatch from a stale one: a held-over last value, a lapsed COV subscription, or a poll interval longer than the proof time manufactures a fault out of nothing, and a 15 s window against a 60 s poll cycle does so on every start. Both proof times must therefore exceed the host's worst-case delivery latency for these two points — that is the whole of the delivery-quality obligation, and it is why the rule publishes no evaluability flag (see Deviations). pump_status must prove ROTATION or WORK: a current switch set above the motor's no-load current, a differential-pressure switch across the pump, or the drive's own run feedback. A starter auxiliary contact wired from the same relay the command drives makes this rule structurally blind — status echoes command, the two never disagree, and neither direction can ever assert. A current switch set below no-load current is the same failure in one direction only: a sheared coupling or an uncoupled motor reads as proven running. pump_cmd must be the output actually delivered to the starter, not a scheduler's intent upstream of BAS overrides; bound upstream, a legitimate operator override reads as an unexpected run. On a lead/lag set the changeover dwell must fit inside both proof times, and on a headered set the two points must not be crossed between pumps — the binding error that puts the lead pump's status against the lag pump's command produces both faults at once on two healthy machines.",
+      "card_operating_states": "all — both directions are meaningful in every state, and the unoccupied hours are where the unexpected-run direction earns its keep",
+      "gate": null,
+      "no_gate_reason": "Proof-of-operation pair.",
+      "facts": [
+        "pump-status-proof",
+        "one-instance-per-machine",
+        "proof-times-fit"
+      ],
+      "exclusions": [
+        "commissioning",
+        "manual"
+      ],
+      "not_covered": [
+        {
+          "obligation": "Proof times exceed the worst-case delivery latency.",
+          "how": "The binding's freshness check: poll 5 s or faster, stale-after under 15 s."
+        }
+      ],
+      "tuning": []
+    },
+    "PMP-0004": {
+      "tier": "later",
+      "name": "Pump short-cycling",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": true,
+      "outputs": {
+        "yFault": "verdict",
+        "yWindowValid": "evaluation-gate"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind pump_status to independent per-pump proof of actual motor operation, not a command or an OR across a lead/lag fleet. Status transitions must represent real starts rather than communication loss, COV replay, or a changing software encoding. The host must deliver a frame at every 60 s sample instant or more often (the clock condition), and must report NO_EVAL while yWindowValid is false. A frame interval that holds two sample instants skips one, and the count can then miss or merge starts, so yWindowValid stays false from the frame that reads the skip until a window has passed from the next sample: 3660 s on a host that frames every 60 s, and less than two of its frame intervals longer on a faster host. It is false for the first hour after a start at t = 0, and for up to 3720 s after a start at any other time without a snapshot, one inside the first sample period included (3660 s after a start on a sample instant; less than two frame intervals longer on a faster host). A host that frames exactly every 60 s with timestamps that jitter across the sample instants skips on every other frame and reads NO_EVAL permanently. Acquire fast enough to observe the shortest OFF/ON cycle. Exclude approved exercise, commissioning, and functional-test sequences. When any obligation is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "all plant states in which this individual pump may legitimately be started; seasonal lockout with no starts is a valid clear result",
+      "gate": null,
+      "no_gate_reason": "Evaluability is its own yWindowValid.",
+      "facts": [
+        "pump-status-proof",
+        "real-starts"
+      ],
+      "exclusions": [
+        "exercise",
+        "commissioning"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "RTU-0010": {
+      "tier": "later",
+      "name": "RTU supply-fan proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 10,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind sf_cmd to the final supply-fan command after smoke, freeze, heat-exchanger, post-heat fan-delay, and safety logic; unit enable is valid only when it demonstrably is that final command. A commanded post-heat run must keep sf_cmd true. Bind sf_status to independent electrical, airflow, speed, rotation, or auxiliary-contact proof for the same fan. Exclude purge, smoke control, ventilation override, service, local hand mode, and any fan-delay state omitted from sf_cmd. The 120 s stop timer must exceed normal mechanical coast and proof dropout, not conceal an upstream command. Inputs must be fresh and aligned; unmet obligations are NO_EVAL, not healthy.",
+      "card_operating_states": "all states in which the final RTU supply-fan command and independent proof for that same fan are authoritative",
+      "gate": null,
+      "no_gate_reason": "Proof-of-operation pair.",
+      "facts": [
+        "fan-cmd-is-run-enable",
+        "fan-status-independent",
+        "proof-times-fit",
+        "one-instance-per-machine"
+      ],
+      "exclusions": [
+        "purge",
+        "maintenance",
+        "manual"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "TOWER-0003": {
+      "tier": "later",
+      "name": "Tower fan short-cycling",
+      "severity": 3,
+      "clock_s": 60,
+      "sampled": true,
+      "outputs": {
+        "yFault": "verdict",
+        "yWindowValid": "evaluation-gate"
+      },
+      "suppressed_by": [],
+      "card_precondition": "The host must deliver a frame at every 60 s sample instant or more often (the clock condition), and must report NO_EVAL while yWindowValid is false. A frame interval that holds two sample instants skips one, and the count can then miss or merge starts, so yWindowValid stays false from the frame that reads the skip until the window and the alarm delay have passed from the next sample: 4560 s on a host that frames every 60 s, and less than two of its frame intervals longer on a faster host. It is false for the first hour after a start at t = 0, and for up to 4620 s after a start at any other time without a snapshot, one inside the first sample period included (4560 s after a start on a sample instant; less than two frame intervals longer on a faster host). A host that frames exactly every 60 s with timestamps that jitter across the sample instants skips on every other frame and reads NO_EVAL permanently. tower_fan_status must be bound per fan motor: one instance per cell, and one per winding on a two-speed motor, because the low-to-high transition is itself a motor start and motor starts are what the source counts. An OR across cells hides every start that happens while another cell is already running and undercounts each of them. The point must be a run PROOF — a current switch or auxiliary contact — not the enable command: a command chattering against a locked-out motor counts starts that never happened, and a motor cycling on its own thermal overload while the command stays true counts none of them. A VFD-driven fan that modulates instead of cycling produces zero starts and reads clear — correctly; this rule counts starts, it does not detect speed hunting. When any gate is unmet the verdict is NO_EVAL, not healthy.",
+      "card_operating_states": "all states in which the tower is enabled. A tower locked out for the season produces no starts and reads clear, which is the right answer rather than a gap",
+      "gate": null,
+      "no_gate_reason": "Evaluability is its own yWindowValid.",
+      "facts": [
+        "tower-per-fan",
+        "real-starts"
+      ],
+      "exclusions": [
+        "seasonal"
+      ],
+      "not_covered": [],
+      "tuning": []
+    },
+    "TOWER-0004": {
+      "tier": "later",
+      "name": "Tower fan proof-of-operation failure",
+      "severity": 2,
+      "clock_s": 60,
+      "sampled": false,
+      "outputs": {
+        "yFault": "verdict",
+        "yFailToStart": "diagnostic",
+        "yUnexpectedRun": "diagnostic"
+      },
+      "suppressed_by": [],
+      "card_precondition": "Bind tower_fan_cmd after cell staging, free-convection logic, minimum on/off timing, vibration lockout, and ordinary safeties; a plant tower-enable request is not a per-fan final command. Bind tower_fan_status to independent electrical, airflow, rotation, or auxiliary-contact proof for the same fan, never to an echoed command or an OR of the tower fleet. Evaluate one rule instance per independently commanded fan/cell. Normalize multi-speed stages to Boolean only when any-commanded-stage and any-proven-stage preserve real transitions. Inputs must be fresh and time-aligned, and both timers must exceed normal delivery latency and the real mechanical sequence. Exclude maintenance, local/manual operation, exercise tests, approved coast-down, vibration or OEM safety actions, and any state in which another controller owns the fan; otherwise report NO_EVAL.",
+      "card_operating_states": "all states in which the final individual fan/cell command and an independent proof of that same fan's operation are authoritative",
+      "gate": null,
+      "no_gate_reason": "Proof-of-operation pair.",
+      "facts": [
+        "tower-per-fan",
+        "fan-status-independent",
+        "proof-times-fit"
+      ],
+      "exclusions": [
+        "exercise",
+        "maintenance",
+        "manual"
+      ],
+      "not_covered": [],
+      "tuning": []
+    }
+  }
+}
