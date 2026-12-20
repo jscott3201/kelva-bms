@@ -1,0 +1,467 @@
+# Kelva design note: supervision, restart and recovery of the node's parts (AIO-537)
+
+Design note for AIO-537, written on 2026-12-20 from the design pass of that day. Status: proposed. Owner questions 1
+to 5 are decided. Design only: nothing here is built or measured. Facts about the node as built were read in kelva `development`
+at `53858fb` (v0.1).
+
+## Summary and recommendation
+
+A stalled or overloaded service must never take the core of the node down, and people must be able to see, restart
+and park the node's parts (owner, 2026-12-20). In v0.1 the opposite holds: any part that ends unasked stops the whole
+node in order, and a planned stop releases every claim on the equipment, a person's override included
+(`crates/kelva-node/src/node.rs`, "A part that ends by itself"; `node/claims.rs`). An API defect would therefore drop
+every override in the building and then restart the node.
+
+The node stays one process and one binary (owner decision). Inside it:
+
+1. **Three failure classes.** The *core* fails as one and restarts the process. *Services* restart in place and, when
+   they keep failing, are parked while the core runs on. *Jobs* are cancelled at a deadline and never restarted.
+2. **Leases make a service restart safe.** A service that commands does it through leased claims, so a dead service's
+   claims end by themselves and the field controller takes over. No service may hold a claim without an end.
+3. **One supervisor** in `kelva-node` owns every running part, with a child specification per part: class, restart
+   rule, restart limit, back-off, stall limit, stop limit and group. Children prove progress with a heartbeat.
+4. **Bulkheads.** The core and the services run on two separate Tokio runtimes, so a flood or a blocking defect in a
+   service cannot delay a lease timer, a field reply or a release.
+5. **A watchdog chain that only the core can trip:** the board's hardware watchdog, the systemd service watchdog, and
+   the supervisor, which feeds systemd only while every core child shows progress.
+6. **A restart loop ends in a restricted start, never in a dead node** (owner, 2026-12-20, question 2).
+7. **Parts are health points, node alarms and API operations,** also reachable over the console socket when the HTTP
+   API is wedged.
+
+## Decisions this note respects
+
+| Decision | What it means here |
+| --- | --- |
+| One Rust binary; drivers are Tokio tasks, the engine runs on scan threads (platform outline, AIO-7) | The supervisor works inside one process. Separate processes are kept for the parsers of question 4 only |
+| On failure the node lets go; the field controller's own logic is the fail-safe (AIO-7, AIO-15) | Every recovery step ends in "claims lapse", never in a value the node chooses |
+| The bar to stop is low and the bar to restart is high; a reboot never re-enables writes (AIO-15) | The restricted start trips Stop all automation and a person clears it |
+| Administrator operations are people only and never offered to an agent (AIO-18) | Part control is an administer operation |
+| Every queue is bounded and drops with a count (data patterns note, pattern 11); a start knows nothing (pattern 13) | A restarted service starts like any service start |
+| Standby pair after the first release; a cold spare until then (AIO-177) | Unchanged. This note adds what the field can see |
+| Decided 2026-12-20 (owner, question 1): a self-restart after a core fault keeps the claims | See "Restarting the process" |
+| Decided 2026-12-20 (owner, question 2): a restart loop ends in a restricted start, and the node is never left down | See "Restarting the process" |
+| Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
+| Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.3 Watch | See "Untrusted heavy work" |
+| Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.4 Command | See "Failover and the field" |
+| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting ("Settings") |
+
+## Failure classes
+
+| Class | Members | On a panic, a stall or an unasked end | When it keeps failing |
+| --- | --- | --- | --- |
+| Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
+| Restartable core child | One driver network; one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds once, then parks (AIO-195) | Network: down, points down, alarm. Instance: parked |
+| Service | Alarms, history, schedules, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
+| Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
+
+A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
+The loader and the state writer fail that test: running instances keep their frames without them, and slow flash
+under the state writer must not restart the node. A stalled state writer is restarted like any service, and the
+snapshots it missed are written on its next pass.
+Alarms are a service: losing them blinds people but touches no equipment, and they already restart from stored state
+with every live condition unknown (AIO-10). While alarms is down or parked, the supervisor reports it through the log,
+the console screen and a health point the core serves through the API; the workspace shows a banner. It does not post
+an alarm through the service that is down.
+
+**The lease rule.** Schedules, demand response and the request service command through leased claims in command
+authority. When such a service dies, its claims end at their lease and the point follows its behaviour on loss. So:
+no service holds a claim without an end, and only a person's claim outlives a restart of the node unaided.
+
+## The supervisor
+
+One supervisor in `kelva-node` owns every child. It replaces v0.1's rule that nothing is started again in place, for
+services; the core keeps that rule. A child is declared once, when the node is wired:
+
+| Field | Meaning | Default for a service |
+| --- | --- | --- |
+| Class | Core, service or job | |
+| Restart rule | Always, only after an unasked end, or never | Always |
+| Restart limit | Restarts inside a window before the child is parked | 3 in 10 minutes |
+| Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
+| Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s, or three of its own periods if that is shorter |
+| Stop limit | How long a stop may take before the child is cut off | 5 s |
+| Group | Children that restart with it because they read its output | None |
+| Tables | The store tables it writes | From its crate |
+
+- **Heartbeats.** Each child holds a handle and marks progress when it finishes a unit of work or when its idle wait
+  comes round; a writer thread marks after each commit. The supervisor looks once a second on the boot clock. A child
+  whose task is alive but whose heartbeat is silent is stalled: this catches a deadlock, a blocking call on a worker and
+  a loop that never yields. The supervisor subtracts its own lateness from each silence: when its tick runs late (a
+  suspended virtual machine, a host under swap), it does not read every child as stalled, and a late tick of its own is
+  reported as such.
+- **Stopping a stalled child.** A task is cancelled, then aborted at its stop limit. An abort acts only at an await,
+  so a task that never yields keeps its worker: the supervisor counts it as an abandoned worker and parks the service
+  at once. A thread cannot be killed either: the supervisor abandons it, starts a new one with a fresh store connection
+  and counts the abandoned thread. A second abandoned thread of the same child parks it. Each abandoned worker or
+  thread is a health point, and when the service runtime has lost every worker it is wedged: the console socket, on
+  the core runtime, is then the only route for people. A stalled core thread is never abandoned; the process restarts.
+- **Fencing an abandoned writer.** An abandoned writer thread that wakes later must not commit with its old
+  connection, or one crate's tables would have two writers. Each crate's writer carries a generation number, stored
+  in the node store. The supervisor only decides on a replacement; the replacement writer raises the generation
+  itself, as its first change, before it takes any work, so a slow statement never delays the supervisor's loop or
+  its ping decision. Every change checks its generation inside its transaction and is refused with a typed error when
+  it is stale.
+- **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
+  transaction would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
+  `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
+  stops only a running statement. So a service writes without running its own code inside the transaction: it builds
+  a change (the rows and statements, bound and checked) before it asks, and its writer thread runs only that SQL.
+  The type the service crates get admits no closure, so the rule is held by the API's shape, not by review. The
+  closure form stays for the core crates, whose stall is a core stall in any case. The store layer times each write
+  transaction; a service transaction that holds the lock for more than 2 s is interrupted, rolls back with a typed
+  error, and counts as a fault of that service. The data patterns note's 50 ms per transaction stays the target; 2 s
+  is a guard.
+- **A core write that finds the lock taken.** A write that would raise authority (a new claim, a higher level)
+  waits at most its own short limit and then fails with a typed busy error: the write is
+  not sent, and the caller sees why. A release never waits on the store: it goes to the device from memory and is
+  recorded when the lock frees, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
+  database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. Only a
+  core write that cannot finish inside the
+  store's busy timeout while no service holds the lock counts as a core stall. The residual path, stated plainly: a
+  service statement that SQLite cannot interrupt in time still delays core writes for up to the busy timeout; the
+  guard then faults that service, and a second trip of the guard parks it.
+- **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
+  contained fault would become a restart of the node. A service panic is caught at its child boundary. Shared state is
+  changed only in steps that cannot panic halfway, and a lock is never held across an await.
+- **A restart is a start.** A restarted service loads its stored state, treats every live condition as unknown,
+  journals that it started and raises no authority (pattern 13). Every change of a child's state is journaled with its
+  cause.
+
+## Bulkheads
+
+| Runs on | What | Why apart |
+| --- | --- | --- |
+| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the supervisor, the console socket, the watchdog ping | Nothing a person or a service does can delay a lease timer, a field reply or a release |
+| Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, schedules, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
+| Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
+| One writer thread per crate | Store writes | Unchanged, now with heartbeats |
+| The service runtime's blocking pool, capped | Store reads for the API, file work | It cannot take every thread |
+
+The runtimes meet only through bounded channels and the one-way handles that already exist. A service never awaits a
+core future: it sends and waits on its own side with a deadline. Every release, by a person,
+an agent or a service, and the stop switches have a reserved lane: lowering authority is never held back by a budget,
+so their own admission queue on the service runtime admits all of them, and the console socket, on the core runtime,
+offers the same actions to people. The lane runs on the service runtime; when that runtime is wedged, the console
+socket is the only route.
+
+## The watchdog chain
+
+1. **The board's hardware watchdog,** driven by systemd (`RuntimeWatchdogSec`, 30 s proposed), on the reference image
+   and recommended in the install guide. It catches a hung kernel or a hung service manager.
+2. **The systemd service watchdog,** `WatchdogSec=15s`. The node pings at least every 2 s. A miss means the supervisor
+   itself is stuck, and systemd aborts the process.
+3. **The supervisor** pings only while every core child has shown progress inside its stall limit: each scan thread,
+   command authority's lease tick, collection, the core crates' writers, and a heartbeat task on each runtime that
+   measures how late it is scheduled. A core stall found here ends the process within about 5 s, with a crash record
+   that names the silent child.
+4. **A service stall never stops the ping.** It restarts or parks the service.
+
+The node heartbeat object on BACnet (question 5) advances under exactly the condition that feeds the ping, from the
+same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating.
+
+An orderly stop with many claims takes up to about four minutes, which is longer than a usual stop timeout. The node
+sends `EXTEND_TIMEOUT_USEC` while releases make progress, and the unit's `TimeoutStopSec` is set above the stop budget.
+
+## Restarting the process
+
+A core fault ends the process with an exit code of its own and a crash record in the node store: which child, why, and
+the last progress of each core child. **The claims are kept** (owner, 2026-12-20, question 1): the process exits without
+releasing, and the next start checks each claim as after a planned restart (command authority, "Leases across a
+restart"), with the start-up grace for sequence claims. A self-restart takes seconds; releasing first would drop every
+override in the building and rewrite it on each core defect. A driver that panics during a write leaves an unconfirmed
+write, as command authority defines it, and the start-up check treats it so.
+
+**A planned restart and a stop look the same to the service manager's signal.** It sends the same signal for a stop,
+a restart, a host reboot and a package upgrade, so the node never reads the signal for intent: a stop signal is always
+command authority's planned shutdown. Claims are kept only when the node is told so in-band and ends the process
+itself:
+
+- `node.restart` and the `kelva` tool ask the node, which ends with its own exit code for a planned restart. The unit
+  restarts on failure, so the service manager brings it back; the node never asks the service manager to restart its
+  own unit, which its sandbox would not allow.
+- `kelva-updater` asks over the console socket to stop for an update, a return, a restore or a rollback, naming the
+  reason (updater note, `node-updater.md`). The node ends cleanly, the unit restarts on failure only so a clean end is
+  not restarted mid-swap, and the updater starts the unit again when its step is done.
+
+| What ends the process | Claims |
+| --- | --- |
+| A planned restart (`node.restart`, its own exit code) | Kept and checked at the next start (command authority) |
+| A core fault, ending the process from inside | Kept and checked at the next start (question 1) |
+| A stop for an update (console request) | Kept and checked at the next start (updater note) |
+| A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
+| A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
+| A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
+
+So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
+person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
+overrides in place.
+
+systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartSteps` and `RestartMaxDelaySec`
+(systemd 254 and later). It never gives up: no start limit leaves the node down.
+
+**The start log.** Beside the crash record in the store, every start and end is one line in
+`/var/lib/kelva/lifecycle/starts.log` (read by the updater, `node-updater.md`, AIO-546), one JSON object per line:
+
+- `time` (UTC, RFC 3339; a reader trusts it only as the units, locale and time note says), `boot` (kernel boot id),
+  `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
+  (short text, at most 200 bytes).
+- Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
+  journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
+  claims); `end`; `cleared` (a person cleared the stop
+  that a restricted start tripped).
+- The node writes `start` before it opens the store. One `end` line closes each start. When the node ends the process
+  itself (a core fault, a planned restart, a console stop) it writes `end` with its cause just before it exits. The
+  unit's `ExecStopPost=` then writes `end` from the exit status systemd passes only when the last line for this start
+  is not already an end, checked under the file's lock, so a killed node still gets one and no start gets two.
+- Each line is one `write` of at most 512 bytes to a file opened with `O_APPEND` and synced. Every writer holds an
+  advisory lock on the file. The node keeps the last 512 lines: at start, under the lock, it writes the kept lines to
+  a new file and renames it into place, so a reader sees the old file or the new one.
+- A line that does not parse (a torn last line after a power cut) is skipped and counted in a health point. A disk too
+  full to take the start line never refuses the start: the node logs that to the system journal, starts, raises a
+  node alarm once the store opens, and the missing line counts as nothing.
+- `kelva-updater` runs as root and reads a file the `kelva` user writes, so it treats the log as hostile input: it opens
+  it without following links, refuses a file over 512 lines of 512 bytes, parses each line against the fixed fields,
+  skips any line that fails, and acts on nothing but the counts below. What a forged log can do is bounded: at most
+  make the updater return to the previous build, which the node's own account could also cause by crashing.
+
+Reading the log, a start that follows a `start` with no `end`:
+
+| Seen at the next start | Counted as |
+| --- | --- |
+| Same boot id, no end | Unclean |
+| A new boot id, no end (a power cut, a brownout, a hardware watchdog reset) | Ended with the host: not counted toward a restricted start. Where the watchdog driver reports that it reset the board, the node raises the lifecycle note's watchdog alarm |
+
+Restart counting reads this file and never opens the store, so the update helper `kelva-updater` (its own unit,
+started by a path unit on `/var/lib/kelva/updates/request`; it owns the build switch, the health-window return and the
+restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An unclean end
+inside a post-update health window belongs to that window: `kelva-updater` returns to the previous build and the end is
+not counted below; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
+window after a return counts, as the updater note says.
+
+**Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
+in 30 minutes, counted since the last `cleared` line, it starts restricted. The 30 minutes run on the boot clock
+within one boot; across a reboot no clock can be trusted on a board without a real-time clock, so only the runs' own
+lengths count there, which can make the window look shorter but never longer. One crash never leads to a restricted
+start.
+
+A restricted start trips Stop all automation before anything that could act:
+
+1. Write `start`, read the log and decide. This needs no store.
+2. Open the store. If the store refuses the start, nothing below can run (see the loop cases).
+3. Record Stop all automation as tripped by the node, with the crashes as its cause. There is no start-up grace:
+   nothing re-asserts a claim.
+4. Start the driver write half alone and run the release sweep of every automation claim, one network at a time, each
+   release recorded before and after. A release that panics is caught, the claim is marked in the store as failed to
+   release and skipped by every later sweep until a person resolves it, and the sweep goes on. A network whose driver fails to start is marked down, and its
+   claims are listed in the alarm as not released.
+5. Only then start collection, the scan threads and the services. The core reads, alarms and history run, the API and
+   the workspace serve, people's claims are honoured, and a High node alarm names the crashes and every claim the sweep
+   could not release. A person who has read the cause clears the stop in the usual way, which writes `cleared`.
+
+**Loops that never reach the sweep.** Some crash loops end before step 4, and in them no claim is released. A BACnet
+priority slot does not expire by itself (command authority, "The node loses power or crashes"), so the last automated
+write stays on the equipment for the length of the loop:
+
+- the store refuses the start (an error of the store itself still refuses the start, as the configuration note keeps);
+- a driver panics while it starts, before or during the sweep;
+- the sweep itself fails in a way the per-claim catch does not contain.
+
+Before the sweep starts a network's driver it records that network as sweeping in the store, and clears the mark
+when the network is done. A start that finds a network still marked, because the process died there, skips that
+network and lists it in the alarm, so a single bad network cannot keep the others from being released. Where the store itself refuses, the node can release nothing: the field
+relies on the node heartbeat object falling silent and on each device's own fallbacks, and the only signals are the
+system journal and the console screen. The install guide says so, and the commissioning checklist asks that each
+commanded device's own fallback be confirmed.
+
+## Overload
+
+Work is protected in this order and shed from the bottom:
+
+1. Releases, the stop switches, lease renewals and expiries.
+2. Field reads of bound points, and frames of active sequences.
+3. Alarm evaluation and the journal.
+4. Fault rules and history writes; history writes down its gaps.
+5. API reads and streams, notifications, reports, diagnostics, graph builds, agents.
+
+Each signal is a health point: how late each runtime's heartbeat runs, worker busy share and global queue depth from
+Tokio's stable runtime metrics, scan load, queue depths and drop counts, writer lag, and memory against the unit's
+`MemoryHigh`. When the service runtime runs late past a limit, the API answers new calls of the last group (reads, streams,
+reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`, the outbox
+holds notifications in its bounded queue, slow stream readers are cut off as the API note already says, and the
+reserved lane still passes.
+`MemoryHigh` throttles and raises a node alarm, and the node drops what it can rebuild (graph query cache, history read
+cache). `MemoryMax` with `OOMPolicy=kill` ends the whole unit, which then restarts like any core fault. The scan
+threads keep their own shedding order (AIO-7).
+
+## Managing and watching the parts
+
+A child is in one state: starting, running, backing off, stalled, stopping, parked by the supervisor, parked by a person,
+or stopped by a person.
+
+| From | Event | To |
+| --- | --- | --- |
+| Starting | Reports ready | Running |
+| Starting | Fails or panics while starting | Backing off; it counts as a restart |
+| Running | Panics, ends unasked, or goes silent past its stall limit | Stalled, then stopping, then backing off |
+| Backing off | Its wait ends | Starting |
+| Backing off | The restart limit is reached | Parked by the supervisor, with a High node alarm |
+| Any but stopped | A person parks it | Parked by a person: it stays down across a restart of the node |
+| Running | A person stops it | Stopped by a person: down until a person starts it or the node restarts |
+| Parked (either) | A person unparks it | Starting, with its restart window and back-off reset |
+
+Parked by a person and stopped by a person differ in one thing: a park outlives a restart of the node and a stop does
+not. A part parked by the supervisor gets a fresh start when the node restarts, because the restart is its new chance.
+
+| Surface | What it gives |
+| --- | --- |
+| Health points per part (AIO-266) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
+| Node alarms | A service parked (High); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three restarts of any kind in an hour, planned ones included); the store lock guard tripped (Medium) |
+| API operations | `parts.list` and `parts.get`; `parts.restart`, `parts.park` and `parts.unpark` for a service; `node.restart`, a planned restart that keeps claims; `node.diagnose`, every part's state and counts for the support bundle |
+| The `kelva` tool and the console screen | The same over the console socket, so a node whose HTTP API is wedged can still be read and steered at the box or over SSH |
+| The workspace | A node page with a row per part, its state and the actions the person may take; a banner while a service is parked |
+
+Reading part state is a read right. Restarting, parking or unparking a service needs the Administer node right
+(settings and rights note, `settings-and-rights.md`); `node.restart` needs it with a fresh sign-in. A core part has no restart of its own, by design: the way to restart command
+authority is to restart the node. **Agents** read part state and may recommend an action; they cannot act on a part
+(owner, 2026-12-20, question 3), because part control is an administer operation.
+
+## Failover and what the field sees
+
+The standby pair stays after the first release, for the fencing reason in the lifecycle note. The failover of a Kelva
+site is the field controller: when the node goes, its leases lapse and each controller runs its own logic.
+
+- **A node heartbeat object** on the node's minimal BACnet device (AIO-191; built under AIO-547, v0.4 Command), a value the node changes every few
+  seconds, lets a controller program or a BMS see within seconds that the node is gone, without waiting on a lease
+  (question 5, decided 2026-12-20: yes). It changes only when the watchdog ping is sent ("The watchdog chain").
+- The bench measures the time from a core fault to the first accepted frame after the restart, beside the cold-spare
+  restore time the lifecycle note asks for.
+
+## Untrusted heavy work
+
+Parsing an imported BMS export and decoding an uploaded floor plan meet hostile input that a bound in code does not
+always catch. They run in a short-lived child process of the same binary, with a memory and time limit and no network,
+from v0.3 Watch (owner, 2026-12-20, question 4). Nothing else leaves the process.
+
+## Settings
+
+Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
+and administrators to work off them). Each is a box setting (settings and rights note, `settings-and-rights.md`): kept in the node
+store, changed live through the API by a person with the Administer node right, journaled, and shown on the node page
+beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
+Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
+stops has no safe direction. Agents change no
+setting. A setting has a floor or a ceiling where going past it would let a
+fault reach the equipment or hide one; a value outside it is refused with the reason, never clamped. Three kinds of figure differ in how they take effect, marked in the last column:
+
+- *Live*: the supervisor reads it at the next decision.
+- *Unit*: the node's own systemd unit reads it (`WatchdogSec`, the restart delay, `MemoryHigh`, `MemoryMax`). The
+  node runs sandboxed and cannot write a unit file, so it records the wanted value and `kelva-updater` writes the node
+  unit's settings drop-in through its `limits` act, checked against the bounds again, before the next restart; until
+  then the node page shows the value in force and the value wanted.
+- *Install*: a host setting (the hardware watchdog). The node shows it and never changes it; the install guide and
+  the reference image set it.
+
+| Setting | Default | Bounds | Per part | Takes effect |
+| --- | --- | --- | --- | --- |
+| Restart limit of a service | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
+| Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s | Yes | Live |
+| Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes | Live |
+| Stall limit of a service | 30 s, or three of its periods | 5 to 600 s | Yes | Live |
+| Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
+| Stall limit of a core child | Its own figure in the supervisor | Narrower only; never wider than the systemd watchdog allows | Yes | Live |
+| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's 5 s busy timeout | Yes | Live |
+| Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
+| What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |
+| systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No | Unit |
+| systemd restart delay | 1 s doubling to 60 s | First 1 to 30 s; ceiling 10 to 600 s; never a limit that leaves the node down | No | Unit |
+| Hardware watchdog (`RuntimeWatchdogSec`) | 30 s on the reference image | Off, or 10 to 300 s | No | Install |
+| Runtime sizes | Core 2 workers; services the rest, at least 2 | Core 1 to 4; services at least 2 | No | At the next start |
+| Overload limit for the API | Service runtime late by 250 ms | 50 ms to 5 s; the reserved lane cannot be turned off | No | Live |
+| `MemoryHigh`, `MemoryMax` | From the hardware class (performance budget) | `MemoryHigh` below `MemoryMax` | No | Unit |
+| Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser | Live |
+
+A part parked by a person stays parked across a restart of the node; a part parked by the supervisor gets a fresh
+start, because the restart is its new chance.
+
+## Build plan
+
+Until these land, v0.1's rule stands: any part that ends stops the node in order and releases every claim.
+
+| Issue | What | Milestone |
+| --- | --- | --- |
+| AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Collect |
+| AIO-539 | Two runtimes and the reserved lane | v0.2 Collect |
+| AIO-540 | The store guard: service writes without closures, the 2 s interrupt, writer generations, the typed busy error for raising writes | v0.2 Collect |
+| AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.3 Watch |
+| The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.10 First release | v0.3 Watch |
+| AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.3 Watch |
+| AIO-543 | Overload signals and `503` on the API | v0.3 Watch |
+| AIO-544 | The parser child process | v0.3 Watch |
+| AIO-541 | Crash records, the start log, the start order and restricted start | v0.4 Command |
+| AIO-547 | The node heartbeat object | v0.4 Command |
+| AIO-545 | The node page in the workspace | v0.6 Operate |
+
+Restricted start lands in v0.4 Command, the milestone that first lets the node write to a device off loopback; before
+it, a crash loop can leave no automated write on real equipment.
+
+## Proving it
+
+A fault-injection kit in test builds makes any child panic, stall, block a worker, hold the store lock or grow its
+memory. Each issue that adds a child ships its tests with it. The bench proves at each milestone that a stalled or
+panicking service never stops a lease renewal, a release or a frame; that a core stall restarts the process in the
+stated time with claims kept; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
+lock past the guard; an abandoned writer that wakes is refused by its generation; a stop signal releases
+automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
+that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
+restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping.
+
+## Owner questions
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| 1 | When the node restarts itself after a core fault, what happens to the claims? | Keep them for the start-up check | Decided 2026-12-20: keep |
+| 2 | What happens when the node keeps crashing? | Restricted start after 3 unclean ends in 30 minutes | Decided 2026-12-20: restricted start |
+| 3 | May an agent restart or park a service? | No: read and recommend | Decided 2026-12-20: read and recommend only |
+| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 Watch | Decided 2026-12-20: yes |
+| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 Command | Decided 2026-12-20: yes, in v0.4 Command |
+
+## Options rejected
+
+| Option | Why not |
+| --- | --- |
+| Keep v0.1's rule: any part that ends stops the node | Every service defect becomes a restart of the node and, through the orderly stop, a release of every claim |
+| OTP's default escalation, where a child out of restarts takes its parent down | For a supervisory node the climb costs every subscription and a frame of evidence on every fault rule; a parked service is an alarm instead |
+| Each service in its own process | Against the one-binary decision, and every value would cross a process boundary; kept for untrusted parsers only |
+| One shared Tokio runtime with priorities | Tokio has no task priorities; a blocking defect starves every task on its worker |
+| Let systemd give up after its start limit | A node that stays down blinds the operator while the field runs alone |
+
+## What this asks of other repositories
+
+Nothing. The engine, the library and the protocol stacks are unchanged.
+
+## Sources, and what was not checked
+
+- [OTP design principles: supervisor behaviour](https://erlang.org/doc/system/sup_princ): restart strategies, intensity
+  and period (default 1 in 5 s), child restart types, shutdown limits.
+- [systemd.service, systemd 258](https://www.freedesktop.org/software/systemd/man/258/systemd.service.html) and
+  [sd_watchdog_enabled(3)](https://man7.org/linux/man-pages/man3/sd_watchdog_enabled.3.html): `WatchdogSec`, the abort on
+  a missed ping, `RestartSteps` and `RestartMaxDelaySec` (254), `EXTEND_TIMEOUT_USEC`, `OOMPolicy`.
+- [Tokio `RuntimeMetrics`](https://docs.rs/tokio/latest/tokio/runtime/struct.RuntimeMetrics.html): worker count, alive
+  tasks, global queue depth and worker busy time without an unstable build flag.
+- Candea, Kawamoto and others, "Microreboot: a technique for cheap recovery", OSDI 2004
+  ([doi:10.48550/arxiv.cs/0406005](https://doi.org/10.48550/arxiv.cs/0406005)); Candea, Cutler and Fox, "Improving
+  availability with recursive microreboots" ([doi:10.1016/j.peva.2003.07.007](https://doi.org/10.1016/j.peva.2003.07.007)):
+  restart the smallest part first, state kept apart from logic, lease-based resources.
+- Bindschaedler, "Rebooting microreboot", 2026 preprint, not peer reviewed
+  ([doi:10.48550/arxiv.2604.09963](https://doi.org/10.48550/arxiv.2604.09963)): restart storms in coupled services, and
+  untrusted remediation agents.
+- Zhu, "A review of fault tolerance and fault handling technologies for high-reliability industrial embedded systems",
+  2026 ([doi:10.54254/2755-2721/2026.ld38773](https://doi.org/10.54254/2755-2721/2026.ld38773)): graded recovery.
+- Asch, Jellum, Lohstroh and Lee, "Software-defined watchdog timers for cyber-physical systems", 2024
+  ([doi:10.1109/les.2024.3467332](https://doi.org/10.1109/les.2024.3467332)).
+- One PLC vendor's programming guide, "System and Task Watchdogs": a task watchdog with a sensitivity count, and system
+  watchdogs that halt the controller or reboot it with no application running.
+
+Not checked: the systemd version on the reference image (AIO-21); the time from a core fault to the first accepted
+frame; the cost of two runtimes on a four-core board; that an interrupted transaction under `BEGIN IMMEDIATE` rolls
+back cleanly through rusqlite (to prove in the store guard issue); how a BMS on the bench reads a heartbeat object.
