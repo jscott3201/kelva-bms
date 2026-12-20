@@ -88,7 +88,12 @@ impl InMemoryLink {
     /// Hands the node a frame that seems to come from the device's address. Anyone on a real network
     /// can send one.
     pub fn hand_to_node(&self, npdu: Bytes) {
-        let frame = ReceivedNpdu::unverified(npdu, DEVICE_MAC.into(), false, vec![], None);
+        self.hand_to_node_from(DEVICE_MAC, npdu);
+    }
+
+    /// Hands the node a frame that comes from the station at `mac`.
+    pub fn hand_to_node_from(&self, mac: [u8; 6], npdu: Bytes) {
+        let frame = ReceivedNpdu::unverified(npdu, mac.into(), false, vec![], None);
         if let Some(node) = &*lock(&self.0.node) {
             let _ = node.try_send(frame);
         }

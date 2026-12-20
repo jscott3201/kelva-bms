@@ -2,6 +2,7 @@
 //! regular reads.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use kelva_drivers::bacnet::Limits;
@@ -224,7 +225,9 @@ async fn a_call_that_is_kept_ends_with_the_driver_and_sends_nothing_after_it() {
             // Nobody waits for the end, so a request may still go out beside it.
             tokio::time::sleep(SECOND / 100).await;
         } else {
+            assert!(!bench.closed.load(Ordering::Relaxed));
             bench.task.stop().await;
+            assert!(bench.closed.load(Ordering::Relaxed));
         }
         let sent = link.sent_by_node().len();
         tokio::time::sleep(300 * SECOND).await;

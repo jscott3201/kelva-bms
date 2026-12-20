@@ -428,30 +428,33 @@ async fn an_announcement_counts_only_from_the_configured_address_and_under_anoth
             mac_address,
         })
     };
-    let scan = async |announced| {
+    let here = InMemoryLink::DEVICE_MAC;
+    let scan = async |mac, announced| {
         let call = Beside::Scan.call(&bench, person());
         let (found, ()) = tokio::join!(call, async {
             bench.settle().await;
-            bench.link.hand_to_node(announced);
+            bench.link.hand_to_node_from(mac, announced);
             bench.pass(4 * SECOND).await;
         });
         found.unwrap();
     };
-    // The same octets on another network are another address.
-    let elsewhere = behind(7, &InMemoryLink::DEVICE_MAC);
-    for harmless in [
-        i_am(INSTANCE, 1476, None),
-        i_am(INSTANCE + 1, 1476, elsewhere),
-        i_am(INSTANCE + 2, 1476, behind(7, &[9])),
+    let mut neighbour = here;
+    neighbour[5] ^= 1;
+    for (mac, harmless) in [
+        (here, i_am(INSTANCE, 1476, None)),
+        (neighbour, i_am(INSTANCE + 1, 1476, None)),
+        // Behind a router, also with the same octets: on another network they are another address.
+        (here, i_am(INSTANCE + 1, 1476, behind(7, &[9]))),
+        (neighbour, i_am(INSTANCE + 2, 1476, behind(7, &here))),
     ] {
-        scan(harmless).await;
+        scan(mac, harmless).await;
         bench.pass(POLL).await;
         assert_eq!(bench.device().replacements, 0);
         assert_eq!(may_write(&bench), Ok(()));
         let found = waiting(&mut updates).await;
         assert!(found.iter().all(|one| matches!(one, Update::Sample(_))));
     }
-    scan(i_am(INSTANCE + 3, 1476, None)).await;
+    scan(here, i_am(INSTANCE + 3, 1476, None)).await;
     let last = bench.device().last_replacement.unwrap();
     assert_eq!(last.by, Some(DeviceIdentity::Bacnet(INSTANCE + 3)));
     // It was not true, and the next regular read says so.

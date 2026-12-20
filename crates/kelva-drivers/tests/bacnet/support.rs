@@ -142,6 +142,8 @@ pub struct Bench {
     pub task: DriverTask,
     /// While it is set, the driver panics when it sends.
     pub defect: Arc<AtomicBool>,
+    /// Set once the driver has closed its port and waited for it.
+    pub closed: Arc<AtomicBool>,
 }
 
 impl Bench {
@@ -153,7 +155,8 @@ impl Bench {
     pub fn on(link: InMemoryLink, limits: Limits) -> Self {
         let clock = SimulatedClock::starting_at(start());
         let defect = Arc::new(AtomicBool::new(false));
-        let (port, trap) = (link.clone(), Arc::clone(&defect));
+        let closed = Arc::new(AtomicBool::new(false));
+        let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
         let Driver {
             read,
             write,
@@ -163,6 +166,7 @@ impl Bench {
             Ok(Trapped {
                 port: port.node_port(),
                 trap: Arc::clone(&trap),
+                closed: Arc::clone(&end),
             })
         })
         .unwrap();
@@ -174,6 +178,7 @@ impl Bench {
             diagnose,
             task,
             defect,
+            closed,
         }
     }
 
@@ -281,6 +286,7 @@ pub fn values(samples: &[Sample]) -> Vec<Value> {
 pub struct Trapped {
     port: NodePort,
     trap: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
 }
 
 impl Trapped {
@@ -298,7 +304,9 @@ impl TransportPort for Trapped {
     }
 
     async fn stop(&self) -> Result<(), Error> {
-        self.port.stop().await
+        let stopped = self.port.stop().await;
+        self.closed.store(true, Ordering::Relaxed);
+        stopped
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {

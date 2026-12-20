@@ -132,6 +132,7 @@ async fn a_new_driver_opens_the_port_of_one_that_ended_while_a_call_of_it_is_kep
             assert!(released.await.is_ok(), "the port is still taken");
         } else {
             first.task.stop().await;
+            assert!(is_free());
         }
         device.answer_truly();
         let second = start(port, settings, Clock::system()).unwrap();

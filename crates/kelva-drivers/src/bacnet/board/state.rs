@@ -136,8 +136,8 @@ impl State {
     /// Whether the device that was configured answers at its address, by what is known from the points.
     ///
     /// A point that is collected has to have an answer of it, and none of these since: the device was
-    /// lost, the driver failed, or the collection of the point ended or began anew. While no point is
-    /// collected nothing asks who is there, so nothing is confirmed then either.
+    /// lost, the point went down alone, the driver failed, or the collection of the point ended or began
+    /// anew. While no point is collected nothing asks who is there, so nothing is confirmed then either.
     pub(super) fn is_confirmed(&self) -> bool {
         let is_collected = |one: &Watched| {
             let stream = self.streams.get(&one.stream);
