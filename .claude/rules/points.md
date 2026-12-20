@@ -55,7 +55,11 @@ wins: tell the lead so this file is corrected.
   person's. Releases and expiries always go ahead.
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. Modbus
   restores only if the value is still ours.
-- A timed-out write is never replayed.
+- A timed-out write is never replayed. A write with no answer whose slot still looks as before is
+  unconfirmed and fails only after a second look a little later; no other value is written to that
+  slot until then. A release or expiry meanwhile is recorded at once and the claim counts as ending;
+  at the second look the node empties the slot if the write landed after all, and only then is the
+  claim over.
 - On boot every claim is checked against its device. Orphan slots are listed, never released
   automatically.
 - A sequence slot found empty or foreign is re-asserted after a device restart; the node never
