@@ -110,6 +110,8 @@ A site can promote any network or device counter to a node health point (AIO-266
 
 Every request a driver sends and what came back is one record in a bounded ring per network: time, device, cause (collection, command authority, or diagnose with the principal), service or function code, the protocol’s transaction id, sizes, round trip, outcome (answered, error with its class and code, reject, abort, timeout, NAK) and, while a capture runs, the frame number. Guess for the size: 10,000 records a network, with the last 32 per device kept even after the ring rolls, about 2 MB a network. The log is lost at restart; that is acceptable because its purpose is the last hours, and transitions that matter are recorded as health events.
 
+For BACnet the record comes from the stack's request records (RB-3136), installed on the client and read through `bacnet-ops`, which adds the account a call ran under and the time its limits held the request. The driver runs every call under `charged` with one account per cause and principal, and resolves the device inside the charged call, so the Who-Is that finds a device carries the same account. A record with no account is the stack's own, such as a subscription renewal. Sizes count service data only, so they compare across transports. The closed outcome list for BACnet: answered, sent (unconfirmed), the device's error (class and code), reject or abort, the node's own abort, timeout after retries, not sent, cancelled, or failed with a cause (router refused, wrong answer type, stopped, initiation disabled, link, other). A call the stack refuses before it names a destination (an unknown device, a bad address) makes no stack record, so the driver records it itself with the same cause and principal.
+
 ### Passive evidence
 
 What the node hears without asking: I-Am arrivals with who put each one on the link (the device itself, a forwarding BBMD or a router, from bacnet-ops `arrival`); instances claimed by two addresses; routers and the networks they announce; broadcasts from other clients on the node’s subnet, counted per sender, which is how a Who-Is storm from another tool shows up.
@@ -371,7 +373,7 @@ The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to m
 | --- | --- |
 | A library function that writes tapped frames as pcap (B/IP as Ethernet or raw IPv4, MS/TP as link type 165), moved out of the terminal UI’s capture code | Capture export without the node copying CLI code |
 | The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.10, and the path step of the point trace |
-| A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account | The exchange log and the counters, without wrapping every call |
+| A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account. Filed as RB-3136; its request records are in review | The exchange log and the counters, without wrapping every call |
 | A share cap for a group of accounts within a network’s rate, beside the per-caller token buckets | The capped diagnose share |
 | A check command or schema for the tool’s profile file | The node writes profiles for laptops; the tool should be able to say one is valid |
 
@@ -422,7 +424,7 @@ Read first-hand on 2026-12-19:
 
 Not checked, and worth checking before build:
 
-- Whether bacnet-ops already has a per-request outcome hook or a request-rate meter a host can read per device (the TUI’s meter shows agent shares, so something exists).
+- Whether bacnet-ops already has a request-rate meter a host can read per device (the TUI’s meter shows agent shares, so something exists). It had no per-request outcome hook; RB-3136 adds request records. Their known limits are filed upstream: concurrent requests inside one charged call do not split the limits wait between them, so the wait by cause is approximate.
 - Whether the frame tap’s timestamps share a clock with the watch hub’s samples, so the log and a capture align without correction.
 - Whether `bacnet-tool` (BBMD survey, command classes) is meant as a library a host may depend on; it is a workspace crate not yet published.
 - How much a 10,000-record exchange ring and a 50,000-frame capture cost on the reference hardware, which is not chosen (AIO-21).
