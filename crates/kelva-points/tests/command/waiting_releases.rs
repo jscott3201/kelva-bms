@@ -99,7 +99,7 @@ async fn however_many_wait_a_release_is_stored_after_one_call_and_holds_after_a_
         if number % 2 == 0 {
             assert_eq!(answer.unwrap().state, ENDING);
         } else {
-            assert_eq!(answer, Err(ReleaseRefused::UnknownClaim(unknown)));
+            assert_eq!(answer, Err(ReleaseRefused::NotOpen(unknown)));
         }
     }
     let [second_answer, third_answer] = last;

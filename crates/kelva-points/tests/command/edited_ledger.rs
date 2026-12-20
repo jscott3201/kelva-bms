@@ -54,8 +54,12 @@ async fn one_row_that_cannot_be_read_keeps_no_other_claim_from_its_end_and_is_le
             sequence: row.row,
             column: "unit",
         };
+        // The node cannot end it, and whoever looks it up is told why.
         let refused = site.finish(node.commands.release(end_of(damaged.id))).await;
-        assert_eq!(refused, Err(ReleaseRefused::Ledger(unreadable)));
+        assert_eq!(refused, Err(ReleaseRefused::NotOpen(damaged.id)));
+        let commands = node.commands.clone();
+        let found = site.finish(async move { commands.claim(damaged.id).await });
+        assert_eq!(found.await, Err(unreadable));
         let again = site.claim(&node, set(&format!("set-{run}"), 21.0)).await;
         assert_eq!(again.outcome, Outcome::Applied);
         site.release(&node, again.id).await.unwrap();

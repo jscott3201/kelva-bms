@@ -10,26 +10,36 @@
 //! the end is decided as soon as it is stored.
 
 use kelva_base::clock::Moment;
-use kelva_base::id::{ClaimId, PointId};
+use kelva_base::id::PointId;
 use tokio::sync::oneshot;
 
 use super::{CommandPath, MOST_WAITING};
 use crate::command::claim::{Claim, ClaimState, EndCause};
-use crate::command::handle::Release;
+use crate::command::handle::{Release, ReleaseRefused};
 
 /// Whoever is told what came of the first try to release a claim. That try is the next one.
 #[derive(Debug)]
 pub(super) struct First {
     pub(super) point: PointId,
-    claim: ClaimId,
-    answer: oneshot::Sender<Option<Claim>>,
+    /// The claim as it was when it changed last. Nobody reads it from the disk when it is over and stored.
+    claim: Claim,
+    answer: oneshot::Sender<Result<Claim, ReleaseRefused>>,
+}
+
+impl First {
+    /// Takes over what became of the claim, if it is among those that `changed`.
+    pub(super) fn follow(&mut self, changed: &[Claim]) {
+        if let Some(claim) = changed.iter().find(|claim| claim.id == self.claim.id) {
+            self.claim = claim.clone();
+        }
+    }
 }
 
 /// What a round of decisions has to store, and then to answer.
 #[derive(Default)]
 struct Decided {
     changed: Vec<Claim>,
-    answers: Vec<(oneshot::Sender<Option<Claim>>, Claim)>,
+    answers: Vec<(oneshot::Sender<Result<Claim, ReleaseRefused>>, Claim)>,
 }
 
 impl CommandPath {
@@ -56,7 +66,7 @@ impl CommandPath {
             for (answer, claim) in decided.answers {
                 let is_recorded = view.shown(claim.id).is_none_or(|shown| shown.is_recorded);
                 // Whoever asked may be gone.
-                let _ = answer.send(Some(Claim {
+                let _ = answer.send(Ok(Claim {
                     is_recorded,
                     ..claim
                 }));
@@ -93,7 +103,7 @@ impl CommandPath {
                 if is_new && self.first.is_none() {
                     self.first = Some(First {
                         point: *point,
-                        claim: request.claim,
+                        claim,
                         answer,
                     });
                 } else {
@@ -107,15 +117,13 @@ impl CommandPath {
                 return;
             }
         }
-        // Nothing is to be decided, and the ledger has all that there is to say.
-        let _ = answer.send(None);
+        let _ = answer.send(Err(ReleaseRefused::NotOpen(request.claim)));
     }
 
     /// Tells the caller who waits for a try on `point` how the claim is now, after that try.
     pub(super) fn answer_the_first(&mut self, point: PointId) {
         if let Some(first) = self.first.take_if(|first| first.point == point) {
-            // One that is over and stored is not here any more.
-            let _ = first.answer.send(self.ledger.view().shown(first.claim));
+            let _ = first.answer.send(Ok(self.shown(first.claim)));
         }
     }
 }

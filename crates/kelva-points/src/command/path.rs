@@ -87,6 +87,8 @@ pub struct CommandPath {
     /// The releases that were taken from their line and are not decided.
     waiting: Vec<Release>,
     first: Option<First>,
+    /// Whether the last point that had its turn has a claim that is to end. [`Self::due`] says what follows.
+    was_to_end: bool,
 }
 
 impl fmt::Debug for CommandPath {
@@ -157,6 +159,10 @@ impl Spot {
         };
         self.due = Some(now.saturating_add(self.wait));
         self.wait = self.wait.saturating_mul(2).min(longest);
+    }
+
+    fn is_to_end(&self) -> bool {
+        self.held.as_ref().is_some_and(Held::is_ending)
     }
 
     fn look_again(&mut self, now: MonotonicTime) {
@@ -236,6 +242,7 @@ impl CommandPath {
             releases,
             waiting: Vec::new(),
             first: None,
+            was_to_end: false,
         };
         Ok((path, commands))
     }
@@ -286,6 +293,9 @@ impl CommandPath {
         self.end_what_is_over(now).await;
         self.ledger.retry().await;
         if let Some(point) = self.due(now.monotonic()) {
+            if self.first.is_none() {
+                self.was_to_end = self.is_to_end(point);
+            }
             self.visit(point).await;
         }
     }
@@ -297,7 +307,13 @@ impl CommandPath {
     /// One at a time is given to the driver, and the next one when that has come to its end. So however many
     /// claims end together, the regular reads of the device go on between two of them.
     ///
+    /// **Claims that are to end and slots that are only read take turns**: after a try to release one, a read that
+    /// is due goes first, and after a read a release. So neither waits for more than one call of the other, however
+    /// many of those are due and however often somebody repeats a release.
+    ///
     /// A release for which somebody waits comes before all others, and is tried whatever is known of the device.
+    /// There is one at most for each claim, the first. It takes no turn: whatever it does, the others go on where
+    /// they were.
     fn due(&self, now: MonotonicTime) -> Option<PointId> {
         if let Some(first) = &self.first {
             return Some(first.point);
@@ -305,18 +321,22 @@ impl CommandPath {
         let spots = self.spots.iter();
         let due = spots.filter_map(|(point, spot)| {
             let due = spot.due.filter(|due| *due <= now)?;
-            let is_ending = spot.held.as_ref().is_some_and(Held::is_ending);
-            Some((!is_ending, due, *point))
+            Some((spot.is_to_end() == self.was_to_end, due, *point))
         });
         let mut due: Vec<_> = due.collect();
         due.sort_unstable();
         let mut due = due.into_iter();
-        let due = due.find(|(only_looks, _, point)| match self.reach(*point) {
+        let due = due.find(|(_, _, point)| match self.reach(*point) {
             Reach::Nothing => false,
-            Reach::Lost => !only_looks,
+            Reach::Lost => self.is_to_end(*point),
             Reach::There => true,
         });
         due.map(|(_, _, point)| point)
+    }
+
+    /// Whether `point` has a claim whose end is decided.
+    fn is_to_end(&self, point: PointId) -> bool {
+        self.spots.get(&point).is_some_and(Spot::is_to_end)
     }
 
     fn reach(&self, point: PointId) -> Reach {
@@ -388,11 +408,7 @@ impl CommandPath {
     /// Releases the slot of the claim on `point` if that is to end, and reads the slots of the point else.
     async fn visit(&mut self, point: PointId) {
         self.decide_releases().await;
-        let spot = self.spots.get(&point);
-        if spot
-            .and_then(|spot| spot.held.as_ref())
-            .is_some_and(Held::is_ending)
-        {
+        if self.is_to_end(point) {
             self.release(point).await;
         } else {
             self.look(point).await;
@@ -527,6 +543,9 @@ impl CommandPath {
         }
         if let Some(orphans) = orphans {
             self.ledger.view().show_orphans(point, orphans);
+        }
+        if let Some(first) = &mut self.first {
+            first.follow(&changed);
         }
         self.record(changed).await;
     }

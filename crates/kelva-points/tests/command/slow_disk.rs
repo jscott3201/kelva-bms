@@ -13,12 +13,13 @@ use kelva_drivers::contract::{
     WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
-    AskedEnd, CommandPath, CommandSettings, Commands, Outcome, WriteRequest,
+    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome,
+    ReleaseRefused, WriteRequest,
 };
 use kelva_points::point::Point;
 use rusqlite::Connection;
 use tokio::runtime::{Builder, Runtime};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
 
@@ -258,9 +259,41 @@ fn claims_end_also_while_a_call_to_the_disk_never_returns() {
         let claim = answer.claim.map(|claim| claim.id);
         let asked = Instant::now();
         if let Some(claim) = claim {
-            commands.release(end_of(claim)).await.unwrap();
+            let refused = commands.release(end_of(claim)).await;
+            assert_eq!(refused, Err(ReleaseRefused::NotOpen(claim)));
         }
         assert!(asked.elapsed() < 2 * SECOND);
         assert!(slots.held.lock().unwrap().is_empty());
+    });
+}
+
+/// From here on a read of a claim never ends.
+const NEVER_READ: &str = "\
+    ALTER TABLE points_claim RENAME TO claims; \
+    CREATE VIEW points_claim AS SELECT * FROM claims WHERE ( \
+        WITH RECURSIVE number (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM number) \
+        SELECT count(*) FROM number) > 0";
+
+#[test]
+fn a_release_is_answered_also_while_a_read_of_the_disk_never_returns() {
+    let runtime = Unwaited::new();
+    runtime.block_on(async {
+        let (folder, slots) = (Folder::new(), Slots::default());
+        let (commands, _) = claims_that_end_together(&folder, &slots).await;
+        let [over, open] = [0, 1].map(|number| commands.open_claims()[number].id);
+        let ended = commands.release(end_of(over)).await.unwrap();
+        assert_eq!(ended.state, ClaimState::Over(EndCause::Released));
+        let other = Connection::open(folder.file()).unwrap();
+        other.execute_batch(NEVER_READ).unwrap();
+
+        let looked_up = commands.claim(over);
+        assert!(timeout(SECOND / 2, looked_up).await.is_err());
+        let again = timeout(SECOND, commands.release(end_of(over))).await;
+        assert_eq!(again, Ok(Err(ReleaseRefused::NotOpen(over))));
+        // Its end cannot be stored, and whoever ended it is given the claim all the same.
+        let ended = timeout(4 * SECOND, commands.release(end_of(open))).await;
+        let ended = ended.unwrap().unwrap();
+        assert_eq!(ended.state, ClaimState::Over(EndCause::Released));
+        assert!(!ended.is_recorded);
     });
 }

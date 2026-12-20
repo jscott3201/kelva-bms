@@ -201,6 +201,8 @@ struct World {
     told: BTreeMap<String, Claim>,
     /// The claims that a person has ended, as the node has told that person.
     ended: BTreeSet<String>,
+    /// The claims that are not open, as the node that runs now has told.
+    gone: BTreeSet<String>,
     answer: Answers,
     /// The device that is not at the address now, and whether the right one is.
     other: Option<(Arc<SimulatedDevice>, Writers)>,
@@ -222,6 +224,7 @@ impl World {
             answers: Arc::default(),
             told: BTreeMap::new(),
             ended: BTreeSet::new(),
+            gone: BTreeSet::new(),
             answer: Answers::Promptly,
             other: None,
             is_right: true,
@@ -350,6 +353,7 @@ impl World {
                 self.calls.clear();
                 // What was only in its memory is gone with it, such as an end that the disk did not take.
                 self.told.retain(|_, claim| claim.is_recorded);
+                self.gone.clear();
                 self.set_disk(true).await;
                 self.site.pass(Duration::from_secs(seconds.into())).await;
                 self.boots += u32::from(!is_same_boot);
@@ -453,8 +457,13 @@ impl World {
                 claim
             }
             Told::Release(answer) => {
-                let Ok(claim) = answer else {
-                    return;
+                let claim = match answer {
+                    Ok(claim) => claim,
+                    Err(ReleaseRefused::NotOpen(claim)) => {
+                        self.gone.insert(claim.to_string());
+                        return;
+                    }
+                    Err(_) => return,
                 };
                 let is_in_force = !matches!(
                     claim.state,
@@ -571,6 +580,7 @@ impl World {
     /// Compares a claim with what was told of it before, and with what was sent for it.
     fn take(&mut self, claim: Claim) {
         let id = claim.id.to_string();
+        assert!(!(claim.is_open() && self.gone.contains(&id)), "{claim:?}");
         if self.ended.contains(&id) {
             let is_in_force = claim.is_open() && !matches!(claim.state, ClaimState::Ending { .. });
             assert!(!is_in_force, "somebody has ended it: {claim:?}");

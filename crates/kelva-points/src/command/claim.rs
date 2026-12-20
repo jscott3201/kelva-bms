@@ -352,8 +352,12 @@ pub struct Refused {
     pub rule: Refusal,
     /// What was found and what is allowed, in the node's own words. It quotes no text from outside.
     pub text: String,
-    /// After how long nothing of the node stands in the way of the same request any more, where that is known: for
-    /// some that are refused by [`EarlierClaimOpen`](Refusal::EarlierClaimOpen). Ask again then, with a new key.
+    /// After how long nothing that the node sent before stands in the way of the same request any more, where that
+    /// is known: for some that are refused by [`EarlierClaimOpen`](Refusal::EarlierClaimOpen). Ask again then, with
+    /// a new key. The request goes through if the device answers.
+    ///
+    /// It is in whole seconds, and never zero: a part of a second counts as one. `None` there means that only an
+    /// answer of the device is missing, and nobody knows when that comes.
     ///
     /// It counts from the answer to the request and is not stored. So a claim that is looked up has none.
     pub try_again_in: Option<Duration>,
@@ -412,7 +416,8 @@ pub enum Refusal {
     DeviceUnreachable,
     /// An earlier claim on the point is still open, and it is not known yet what it left in its slot. Or
     /// something that was sent for it may still land and come over a new value.
-    /// [`try_again_in`](Refused::try_again_in) and the text say for how long.
+    /// [`try_again_in`](Refused::try_again_in) and the text say for how long, or that the device has to answer
+    /// first.
     EarlierClaimOpen,
     /// The device has the point in another unit than the node.
     DeviceUnitDiffers,

@@ -41,9 +41,8 @@ pub(super) enum Order {
 #[derive(Debug)]
 pub(super) struct Release {
     pub(super) request: ReleaseRequest,
-    /// Gets the claim as it stands then, or `None` when none that is open has the id. Nothing changes in the
-    /// ledger for such a one, so whoever asked reads it there.
-    pub(super) answer: oneshot::Sender<Option<Claim>>,
+    /// Gets what [`Commands::release`] answers.
+    pub(super) answer: oneshot::Sender<Result<Claim, ReleaseRefused>>,
 }
 
 /// What came of a request to write.
@@ -142,27 +141,21 @@ impl Commands {
     /// is in the slot. It is given as ending. If the later one never landed, the claim is released and not in
     /// force again.
     ///
-    /// A claim that is over is given as it is, and nothing is sent. So this can be asked as often as you
-    /// like.
+    /// # When nothing was decided
     ///
-    /// The answer is one of the [`ReleaseRefused`] when nothing was decided.
+    /// The answer is one of the [`ReleaseRefused`] then. A claim that is over when this is decided is
+    /// [not open](ReleaseRefused::NotOpen), also when an earlier release has ended it: look it up with
+    /// [`claim`](Self::claim). This reads nothing from the disk. Whoever ended the claim is given it, also when it
+    /// is over and stored by then.
     pub fn release(
         &self,
         request: ReleaseRequest,
     ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let (id, view) = (request.claim, Arc::clone(&self.view));
         let taken = self.releases.try_send(Release { request, answer });
         async move {
             match taken {
-                Ok(()) => match answered.await {
-                    Ok(Some(claim)) => Ok(claim),
-                    Ok(None) => match look_up(view, id).await {
-                        Ok(found) => found.ok_or(ReleaseRefused::UnknownClaim(id)),
-                        Err(error) => Err(ReleaseRefused::Ledger(error)),
-                    },
-                    Err(_) => Err(ReleaseRefused::Stopped),
-                },
+                Ok(()) => answered.await.unwrap_or(Err(ReleaseRefused::Stopped)),
                 Err(mpsc::error::TrySendError::Full(_)) => Err(ReleaseRefused::TooManyWaiting),
                 Err(mpsc::error::TrySendError::Closed(_)) => Err(ReleaseRefused::Stopped),
             }
@@ -238,10 +231,9 @@ async fn look_up(view: Arc<View>, id: ClaimId) -> Result<Option<Claim>, LedgerEr
 /// Why a claim was not ended. Nothing was decided and nothing was sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReleaseRefused {
-    /// The ledger has no claim with this id.
-    UnknownClaim(ClaimId),
-    /// No claim that is open has this id, and the ledger could not be read for one that is over.
-    Ledger(LedgerError),
+    /// No open claim that the node can end had this id when the release was decided. [`Commands::claim`] says
+    /// whether there is one that is over, or none, or [one that cannot be read](Commands::unreadable_claims).
+    NotOpen(ClaimId),
     /// Too many releases wait already. Writes that wait do not count.
     TooManyWaiting,
     /// The command path ended before it answered. The claim may have been ended. Ask again when the node
@@ -252,8 +244,7 @@ pub enum ReleaseRefused {
 impl fmt::Display for ReleaseRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownClaim(id) => write!(f, "there is no claim {id}"),
-            Self::Ledger(error) => error.fmt(f),
+            Self::NotOpen(id) => write!(f, "the node has no open claim {id}"),
             Self::TooManyWaiting => f.write_str("too many releases wait already"),
             Self::Stopped => Stopped.fmt(f),
         }

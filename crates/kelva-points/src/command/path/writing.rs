@@ -2,7 +2,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use kelva_base::clock::Moment;
+use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::ChangeError;
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
@@ -186,26 +186,20 @@ impl CommandPath {
         let spot = self.spots.get(&point);
         let held = spot.and_then(|spot| spot.held.as_ref());
         let now = self.clock.now().monotonic();
-        let wait = held
+        let seconds = held
             .and_then(Held::may_change_until)
-            .and_then(|until| until.checked_duration_since(now));
-        let text = match wait {
-            Some(wait) => {
-                // A part of a second counts as one.
-                let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
-                format!(
-                    "what was sent last for an earlier claim on the point may still be on its way to the \
-                     device: try again in {seconds} s"
-                )
-            }
-            None => {
-                "an earlier claim on the point has not ended, and it is not known yet what it left \
-                     in its slot"
-                    .to_owned()
-            }
+            .and_then(|until| seconds_until(until, now));
+        let text = match seconds {
+            Some(seconds) => format!(
+                "what was sent last for an earlier claim on the point may still be on its way to the device: \
+                 try again in {seconds} s"
+            ),
+            None => "an earlier claim on the point has not ended, and it is not known yet what it left in its \
+                     slot: the device has to answer first"
+                .to_owned(),
         };
         Refused {
-            try_again_in: wait,
+            try_again_in: seconds.map(Duration::from_secs),
             ..refused(Refusal::EarlierClaimOpen, text)
         }
     }
@@ -335,6 +329,13 @@ const fn unrecorded(why: Refused) -> Answer {
     }
 }
 
+/// How many seconds are left until `until`. A part of a second counts as one. `None` when the time has come.
+fn seconds_until(until: MonotonicTime, now: MonotonicTime) -> Option<u64> {
+    let left = until.checked_duration_since(now)?;
+    let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    (seconds > 0).then_some(seconds)
+}
+
 /// The rule that a write broke for which the driver sent nothing.
 fn refusal(why: &NotSent, slot: u8) -> Refused {
     let rule = match why {
@@ -375,6 +376,18 @@ mod tests {
 
     use super::*;
     use crate::command::claim::Slot;
+
+    #[test]
+    fn a_time_that_is_left_is_at_least_a_second_and_one_that_has_come_is_none() {
+        let now = SimulatedClock::starting_at(UNIX_EPOCH).clock().now();
+        let now = now.monotonic().saturating_add(Duration::from_secs(9));
+        let in_micros = |micros| now.saturating_add(Duration::from_micros(micros));
+        for (micros, seconds) in [(1, 1), (1_000_000, 1), (1_000_001, 2), (6_000_000, 6)] {
+            assert_eq!(seconds_until(in_micros(micros), now), Some(seconds));
+        }
+        assert_eq!(seconds_until(now, now), None);
+        assert_eq!(seconds_until(now, in_micros(1)), None);
+    }
 
     /// Nobody can act on a refusal that names the wrong cause.
     #[test]

@@ -47,17 +47,28 @@ impl Selectors {
         node.unwrap()
     }
 
+    /// The selector with the id `number` gives no answer from here on. Everything else on the device does.
+    fn silence(&self, number: u8) {
+        let object = self.objects[usize::from(number) - 1];
+        self.site.device.ignore(object);
+    }
+
     /// Chooses the state 3 for the selector with the id `number`, until `end`.
     pub async fn choose(&self, node: &Node, number: u8, end: AskedEnd) {
-        let choose = WriteRequest {
-            point: id(number),
-            value: Value::Multistate(3),
-            unit: None,
-            end,
-            ..set(&format!("select-{number}"), 0.0)
-        };
-        let claim = self.site.claim(node, choose).await;
+        let request = choice(number, &format!("select-{number}"), end);
+        let claim = self.site.claim(node, request).await;
         assert_eq!(claim.outcome, Outcome::Applied);
+    }
+}
+
+/// Asks for the state 3 of the selector with the id `number`.
+fn choice(number: u8, key: &str, end: AskedEnd) -> WriteRequest {
+    WriteRequest {
+        point: id(number),
+        value: Value::Multistate(3),
+        unit: None,
+        end,
+        ..set(key, 0.0)
     }
 }
 
@@ -135,6 +146,123 @@ async fn what_is_to_end_comes_before_what_is_only_looked_at() {
     site.pass(20 * SECOND).await;
     assert_eq!(unconfirmed(&node), 0);
     assert_eq!(node.commands.open_claims().len(), 10);
+}
+
+/// How often the node has tried to release the claim on the point with the id `number`.
+fn tries(node: &Node, number: u8) -> u32 {
+    let claims = node.commands.open_claims().into_iter();
+    let claim = claims.into_iter().find(|claim| claim.point == id(number));
+    claim.map_or(0, |claim| claim.release_tries)
+}
+
+/// The longest that one read or one release of a silent object takes.
+const ONE_CALL: Duration = Duration::from_secs(7);
+
+#[tokio::test(start_paused = true)]
+async fn a_release_that_is_repeated_all_the_time_keeps_no_claim_in_doubt_from_being_read() {
+    let selectors = Selectors::new(5).await;
+    let (site, node) = (&selectors.site, selectors.start_node().await);
+    for number in 2..=5 {
+        let end = AskedEnd::After(60 * MINUTE);
+        selectors.choose(&node, number, end).await;
+    }
+    let claims = node.commands.open_claims().into_iter();
+    let silent = claims.into_iter().find(|claim| claim.point == id(2));
+    let silent = silent.unwrap().id;
+    selectors.silence(2);
+    site.finish(node.release(silent)).await.unwrap();
+
+    node.device_was_lost();
+    site.pass(SECOND).await;
+    assert_eq!(unconfirmed(&node), 3);
+    let before = tries(&node, 2);
+    for _ in 0..120 {
+        let more = tries(&node, 2) - before;
+        let read = 3 - u32::try_from(unconfirmed(&node)).unwrap();
+        // One read for each try, after the one that had its turn when the device was lost.
+        assert!(more <= 1 + read, "{more} tries and {read} reads");
+        if read == 3 {
+            break;
+        }
+        drop(node.release(silent));
+        site.pass(SECOND / 2).await;
+    }
+    assert_eq!(unconfirmed(&node), 0);
+    // The tries go on as well.
+    let more = tries(&node, 2) - before;
+    assert!(more >= 2, "{more}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_gets_its_tries_however_many_claims_in_doubt_are_to_be_read() {
+    // Each read of a silent object takes so long that there is always another one due.
+    let selectors = Selectors::new(22).await;
+    let (site, node) = (&selectors.site, selectors.start_node().await);
+    for number in 2..=22 {
+        let length = if number == 22 {
+            5 * MINUTE
+        } else {
+            60 * MINUTE
+        };
+        let end = AskedEnd::After(length);
+        selectors.choose(&node, number, end).await;
+    }
+    let claims = node.commands.open_claims().into_iter();
+    let ends = claims.into_iter().find(|claim| claim.point == id(22));
+    let ends = ends.unwrap().hold.unwrap().ends;
+    (2..=22).for_each(|number| selectors.silence(number));
+    node.device_was_lost();
+    site.pass(ends.checked_duration_since(site.now()).unwrap())
+        .await;
+    assert_eq!(unconfirmed(&node), 21);
+
+    let mut last = site.now();
+    for count in 1..=5_u32 {
+        site.pass_until(SECOND / 10, || tries(&node, 22) >= count)
+            .await;
+        // One read, the try itself, and the wait after the one before, which is 1, 2, 4 and 8 s.
+        let took = site.now().checked_duration_since(last).unwrap();
+        assert!(took <= 2 * ONE_CALL + 2 * SECOND, "{count}: {took:?}");
+        last = site.now();
+    }
+    assert_eq!(unconfirmed(&node), 20);
+}
+
+/// Two people release what they have just written, all the time, so that a write waits behind each new release.
+#[tokio::test(start_paused = true)]
+async fn however_many_new_releases_come_first_the_other_ends_have_their_turns() {
+    let selectors = Selectors::new(13).await;
+    let (site, node) = (&selectors.site, selectors.start_node().await);
+    for number in 2..=11 {
+        let length = if number == 11 { MINUTE } else { 60 * MINUTE };
+        let end = AskedEnd::After(length);
+        selectors.choose(&node, number, end).await;
+    }
+    selectors.silence(11);
+    let people = [12, 13].map(|number| {
+        let commands = node.commands.clone();
+        tokio::spawn(async move {
+            for count in 0_u32.. {
+                let request = choice(number, &format!("{number}-{count}"), AskedEnd::Default);
+                let written = commands.write(request).await;
+                assert_eq!(written.outcome, Outcome::Applied);
+                let claim = written.claim.unwrap().id;
+                commands.release(end_of(claim)).await.unwrap();
+            }
+        })
+    });
+    // There is always a claim in doubt as well.
+    for _ in 0..120 {
+        node.device_was_lost();
+        site.pass(SECOND).await;
+    }
+    for person in people {
+        assert!(!person.is_finished());
+        person.abort();
+    }
+    let (_, released) = site.sent();
+    assert!(released > 40, "{released}");
+    assert!(tries(&node, 11) >= 6, "{}", tries(&node, 11));
 }
 
 /// A write reads the slot of its own point before it writes. The others wait for their turn.
