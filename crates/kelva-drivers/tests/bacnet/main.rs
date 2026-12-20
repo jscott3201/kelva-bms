@@ -6,6 +6,7 @@ mod callers;
 mod diagnostics;
 mod discovery;
 mod failure;
+mod flood;
 mod hostile;
 mod loopback_udp;
 mod loss;
