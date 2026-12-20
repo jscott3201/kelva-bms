@@ -23,10 +23,10 @@ const USAGE: &str = "Usage:
   kelva-node --version
 
 --config runs until SIGTERM, SIGINT or SIGHUP. The node then releases every value that it holds on a
-device. That takes a second or two when the device answers, and 4 minutes at most. A second signal
-after more than a second ends the node at once. The log goes to stderr. The node ends with 0 when you
-stopped it and no value is left on the equipment, with 2 when there was no file to read, and with 1
-in every other case. Do not run it as root.
+device. That takes half a second for each value when the device answers, and 4 minutes at most. A
+second signal, more than a second after the first, ends the node at once. The log goes to stderr. The
+node ends with 0 when you stopped it and no value is left on the equipment, with 2 when there was no
+file to read, and with 1 in every other case. Do not run it as root.
 
 --check opens no store and no network. It ends with 0 when the file is accepted, with 1 when it is
 refused, and with 2 when there was no file to check.";

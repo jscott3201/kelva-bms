@@ -32,7 +32,7 @@
 //!
 //! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes less than
 //! four minutes. The releases go on only as long as claims end: they are given up when none has ended for 20 seconds,
-//! and at once when the device is lost. So a stop takes a second or two with a device that answers.
+//! and at once when the device is lost. So a stop takes about half a second for each claim with a device that answers.
 //!
 //! A step that takes too long is given up and the next one begins: what a claim left in a device matters more than a
 //! request that hangs. [`Stopped`] says how each one went.

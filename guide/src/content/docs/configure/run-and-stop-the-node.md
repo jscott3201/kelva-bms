@@ -36,19 +36,51 @@ The device need not be there when the node starts. The node asks for it again un
 priority that has a value on the device. A value that somebody else wrote in the meantime stays.
 
 1. Press Ctrl+C, or send `SIGTERM` to the process.
-2. Wait for the line `the node has stopped`. This takes a second or two when the device answers, and 60 seconds at most.
+2. Wait for the line `the node has stopped`. [How long that takes](#how-long-a-stop-takes) depends on the device.
 3. Look at `claims_left` in that line. `0` means that nothing is left on the equipment.
+4. If it is not `0`, look for the lines with `a claim`. Each one names a point that may still hold a value of the node.
 
-A value stays when the device does not answer within 30 seconds. The log has a line with its point, and the next start
-releases it.
+The node also stops when its terminal closes (`SIGHUP`), even if you started it with `nohup`. To keep it running without
+a terminal, run it under a service manager.
 
-Do not send the signal twice. The second one ends the node at once, and its values stay on the equipment until the next
-start.
+Do not send a second signal. If it comes more than a second after the first one, the node ends at once. Its values then
+stay on the equipment until the next start.
+
+### What is left after a stop
+
+| `claims_left` | What it means | What to do |
+| --- | --- | --- |
+| `0` | The node holds nothing on the equipment. | Nothing. If `unrecorded` is not `0`, see below. |
+| A number | So many values may still be on the equipment. | Start the node again when the device answers. It releases them then, or at its next stop at the latest. |
+| `"not known"` | The node ended before it read its store. | Start the node again, and stop it when the line `the node runs` is there. |
+
+`unrecorded` counts values whose last state is not in the store, because the disk did not take it. Put the disk right
+and start the node again. Then look at each point that the log names.
+
+A value whose record is damaged also counts as left. The log says `a claim in the ledger cannot be read`. The node never
+releases it, so release it on the device yourself. It still counts at every stop until the record is put right.
+
+### How long a stop takes
+
+| Situation | Time |
+| --- | --- |
+| The device answers | About half a second for each value, so about 2 minutes for 250 values. |
+| The device is `offline` already | About 5 seconds for a few values, and 30 seconds for 250. The node tries once more and does not wait for the device. |
+| The device stops answering just before the stop | About 25 seconds, until the node counts it as `offline`. |
+| The device answers, but releases no value for 20 seconds | The node stops trying after these 20 seconds. |
+| The device releases its values slowly | The node stops trying after 3 minutes. |
+| The disk does not take the records | 3 minutes. |
+| The longest stop, also during the start | 4 minutes. |
+
+If a service manager runs the node, let it wait at least 4 minutes (240 seconds) for the stop. Many wait for a shorter
+time by default and then kill the node. Its values then stay on the equipment.
+
+### Exit codes
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | You stopped the node, and the store knows of every value that is left. |
-| 1 | The node did not start, a part of it failed, or the stop was not in order. The log says why. |
+| 0 | You stopped the node, every part ended in order, nothing is left on the equipment, and the store knows that. |
+| 1 | Every other end: the node did not start, a part of it failed, or a value is left. The last lines of the log say which. |
 | 2 | There was no file to read, or the command was wrong. |
 
 ## After a loss of power
@@ -86,3 +118,5 @@ The line `the node does not start` gives the cause:
 | `another node has the store open` | Two nodes cannot share a store. Stop the other one, or give this one a `path` of its own. |
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
 | `the store cannot be opened` | The file belongs to another program, is damaged, or the disk is full. |
+| `command authority does not start`, or `the fault events in the store cannot be opened` | A table in the store is not as this version of the node makes it. Give the node a new `path`. First release the values that the old store still has, with the version that made it. |
+| `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |

@@ -33,8 +33,9 @@ const SCAN: Duration = seconds(3);
 /// the last one.
 const RECORDER: Duration = seconds(12);
 
-/// The releases are given up before, unless claims go on ending. A device that answers lets go of a value within a
-/// fraction of a second, and each claim takes its turn. What is left of it is for a disk that does not take the ends.
+/// The releases are given up before, unless claims go on ending. Each takes its turn, and half a second of it: five
+/// requests, at the ten in a second that the driver allows itself. What is left of it is for a disk that does not take
+/// the ends.
 const CLAIMS: Duration = seconds(180);
 
 /// It ends when it is told to, unless it is at a call to the disk, which goes on by itself.
