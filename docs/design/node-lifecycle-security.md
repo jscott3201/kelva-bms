@@ -106,7 +106,7 @@ Logs go to the system journal only. The node writes no log files of its own.
 
 ## Listeners and the network exposure statement
 
-The node opens two network listeners and one local socket, and needs no outbound connection to run. Everything else it reaches is something a person configured, and the node can print that list as it stands.
+The node opens two network listeners and one local socket (a third, the BACnet/SC integration hub, only after v0.12 First release where a hosted SC network is configured; [sc-integration-hub.md](sc-integration-hub.md)), and needs no outbound connection to run. Everything else it reaches is something a person configured, and the node can print that list as it stands.
 
 ### Interface roles
 
@@ -122,7 +122,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
-| BACnet/SC integration hub | TCP 443, a setting (after the first release) | Field only | Enrolled peers, such as a BMS ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
+| BACnet/SC integration hub | TCP 443 in `node.toml`, console only; 8443 where 443 is the HTTPS listener's on the same interface (after v0.12 First release) | Field only; management, service and remote roles refused | Enrolled peers, such as a BMS, each reaching only the node ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
 
 Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, and any Haystack or Modbus server. SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 

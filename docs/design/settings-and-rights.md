@@ -230,6 +230,9 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 68 | Administrator | Import a reply that brings a new issuing CA | Remote session | Install held: the new issuer needs a local trust add |
 | 69 | Agent | Request a signing request or read a private key | Any grant | Refuse: Manage certificates is never held by an agent; no right reads a private key |
 | 70 | Administrator | Turn on BACnet routing sessions | Remote session, fresh sign-in, reason given | Refuse: `setting.remote_cannot_widen` |
+| 74 | Administrator | Add an enrolment, a leaf digest or a routed network to a hosted SC network | Remote session | Refuse: `setting.remote_cannot_widen` ([sc-integration-hub.md](sc-integration-hub.md)) |
+| 75 | Administrator | Remove an enrolment from a hosted SC network | Remote session, fresh sign-in | Allow; the hub restarts and the removed peer is refused |
+| 76 | Administrator | Raise a hosted hub's caps or change its network number | Remote session | Refuse: `setting.remote_cannot_widen` |
 
 ## Agents
 

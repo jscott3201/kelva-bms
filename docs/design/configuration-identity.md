@@ -87,6 +87,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `pr_` | Proposal: a validated plan that expires and is approved by someone other than its author | API and agents (AIO-18) |
 | `de_` | Demand event | Demand response (AIO-58) |
 | `ky_` `ce_` | Key, certificate: rows of the key register | Certificates and keys (AIO-576) |
+| `pe_` | Peer enrolment on a hosted BACnet/SC network: a key register row of purpose `sc hub peer` | [The BACnet/SC integration hub](sc-integration-hub.md) (AIO-786) |
 
 A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched BMS records always point at an id.
 
