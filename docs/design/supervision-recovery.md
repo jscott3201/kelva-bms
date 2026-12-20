@@ -1,8 +1,7 @@
 # Kelva design note: supervision, restart and recovery of the node's parts (AIO-537)
 
 Design note for AIO-537, written on 2026-12-20 from the design pass of that day. Status: proposed. Owner questions 1
-to 4 are decided; question 5 carries the recommendation until the owner answers, and each answer is marked here when it
-comes. Design only: nothing here is built or measured. Facts about the node as built were read in kelva `development`
+to 5 are decided. Design only: nothing here is built or measured. Facts about the node as built were read in kelva `development`
 at `53858fb` (v0.1).
 
 ## Summary and recommendation
@@ -43,6 +42,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 2): a restart loop ends in a restricted start, and the node is never left down | See "Restarting the process" |
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
 | Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.3 | See "Untrusted heavy work" |
+| Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.4 | See "Failover and the field" |
 | Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a setting ("Settings") |
 
 ## Failure classes
@@ -198,7 +198,7 @@ site is the field controller: when the node goes, its leases lapse and each cont
 
 - **A node heartbeat object** on the node's minimal BACnet device (AIO-191, v0.4), a value the node changes every few
   seconds, lets a controller program or a BMS see within seconds that the node is gone, without waiting on a lease
-  (question 5, recommended).
+  (question 5, decided 2026-12-20: yes).
 - The bench measures the time from a core fault to the first accepted frame after the restart, beside the cold-spare
   restore time the lifecycle note asks for.
 
@@ -253,7 +253,7 @@ stated time with claims kept; and that a restart loop ends in a restricted start
 | 2 | What happens when the node keeps crashing? | Restricted start after 3 unclean ends in 30 minutes | Decided 2026-12-20: restricted start |
 | 3 | May an agent restart or park a service? | No: read and recommend | Decided 2026-12-20: read and recommend only |
 | 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 | Decided 2026-12-20: yes |
-| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 | Open |
+| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 | Decided 2026-12-20: yes, in v0.4 |
 
 ## Options rejected
 
