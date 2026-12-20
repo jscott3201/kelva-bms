@@ -100,6 +100,7 @@ async fn a_rule_says_fault_clear_or_not_evaluated_and_why() {
     assert_eq!(
         found,
         [
+            ".ends_before_unreadable",
             ".events.answer.out_of_service_input",
             ".events.inputs.value.boolean",
             ".events.outputs.value.boolean",
@@ -452,7 +453,7 @@ async fn an_event_that_waits_while_the_page_is_read_is_told_whenever_it_waited()
         let log = &page["event_log"];
         assert_eq!(
             (&log["is"], &log["events_waiting"]),
-            (&json!("incomplete"), &json!(1)),
+            (&json!("not_all_stored"), &json!(1)),
             "{waits_before}"
         );
     }

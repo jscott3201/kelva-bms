@@ -107,7 +107,7 @@ async fn what_a_rule_says_comes_while_the_store_hangs_and_its_event_when_it_is_b
     drop(hanging);
     let back = Instant::now();
     let readable = next_of(&mut tap, "event_log").await;
-    assert_eq!(readable.data["event_log"], json!({"is": "complete"}));
+    assert_eq!(readable.data["event_log"], json!({"is": "all_stored"}));
     let event = tap.expect("fault_event").await;
     assert_eq!(event["event"]["sequence"], 4);
     assert!(back.elapsed() <= Limits::default().store_time + two_ticks());
@@ -183,7 +183,7 @@ async fn one_that_comes_while_the_store_hangs_gets_every_event_from_its_place_on
         let last_id = after.checked_sub(1).map_or("0", |last| &*ids[last]);
         let hanging = api.app.events.hang().await;
         let said = open_while_it_hangs(&mut site, &api, hanging, Some(last_id)).await;
-        assert_eq!(said[0].data["event_log"], json!({"is": "complete"}));
+        assert_eq!(said[0].data["event_log"], json!({"is": "all_stored"}));
         assert_eq!(numbers(&said[1..]), expected, "{after}");
     }
 }
@@ -197,7 +197,7 @@ async fn one_that_begins_with_now_while_the_store_hangs_misses_nothing_from_then
     sleep(Duration::from_secs(2)).await;
     let hanging = api.app.events.hang().await;
     let said = open_while_it_hangs(&mut site, &api, hanging, None).await;
-    assert_eq!(said[0].data["event_log"], json!({"is": "complete"}));
+    assert_eq!(said[0].data["event_log"], json!({"is": "all_stored"}));
     assert_eq!(numbers(&said[1..]), [4]);
 }
 
@@ -226,7 +226,7 @@ async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_
     drop(hanging);
 
     let readable = next_of(&mut tap, "event_log").await;
-    assert_eq!(readable.data["event_log"], json!({"is": "complete"}));
+    assert_eq!(readable.data["event_log"], json!({"is": "all_stored"}));
     // It gets the events up to this one now, and can tell when it has them.
     let newest = crate::place::newest(&site.reader()).unwrap();
     assert_eq!(readable.data["newest"], newest);
@@ -254,7 +254,7 @@ async fn an_id_that_nobody_knows_is_found_out_when_the_store_is_back() {
         let reset = &said[said.len() - 2];
         assert_eq!(reset.data, json!({"because": "unknown_event"}));
         let snapshot = said.last().unwrap();
-        assert_eq!(snapshot.data["event_log"], json!({"is": "complete"}));
+        assert_eq!(snapshot.data["event_log"], json!({"is": "all_stored"}));
         assert!(snapshot.id.as_ref().unwrap().starts_with("4."));
         assert_eq!(snapshot.data["last_events"][0]["sequence"], 4);
     }
@@ -282,7 +282,7 @@ async fn a_store_that_is_broken_is_no_reason_to_have_no_stream() {
 
     rename("away", "faults_event");
     let readable = follower.expect("event_log").await;
-    assert_eq!(readable["event_log"], json!({"is": "complete"}));
+    assert_eq!(readable["event_log"], json!({"is": "all_stored"}));
     let event = follower.expect("fault_event").await;
     assert_eq!(event["event"]["sequence"], 3);
 }
@@ -385,7 +385,7 @@ async fn when_the_store_failed_only_one_question_the_events_come_all_the_same() 
     drop(hanging);
     let said = of_events(listen(&mut tap, Duration::from_secs(3)).await);
     assert_eq!(said[0].data["newest"], 3);
-    assert_eq!(said[0].data["event_log"], json!({"is": "complete"}));
+    assert_eq!(said[0].data["event_log"], json!({"is": "all_stored"}));
     assert_eq!(numbers(&said[1..]), [1, 2, 3]);
 }
 
@@ -453,33 +453,32 @@ async fn events_that_do_not_reach_the_store_are_told_beside_the_others() {
     let mut api = Api::new(&site);
     let mut follower = Follower::open(&mut api, None).await;
     let snapshot = follower.expect("snapshot").await;
-    assert_eq!(snapshot["event_log"], json!({"is": "complete"}));
+    assert_eq!(snapshot["event_log"], json!({"is": "all_stored"}));
     let list = api.get("/api/v0/events").await.json();
-    assert_eq!(list["event_log"], json!({"is": "complete"}));
+    assert_eq!(list["event_log"], json!({"is": "all_stored"}));
 
     site.let_storing_fail(true);
     site.until_fault_waits();
-    let incomplete = json!({
-        "is": "incomplete",
+    let not_all_stored = json!({
+        "is": "not_all_stored",
         "events_waiting": 1,
         "events_lost": 0,
-        "events_unreadable": 0,
         "frames_dropped": 0,
         "file_is_gone": false,
     });
     let said = follower.expect("event_log").await;
-    assert_eq!(said["event_log"], incomplete);
+    assert_eq!(said["event_log"], not_all_stored);
     let changes = follower.expect("changes").await;
     assert_eq!(changes["rules"][0]["now"]["answer"]["says"], "fault");
     let list = api.get("/api/v0/events").await.json();
-    assert_eq!(list["event_log"], incomplete);
+    assert_eq!(list["event_log"], not_all_stored);
     assert_eq!((&list["newest"], &list["more"]), (&json!(3), &json!(false)));
     // One that opens a stream now is told at once.
     let snapshot = Follower::open(&mut api, None)
         .await
         .expect("snapshot")
         .await;
-    assert_eq!(snapshot["event_log"], incomplete);
+    assert_eq!(snapshot["event_log"], not_all_stored);
 
     site.let_storing_fail(false);
     site.wait_for_events(4);
@@ -487,7 +486,7 @@ async fn events_that_do_not_reach_the_store_are_told_beside_the_others() {
     while said.len() < 2 {
         let next = follower.next().await.unwrap();
         match &*next.event {
-            "event_log" => assert_eq!(next.data["event_log"], json!({"is": "complete"})),
+            "event_log" => assert_eq!(next.data["event_log"], json!({"is": "all_stored"})),
             "fault_event" => assert_eq!(next.data["event"]["sequence"], 4),
             "changes" | "heartbeat" => continue,
             _ => panic!("{next}"),
@@ -512,10 +511,9 @@ async fn a_file_that_was_moved_away_is_told_beside_the_events() {
     site.until_fault_waits();
     assert!(site.status().file_is_gone);
     let gone = json!({
-        "is": "incomplete",
+        "is": "not_all_stored",
         "events_waiting": 1,
         "events_lost": 0,
-        "events_unreadable": 0,
         "frames_dropped": 0,
         "file_is_gone": true,
     });

@@ -159,7 +159,7 @@ const LIST_EVENTS: Operation = Operation {
     path: "/api/v0/events",
     effect: Effect::Read,
     summary: "List the fault events, oldest first",
-    description: "An event says what a fault rule said then. What the rules say now is beside the events, in `rules`. Whether the events are all there is in `event_log`.",
+    description: "An event says what a fault rule said then. What the rules say now is beside the events, in `rules`. Whether they all got into the store is in `event_log`.",
     parameters: LIST_EVENTS_TAKES,
     media_type: "application/json",
     errors: &[

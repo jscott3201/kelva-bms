@@ -106,7 +106,7 @@ pub(crate) struct UnreadableEvent {
     pub(crate) sequence: u64,
 }
 
-/// Whether the events are all there. It comes when that changes. While the store cannot be read the stream
+/// Whether the events got into the store, and whether it can be read. It comes when that changes. While the store cannot be read the stream
 /// goes on without events, and every one of them comes when it can be read again.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[schemars(rename = "EventLogMessage")]

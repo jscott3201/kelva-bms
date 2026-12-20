@@ -94,24 +94,29 @@ is a fault, and `reason` says why.
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
 
-Look at `event_log` before you take a list without a fault for good news:
+Look at two things before you take a list without a fault for good news. The first is
+`ends_before_unreadable`. When it is true, the list ends early because the next event cannot be read. Ask
+for that event with the last `id`, and the refusal has its number. Ask with `?after=` and that number to go
+on.
+
+The second is `event_log`. It says whether the events got into the store:
 
 | `event_log.is` | Meaning |
 | --- | --- |
-| `complete` | Every event since the node started is stored, and the node found none that it cannot read. |
-| `incomplete` | Events are missing here, or may be. |
+| `all_stored` | Every event since the node started was stored. |
+| `not_all_stored` | Events are missing in the store, or may be. |
 | `unavailable` | The events cannot be read now. Only the stream says this: the list is refused instead. |
 
-When it is `incomplete`, these say why:
+When it is `not_all_stored`, these say why:
 
 - `events_waiting`: so many events are not stored yet. They come later.
 - `events_lost`: so many were given up. They never come.
-- `events_unreadable`: so many are stored and cannot be read.
 - `frames_dropped`: a rule ran so many times and nobody took down what it said.
 - `file_is_gone`: the file of the events was deleted, moved or replaced. No new event is stored.
 
-The node reads its events over and over, 100 a second, to find those that cannot be read. One that went
-bad a moment ago can be unknown still.
+`all_stored` does not say that every event can be read. A disk can damage one later. You hear of it when you
+get there: by `ends_before_unreadable` in the list, and by an `unreadable_event` in the stream. A stream that
+begins with now does not look back, so read the list for what was before.
 
 Two marks change what an answer is worth:
 
@@ -151,7 +156,7 @@ These are the messages:
 | `changes` | Replace the points and rules that it names. |
 | `fault_event` | Add `event` to your events, unless you have one with its `id`. They come in their order. |
 | `unreadable_event` | Show that there is an event that cannot be read. |
-| `event_log` | Unless it says `complete`, show that your events may have gaps. |
+| `event_log` | Unless it says `all_stored`, show that your events may have gaps. |
 | `reset` | Drop your events and read them again. The node does not know your last `id`. A snapshot follows. |
 | `heartbeat` | Every point and rule still stands as you were last told. It comes every 15 seconds. |
 | `closing` | Connect again. `code` says why the stream ends. |
@@ -172,6 +177,9 @@ You can get an event a second time:
 A snapshot has an `event_log` of its own, with the meanings above. Points and rules never wait for the
 events. While the events cannot be read, `event_log` says `unavailable`, `newest` is null and the rest goes
 on. Once they can be read again, an `event_log` message has the new `newest`, and every event up to it comes.
+
+A damaged part of the file stops only a stream that has to read it. That one stays `unavailable`. Open a
+stream without an `id` to get the events from now on.
 
 A disk that hangs is noticed after up to 9 seconds. Until then `event_log` still says what it said before.
 The `at` in a message is the time of the points and rules. It does not say when the events were last read.

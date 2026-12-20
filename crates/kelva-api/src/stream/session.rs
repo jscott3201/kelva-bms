@@ -240,7 +240,7 @@ impl Session {
 
     fn snapshot(&mut self, tick: &Arc<Tick>, newest: Option<&Newest>, words: &mut Vec<u8>) {
         let at = tick.at.civil();
-        let event_log = self.event_log(tick);
+        let event_log = EventLog::new(self.trouble, &tick.rules);
         let last_events = newest.filter(|_| self.trouble.is_none());
         let last_events = last_events.and_then(|newest| newest.last_events.as_ref());
         let snapshot = Snapshot {
@@ -267,11 +267,6 @@ impl Session {
         });
     }
 
-    fn event_log(&self, tick: &Tick) -> EventLog {
-        let unreadable = self.app.news.log.borrow().unreadable;
-        EventLog::new(self.trouble, unreadable, &tick.rules)
-    }
-
     /// The number of the newest event, unless the store cannot be read.
     fn newest(&self) -> Option<u64> {
         if self.trouble.is_some() {
@@ -286,7 +281,8 @@ impl Session {
     /// What stands otherwise than the client was told, and that all the rest stands as before when it is time
     /// for that.
     fn news(&mut self, tick: &Arc<Tick>, words: &mut Vec<u8>) {
-        let (event_log, newest) = (self.event_log(tick), self.newest());
+        let event_log = EventLog::new(self.trouble, &tick.rules);
+        let newest = self.newest();
         let Some(told) = &mut self.told else {
             return;
         };

@@ -292,12 +292,11 @@ impl Site {
         }
     }
 
-    /// And that one, in no time. It gives event 4.
+    /// And that one, in no time.
     pub fn fault_at_once(&mut self) {
         self.take(COMMAND, Value::Boolean(true));
         self.take(STATUS, Value::Boolean(false));
         self.frame_at_once();
-        self.wait_for_events(4);
     }
 
     /// Waits for the disk until this event is stored. It is the last one by then.

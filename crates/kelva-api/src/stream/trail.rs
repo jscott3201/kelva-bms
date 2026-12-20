@@ -48,12 +48,15 @@ pub(super) enum Item {
     /// The store cannot be read.
     Trouble(StoreTrouble),
     /// The client begins again after these.
-    Reset { because: ResetCause, newest: Newest },
+    Reset {
+        because: ResetCause,
+        newest: Arc<Newest>,
+    },
 }
 
 impl Item {
     /// When the event was found that this tells of. What its rule says now has to be read later than that.
-    pub(super) const fn found(&self) -> Option<Instant> {
+    pub(super) fn found(&self) -> Option<Instant> {
         match self {
             Self::Event { found, .. } => Some(*found),
             Self::Reset { newest, .. } => Some(newest.found),
@@ -105,16 +108,23 @@ impl Trail {
             }
             let known = log.newest.as_deref();
             if known.is_none_or(|newest| newest.place != place) {
-                let question = move |events: &_| place.those_after(events, PAGE);
+                let end = known.map(|newest| newest.place);
+                let question = move |events: &_| {
+                    let page = place.those_after(events, PAGE)?;
+                    // An older copy of the store gives numbers a second time. So what is known from before
+                    // counts only while the store still has it.
+                    let is_known = end.is_some_and(|end| end.is_in(events).unwrap_or(false));
+                    Ok(page.map(|page| (page, is_known)))
+                };
                 let answer = self.app.events.ask(question).await;
                 let answered = Instant::now();
                 match answer {
-                    Ok(Some(page)) => {
+                    Ok(Some((page, is_known))) => {
                         self.can_read(place).await?;
                         for stored in page.events {
                             place = Place::after(EventId::of(&stored));
-                            // Numbers are not given twice, so one that was known before was there before.
-                            let known = known.filter(|known| known.place.number >= place.number);
+                            let known = known
+                                .filter(|known| is_known && known.place.number >= place.number);
                             let item = Item::Event {
                                 stored: stored.into(),
                                 found: known.map_or(answered, |known| known.found),
@@ -152,7 +162,7 @@ impl Trail {
             ResetCause::UnknownEvent
         };
         loop {
-            match self.app.events.ask(Newest::read).await {
+            match Newest::ask(&self.app.events, None).await {
                 Ok(newest) => {
                     let place = newest.place;
                     self.said = Some(Ok(()));

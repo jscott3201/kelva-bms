@@ -55,13 +55,17 @@ impl Place {
         events: &EventReader,
         limit: NonZeroUsize,
     ) -> Result<Option<Page>, StoreError> {
-        let Self { landmark, number } = self;
-        let is_the_same = landmark.is_in(events)?
-            && (number == landmark.sequence() || cannot_be_read(events, number)?);
-        if !is_the_same {
+        if !self.is_in(events)? {
             return Ok(None);
         }
-        events.after(number, limit).map(Some)
+        events.after(self.number, limit).map(Some)
+    }
+
+    /// Whether the store is still the one that this place is in.
+    pub(crate) fn is_in(self, events: &EventReader) -> Result<bool, StoreError> {
+        let Self { landmark, number } = self;
+        Ok(landmark.is_in(events)?
+            && (number == landmark.sequence() || cannot_be_read(events, number)?))
     }
 }
 

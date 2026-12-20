@@ -25,8 +25,11 @@ pub(crate) struct EventPage {
     pub(crate) newest: u64,
     /// Whether there are more events after these. Ask again at once, with the `id` of the last one as `after`.
     pub(crate) more: bool,
-    /// Whether the events here are all that there are. Look at it before taking a list without a fault for
-    /// good news.
+    /// Whether the page ends here because the next event cannot be read. When you ask for it, the refusal has
+    /// its number. Ask for those after that number to go on.
+    pub(crate) ends_before_unreadable: bool,
+    /// Whether the events got into the store. Look at it, and at `ends_before_unreadable`, before taking a list
+    /// without a fault for good news.
     pub(crate) event_log: EventLog,
     /// What each rule says now, and whether its events reach the disk.
     pub(crate) rules: Vec<RuleAnswer>,

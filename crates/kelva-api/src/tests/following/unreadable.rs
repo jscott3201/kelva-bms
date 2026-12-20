@@ -1,14 +1,16 @@
 //! Events that are there and cannot be read.
 
+use std::fs;
+use std::io::Write;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use kelva_faults::reader::EventReader;
+use kelva_faults::store::StoreError;
 use serde_json::{Value as Json, json};
-use tokio::time::{Instant, sleep};
+use tokio::time::sleep;
 
 use super::going_on::{ids, with_many_events};
-use super::store::{listen, next_of, of_events, two_ticks};
-use crate::stream::inspection::Inspection;
+use super::store::{listen, next_of, numbers, of_events};
 use crate::tests::support::*;
 
 /// Makes some events unreadable, as a disk does that goes bad.
@@ -17,21 +19,12 @@ fn spoil(site: &Site, which: &str) {
     site.sqlite().execute(&spoil, []).unwrap();
 }
 
-/// They can be read again.
-fn mend(site: &Site) {
-    let mend = "UPDATE faults_event SET outputs = '[]' WHERE outputs = 'nonsense'";
-    site.sqlite().execute(mend, []).unwrap();
-}
-
-fn with_unreadable(count: u64) -> Json {
-    json!({
-        "is": "incomplete",
-        "events_waiting": 0,
-        "events_lost": 0,
-        "events_unreadable": count,
-        "frames_dropped": 0,
-        "file_is_gone": false,
-    })
+/// Makes the event the only one of a rule on other equipment, and so the last one there.
+fn move_to_another_rule(site: &Site, sequence: u64) {
+    let other = equipment(2);
+    let change =
+        format!("UPDATE faults_event SET equipment = '{other}' WHERE sequence = {sequence}");
+    site.sqlite().execute(&change, []).unwrap();
 }
 
 #[tokio::test(start_paused = true)]
@@ -73,7 +66,6 @@ async fn a_newest_event_that_cannot_be_read_is_told_to_one_that_comes_back() {
     let snapshot = follower.expect("snapshot").await;
     // Which event is the last one of the rule is not known then.
     assert_eq!(snapshot["last_events"], Json::Null);
-    assert_eq!(snapshot["event_log"], with_unreadable(1));
     assert_eq!(snapshot["newest"], 3);
     let last_id = follower.last_id.clone().unwrap();
     assert!(last_id.starts_with("2."), "{last_id}");
@@ -86,6 +78,24 @@ async fn a_newest_event_that_cannot_be_read_is_told_to_one_that_comes_back() {
     follower.expect("changes").await;
     let event = follower.expect("fault_event").await;
     assert_eq!(event["event"]["sequence"], 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_events_are_there_again_once_they_can_be_read() {
+    let mut site = Site::new();
+    site.until_clear();
+    // The last one of another rule. The newest event of all can be read.
+    move_to_another_rule(&site, 1);
+    spoil(&site, "sequence = 1");
+    let api = Api::new(&site);
+    let mut tap = Tap::open(&api, None).await;
+    assert_eq!(tap.expect("snapshot").await["last_events"], Json::Null);
+    let mend = "UPDATE faults_event SET outputs = '[]' WHERE sequence = 1";
+    site.sqlite().execute(mend, []).unwrap();
+    sleep(Duration::from_secs(2)).await;
+    let mut tap = Tap::open(&api, None).await;
+    let last = tap.expect("snapshot").await["last_events"].clone();
+    assert_eq!(last[0]["sequence"], 3);
 }
 
 #[tokio::test(start_paused = true)]
@@ -107,21 +117,11 @@ async fn after_an_event_that_cannot_be_read_a_store_that_was_replaced_is_noticed
         follower.expect("snapshot").await;
         follower.expect("fault_event").await;
         follower.expect("unreadable_event").await;
-        sleep(Duration::from_secs(3)).await;
+        follower.expect("heartbeat").await;
 
         site.sqlite().execute(replace, []).unwrap();
-        let reset = loop {
-            let said = follower.next().await.unwrap();
-            if said.event != "event_log" {
-                break said;
-            }
-        };
-        assert_eq!(reset.event, "reset");
-        assert_eq!(
-            reset.data,
-            json!({"because": "events_replaced"}),
-            "{replace}"
-        );
+        let reset = follower.expect_after_heartbeats("reset").await;
+        assert_eq!(reset, json!({"because": "events_replaced"}), "{replace}");
         follower.expect("snapshot").await;
     }
 }
@@ -150,177 +150,6 @@ async fn when_all_the_newest_events_cannot_be_read_nothing_is_left_out() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_fault_that_cannot_be_read_is_not_gone_without_a_word_when_the_rule_is_clear_again() {
-    let mut site = Site::new();
-    site.until_clear();
-    site.until_fault();
-    let mut api = Api::new(&site);
-    let mut early = Tap::open(&api, None).await;
-    assert_eq!(
-        early.expect("snapshot").await["event_log"],
-        json!({"is": "complete"})
-    );
-
-    // It goes bad long after it was stored, and after everybody has read it.
-    for _ in 0..4 {
-        site.frame(true, true);
-    }
-    site.wait_for_events(5);
-    listen(&mut early, Duration::from_secs(5)).await;
-    spoil(&site, "sequence = 4");
-    let began = Instant::now();
-    let told = next_of(&mut early, "event_log").await;
-    assert!(began.elapsed() <= two_ticks());
-    assert_eq!(told.data["event_log"], with_unreadable(1));
-    assert_eq!(told.data["newest"], 5);
-
-    let mut late = Tap::open(&api, None).await;
-    let snapshot = late.expect("snapshot").await;
-    assert_eq!(snapshot["event_log"], with_unreadable(1));
-    assert_eq!(snapshot["rules"][0]["now"]["answer"]["says"], "clear");
-    let last = &snapshot["last_events"][0];
-    assert_eq!(
-        (&last["sequence"], &last["answer"]["says"]),
-        (&json!(5), &json!("clear"))
-    );
-    for query in ["", "?after=4", "?after=5", "?limit=1"] {
-        let list = api.get(&format!("/api/v0/events{query}")).await.json();
-        assert_eq!(list["event_log"], with_unreadable(1), "{query}");
-    }
-
-    mend(&site);
-    let told = next_of(&mut late, "event_log").await;
-    assert_eq!(told.data["event_log"], json!({"is": "complete"}));
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_list_tells_of_an_unreadable_event_from_its_first_answer_on() {
-    for the_node_had_none in [false, true] {
-        let mut site = Site::new();
-        site.until_clear();
-        site.until_fault();
-        spoil(&site, "sequence = 2");
-        let mut api = Api::new(&site);
-        let hanging = api.app.events.hang().await;
-        let store = async {
-            if the_node_had_none {
-                // Its question gave up at eight seconds, and the next one is behind that of the client.
-                sleep(Duration::from_millis(700)).await;
-            }
-            drop(hanging);
-        };
-        if the_node_had_none {
-            sleep(Duration::from_millis(7_500)).await;
-        }
-        let (list, ()) = tokio::join!(api.get("/api/v0/events?after=2"), store);
-        assert_eq!(list.json()["event_log"], with_unreadable(1));
-    }
-}
-
-/// Looks until this many are known.
-fn look_until(inspection: &mut Inspection, events: &EventReader, count: u64) {
-    for look in 0.. {
-        inspection.go_on(events, |_| false).unwrap();
-        if inspection.unreadable() == count {
-            return;
-        }
-        assert!(look < 10, "{inspection:?}");
-    }
-}
-
-#[test]
-fn an_unreadable_event_that_is_gone_is_not_missed_any_more() {
-    let mut site = Site::new();
-    site.until_clear();
-    site.until_fault();
-    let events = site.reader();
-    spoil(&site, "sequence IN (2, 4)");
-    let mut inspection = Inspection::default();
-    look_until(&mut inspection, &events, 2);
-    let delete = |which: &str| {
-        let delete = format!("DELETE FROM faults_event WHERE sequence = {which}");
-        site.sqlite().execute(&delete, []).unwrap();
-    };
-    delete("4");
-    look_until(&mut inspection, &events, 1);
-    delete("2");
-    look_until(&mut inspection, &events, 0);
-}
-
-#[test]
-fn when_the_event_goes_bad_at_which_the_look_goes_on_none_is_forgotten() {
-    let (site, _) = with_many_events();
-    let events = site.reader();
-    spoil(&site, "sequence = 3");
-    let mut inspection = Inspection::default();
-    look_until(&mut inspection, &events, 1);
-    // The look ended there. A store that is another one by now looks the same from here.
-    spoil(&site, "sequence = 100");
-    for _ in 0..10 {
-        inspection.go_on(&events, |_| false).unwrap();
-        assert!(inspection.unreadable() >= 1);
-    }
-    look_until(&mut inspection, &events, 2);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_page_that_ends_before_an_unreadable_event_is_not_complete_whenever_that_was_stored() {
-    let mut site = Site::new();
-    site.until_clear();
-    spoil(&site, "sequence = 2");
-    let mut site = site.restart();
-    site.frame_as_is();
-    let mut api = Api::new(&site);
-    let mut tap = Tap::open(&api, None).await;
-    // It is of before the start, and those since then are all there.
-    let complete = json!({"is": "complete"});
-    assert_eq!(tap.expect("snapshot").await["event_log"], complete);
-    assert!(of_events(listen(&mut tap, Duration::from_secs(5)).await).is_empty());
-    let list = api.get("/api/v0/events?after=2").await.json();
-    assert_eq!(
-        (&list["event_log"], &list["more"]),
-        (&complete, &json!(false))
-    );
-    let list = api.get("/api/v0/events?limit=1").await.json();
-    assert_eq!(
-        (&list["event_log"], &list["more"]),
-        (&complete, &json!(true))
-    );
-
-    let list = api.get("/api/v0/events").await.json();
-    assert_eq!(list["events"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        (&list["event_log"], &list["more"]),
-        (&with_unreadable(1), &json!(true))
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn among_many_events_every_one_that_cannot_be_read_is_found_in_time() {
-    let (site, count) = with_many_events();
-    assert!(count > 200);
-    let api = Api::new(&site);
-    let mut tap = Tap::open(&api, None).await;
-    tap.expect("snapshot").await;
-    sleep(Duration::from_secs(5)).await;
-    // More in a row than one look takes, and some on their own.
-    let which = format!("sequence BETWEEN 20 AND 140 OR sequence IN (3, 7, {count})");
-    spoil(&site, &which);
-    let said = of_events(listen(&mut tap, Duration::from_secs(12)).await);
-    assert_eq!(said.last().unwrap().data["event_log"], with_unreadable(124));
-    // Those that were found stay while the events are looked at again and again.
-    let said = of_events(listen(&mut tap, Duration::from_secs(30)).await);
-    assert!(said.is_empty(), "{}", said[0]);
-
-    mend(&site);
-    let said = of_events(listen(&mut tap, Duration::from_secs(12)).await);
-    assert_eq!(
-        said.last().unwrap().data["event_log"],
-        json!({"is": "complete"})
-    );
-}
-
-#[tokio::test(start_paused = true)]
 async fn after_a_reset_the_newest_event_is_that_of_the_store_as_it_is_now() {
     let mut site = Site::new();
     site.until_clear();
@@ -346,7 +175,110 @@ async fn after_a_reset_the_newest_event_is_that_of_the_store_as_it_is_now() {
     }
     site.wait_for_events(5);
     listen(&mut tap, Duration::from_secs(3)).await;
-    spoil(&site, "sequence = 1");
+    site.let_storing_fail(true);
+    site.until_fault_waits();
     let told = next_of(&mut tap, "event_log").await;
     assert_eq!(told.data["newest"], 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_that_ends_before_an_unreadable_event_says_so() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_fault();
+    spoil(&site, "sequence = 3");
+    let mut api = Api::new(&site);
+    for (query, count, more, ends_before_unreadable) in [
+        ("", 2, true, true),
+        ("?limit=2", 2, true, false),
+        ("?limit=1", 1, true, false),
+        ("?after=3", 1, false, false),
+        ("?after=4", 0, false, false),
+    ] {
+        let list = api.get(&format!("/api/v0/events{query}")).await.json();
+        assert_eq!(list["events"].as_array().unwrap().len(), count, "{query}");
+        assert_eq!(list["more"], more, "{query}");
+        assert_eq!(
+            list["ends_before_unreadable"], ends_before_unreadable,
+            "{query}"
+        );
+        // All the same, every event got into the store.
+        assert_eq!(list["event_log"], json!({"is": "all_stored"}));
+    }
+}
+
+/// Overwrites the page of the file that this event is on, as a disk does that goes bad.
+fn damage(site: &Site, sequence: u64) {
+    let sqlite = site.sqlite();
+    let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
+    let is_busy: i64 = sqlite.query_row(checkpoint, [], |row| row.get(0)).unwrap();
+    assert_eq!(is_busy, 0);
+    let number = |query: &str| -> i64 { sqlite.query_row(query, [], |row| row.get(0)).unwrap() };
+    let size = usize::try_from(number("PRAGMA page_size")).unwrap();
+    // The time is in the file as it is, and no other event has it.
+    let time = format!("SELECT read_utc_us FROM faults_event WHERE sequence = {sequence}");
+    let time = number(&time).to_be_bytes();
+    let mut file = fs::read(site.folder.file()).unwrap();
+    let mut places = file.windows(time.len()).enumerate();
+    let (place, _) = places.find(|(_, bytes)| *bytes == time).unwrap();
+    assert!(places.all(|(_, bytes)| bytes != time));
+    let page = place / size * size;
+    file[page..page + size].fill(0xff);
+    // In place, because the node has the file open.
+    let mut opened = fs::OpenOptions::new().write(true).open(site.folder.file());
+    opened.as_mut().unwrap().write_all(&file).unwrap();
+
+    let one = NonZeroUsize::MIN;
+    let error = site.reader().after(sequence - 1, one).unwrap_err();
+    assert!(matches!(error, StoreError::Sqlite(_)), "{error}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_damaged_part_of_the_file_keeps_no_later_event_from_anybody() {
+    let (mut site, count) = with_many_events();
+    // The last event of another rule is on it.
+    move_to_another_rule(&site, 100);
+    damage(&site, 100);
+    let mut api = Api::new(&site);
+
+    let mut tap = Tap::open(&api, None).await;
+    let snapshot = tap.expect("snapshot").await;
+    assert_eq!(snapshot["event_log"], json!({"is": "all_stored"}));
+    assert_eq!(snapshot["newest"], count);
+    assert_eq!(snapshot["last_events"], Json::Null);
+    // One that has to read through it is told so, and hears of everything else.
+    let mut stuck = Tap::open(&api, Some("0")).await;
+    stuck.expect("snapshot").await;
+    let unavailable = json!({"is": "unavailable", "cause": "failed"});
+    let told = next_of(&mut stuck, "event_log").await;
+    assert_eq!(told.data["event_log"], unavailable);
+
+    for _ in 0..5 {
+        site.frame(false, false);
+    }
+    for _ in 0..4 {
+        site.frame(true, false);
+    }
+    let newest = crate::place::newest(&site.reader()).unwrap();
+    assert!(newest > count + 1);
+    let said = listen(&mut tap, Duration::from_secs(5)).await;
+    let events = of_events(said);
+    let all: Vec<u64> = (count + 1..=newest).collect();
+    assert_eq!(numbers(&events), all);
+    let fault = &events.last().unwrap().data;
+    assert_eq!(fault["event"]["answer"]["says"], "fault");
+    let changes = next_of(&mut stuck, "changes").await;
+    assert_eq!(changes.data["rules"][0]["now"]["answer"]["says"], "fault");
+
+    let list = api.get("/api/v0/events?after=150&limit=500").await.json();
+    let last = list["events"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (&last["sequence"], &list["more"]),
+        (&json!(newest), &json!(false))
+    );
+    let refused = api.get("/api/v0/events?after=99").await;
+    assert_eq!(
+        (refused.status, &*refused.code()),
+        (503, "events-unavailable")
+    );
 }

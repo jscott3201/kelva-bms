@@ -396,18 +396,17 @@ fn what_stands_beside_an_event_is_what_its_own_rule_says_now() {
 }
 
 #[test]
-fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
+fn the_events_are_all_stored_only_when_nothing_is_wrong_with_any_recording() {
     let well = all_is_well();
-    let log_with = |trouble, unreadable, rules: &[&Status]| {
+    let log = |trouble, rules: &[&Status]| {
         let rules: Vec<_> = rules.iter().map(|status| answer(status)).collect();
-        let log = serde_json::to_value(EventLog::new(trouble, unreadable, &rules)).unwrap();
+        let log = serde_json::to_value(EventLog::new(trouble, &rules)).unwrap();
         check_schema(&log, "EventLog");
         log
     };
-    let log = |trouble, rules: &[&Status]| log_with(trouble, 0, rules);
-    let complete = json!({"is": "complete"});
-    assert_eq!(log(None, &[]), complete);
-    assert_eq!(log(None, &[&well, &well]), complete);
+    let all_stored = json!({"is": "all_stored"});
+    assert_eq!(log(None, &[]), all_stored);
+    assert_eq!(log(None, &[&well, &well]), all_stored);
     // These say that something was wrong once, and that the engine did not run. No event is missing for that.
     let mut once = all_is_well();
     once.frames_refused = 3;
@@ -415,14 +414,13 @@ fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
         error: StoreError::Busy,
         at: start(),
     });
-    assert_eq!(log(None, &[&once]), complete);
+    assert_eq!(log(None, &[&once]), all_stored);
 
-    let incomplete = |[waiting, lost, dropped]: [u64; 3], is_gone: bool| {
+    let not_all_stored = |[waiting, lost, dropped]: [u64; 3], is_gone: bool| {
         json!({
-            "is": "incomplete",
+            "is": "not_all_stored",
             "events_waiting": waiting,
             "events_lost": lost,
-            "events_unreadable": 0,
             "frames_dropped": dropped,
             "file_is_gone": is_gone,
         })
@@ -432,20 +430,25 @@ fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
     bad[1].events_lost = 3;
     bad[2].frames_dropped = 4;
     bad[3].file_is_gone = true;
-    assert_eq!(log(None, &[&well, &bad[0]]), incomplete([2, 0, 0], false));
-    assert_eq!(log(None, &[&bad[1], &well]), incomplete([0, 3, 0], false));
-    assert_eq!(log(None, &[&bad[2]]), incomplete([0, 0, 4], false));
-    assert_eq!(log(None, &[&well, &bad[3]]), incomplete([0, 0, 0], true));
+    assert_eq!(
+        log(None, &[&well, &bad[0]]),
+        not_all_stored([2, 0, 0], false)
+    );
+    assert_eq!(
+        log(None, &[&bad[1], &well]),
+        not_all_stored([0, 3, 0], false)
+    );
+    assert_eq!(log(None, &[&bad[2]]), not_all_stored([0, 0, 4], false));
+    assert_eq!(
+        log(None, &[&well, &bad[3]]),
+        not_all_stored([0, 0, 0], true)
+    );
     let all: Vec<_> = bad.iter().chain(&bad).collect();
-    assert_eq!(log(None, &all), incomplete([4, 6, 8], true));
-
-    let mut unreadable = incomplete([0, 0, 0], false);
-    unreadable["events_unreadable"] = json!(5);
-    assert_eq!(log_with(None, 5, &[&well]), unreadable);
+    assert_eq!(log(None, &all), not_all_stored([4, 6, 8], true));
 
     let unavailable = json!({"is": "unavailable", "cause": "busy"});
     assert_eq!(log(Some(StoreTrouble::Busy), &[&well]), unavailable);
-    assert_eq!(log_with(Some(StoreTrouble::Busy), 5, &all), unavailable);
+    assert_eq!(log(Some(StoreTrouble::Busy), &all), unavailable);
 }
 
 #[test]

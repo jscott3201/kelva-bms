@@ -1,7 +1,7 @@
 //! The stream: what is there now, and then every change.
 //!
 //! Nothing is queued for a reader. Once a second the points and the rules are read and the event store is
-//! asked for its newest events: [`news`]. An [`inspection`] looks for events that went bad. Each stream is a [`session`] that remembers what it said last, and
+//! asked for its newest events: [`news`]. Each stream is a [`session`] that remembers what it said last, and
 //! compares that with the news when its reader has taken the last message. Beside it runs a [`trail`], which
 //! gets the events from the store. So:
 //!
@@ -24,7 +24,6 @@
 //! second away at most, and for the events that the desk of the news finds there is one at once. The status of
 //! a rule is never behind the store: the recorder notes what a frame says before it stores the event.
 
-pub(crate) mod inspection;
 pub(crate) mod message;
 pub(crate) mod news;
 pub(crate) mod session;

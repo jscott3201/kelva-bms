@@ -219,6 +219,55 @@ async fn what_a_rule_says_in_the_snapshot_after_a_reset_is_never_from_before_its
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_event_is_as_old_as_the_answer_and_not_as_the_question_to_the_store() {
+    for last_id in ["known", "nonsense"] {
+        let mut site = Site::new();
+        site.until_clear();
+        site.until_almost_fault();
+        let mut api = Api::new(&site);
+        let known = ids(&mut api).await.swap_remove(1);
+        let last_id = if last_id == "known" { &known } else { last_id };
+        // The stream asks before the rules are read at three seconds, and has its answer after the fault.
+        sleep(Duration::from_millis(2_300)).await;
+        let hanging = api.app.events.hang().await;
+        let mut tap = Tap::open(&api, Some(last_id)).await;
+        tap.expect("snapshot").await;
+        sleep(Duration::from_millis(1_100)).await;
+        site.fault_at_once();
+        drop(hanging);
+        if last_id == "nonsense" {
+            next_of(&mut tap, "reset").await;
+            let snapshot = tap.expect("snapshot").await;
+            is_the_fault_and_not_older(now_and_event(&snapshot, "last_events"));
+        } else {
+            assert_eq!(tap.expect("fault_event").await["event"]["sequence"], 3);
+            let said = next_of(&mut tap, "fault_event").await.data;
+            is_the_fault_and_not_older([&said["now"], &said["event"]]);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_event_with_a_number_that_was_given_before_is_not_taken_for_the_old_one() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_almost_fault();
+    let mut api = Api::new(&site);
+    let last_id = ids(&mut api).await.swap_remove(1);
+    sleep(Duration::from_millis(2_300)).await;
+    // An older copy of the store is put in place, without event 3. The fault gets that number then.
+    let older = "DELETE FROM faults_event WHERE sequence = 3;
+        UPDATE sqlite_sequence SET seq = 2 WHERE name = 'faults_event'";
+    site.sqlite().execute_batch(older).unwrap();
+    site.fault_at_once();
+    let mut tap = Tap::open(&api, Some(&last_id)).await;
+    tap.expect("snapshot").await;
+    let said = next_of(&mut tap, "fault_event").await.data;
+    assert_eq!(said["event"]["sequence"], 3);
+    is_the_fault_and_not_older([&said["now"], &said["event"]]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn what_a_rule_says_in_the_list_is_never_from_before_the_events_there() {
     let mut site = Site::new();
     site.until_clear();
@@ -255,7 +304,7 @@ async fn a_client_can_tell_when_it_has_all_the_events_that_it_missed() {
     let api = Api::new(&site);
     let mut tap = Tap::open(&api, Some("0")).await;
     let snapshot = tap.expect("snapshot").await;
-    assert_eq!(snapshot["event_log"], json!({"is": "complete"}));
+    assert_eq!(snapshot["event_log"], json!({"is": "all_stored"}));
     assert_eq!(snapshot["newest"], count);
     let said = of_events(listen(&mut tap, seconds(20)).await);
     assert_eq!(numbers(&said).last(), Some(&count));
