@@ -2,12 +2,13 @@
 
 The accepted design notes for the site node live here and are the source: an amendment is a pull
 request that edits the note, and the Linear issue links the file. A new note is one page per topic,
-written before a thinly specified work item is built and opened as a draft pull request.
+opened as a pull request by the design lead and merged before the work that needs it is built.
 
 The first twenty notes were exported on 2026-12-19 from the documents in which they were written
-and accepted. The originals stay with the design project and still hold the diagrams the export left
+and accepted. The originals stay with the design lead and still hold the diagrams the export left
 out. So do the other documents the notes name, such as the reviews and the platform outline. Where
-two notes disagree, the later accepted one wins, and so does a later decision recorded on its issue.
+two notes disagree, the later accepted one wins. A decision is in force when it stands here or in the
+text of its issue, not in a comment.
 
 | Note | Issue | Crates and lanes |
 | --- | --- | --- |
@@ -26,6 +27,7 @@ two notes disagree, the later accepted one wins, and so does a later decision re
 | [Schedules and calendars](schedules-calendars.md) | AIO-56 | `kelva-schedules` (`kelva-services`) |
 | [Demand response and the demand state](demand-response.md) | AIO-58 | demand services (`kelva-services`) |
 | [Operator workspace](operator-workspace.md) | AIO-175 | `web/` (`kelva-web`) |
+| [Workspace theme](workspace-theme.md) | AIO-175 | `web/`, `guide/` (`kelva-web`) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | `web/`, commissioning services, the `kelva` tool |
 | [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | `kelva-node`, packaging, CI (`kelva-platform`) |
 | [Common driver model and data paths](driver-model.md) | none | `kelva-drivers` (`kelva-field`) |

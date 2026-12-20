@@ -18,6 +18,8 @@ pub(super) struct Change {
     /// Whether the frame said the same as the one before it, and is an event only for the frames that are
     /// lost between them.
     pub(super) is_only_a_gap: bool,
+    /// Whether it may be in the file already, from a try of which nobody knows how it ended.
+    pub(super) may_be_stored: bool,
 }
 
 /// What makes a frame an event when it is another than in the frame before.
@@ -166,6 +168,7 @@ impl Changes {
         Some(Change {
             event,
             is_only_a_gap: is_the_same,
+            may_be_stored: false,
         })
     }
 

@@ -1,15 +1,19 @@
 //! A driver and a simulated device on one in-memory link, and time that moves for both clocks.
 
+use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bacnet_encoding::apdu::{Apdu, UnconfirmedRequest, encode_apdu};
-use bacnet_encoding::npdu::{Npdu, NpduAddress, encode_npdu};
+use bacnet_encoding::apdu::{Apdu, UnconfirmedRequest, decode_apdu, encode_apdu};
+use bacnet_encoding::npdu::{Npdu, NpduAddress, decode_npdu, encode_npdu};
 use bacnet_services::who_is::IAmRequest;
+use bacnet_services::write_property::WritePropertyRequest;
 use bacnet_transport::port::{ReceivedNpdu, TransportPort};
 use bacnet_types::data_link::DataLink;
-use bacnet_types::enums::{ObjectType, Segmentation, UnconfirmedServiceChoice};
+use bacnet_types::enums::{
+    ConfirmedServiceChoice, ObjectType, Segmentation, UnconfirmedServiceChoice,
+};
 use bacnet_types::error::Error;
 use bacnet_types::primitives::ObjectIdentifier;
 use bytes::{Bytes, BytesMut};
@@ -120,6 +124,35 @@ pub fn i_am(instance: u32, max_apdu_length: u32, behind: Option<NpduAddress>) ->
     frame.freeze()
 }
 
+/// What a frame asks for, or `None` when it asks for nothing: the number of the service, and the request.
+pub fn confirmed(frame: Bytes) -> Option<(ConfirmedServiceChoice, Bytes)> {
+    let frame = decode_npdu(frame).unwrap();
+    if frame.is_network_message() {
+        return None;
+    }
+    match decode_apdu(frame.payload).unwrap() {
+        Apdu::ConfirmedRequest(request) => Some((request.service_choice, request.service_request)),
+        _ => None,
+    }
+}
+
+/// Every request that the node sent so far and that could change something, in order. One that is not a
+/// plain write of one property fails the test.
+pub fn written(link: &InMemoryLink) -> Vec<WritePropertyRequest> {
+    let reads = [
+        ConfirmedServiceChoice::READ_PROPERTY,
+        ConfirmedServiceChoice::READ_PROPERTY_MULTIPLE,
+    ];
+    let requests = link.sent_by_node().into_iter().filter_map(confirmed);
+    requests
+        .filter(|(service, _)| !reads.contains(service))
+        .map(|(service, request)| {
+            assert_eq!(service, ConfirmedServiceChoice::WRITE_PROPERTY);
+            WritePropertyRequest::decode(&request).unwrap()
+        })
+        .collect()
+}
+
 pub fn settings(limits: Limits) -> NetworkSettings {
     NetworkSettings {
         network: NetworkId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
@@ -144,6 +177,12 @@ pub struct Bench {
     pub defect: Arc<AtomicBool>,
     /// Set once the driver has closed its port and waited for it.
     pub closed: Arc<AtomicBool>,
+    /// While it is set, no broadcast gets out and none fails.
+    pub stuck: Arc<AtomicBool>,
+    /// While it is set, a request that writes is lost on the way to the device.
+    pub loses_writes: Arc<AtomicBool>,
+    /// While it is set, the device keeps whole numbers only: every number that is written to it is rounded.
+    pub rounds_writes: Arc<AtomicBool>,
 }
 
 impl Bench {
@@ -156,7 +195,13 @@ impl Bench {
         let clock = SimulatedClock::starting_at(start());
         let defect = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
+        let stuck = Arc::new(AtomicBool::new(false));
+        let loses_writes = Arc::new(AtomicBool::new(false));
+        let rounds_writes = Arc::new(AtomicBool::new(false));
         let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
+        let is_stuck = Arc::clone(&stuck);
+        let loses = Arc::clone(&loses_writes);
+        let rounds = Arc::clone(&rounds_writes);
         let Driver {
             read,
             write,
@@ -167,6 +212,9 @@ impl Bench {
                 port: port.node_port(),
                 trap: Arc::clone(&trap),
                 closed: Arc::clone(&end),
+                stuck: Arc::clone(&is_stuck),
+                loses_writes: Arc::clone(&loses),
+                rounds_writes: Arc::clone(&rounds),
             })
         })
         .unwrap();
@@ -179,6 +227,9 @@ impl Bench {
             task,
             defect,
             closed,
+            stuck,
+            loses_writes,
+            rounds_writes,
         }
     }
 
@@ -282,11 +333,35 @@ pub fn values(samples: &[Sample]) -> Vec<Value> {
     samples.iter().map(value).collect()
 }
 
+/// The frame with its number rounded, if it writes one. A device that keeps whole numbers only does the same
+/// when the frame arrives.
+fn with_a_whole_number(npdu: &[u8]) -> Option<Vec<u8>> {
+    let (service, request) = confirmed(Bytes::copy_from_slice(npdu))?;
+    if service != ConfirmedServiceChoice::WRITE_PROPERTY {
+        return None;
+    }
+    let value = WritePropertyRequest::decode(&request)
+        .unwrap()
+        .property_value;
+    // The tag of a number of four octets.
+    let [0x44, number @ ..] = value.as_slice() else {
+        return None;
+    };
+    let number = f32::from_be_bytes(number.try_into().unwrap()).round();
+    let at = npdu.windows(value.len()).position(|part| part == value);
+    let mut npdu = npdu.to_vec();
+    npdu[at.unwrap() + 1..][..4].copy_from_slice(&number.to_be_bytes());
+    Some(npdu)
+}
+
 /// The node's port with a defect to set off: it panics in the task that sends.
 pub struct Trapped {
     port: NodePort,
     trap: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
+    stuck: Arc<AtomicBool>,
+    loses_writes: Arc<AtomicBool>,
+    rounds_writes: Arc<AtomicBool>,
 }
 
 impl Trapped {
@@ -311,11 +386,23 @@ impl TransportPort for Trapped {
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
         self.check();
+        let is_lost = self.loses_writes.load(Ordering::Relaxed)
+            && confirmed(Bytes::copy_from_slice(npdu))
+                .is_some_and(|(service, _)| service == ConfirmedServiceChoice::WRITE_PROPERTY);
+        if is_lost {
+            return Ok(());
+        }
+        let rounded = self.rounds_writes.load(Ordering::Relaxed);
+        let rounded = rounded.then(|| with_a_whole_number(npdu)).flatten();
+        let npdu = rounded.as_deref().unwrap_or(npdu);
         self.port.send_unicast(npdu, mac).await
     }
 
     async fn send_broadcast(&self, npdu: &[u8]) -> Result<(), Error> {
         self.check();
+        if self.stuck.load(Ordering::Relaxed) {
+            pending::<()>().await;
+        }
         self.port.send_broadcast(npdu).await
     }
 

@@ -124,7 +124,9 @@ impl From<&StoreError> for StoreTrouble {
             StoreError::Full => Self::DiskFull,
             StoreError::ReadOnly => Self::ReadOnly,
             StoreError::Gone => Self::Gone,
-            StoreError::OtherShape | StoreError::NoTable => Self::WrongFile,
+            StoreError::OtherProgram | StoreError::OtherShape | StoreError::NoTable => {
+                Self::WrongFile
+            }
             // The words of SQLite can hold a path or a statement, so they do not leave the node.
             StoreError::Setting(_) | StoreError::Unreadable { .. } | StoreError::Sqlite(_) => {
                 Self::Failed

@@ -11,7 +11,7 @@ use kelva_base::id::PointId;
 use crate::bacnet::values::ObjectAddress;
 use crate::contract::{
     Collected, CollectionState, DeviceState, Down, DownReason, ExchangeId, Failure, LastError,
-    NetworkState, Reason, Replacement, Update, UpdateSink, Usage,
+    NetworkState, Reason, Replacement, Update, UpdateSink, Usage, WriteBlocked,
 };
 
 pub(super) struct State {
@@ -55,6 +55,8 @@ pub(super) struct Device {
     pub(super) lost: Option<DownReason>,
     /// The last call to it brought no answer of any kind.
     pub(super) is_silent: bool,
+    /// How often it was lost, whatever the reason.
+    pub(super) losses: u64,
     pub(super) replacements: u64,
     pub(super) last_replacement: Option<Replacement>,
     /// Another device answered at its address, and it has not answered itself since.
@@ -131,6 +133,7 @@ impl Device {
             last_error: None,
             lost: None,
             is_silent: false,
+            losses: 0,
             replacements: 0,
             last_replacement: None,
             is_replaced: false,
@@ -162,6 +165,17 @@ impl Device {
         is_newest || (!self.is_replaced && found > self.answered)
     }
 
+    /// When its points go down that were found so at `at`: not before its last answer.
+    ///
+    /// What is found out while a read is under way is told after it, and is older than its values then. A
+    /// mark from before them would look outdated to whoever keeps the newest of a point, and the point
+    /// would stay as if it were answered for.
+    pub(super) fn down_from(&self, at: Moment) -> Moment {
+        let last = self.last_answer;
+        last.filter(|last| last.monotonic() > at.monotonic())
+            .unwrap_or(at)
+    }
+
     /// Why its points are down when `reason` says so too. That another device is in its place stands
     /// above everything else until it answers itself.
     pub(super) const fn cause(&self, reason: DownReason) -> DownReason {
@@ -174,18 +188,44 @@ impl Device {
 }
 
 impl State {
+    /// Whether the driver has an open link.
+    pub(super) const fn is_open(&self) -> bool {
+        matches!(self.network, NetworkState::Up | NetworkState::Degraded)
+    }
+
+    /// Whether nothing speaks against the device: the link is open, and it is neither lost nor replaced.
+    pub(super) fn is_there(&self) -> Result<(), WriteBlocked> {
+        if self.device.is_replaced {
+            Err(WriteBlocked::Replaced)
+        } else if !self.is_open() {
+            Err(WriteBlocked::NotRunning)
+        } else if let Some(reason) = self.device.lost {
+            Err(WriteBlocked::DeviceLost(reason))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Whether the device that was configured answers at its address, by what is known from the points.
     ///
     /// A point that is collected has to have an answer of it, and none of these since: the device was
     /// lost, the point went down alone, the driver failed, or the collection of the point ended or began
     /// anew. While no point is collected nothing asks who is there, so nothing is confirmed then either.
     pub(super) fn is_confirmed(&self) -> bool {
-        let is_collected = |one: &Watched| {
+        self.collected().any(|one| one.is_read)
+    }
+
+    /// Whether the regular reads ask the device: it has a point that is collected.
+    pub(super) fn is_asked(&self) -> bool {
+        self.collected().next().is_some()
+    }
+
+    /// The points that somebody still collects.
+    fn collected(&self) -> impl Iterator<Item = &Watched> {
+        self.points.values().filter(|one| {
             let stream = self.streams.get(&one.stream);
             stream.is_some_and(|stream| stream.sink.has_reader())
-        };
-        let mut points = self.points.values();
-        points.any(|one| one.is_read && is_collected(one))
+        })
     }
 
     /// The point to ask for when the answer, or none, decides whether the device is there.
@@ -272,6 +312,7 @@ impl State {
     /// Marks every point down, and forgets the misses that led to it: they were the device's. A
     /// point that is down alone is asked for again as soon as the device answers.
     pub(super) fn all_down(&mut self, reason: DownReason, at: Moment) {
+        let at = self.device.down_from(at);
         for (&point, watched) in &mut self.points {
             let sink = self.streams.get(&watched.stream).map(|stream| &stream.sink);
             if let Some(alone) = &mut watched.alone {
@@ -320,7 +361,7 @@ impl State {
         } else {
             NetworkState::Up
         };
-        if matches!(self.network, NetworkState::Up | NetworkState::Degraded) {
+        if self.is_open() {
             self.network_is(network, at);
         }
     }

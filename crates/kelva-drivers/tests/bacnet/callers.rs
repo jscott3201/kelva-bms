@@ -281,3 +281,20 @@ async fn a_command_does_not_wait_for_one_who_looks_for_a_fault_when_a_new_link_i
     });
     assert_eq!(found, Ok(vec![]));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_whose_question_never_gets_out_ends_and_gives_its_turn_to_the_next() {
+    let (bench, _device) = Bench::with_device().await;
+    bench.stuck.store(true, Ordering::Relaxed);
+    let limits = Limits::default();
+    let longest = limits.scan_wait + limits.longest_call;
+    let scan = timeout(
+        longest + SECOND,
+        bench.read.scan(everything(), Cause::Collection),
+    );
+    assert_eq!(scan.await.unwrap(), Err(CallError::TookTooLong));
+    assert_eq!(bench.exchanges()[0].outcome, Outcome::Abandoned);
+    bench.stuck.store(false, Ordering::Relaxed);
+    let next = bench.read.scan(everything(), Cause::Collection).await;
+    assert_eq!(next.unwrap().len(), 1);
+}

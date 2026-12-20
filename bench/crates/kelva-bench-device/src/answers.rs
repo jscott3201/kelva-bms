@@ -3,16 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use bacnet_encoding::apdu::{Apdu, ComplexAck, RejectPdu, decode_apdu, encode_apdu};
+use bacnet_encoding::apdu::{AbortPdu, Apdu, ComplexAck, RejectPdu, decode_apdu, encode_apdu};
 use bacnet_encoding::npdu::{Npdu, decode_npdu, encode_npdu};
 use bacnet_encoding::primitives::encode_property_value;
 use bacnet_encoding::tags::{encode_closing_tag, encode_opening_tag};
-use bacnet_services::read_property::ReadPropertyRequest;
+use bacnet_services::read_property::{ReadPropertyACK, ReadPropertyRequest};
 use bacnet_services::rpm::{
     ReadAccessResult, ReadPropertyMultipleACK, ReadPropertyMultipleRequest, ReadResultElement,
 };
 use bacnet_types::enums::{
-    ConfirmedServiceChoice, ErrorClass, ErrorCode, PropertyIdentifier, RejectReason,
+    AbortReason, ConfirmedServiceChoice, ErrorClass, ErrorCode, PropertyIdentifier, RejectReason,
 };
 use bacnet_types::error::Error;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
@@ -42,6 +42,10 @@ pub(crate) struct Answers {
     pub(crate) delay: Duration,
     /// The device does not know ReadPropertyMultiple.
     pub(crate) refuses_multiple: bool,
+    /// How many properties one answer can hold.
+    pub(crate) most_properties: Option<usize>,
+    /// The list of its objects is too long for one answer.
+    pub(crate) withholds_whole_list: bool,
     pub(crate) instead: BTreeMap<(ObjectIdentifier, PropertyIdentifier), Instead>,
     /// A read that names one of these gets no answer.
     pub(crate) ignored: BTreeSet<ObjectIdentifier>,
@@ -68,13 +72,19 @@ pub(crate) struct Pieces {
 
 impl Answers {
     /// The frame that goes out in place of `npdu`, or `None` when it goes out as it is: the script
-    /// changes nothing in it, or it is no answer to a ReadPropertyMultiple.
+    /// changes nothing in it, or it is no answer to a ReadPropertyMultiple nor the whole list of objects.
     ///
     /// # Errors
     ///
     /// The stack's, when a [`Instead::Value`] cannot be encoded.
     pub(crate) fn in_place_of(&self, npdu: &[u8]) -> Result<Option<Vec<u8>>, Error> {
-        if self.instead.is_empty() && !self.refuses_multiple {
+        if self.withholds_whole_list
+            && let Some((frame, invoke_id)) = whole_list_in(npdu)
+        {
+            return encoded(&frame, &too_long(invoke_id)).map(Some);
+        }
+        let is_true = self.most_properties.is_none() && self.instead.is_empty();
+        if is_true && !self.refuses_multiple {
             return Ok(None);
         }
         let Some((frame, answer)) = read_property_multiple_answer(npdu) else {
@@ -87,7 +97,15 @@ impl Answers {
             })
         } else {
             let results = ReadPropertyMultipleACK::decode(&answer.service_ack)?;
-            let service_ack = self.encode(&results.list_of_read_access_results)?;
+            let results = results.list_of_read_access_results;
+            let properties = results.iter().map(|one| one.list_of_results.len()).sum();
+            if self
+                .most_properties
+                .is_some_and(|most: usize| most < properties)
+            {
+                return encoded(&frame, &too_long(answer.invoke_id)).map(Some);
+            }
+            let service_ack = self.encode(&results)?;
             Apdu::ComplexAck(ComplexAck {
                 service_ack,
                 ..answer
@@ -179,6 +197,15 @@ impl Answers {
     }
 }
 
+/// What a device says when its answer does not fit into one message.
+const fn too_long(invoke_id: u8) -> Apdu {
+    Apdu::Abort(AbortPdu {
+        sent_by_server: true,
+        invoke_id,
+        abort_reason: AbortReason::SEGMENTATION_NOT_SUPPORTED,
+    })
+}
+
 /// `apdu` in the place of what `frame` holds.
 fn encoded(frame: &Npdu, apdu: &Apdu) -> Result<Vec<u8>, Error> {
     let (mut payload, mut encoded) = (BytesMut::new(), BytesMut::new());
@@ -214,6 +241,22 @@ fn objects_in(service: ConfirmedServiceChoice, request: &[u8]) -> BTreeSet<Objec
         }
         _ => BTreeSet::new(),
     }
+}
+
+/// The frame, and the number of the request that it answers, if it holds the whole list of objects as the
+/// answer to a ReadProperty.
+fn whole_list_in(npdu: &[u8]) -> Option<(Npdu, u8)> {
+    let (frame, apdu) = apdu_in(npdu)?;
+    let Apdu::ComplexAck(answer) = apdu else {
+        return None;
+    };
+    if answer.service_choice != ConfirmedServiceChoice::READ_PROPERTY {
+        return None;
+    }
+    let read = ReadPropertyACK::decode(&answer.service_ack).ok()?;
+    let is_whole_list = read.property_identifier == PropertyIdentifier::OBJECT_LIST
+        && read.property_array_index.is_none();
+    is_whole_list.then_some((frame, answer.invoke_id))
 }
 
 /// The frame and its whole answer to a ReadPropertyMultiple, if it holds one.

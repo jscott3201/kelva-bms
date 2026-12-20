@@ -43,7 +43,7 @@ These are settled and are not reopened here.
 
 **In scope:** platforms and packaging, the service unit and file layout, listeners and the exposure statement, certificates, BACnet/SC, key storage, signed updates and the update path, health and diagnostics, time, the identity provider fallback, audit retention, occupant data, the security target, the bill of materials and update policy, decommissioning and the standby pair.
 
-**Out of scope, with the owner:** the permission engine (AIO-59); remote access and the site link (FS-29); the requalification check itself (AIO-64, answers proposed in the loose ends doc); the screens that show these things (AIO-175, AIO-176); the reference hardware (AIO-21).
+**Out of scope, with the owner:** the permission check on Cedar (AIO-113); remote access and the site link (FS-29); the requalification check itself (AIO-64, answers proposed in the loose ends doc); the screens that show these things (AIO-175, AIO-176); the reference hardware (AIO-21).
 
 ## Platforms, packaging and file layout
 

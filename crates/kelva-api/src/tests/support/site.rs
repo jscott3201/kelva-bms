@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::store::Store;
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Now, Recorder, Recording, Status};
@@ -345,7 +346,8 @@ fn watch_the_fan(
     folder: &Folder,
 ) -> (Instance, FrameQueue, Recording) {
     let rule = rule();
-    let recorder = Recorder::open(&folder.file(), &rule, equipment(1)).unwrap();
+    let store = Store::open(&folder.file()).unwrap();
+    let recorder = Recorder::open(&store, &rule, equipment(1)).unwrap();
     let bindings = INPUTS.map(|(input, number)| InputBinding::new(input, point(number)));
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
     let instance = Instance::start(bound, clock.clock().now());

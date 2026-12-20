@@ -136,5 +136,8 @@ pub struct Lost {
     pub frames: u64,
     /// How many events could not be stored and were given up, because the storage failed for too long.
     /// They were between the event before and this one.
+    ///
+    /// One of which nobody knows whether it was stored counts too. If it was, it is the event before, and
+    /// what it tells of the frames that were refused and lost before it is told by this one once more.
     pub events: u64,
 }

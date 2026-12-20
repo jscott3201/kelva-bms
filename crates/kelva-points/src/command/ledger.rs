@@ -1,0 +1,528 @@
+//! The ledger: every claim, on the disk before anything goes to a device.
+//!
+//! The table is `points_claim`, in the [node store](kelva_base::store), which says how the file is opened
+//! and what happens to a table of another shape.
+//!
+//! # Two ways to store
+//!
+//! - [`Ledger::commit`] is for what gives the node a right: a new claim. When it fails, the claim was not
+//!   made, also when nobody knows whether it is on the disk all the same.
+//! - [`Ledger::record`] is for what the node has found out, and for what takes a right away: an outcome, an
+//!   end. It always succeeds. What cannot be stored is kept, and stored together with the next change or
+//!   after a pause. Until then a [`Claim::is_recorded`] says so.
+//!
+//! Whole rows are stored, so the newest one of a claim is all there is to keep. Each is written over the row
+//! of the same claim if there is one, in the same change. So it does not matter whether an earlier try
+//! came to the disk. One change holds everything that waits, and one [writer](Writer) makes them all.
+//!
+//! # An end does not wait for the disk
+//!
+//! Nothing here takes longer than a second, whatever the disk does: it fails, another connection keeps it
+//! busy, it is slow, or a call never returns. A call that takes longer goes on [by itself](disk), and there is
+//! never more than one. Until it is back, everything is kept in memory and nothing new is asked of the disk.
+//! Whether the change that it makes is stored is not known until then.
+//!
+//! After a failure the disk is left alone for a pause, which grows from a second to a minute. No claim is made
+//! while a call is out or in the pause. The first change that is stored ends all of it.
+
+mod disk;
+mod row;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::id::{ClaimId, PointId};
+use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction};
+
+use self::disk::{Disk, Done};
+pub(super) use self::row::{is_same_request, normal_end, normal_text, to_the_microsecond};
+use super::claim::{Claim, ClaimState, EndCause, Orphan, Orphans, Outcome, UnreadableClaim};
+use super::request::RequestKey;
+use super::settings::LedgerError;
+
+/// How long the disk is left alone after it has failed for the first time. Each pause is twice the one before.
+const FIRST_PAUSE: Duration = Duration::from_secs(1);
+
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+
+/// How long nothing is asked of the disk when nothing is to be stored. Then the ledger looks whether its files
+/// are still there.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+
+/// The most claims that wait for the storage before new ones are refused without a try.
+const MOST_UNSAVED: usize = 64;
+
+const SHAPE: Shape = Shape {
+    name: "points_claim",
+    table: row::TABLE,
+    indexes: row::INDEXES,
+};
+
+/// The claims, as the command path writes them.
+#[derive(Debug)]
+pub(super) struct Ledger {
+    /// What changes the table, and nothing else does.
+    disk: Disk,
+    clock: Clock,
+    /// The claims whose newest state is not on the disk.
+    unsaved: BTreeMap<ClaimId, Claim>,
+    /// Those that have changed since the last change of the table began. It does not store how they are now.
+    changed: BTreeSet<ClaimId>,
+    /// When the disk is asked again after it failed.
+    paused_until: Option<MonotonicTime>,
+    /// How long the pause after the next failure is.
+    pause: Duration,
+    /// When the disk is looked at again, if nothing is stored before.
+    look_at: MonotonicTime,
+    view: Arc<View>,
+}
+
+/// A claim that is not over, and the one that it took the place of if that is not settled.
+pub(super) type Opened = (Claim, Option<Claim>);
+
+impl Ledger {
+    /// Takes the ledger in `store`, and reads the claims that are not over. Each comes with the claim that it
+    /// took the place of, unless its own value was seen in the slot. The [view](Self::view) has the rows that
+    /// cannot be read. The table is made when it is not there. It blocks for as long as the disk takes, and up
+    /// to five seconds for another connection.
+    ///
+    /// # Errors
+    ///
+    /// The error of the store. A row that cannot be read is none.
+    pub(super) fn open(store: &Store, clock: Clock) -> Result<(Self, Vec<Opened>), LedgerError> {
+        let mut writer = store.writer(&[SHAPE])?;
+        let (open, unreadable) = writer.read(open_claims)?;
+        let view = View {
+            reader: Mutex::new(store.writer(&[SHAPE])?),
+            shown: Mutex::default(),
+            unreadable,
+        };
+        let ledger = Self {
+            disk: Disk::new(writer),
+            unsaved: BTreeMap::new(),
+            changed: BTreeSet::new(),
+            paused_until: None,
+            pause: FIRST_PAUSE,
+            look_at: clock.now().monotonic().saturating_add(LOOK_AGAIN),
+            clock,
+            view: Arc::new(view),
+        };
+        ledger.show(open.iter().map(|(claim, _)| claim), true);
+        Ok((ledger, open))
+    }
+
+    /// What others see of the ledger.
+    pub(super) fn view(&self) -> Arc<View> {
+        Arc::clone(&self.view)
+    }
+
+    /// Stores `claims`, all in one transaction or none of them. They are on the disk when this is `Ok`. While
+    /// the disk does not work it is not asked.
+    ///
+    /// # Errors
+    ///
+    /// Whether they are not there, or [may be](ChangeError::NotKnown). They may also come there later, when a
+    /// call that took too long is done after all. So whoever gets an error [records](Self::record) how those
+    /// claims really are before anything else.
+    pub(super) async fn commit(
+        &mut self,
+        claims: Vec<Claim>,
+    ) -> Result<(), ChangeError<StoreError>> {
+        self.take_up().await;
+        if !self.may_ask() || !self.has_room() {
+            let known = self.view.storage_error();
+            return Err(ChangeError::NotStored(known.unwrap_or(StoreError::Full)));
+        }
+        let mut all = self.unsaved.clone();
+        all.extend(claims.into_iter().map(|claim| (claim.id, claim)));
+        self.put(all).await
+    }
+
+    /// Takes how `claims` are now, and stores it as soon as the disk works.
+    pub(super) async fn record(&mut self, claims: Vec<Claim>) {
+        self.keep(claims);
+        self.retry().await;
+    }
+
+    /// Takes how `claims` are now, and stores it with the next change.
+    pub(super) fn keep(&mut self, claims: Vec<Claim>) {
+        self.show(&claims, false);
+        self.changed.extend(claims.iter().map(|claim| claim.id));
+        let claims = claims.into_iter().map(|claim| (claim.id, claim));
+        self.unsaved.extend(claims);
+    }
+
+    /// Stores what waits for the disk, unless the disk has just failed. If nothing waits, it looks now and then
+    /// whether the disk still works.
+    pub(super) async fn retry(&mut self) {
+        self.take_up().await;
+        if !self.may_ask() {
+            return;
+        }
+        if !self.unsaved.is_empty() {
+            // An error shows in the view, and the claims stay.
+            let _ = self.put(self.unsaved.clone()).await;
+        } else if self.view.storage_error().is_some()
+            || self.look_at <= self.clock.now().monotonic()
+        {
+            let look = |writer: &mut Writer| Done::Looked(writer.has_its_files());
+            match self.disk.call(look).await {
+                Some(done) => self.take(done),
+                None => self.is_late(),
+            }
+        }
+    }
+
+    /// Whether the ledger can keep one more refusal for later. It always keeps what concerns a claim that
+    /// was made: there are no more of those than points.
+    pub(super) fn has_room(&self) -> bool {
+        self.unsaved.len() < MOST_UNSAVED
+    }
+
+    /// The claim of the request with `key`.
+    pub(super) async fn by_key(&mut self, key: &RequestKey) -> Result<Option<Claim>, LedgerError> {
+        let has_it = |claim: &Claim| claim.key.as_ref() == Some(key);
+        let shown = self.view.find(has_it);
+        if shown.is_some() {
+            return Ok(shown);
+        }
+        let found = self
+            .read(row::SELECT_BY_KEY, key.as_str().to_owned())
+            .await?;
+        // The disk may have a claim that gave its key back since: it was never known whether it was stored.
+        Ok(found.filter(|claim| self.view.shown(claim.id).is_none_or(|newer| has_it(&newer))))
+    }
+
+    /// The claim with `id`.
+    pub(super) async fn by_id(&mut self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+        let shown = self.view.shown(id);
+        if shown.is_some() {
+            return Ok(shown);
+        }
+        self.read(row::SELECT_BY_ID, id.to_string()).await
+    }
+
+    /// Reads one row, also in a pause: a disk that takes nothing may still be read.
+    async fn read(
+        &mut self,
+        statement: &'static str,
+        wanted: String,
+    ) -> Result<Option<Claim>, LedgerError> {
+        self.take_up().await;
+        if !self.disk.is_free() {
+            let known = self.view.storage_error();
+            return Err(LedgerError::Store(known.unwrap_or_else(disk::no_answer)));
+        }
+        let find = move |writer: &mut Writer| {
+            let found = writer.read(|moment| find(moment, statement, &wanted));
+            Done::Found(Box::new(found))
+        };
+        match self.disk.call(find).await {
+            Some(Done::Found(found)) => *found,
+            Some(done) => {
+                self.take(done);
+                Err(LedgerError::Store(disk::failed()))
+            }
+            None => {
+                self.is_late();
+                Err(LedgerError::Store(disk::no_answer()))
+            }
+        }
+    }
+
+    async fn put(
+        &mut self,
+        claims: BTreeMap<ClaimId, Claim>,
+    ) -> Result<(), ChangeError<StoreError>> {
+        self.changed.clear();
+        let store = move |writer: &mut Writer| {
+            let stored = writer.change(|change| put(change, &claims));
+            Done::Stored(stored.map(|()| claims))
+        };
+        match self.disk.call(store).await {
+            Some(Done::Stored(stored)) => self.stored(stored),
+            // Nobody knows how far it came.
+            Some(done) => {
+                self.take(done);
+                Err(ChangeError::NotKnown(disk::failed()))
+            }
+            None => {
+                self.is_late();
+                Err(ChangeError::NotKnown(disk::no_answer()))
+            }
+        }
+    }
+
+    /// Whether the disk can be asked to store something now.
+    fn may_ask(&self) -> bool {
+        let now = self.clock.now().monotonic();
+        self.disk.is_free() && self.paused_until.is_none_or(|until| until <= now)
+    }
+
+    /// Takes what came of a call that took too long, if it is back.
+    async fn take_up(&mut self) {
+        if let Some(done) = self.disk.back().await {
+            self.take(done);
+        }
+    }
+
+    /// Takes what came of a call for which nobody waits any more.
+    fn take(&mut self, done: Done) {
+        match done {
+            // Whoever wanted it stored was told that nobody knows, and has recorded how it is since.
+            Done::Stored(stored) => drop(self.stored(stored)),
+            Done::Found(_) => self.fails(disk::no_answer()),
+            Done::Looked(true) => self.works(),
+            Done::Looked(false) => self.fails(StoreError::Gone),
+            Done::Failed => self.fails(disk::failed()),
+        }
+    }
+
+    fn stored(
+        &mut self,
+        stored: Result<BTreeMap<ClaimId, Claim>, ChangeError<StoreError>>,
+    ) -> Result<(), ChangeError<StoreError>> {
+        match stored {
+            Ok(mut claims) => {
+                // What has changed since is still to be stored.
+                claims.retain(|id, _| !self.changed.contains(id));
+                self.unsaved.retain(|id, _| !claims.contains_key(id));
+                self.works();
+                self.show(claims.values(), true);
+                Ok(())
+            }
+            Err(error) => {
+                let (ChangeError::NotStored(why) | ChangeError::NotKnown(why)) = &error;
+                self.fails(why.clone());
+                Err(error)
+            }
+        }
+    }
+
+    fn works(&mut self) {
+        self.paused_until = None;
+        self.pause = FIRST_PAUSE;
+        self.look_at = self.clock.now().monotonic().saturating_add(LOOK_AGAIN);
+        self.view.lock().storage = None;
+    }
+
+    /// The pause begins now, at the end of the try.
+    fn fails(&mut self, why: StoreError) {
+        let now = self.clock.now().monotonic();
+        self.paused_until = Some(now.saturating_add(self.pause));
+        self.pause = self.pause.saturating_mul(2).min(LONGEST_PAUSE);
+        self.view.lock().storage = Some(why);
+    }
+
+    /// The call that is out keeps everything else from the disk.
+    fn is_late(&self) {
+        self.view.lock().storage = Some(disk::no_answer());
+    }
+
+    /// Shows how `claims` are. One that is over and on the disk is found there.
+    fn show<'a>(&self, claims: impl IntoIterator<Item = &'a Claim>, is_recorded: bool) {
+        let mut shown = self.view.lock();
+        for claim in claims {
+            if claim.is_open() || !is_recorded {
+                let claim = Claim {
+                    is_recorded,
+                    ..claim.clone()
+                };
+                shown.claims.insert(claim.id, claim);
+            } else {
+                shown.claims.remove(&claim.id);
+            }
+        }
+    }
+}
+
+/// Writes every one of `claims` into the table, each over its own row if it has one.
+fn put(change: &Transaction<'_>, claims: &BTreeMap<ClaimId, Claim>) -> Result<(), StoreError> {
+    // A point has one claim that is open, and a key belongs to one claim. So the claim that gives something
+    // up comes before the one that gets it. The indexes refuse everything else.
+    let mut claims: Vec<_> = claims.values().collect();
+    claims.sort_by_key(|claim| (claim.is_open(), claim.key.is_some()));
+    claims
+        .into_iter()
+        .try_for_each(|claim| row::put(change, claim))
+}
+
+/// The claims that are not over, the oldest first, and the rows that the node cannot take up.
+///
+/// One row that cannot be read keeps no other claim from its end. Only an error of the store does.
+fn open_claims(
+    moment: &Transaction<'_>,
+) -> Result<(Vec<Opened>, Vec<UnreadableClaim>), LedgerError> {
+    let mut statement = moment.prepare(row::SELECT_OPEN).map_err(failed)?;
+    let mut rows = statement.query([]).map_err(failed)?;
+    let (mut open, mut unreadable) = (Vec::<Opened>::new(), Vec::new());
+    while let Some(row) = rows.next().map_err(failed)? {
+        let claim = match claim_or_rest(row)? {
+            Ok(claim) => claim,
+            Err(rest) => {
+                unreadable.push(rest);
+                continue;
+            }
+        };
+        if open.iter().any(|(first, _)| first.point == claim.point) {
+            unreadable.push(row::what_is_left(row, "point")?);
+            continue;
+        }
+        // Until then the value of the earlier one may still be in the slot, and it is the node's.
+        let is_settled = matches!(claim.outcome, Outcome::Applied | Outcome::Shadowed { .. });
+        let earlier = match claim.replaces.filter(|_| !is_settled) {
+            None => None,
+            Some(id) => {
+                let earlier = moment
+                    .query_row(row::SELECT_BY_ID, [id.to_string()], |row| {
+                        Ok(claim_or_rest(row))
+                    })
+                    .optional()
+                    .map_err(failed)?;
+                match earlier.transpose()? {
+                    Some(Ok(earlier)) if is_the_one_before(&earlier, &claim) => Some(earlier),
+                    // What it left in the slot is not known, and is listed if it is found there.
+                    Some(Err(rest)) => {
+                        unreadable.push(rest);
+                        None
+                    }
+                    // The same when its row is not there. This claim ends in time all the same.
+                    None => {
+                        unreadable.push(row::what_is_left(row, "replaces")?);
+                        None
+                    }
+                    Some(Ok(_)) => {
+                        unreadable.push(row::what_is_left(row, "replaces")?);
+                        continue;
+                    }
+                }
+            }
+        };
+        open.push((claim, earlier));
+    }
+    Ok((open, unreadable))
+}
+
+/// Whether `later` can have taken the place of `earlier`.
+fn is_the_one_before(earlier: &Claim, later: &Claim) -> bool {
+    let slot = |claim: &Claim| {
+        let hold = claim.hold.as_ref()?;
+        Some((hold.slot, hold.place.clone()))
+    };
+    earlier.state == ClaimState::Over(EndCause::Replaced)
+        && earlier.point == later.point
+        && slot(earlier) == slot(later)
+}
+
+/// The claim of `row`, or what can still be read of it.
+fn claim_or_rest(row: &Row<'_>) -> Result<Result<Claim, UnreadableClaim>, LedgerError> {
+    match row::read(row) {
+        Err(LedgerError::Unreadable { column, .. }) => row::what_is_left(row, column).map(Err),
+        claim => claim.map(Ok),
+    }
+}
+
+fn find(
+    connection: &Connection,
+    statement: &str,
+    wanted: &str,
+) -> Result<Option<Claim>, LedgerError> {
+    let found = connection
+        .query_row(statement, [wanted], |row| Ok(row::read(row)))
+        .optional()
+        .map_err(failed)?;
+    found.transpose()
+}
+
+fn failed(error: rusqlite::Error) -> LedgerError {
+    LedgerError::Store(error.into())
+}
+
+/// What others see of the ledger. Reading it waits for no device.
+#[derive(Debug)]
+pub(super) struct View {
+    /// A second connection, which only reads. So nobody who looks at the ledger waits for a change of it.
+    reader: Mutex<Writer>,
+    shown: Mutex<Shown>,
+    /// What the ledger held at the start. Nothing in the node changes such a row.
+    unreadable: Vec<UnreadableClaim>,
+}
+
+#[derive(Debug, Default)]
+struct Shown {
+    /// Every claim that is open, and every one whose newest state is not on the disk.
+    claims: BTreeMap<ClaimId, Claim>,
+    orphans: BTreeMap<PointId, Vec<Orphan>>,
+    /// The points whose slots were not read yet.
+    not_read: BTreeSet<PointId>,
+    /// Why the storage failed, until it works again.
+    storage: Option<StoreError>,
+}
+
+impl View {
+    /// The claim with `id`. It blocks for as long as the disk takes, unless the claim is open.
+    pub(super) fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+        // A claim leaves this list only once it is on the disk.
+        if let Some(claim) = self.shown(id) {
+            return Ok(Some(claim));
+        }
+        // Nothing of it is changed in between, so it is whole after a panic.
+        let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        reader.read(|moment| find(moment, row::SELECT_BY_ID, &id.to_string()))
+    }
+
+    /// The claim with `id`, if it is open or its newest state is not on the disk.
+    pub(super) fn shown(&self, id: ClaimId) -> Option<Claim> {
+        self.lock().claims.get(&id).cloned()
+    }
+
+    pub(super) fn open_claims(&self) -> Vec<Claim> {
+        let shown = self.lock();
+        let open = shown.claims.values().filter(|claim| claim.is_open());
+        open.cloned().collect()
+    }
+
+    pub(super) fn unreadable_claims(&self) -> &[UnreadableClaim] {
+        &self.unreadable
+    }
+
+    pub(super) fn orphans(&self) -> Orphans {
+        let shown = self.lock();
+        Orphans {
+            found: shown.orphans.values().flatten().cloned().collect(),
+            not_read: shown.not_read.iter().copied().collect(),
+        }
+    }
+
+    /// Notes that the slots of `points` are to be read, and were not yet.
+    pub(super) fn expect_orphans(&self, points: impl IntoIterator<Item = PointId>) {
+        self.lock().not_read.extend(points);
+    }
+
+    pub(super) fn show_orphans(&self, point: PointId, orphans: Vec<Orphan>) {
+        let mut shown = self.lock();
+        shown.not_read.remove(&point);
+        shown.orphans.insert(point, orphans);
+    }
+
+    pub(super) fn storage_error(&self) -> Option<StoreError> {
+        self.lock().storage.clone()
+    }
+
+    fn find(&self, is_wanted: impl Fn(&Claim) -> bool) -> Option<Claim> {
+        let shown = self.lock();
+        let found = shown.claims.values().find(|claim| is_wanted(claim));
+        found.cloned()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Shown> {
+        // Every change is one step, so the lists are whole after a panic.
+        self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests;

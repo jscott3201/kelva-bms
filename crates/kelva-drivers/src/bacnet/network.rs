@@ -19,7 +19,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use super::board::{AllTurns, Blame, Board, Round, Target, Verdict, Which};
+use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
 use super::connection::{Answer, Connection, Failed, Why, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
@@ -34,8 +34,24 @@ pub(super) struct Network<T: TransportPort + 'static> {
     /// The pace of all requests. It is kept over a restart, so that one does not buy more of them.
     limits: Arc<RequestLimits>,
     link: Mutex<Link<T>>,
-    /// Sent to when the driver is stopped, for the calls that were made before.
-    end_of_calls: watch::Sender<()>,
+    /// True once the driver is stopped.
+    end_of_calls: watch::Sender<bool>,
+}
+
+/// What tells a call that the driver is stopped.
+pub(super) struct End(watch::Receiver<bool>);
+
+impl End {
+    /// Whether the driver is stopped.
+    pub(super) fn is_here(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Waits until the driver is stopped. From then on it returns at once, each time.
+    pub(super) async fn came(&mut self) {
+        // It fails when the network is gone, and then the driver is too.
+        let _ = self.0.wait_for(|is_ended| *is_ended).await;
+    }
 }
 
 /// The link of a network, for whoever makes a call.
@@ -53,7 +69,7 @@ impl<T: TransportPort + 'static> Network<T> {
             board,
             limits: Arc::new(RequestLimits::new(per_second)),
             link: Mutex::new(Link::Closed),
-            end_of_calls: watch::Sender::new(()),
+            end_of_calls: watch::Sender::new(false),
         }
     }
 
@@ -63,17 +79,16 @@ impl<T: TransportPort + 'static> Network<T> {
     fn end(&self) -> Option<Arc<Connection<T>>> {
         self.board.stopped();
         let link = mem::replace(&mut *self.link(), Link::Ended);
-        self.end_of_calls.send_replace(());
+        self.end_of_calls.send_replace(true);
         match link {
             Link::Open(connection) => Some(connection),
             Link::Closed | Link::Ended => None,
         }
     }
 
-    /// What tells a call that is made now when the driver is stopped. A call that is made after that
-    /// hears nothing, and finds no link.
-    pub(super) fn end_of_calls(&self) -> watch::Receiver<()> {
-        self.end_of_calls.subscribe()
+    /// What tells whoever makes a call that the driver is stopped, however often it asks.
+    pub(super) fn end_of_calls(&self) -> End {
+        End(self.end_of_calls.subscribe())
     }
 
     /// The open link, if there is one.
@@ -131,7 +146,7 @@ where
     C: Fn() -> Result<T, Error> + Send + Sync + 'static,
 {
     // Made before the task is, because nothing in the task runs before its first poll.
-    let end = End(network);
+    let end = Ending(network);
     async move { watch_over(&end.0, Arc::new(connect), stop).await }
 }
 
@@ -184,9 +199,9 @@ async fn watch_over<T, C>(
 
 /// Ends the driver however its task ends. The task that reads may still run for a moment on another
 /// thread when the supervisor is dropped. Nothing that it does then changes the board or opens a link.
-struct End<T: TransportPort + 'static>(Arc<Network<T>>);
+struct Ending<T: TransportPort + 'static>(Arc<Network<T>>);
 
-impl<T: TransportPort + 'static> Drop for End<T> {
+impl<T: TransportPort + 'static> Drop for Ending<T> {
     fn drop(&mut self) {
         self.0.end();
     }
@@ -217,7 +232,7 @@ where
     let board = &network.board;
     let mut plan = Plan::new(&board.settings.limits);
     // Kept while the link is closed, so that no call meets a closed one.
-    let mut turns = None;
+    let mut quiet = None;
     loop {
         let transport = match connect() {
             Ok(transport) => transport,
@@ -231,7 +246,7 @@ where
         if !network.put(Arc::clone(&connection)) {
             return String::new();
         }
-        if turns.take().is_some() {
+        if quiet.take().is_some() {
             board.reopened();
         } else {
             board.started();
@@ -242,8 +257,8 @@ where
             () = connection.went_deaf() => return String::from("the link no longer receives"),
             end = collect(board, &connection, &mut plan, opened) => end,
         };
-        turns = match end {
-            Ok(all) => Some(all),
+        quiet = match end {
+            Ok(quiet) => Some(quiet),
             Err(LinkFailed(text)) => return text,
         };
         network.close().await;
@@ -252,6 +267,10 @@ where
 
 /// The text of the error that ended the collection.
 struct LinkFailed(String);
+
+/// Nobody makes a call while this is kept: the turns of all that read, and the place of one that is alone
+/// in the line before the device.
+struct Quiet<'a>(#[expect(dead_code, reason = "it is kept")] (AllTurns<'a>, InLine));
 
 /// When the next reads are due.
 struct Plan {
@@ -276,13 +295,14 @@ impl Plan {
 /// When a lost device leaves one more probe unanswered over a link that was `opened` long ago, it is
 /// time to see whether a new link hears it. That waits until no other call is under way. The reads do
 /// not wait for that, because a call may take long: they go on over the old link, and when the device
-/// answers there, the link stays. Otherwise this ends with every turn, between two reads.
+/// answers there, the link stays. Otherwise this ends between two reads, with every turn. It then also
+/// waits for the writes that stand in the line. They are few, and end soon at a device that is lost.
 async fn collect<'a, T: TransportPort + 'static>(
     board: &'a Board,
     connection: &Connection<T>,
     plan: &mut Plan,
     opened: Instant,
-) -> Result<AllTurns<'a>, LinkFailed> {
+) -> Result<Quiet<'a>, LinkFailed> {
     let limits = board.settings.limits;
     let mut waiting = None;
     loop {
@@ -296,7 +316,11 @@ async fn collect<'a, T: TransportPort + 'static>(
             biased;
             () = sleep_until(plan.next) => true,
             () = board.news.notified() => false,
-            all = all => return Ok(all),
+            all = all => {
+                let alone = board.line.stand(Wants::ToBeAlone);
+                alone.turn().await;
+                return Ok(Quiet((all, alone)));
+            }
         };
         let was_lost = board.lost().is_some();
         let (which, began) = match (is_due, was_lost) {
@@ -422,6 +446,9 @@ enum Reply {
 /// Reads `part` in one call, unless it is empty. When that is the last of as many misses in a row as
 /// the device may have, it asks for one more point, and the answer decides whether the device is
 /// there.
+///
+/// Each of the two calls has a place of its own in the line before the device, and keeps it until the board
+/// knows what came of it.
 async fn ask<T: TransportPort + 'static>(
     board: &Board,
     connection: &Connection<T>,
@@ -432,6 +459,8 @@ async fn ask<T: TransportPort + 'static>(
         return Ok(Reply::Answered);
     }
     let or_lost = |counts, reply| if counts { reply } else { Reply::Lost };
+    let place = board.line.stand(Wants::ToRead);
+    place.turn().await;
     let failed = match call(board, connection, part).await? {
         Ok(answer) => return Ok(or_lost(board.answered(answer, part), Reply::Answered)),
         Err(failed) => failed,
@@ -441,9 +470,12 @@ async fn ask<T: TransportPort + 'static>(
         Verdict::Lost => return Ok(Reply::Lost),
         Verdict::Unproven => {}
     }
+    drop(place);
     let Some(proof) = board.proof() else {
         return Ok(Reply::Missed);
     };
+    let place = board.line.stand(Wants::ToRead);
+    place.turn().await;
     match call(board, connection, &[proof]).await? {
         Ok(answer) => {
             let counts = board.proven(answer, proof, &failed, part);

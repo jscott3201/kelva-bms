@@ -145,7 +145,7 @@ fn the_latest_is_one_for_each_rule_and_equipment() {
 fn a_reader_makes_no_file_and_no_table() {
     let folder = Folder::new();
     let refused = EventReader::open(&folder.file()).unwrap_err();
-    assert!(matches!(refused, StoreError::Sqlite(_)), "{refused:?}");
+    assert_eq!(refused, StoreError::Gone);
     assert!(!folder.file().exists());
 
     fs::write(folder.file(), "").unwrap();
@@ -157,7 +157,7 @@ fn a_reader_makes_no_file_and_no_table() {
 #[test]
 fn a_file_without_events_gives_none() {
     let folder = Folder::new();
-    drop(Recorder::open(&folder.file(), &rule(), equipment(1)).unwrap());
+    drop(Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap());
     let reader = EventReader::open(&folder.file()).unwrap();
     let page = reader.after(0, at_most(10)).unwrap();
     assert_eq!((page.events, page.newest), (vec![], 0));
@@ -168,7 +168,7 @@ fn a_file_without_events_gives_none() {
 fn a_reader_that_was_open_before_sees_what_comes_after() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    drop(Recorder::open(&folder.file(), &rule(), equipment(1)).unwrap());
+    drop(Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap());
     let reader = EventReader::open(&folder.file()).unwrap();
     assert_eq!(reader.latest().unwrap(), []);
     record(&folder.file(), &[fan.frame_as_is()], fan.clock());

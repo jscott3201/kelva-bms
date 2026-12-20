@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Barrier, mpsc};
 use std::thread;
 use std::time::{Instant, UNIX_EPOCH};
@@ -189,31 +190,53 @@ fn every_clock_made_from_one_simulated_clock_tells_one_time() {
     assert_eq!(first.now(), simulated.clock().now());
 }
 
+/// Says that it is done when it goes, also when that is because of a panic.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// The steps are counted and the readers go on until the last one is made. So a reader that the
+/// machine holds up makes the test see less and never fail, and neither a clock that does not move
+/// nor a step that panics can hang it.
 #[test]
 fn a_reader_never_sees_half_a_step() {
+    const STEPS: u32 = 50_000;
     let (simulated, clock) = simulated();
     let start = clock.now();
     let together = Barrier::new(4);
+    let is_done = AtomicBool::new(false);
     let read = || {
         together.wait();
         let mut last = start;
-        // A count and not an end time, so that a clock that fails to move cannot hang the test.
-        for _ in 0..10_000 {
+        loop {
+            // Looked at before the reading, so that every reader reads once after the last step.
+            let is_last = is_done.load(Ordering::Acquire);
             let now = clock.now();
             let (monotonic, civil) = moved(start, now);
             assert_eq!(monotonic, civil);
             assert!(now.monotonic() >= last.monotonic());
             last = now;
+            if is_last {
+                return last;
+            }
         }
     };
-    thread::scope(|scope| {
+    let last = thread::scope(|scope| {
         let readers = [scope.spawn(read), scope.spawn(read), scope.spawn(read)];
+        let done = Done(&is_done);
         together.wait();
-        while !readers.iter().all(|reader| reader.is_finished()) {
+        for _ in 0..STEPS {
             simulated.advance(Duration::from_secs(1));
         }
+        drop(done);
+        readers.map(|reader| reader.join().unwrap())
     });
-    assert_ne!(clock.now(), start);
+    let all = Duration::from_secs(STEPS.into());
+    assert_eq!(last.map(|last| moved(start, last).0), [all; 3]);
 }
 
 #[test]
@@ -366,5 +389,12 @@ proptest! {
         prop_assert_eq!(at_a.cmp(&at_b), a.cmp(&b));
         prop_assert_eq!(at_a.checked_duration_since(at_b), a.checked_sub(b));
         prop_assert_eq!(at_b.checked_duration_since(at_a), b.checked_sub(a));
+    }
+
+    #[test]
+    fn an_instant_that_was_stored_is_the_same_one_in_the_same_run_of_the_clock(a in any::<Duration>()) {
+        let at = MonotonicTime(Duration::ZERO).saturating_add(a);
+        prop_assert_eq!(at.since_origin(), a);
+        prop_assert_eq!(MonotonicTime::from_origin(at.since_origin()), at);
     }
 }

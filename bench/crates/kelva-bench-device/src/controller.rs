@@ -4,10 +4,11 @@
 use std::time::Duration;
 
 use bacnet_device_core::write::local::LocalCommandSource;
+use bacnet_objects::traits::BACnetObject;
 use bacnet_server::server::BACnetServer;
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use bacnet_types::error::Error;
-use bacnet_types::primitives::PropertyValue;
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
@@ -33,14 +34,19 @@ pub(crate) enum Request {
     HoldFanStatusOff { held: bool, reply: Reply<()> },
     /// Write `value` into one priority slot, as a system other than the node would.
     WriteSlot {
-        point: Point,
+        object: ObjectIdentifier,
         priority: u8,
         value: PropertyValue,
         reply: Reply<()>,
     },
+    /// Give the device one more object.
+    Add {
+        object: Box<dyn BACnetObject>,
+        reply: Reply<()>,
+    },
     /// Read one property of a point as the device holds it.
     Read {
-        point: Point,
+        object: ObjectIdentifier,
         property: PropertyIdentifier,
         reply: Reply<PropertyValue>,
     },
@@ -116,12 +122,11 @@ impl Controller {
                 let _ = reply.send(self.follow_command().await);
             }
             Request::WriteSlot {
-                point,
+                object,
                 priority,
                 value,
                 reply,
             } => {
-                let object = point.object();
                 let property = PropertyIdentifier::PRESENT_VALUE;
                 let source = LocalCommandSource::ServerDevice;
                 let write =
@@ -129,12 +134,14 @@ impl Controller {
                         .write_local(&object, property, None, value, Some(priority), source);
                 let _ = reply.send(write.await);
             }
+            Request::Add { object, reply } => {
+                let _ = reply.send(self.server.database().write().await.add(object));
+            }
             Request::Read {
-                point,
+                object,
                 property,
                 reply,
             } => {
-                let object = point.object();
                 let read = self.server.read_local(&object, property, None).await;
                 let _ = reply.send(read);
             }

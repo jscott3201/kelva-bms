@@ -3,15 +3,23 @@
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use bacnet_types::enums::{ErrorClass, ErrorCode, ObjectType, PropertyIdentifier};
+use bacnet_encoding::apdu::{Apdu, UnconfirmedRequest, encode_apdu};
+use bacnet_encoding::npdu::{Npdu, encode_npdu};
+use bacnet_services::who_is::IAmRequest;
+use bacnet_types::enums::{
+    ErrorClass, ErrorCode, ObjectType, PropertyIdentifier, Segmentation, UnconfirmedServiceChoice,
+};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
+use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, NetworkId, PointId};
 use kelva_bench_device::{
     DeviceOptions, InMemoryLink, Instead, Point as Simulated, SimulatedDevice,
 };
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
-use kelva_drivers::contract::{Driver, PointAddress, PointSource, StationAddress};
+use kelva_drivers::contract::{
+    Cause, Driver, PointAddress, PointSource, ScanScope, StationAddress,
+};
 use kelva_points::collection::Collector;
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{BadCause, DeviceFlags, Value, Via};
@@ -34,6 +42,30 @@ const READ: [Simulated; 3] = [
 
 fn id(number: u8) -> PointId {
     PointId::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+/// What the device `instance` announces of itself, as anyone can send it.
+fn announced(instance: u32) -> Bytes {
+    let announced = IAmRequest {
+        object_identifier: ObjectIdentifier::new(ObjectType::DEVICE, instance).unwrap(),
+        max_apdu_length: 1476,
+        segmentation_supported: Segmentation::SEGMENTED_BOTH,
+        vendor_id: 999,
+    };
+    let (mut service_request, mut payload, mut frame) =
+        (BytesMut::new(), BytesMut::new(), BytesMut::new());
+    announced.encode(&mut service_request);
+    let request = Apdu::UnconfirmedRequest(UnconfirmedRequest {
+        service_choice: UnconfirmedServiceChoice::I_AM,
+        service_request: service_request.freeze(),
+    });
+    encode_apdu(&mut payload, &request).unwrap();
+    let npdu = Npdu {
+        payload: payload.freeze(),
+        ..Npdu::default()
+    };
+    encode_npdu(&mut frame, &npdu).unwrap();
+    frame.freeze()
 }
 
 /// A node that collects the three points from the device on `link`.
@@ -268,6 +300,45 @@ async fn no_point_looks_fresh_while_the_link_is_gone_or_another_device_answers()
     assert!(seen.len() <= 2, "{seen:?}");
     assert_eq!(seen.last(), Some(&[Quality::Down; 3]));
     assert!(node.down_reason().contains("another device"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_device_that_is_told_of_late_takes_down_what_was_read_in_the_meantime() {
+    let node = Node::start();
+    let device = node.start_device(DeviceOptions::default()).await;
+    device.answer_after(SECOND);
+    node.pass(4 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+    let instance = DeviceOptions::default().instance + 1;
+    let scope = ScanScope::BacnetInstances(0..=4_194_302);
+    let scan = node.driver.read.scan(scope, Cause::Collection);
+    let mut received = None;
+    let (found, ()) = tokio::join!(scan, async {
+        // Another device says that it is there while a regular read is under way. So many others do at the
+        // same time that the stack loses its announcement for the scan, which has it in its result only.
+        // Each of them takes the place of the one before, which is two things to hear of.
+        node.pass(3 * SECOND / 2).await;
+        node.link.hand_to_node(announced(instance));
+        let mut neighbour = InMemoryLink::DEVICE_MAC;
+        neighbour[5] ^= 1;
+        for other in 1..=200 {
+            let frame = announced(instance + other);
+            node.link.hand_to_node_from(neighbour, frame);
+        }
+        node.pass(SECOND).await;
+        // The answer to that read counts, and it is newer than what was found.
+        assert_eq!(node.qualities(), [Quality::Ok; 3]);
+        received = Some(node.latest.read(id(1)).unwrap().arrival().unwrap().received);
+        node.pass(SECOND).await;
+    });
+    assert_eq!(found.unwrap().len(), 2);
+    assert!(node.clock.clock().now().monotonic() > received.unwrap());
+    assert_eq!(node.qualities(), [Quality::Down; 3]);
+    assert!(node.down_reason().contains("another device"));
+    assert_eq!(node.collector.counts().outdated, 0);
+    // It was not true, and the next regular read says so.
+    node.pass(5 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
 }
 
 #[tokio::test(start_paused = true)]

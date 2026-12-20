@@ -64,7 +64,7 @@ impl ObjectAddress {
     }
 
     /// The property that names the unit of the value, where the standard says which one that is.
-    fn unit(self) -> Option<PropertyRef> {
+    pub(super) fn unit(self) -> Option<PropertyRef> {
         let object = self.0.object;
         let property = match object.object_type() {
             ObjectType::LOOP => PropertyIdentifier::OUTPUT_UNITS,
@@ -116,7 +116,8 @@ pub(super) fn value_of(
     point_value(address, decoded, longest_text)
 }
 
-fn point_value(
+/// `value` as the value of the point at this address, or that it cannot be one.
+pub(super) fn point_value(
     ObjectAddress(address): ObjectAddress,
     value: PropertyValue,
     longest_text: usize,

@@ -32,13 +32,13 @@ The owner has settled these, and they are not reopened here.
 | Agents may command outputs directly, within bounds | Bounds, leases and the stop switch are enforced by the node, not by the agent |
 | The mechanism for bounded agent writes is open core | Everything in this note is open |
 | BACnet write priorities are set per site and can be edited live | Priority numbers are data in a site table, never constants in code |
-| The permission engine is chosen after a Cedar trial (AIO-59) | This note states the rights model and the test cases. It does not pick the engine |
+| The permission engine is Cedar, chosen after a trial (AIO-59, decided 2026-12-20) | This note states the rights model and the cases. [Configuration and identity](configuration-identity.md) says how the node uses Cedar |
 | Demand response acts through a demand state below the operator (AIO-58) | The level table has a Demand level |
 | Occupants and tenants reach the platform through the API only | Their requests arrive as bounded actions, not as point writes. A request action claims at its own Request level (decided 2026-12-19) |
 
 **In scope:** writes from the node to field devices by any writer, the rights and bounds that gate them, how they end, what happens on failure, and the audit record.
 
-**Out of scope, with the owning note:** which permission engine (AIO-59), driver and point mapping detail (AIO-8), input staleness inside the control runtime (AIO-7), what the demand state contains (AIO-58), how a sequence is deployed and bound (AIO-31), the API and agent tool shapes (AIO-18), the operator screens (AIO-37), and writes that outside systems make into objects the node serves over BACnet (AIO-8 and AIO-19).
+**Out of scope, with the owning note:** how the permission engine is used (AIO-17), driver and point mapping detail (AIO-8), input staleness inside the control runtime (AIO-7), what the demand state contains (AIO-58), how a sequence is deployed and bound (AIO-31), the API and agent tool shapes (AIO-18), the operator screens (AIO-37), and writes that outside systems make into objects the node serves over BACnet (AIO-8 and AIO-19).
 
 ## The model: writers, points, claims and one write path
 
@@ -292,12 +292,13 @@ A write that cannot be ended cleanly should not be started. The archived designs
 | Modbus register or coil, or a BACnet property with no priority array | If the point has a configured release value, write it. Otherwise restore the value stored from before the claim. Either way, only if the register still holds the node’s value | If someone changed it, leave it and raise an alert |
 | Haystack writable point | Write null at the node’s level on the remote server, then read the write array back | As for BACnet. Detail belongs to AIO-8 |
 
-The comparison uses the value the device reported after the write, not the value sent, so a device that rounds or clamps does not defeat it.
+The comparison uses the value the device reported after the write, so a device that rounds or clamps does not defeat it. The value that was sent counts as the node’s beside it, because a value of the node that stays on the equipment is worse than the release of the same value of somebody else. When the read after the write gets lost, the first read that succeeds counts in its place, for as long as a request may be on its way and the device was not lost. Later nobody can tell a rounded number from another system’s: the claim ends, and the slot is listed for a person.
 
 ### Rules for every protocol
 
 - **Intent first.** The claim is committed before the device is touched, and the end of a claim is committed before the release is sent.
 - **No replay after a timeout.** A write that timed out may have been applied. The node reads the point first and then decides. Both driver libraries already refuse to resend a timed-out write.
+- **A write with no answer is unconfirmed, not failed, at first.** When the slot still looks as before, the write may still be in a router or a slow device and land later. The node looks once more a little later, and the write fails only if the slot is still unchanged then. Until that second look the claim is unconfirmed, and no other value is written to that slot. A release or an expiry in that time still goes ahead: it is recorded at once and the claim counts as ending. At the second look the node empties the slot if the write landed after all, and only then is the claim over, so a late write never stays in the slot with no claim behind it. The same second look follows a write that the device accepted and that its slot does not show. A NULL with no answer can land late too, so its claim stays ending until that time is over, even when the slot is empty before (build lead, from the claim ledger review, 2026-12-20; built so in v0.1).
 - **Four outcomes only:** applied, shadowed, refused, failed. A failed write is rolled back in the ledger, so “failed” always means “not in force”.
 - **Write on change.** A renewal that repeats the same value extends the lease and sends nothing.
 
@@ -356,7 +357,8 @@ Agent claims always release. An agent has no hold setting.
 | An agent, its model or its network | The agent’s leases run out and its claims are released to the level beneath |
 | An operator signs out or loses the connection | Nothing. The override belongs to the person and runs to its expiry |
 | A device cannot be reached | The claim stays in the ledger marked unconfirmed. When the device answers, the node checks the slot and then applies or releases what is due |
-| Storage fails | New and stronger claims are refused. Releases and expiries go ahead from memory and are recorded when storage returns |
+| Storage fails | New and stronger claims are refused. Releases and expiries go ahead from memory and are recorded when storage returns. An end waits at most one second for the disk, also when it is busy, slow or never answers |
+| One claim in the ledger cannot be read | The node starts, and every other claim ends in time. The row is listed for a person with what can still be read of it. It is never changed, and its slot is never released by the node. New writes to its point are refused, and to every point when the row does not name one that can be read. An error of the store itself still refuses the start |
 | Time was lost, as after a pause of the virtual machine | Once the loss is confirmed, each lease and timed override loses its length from the time it has left. Every value read before the loss is unusable until it is read again (AIO-405) |
 | A virtual machine has no clock profile | Claims at every level except a person’s are refused, renewals included. Releases and expiries go ahead (AIO-405) |
 | The clock cannot be trusted | Writes still work and leases run on the monotonic clock. After a reboot leased claims are released, except Schedule claims, which hold 60 minutes first; a restart of the node alone releases none for this (see “Leases across a restart”) |
@@ -479,9 +481,9 @@ What this note asks of other platform notes:
 - **AIO-18, the API and agent interface:** the write, release, dry run and “what may I do” calls, and structured refusals.
 - **AIO-37, the operator workspace (now designed in AIO-175):** the override register and the “who is in control” marker on every point.
 
-## Cases for the Cedar trial (AIO-59)
+## Cases for the permission check
 
-The trial compares Cedar with plain role tables on these cases. Each must give the stated answer, and the trial also measures how readable the policy is and what it adds to the binary.
+The Cedar trial (AIO-59) ran these cases in Cedar and in role tables written in Rust, and both gave every stated answer. They stay part of the acceptance set of the permission check (AIO-113), each with its reason code.
 
 | # | Writer | Request | Context | Expected |
 | --- | --- | --- | --- | --- |
@@ -506,7 +508,7 @@ The trial compares Cedar with plain role tables on these cases. Each must give t
 | 19 | Administrator | Edit the level table so Agent is stronger than Operator | Fresh sign-in | Refuse: order rule |
 | 20 | Data specialist | Read a point’s claims and audit trail | Read on the site | Allow, and any write is refused |
 
-Bounds that depend on live values (cases 8 and 12) may sit better outside the policy engine, as checks the write path makes after the engine has answered who and where. The trial should say where that line falls.
+The trial drew the line. The engine answers who, where, at which level and whether a stop switch is tripped, so case 12 is a shipped rule. A bound that depends on a live value, as in case 8, is checked by the write path after the engine allows, and the refusal states the allowed range.
 
 ## Owner decisions needed
 
@@ -527,7 +529,7 @@ Eight questions, all answered by the owner on 2026-12-19. Each answer is recorde
 
 The decisions are answered, so these can now be cut from a settled note.
 
-- AIO-59, the Cedar trial, is unblocked by the cases above.
+- AIO-59, the Cedar trial, ran the cases above; Cedar was chosen on 2026-12-20.
 - AIO-58, demand response, and AIO-31, sequence deployment, can rely on the level table and the standing claim contract.
 - One check in rusty-bacnet: reading `Value_Source_Array` and `Current_Command_Priority` from a remote device through `bacnet-ops`. An RB issue only if the check finds a gap.
 - A model check of the lease and release rules under crash, restart and clock faults. An earlier private research proposal describes this in TLA+ and is the natural start. It is a test of this design, not part of the first release scope unless the owner wants it.

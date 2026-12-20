@@ -40,7 +40,8 @@ pub struct Inventory {
     pub device: DeviceFacts,
     /// Its points, in the order in which the device lists them.
     pub points: Vec<FoundPoint>,
-    /// What is in the device's list and was not read.
+    /// What is in the device's list and was not read, because there was no more time, or because the device
+    /// needs longer for this one object than the driver gives to one call.
     pub unread: Vec<UnreadObject>,
     /// Why the reading ended before everything was read, or `None` when it did not.
     pub stopped: Option<CallError>,
