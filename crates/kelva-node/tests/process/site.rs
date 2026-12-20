@@ -23,6 +23,9 @@ pub const LONG: Duration = Duration::from_secs(30);
 /// How long to wait between two looks.
 pub const PAUSE: Duration = Duration::from_millis(20);
 
+/// How often the same command is sent at most while the node cannot say whether its disk has the claim.
+const MOST_TRIES: usize = 5;
+
 const DEVICE: u32 = 1001;
 const FAN: Point = Point::SupplyFanCommand;
 const ON: PropertyValue = PropertyValue::Enumerated(1);
@@ -337,6 +340,9 @@ impl Node {
     }
 
     /// Turns the fan on at the level of an operator, which succeeds. Gives the id of the claim.
+    ///
+    /// When the disk takes longer than the node waits for it, the node sends nothing to the device and answers that the
+    /// same key is to be used again after a while. This does so. Any other answer than a success fails the test.
     pub fn turn_on_the_fan(&self) -> String {
         let value = json!({"kind": "boolean", "boolean": true});
         let body =
@@ -348,9 +354,20 @@ impl Node {
              Content-Type: application/json\r\nContent-Length: {}",
             body.len()
         );
-        let (status, claim) = self.ask(&head, &body);
-        assert_eq!(status, 200, "{claim}");
-        claim["id"].as_str().unwrap().to_owned()
+        let mut tries = 1;
+        loop {
+            let (status, answer) = self.ask(&head, &body);
+            let is_to_ask_again = status == 503
+                && answer["code"] == "storage_not_known"
+                && answer["ask_again_with"] == "same_key";
+            if !is_to_ask_again || tries == MOST_TRIES {
+                assert_eq!(status, 200, "after {tries} tries: {answer}");
+                return answer["id"].as_str().unwrap().to_owned();
+            }
+            tries += 1;
+            let wait = answer["retry_after_s"].as_u64().unwrap();
+            thread::sleep(Duration::from_secs(wait));
+        }
     }
 
     fn ask(&self, head: &str, body: &str) -> (u16, Json) {
