@@ -1,6 +1,6 @@
 # Design note: the site link
 
-Status: all seven owner questions answered on 2026-12-20, each as recommended; the note awaits the owner's acceptance. Design only: nothing here is built or
+Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
 
 The site link lets people, agents and services off site reach a node without a VPN and without an
