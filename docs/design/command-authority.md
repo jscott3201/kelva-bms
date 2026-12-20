@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 with all eight decisions answered, after the owner’s review. Design only; nothing here is built or tested. Linear issue AIO-15. Amended on 2026-12-19 with the corrections of the four cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** “Local” for the Emergency level means console or site network, never any remote road: a VPN interface on the host, an address in a declared remote range, or the site link. Any Administrator may reset a stop switch from a remote session with a second factor in the last 5 minutes.
+
 ## Summary and recommendation
 
 Every write to equipment on a Kelva site node goes through one service, command authority, which checks the right, checks the bounds, records the intent and only then lets a driver touch a device. No driver accepts a device-changing call from anywhere else. People, schedules, sequences, demand response and agents all use it the same way.
@@ -194,7 +196,7 @@ This is the opposite of VOLTTRON, where any authenticated agent can command any 
 
 ### The Emergency level is local only
 
-The strongest level the node writes cannot be used from a remote session or by an agent. Decided by the owner on 2026-12-19, local means: a signed-in person whose session reaches the node on the site network or at its console, not through the site link or a relay. A remote engineer keeps the Operator level and both stop switches.
+The strongest level the node writes cannot be used from a remote session or by an agent. Decided by the owner on 2026-12-19, local means: a signed-in person whose session reaches the node on the site network or at its console, not through the site link, a relay or any other remote road (remote-administration.md). A remote engineer keeps the Operator level and both stop switches.
 
 ### Rules no grant can override
 
