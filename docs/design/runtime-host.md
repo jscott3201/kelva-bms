@@ -42,17 +42,17 @@ Out of scope: how a point is bound and polled (AIO-8), how a claim is arbitrated
 
 The site node is one process. AIO-7 asks whether there should be one host per site, one per controller, or both. The answer for the first release is one per site node. The same binary can later run on a smaller box beside one air handler, because nothing in the design assumes a size; that is a packaging question for the hardware horizon, not a second design.
 
-The process is started and restarted by the operating system’s service manager (systemd on Linux), which also runs a watchdog: the node must report in every few seconds or it is killed and started again. Command authority already relies on this fast restart for its start-up sweep.
+The process is started and restarted by the operating system’s service manager (systemd on Linux), which also runs a watchdog: the node must report in every few seconds or it is killed and started again. Command authority already relies on this fast restart for its start-up sweep. Since 2026-12-20 the node's supervisor sends that report only while every core part, the scan threads among them, shows progress; the supervision note ([`supervision-recovery.md`](supervision-recovery.md)) has the chain and the failure classes.
 
 ### Threads
 
 | Thread | Count | What runs there | May it block |
 | --- | --- | --- | --- |
-| Async workers (tokio) | By core count | Drivers, the API, command authority, alarms, histories, schedules | On the network, yes |
+| Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the supervisor, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
 | Scan threads | 1 by default, more by configuration | Engine instances: gate inputs, run the frame, hand off outputs | Never. No network, no disk, no waiting on another thread |
 | Loader | 1 | Reading and checking a program, building the engine, restoring a snapshot | Yes |
 | State writer | 1 | Writing snapshots and run records to disk | Yes |
-| Watchdog | 1 | Checks that each scan thread is still making progress | No |
+| Watchdog | 1 | Checks that each scan thread is still making progress and reports it to the node's supervisor | No |
 
 The engine handle can be moved between threads (the engine states and compile-checks that it is `Send + Sync`), so the loader builds an instance and hands it to a scan thread ready to run. Loading a large Guideline 36 controller took 2 to 3 ms on a desktop processor in the engine’s own measurements, and far longer than a frame; keeping it off the scan thread means admitting a deployment never delays a running one.
 
@@ -442,7 +442,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 | The same refusal persists | After a set number of consecutive refusals or a set time, the instance is Parked and an alarm is raised | Same, until a person acts |
 | A panic inside a frame | Caught at the instance boundary. The engine marks itself unusable, so the host drops it, records the inputs of that frame, and rebuilds it once: a sequence from its last snapshot inside the continuation limit, a fault rule fresh. A second panic within an hour parks the instance | Same |
 | A frame takes longer than its period | Counted as an overrun; later frames are skipped, not queued. Sustained overrun triggers shedding | Nothing, unless three frames in a row are lost |
-| A scan thread stops making progress | The watchdog stops reporting to the service manager. The process is killed and restarted | Leases lapse during the restart; the start-up sweep and grace period apply |
+| A scan thread stops making progress | The supervisor stops reporting to the service manager and ends the process, which restarts with its claims kept (supervision note) | Leases lapse during the restart; the start-up sweep and grace period apply |
 | The output queue is full | The batch is dropped and counted. The frame is not run again | A missed renewal |
 | Command authority refuses a claim for bounds | Shown as a deployment fault. Repeated refusals park the instance | The refused value is never written |
 | Storage for snapshots fails, in either tier | An alarm is raised, and snapshots go on in the tier that works. Frames continue from memory | Nothing now. A restart uses the newest snapshot that is left, inside the limit of its kind, and otherwise starts fresh |

@@ -17,7 +17,7 @@ It decides nothing an accepted note decided. Where it proposes, it says so. Stat
 3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Thirteen records in the notes have no rule yet; the note proposes nine prefixes and keys the rest by parent or digest.
 4. **Node store conventions** that every crate follows: one SQLite file, a connection per crate, table names prefixed by crate, strict tables, ids as text, units in column names, enumerations as one word shared with the API, immediate transactions, full durability, short write transactions, and a shape check that refuses a store of another layout. The first table (AIO-70) already does most of this; the note makes it the rule and moves the opener to `kelva-base`.
 5. **One journal envelope.** AIO-79’s entry and AIO-17’s audit envelope differ today. One merged envelope, appended through the caller’s own transaction.
-6. **Fourteen service patterns,** most already visible in the merged code: ports given at construction, a synchronous core that takes time as an argument, one-way handles, one owner per fact, bounded queues that drop and count, typed refusals, a common prepare and apply contract for configuration.
+6. **Fifteen service patterns,** most already visible in the merged code: ports given at construction, a synchronous core that takes time as an argument, one-way handles, one owner per fact, bounded queues that drop and count, typed refusals, a common prepare and apply contract for configuration, and every service a supervised child.
 7. **Ontology alignment by a term ledger.** Every IRI the node writes into a graph, an export or an API resource is listed in one checked-in file and checked by the gate against the pinned vocabulary. The per-revision model graph stays model-only. Operations facts (cases, claims, schedules, programs) are exported as an as-of snapshot, because they are not revisioned.
 8. **Two asks of the ontology** come out of the check: a fault case should cite the engine version beside the content id (#43), and a command claim needs an outcome for a write that got no answer (#44).
 
@@ -120,6 +120,7 @@ The settled base (the design lead’s answers to the build lead, 2026-12-19, D1)
 - A change, its journal entry and any outbox row it causes are one transaction (decided, AIO-79). The journal append takes the caller’s open transaction (next section).
 - A change has three outcomes, as `configuration-identity.md` gives them: stored, not stored and not known. `Writer::change` returns them as such.
 - A write that raises authority goes to equipment only if its change is stored. A release, an expiry or a stop never waits for storage: it proceeds from memory and is recorded when storage returns (pattern 10).
+- A service crate (not a core one) runs none of its own code inside a write transaction: it hands its writer a prepared change, the writer runs only that SQL, a transaction past the 2 s guard is interrupted, and every change checks its writer's generation, so a stalled service cannot hold the lock the ledger needs ([`supervision-recovery.md`](supervision-recovery.md), "The supervisor").
 
 ### Names and types
 
@@ -201,7 +202,7 @@ AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit r
 
 ## Service patterns
 
-Fourteen patterns recur across the notes and the merged code. A new service follows all of them unless its issue says why not. None is new; the point of the list is that the next six crates start from it instead of finding it again.
+Fifteen patterns recur across the notes and the merged code. A new service follows all of them unless its issue says why not. None is new; the point of the list is that the next six crates start from it instead of finding it again.
 
 | # | Pattern | The rule | Where it already is |
 | --- | --- | --- | --- |
@@ -219,6 +220,7 @@ Fourteen patterns recur across the notes and the merged code. A new service foll
 | 12 | Typed outcomes, never one error | A crate returns typed errors with stable snake\_case codes that the API maps to problem types. Refused, failed and unknown stay apart from the store up to the API | Command authority, API note, `faults_event` reasons |
 | 13 | Start knows nothing | After any start a service loads its stored state, treats every live condition as unknown until fresh evidence, journals that it started, and never raises authority on its own | Alarms restart rules; runtime start-up; claim grace |
 | 14 | Time from the port only | The clock port decides ages, deadlines and leases; civil time is for labels; order is by sequence. Runtime timers (an API heartbeat, a connection timeout) only wait and decide nothing | Clock port; units, locale and time note |
+| 15 | Supervised child | A service is a child of the node's supervisor: it declares its specification, marks a heartbeat, restarts as a fresh start (pattern 13) and is parked past its limit while the core runs on. It holds no claim without an end, so its death lets go | [`supervision-recovery.md`](supervision-recovery.md), AIO-537 |
 
 ### A new crate’s first pull request
 

@@ -15,7 +15,8 @@ paths:
 # kelva-base, kelva-node, kelva-cli and the repository tooling
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
-(AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+(AIO-17), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
+[`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
@@ -52,11 +53,24 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 ## The node
 
 - `kelva-node` is the only crate that wires the others together.
-- Four kinds of data: node settings (a small TOML file per box), site configuration (revisioned,
+- Four kinds of data: node settings (a small TOML file per box, only what the node needs before
+  its store opens; console only), site configuration (revisioned,
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
 - A restored node starts with automation stopped and writes off until an administrator resets them.
-- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles.
+- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles; site-defined
+  roles from the rights register join them in the first release.
+- Settings: every tunable is declared once in the settings register in `kelva-base` (default,
+  bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
+  might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
+  is listed as a fixed floor. A value outside bounds, a site range or a lock is refused with a
+  reason code, never clamped. A looser change, and every change in a safety group, needs the
+  group's right and Administer access, a fresh sign-in and a reason; agents never change a
+  setting. Box settings live in the store under Administer node; units are typed as base kinds
+  in `kelva-base` and physical units named by unit-register key.
+- Rights: every right is declared once in the rights register, with whether an agent may ever
+  hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
+  role never holds a by-name right, and editing a role you hold is refused.
 - Every act passes one decision function with Cedar behind it (AIO-113). Roles are action groups;
   the shipped refusals are forbid policies with reason codes; each grant row becomes one permit
   built as JSON, never pasted text; the policy set is validated strictly at publish and at every
@@ -68,6 +82,48 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
 - Releases are signed keylessly in CI (no TUF in v1).
+- Only the node updater (`kelva-updater`, package-owned, its own oneshot unit, root with no capabilities, no
+  listener, no keys; [`node-updater.md`](../../docs/design/node-updater.md)) writes installed builds under
+  `/var/lib/kelva/builds/`, moves the build links and writes the node unit's settings drop-in. Every step on node
+  data runs as `kelva`. The node asks through `/var/lib/kelva/updates/request`, whose grammar names no path, and
+  reads the result as untrusted text. Which stop keeps claims, one row per reason, is under "Supervising the parts" below.
+  `/var/lib/kelva` is root-owned; the updater's limits act
+  (v0.3) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
+  addresses, time servers and SSH stay with the host.
+
+## Supervising the parts
+
+Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537).
+
+- Every running part is a child of the one supervisor in `kelva-node`, declared with its class
+  (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
+  The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
+  setting with bounds, listed in the note's "Settings" table, read at each decision. A child marks progress on its heartbeat; a silent child is
+  stalled.
+- A core fault ends the process with a crash record and keeps every claim; the next start checks
+  them. A service fault restarts the service in place; past its limit it is parked and the core
+  runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+- Claims are kept only when the node ends the process itself after an in-band request:
+  `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
+  update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a
+  planned shutdown: release automation claims, list operator overrides. Never read intent from
+  the signal. One `end` line per start: the node writes it when it exits itself, else
+  `ExecStopPost=`.
+- A lease renewal never writes the store.
+- Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
+  the node. In a restricted start, record the stop and run the release sweep with only the driver
+  write half running, before collection, the scan threads and the services; no start-up grace. The
+  unit never gives up restarting. The start log is hostile input to its root reader.
+- Core and services run on two Tokio runtimes; the console socket and the watchdog ping are on the
+  core one. The ping goes out only while every core child shows progress.
+- Release builds unwind: never set `panic = "abort"`. Change shared state only in steps that cannot
+  panic halfway; never hold a lock across an await.
+- A service never runs its own code inside a store transaction: it hands the writer a prepared
+  change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
+  Every change checks its writer's generation, so an abandoned writer cannot commit.
+- A core write that would raise authority fails with a typed busy error when the lock is taken;
+  a release goes ahead from memory.
+- The node heartbeat object advances only when the watchdog ping goes out.
 
 ## Repository tooling
 

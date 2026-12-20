@@ -185,7 +185,7 @@ Scopes come from the site model (AIO-9), so a grant follows equipment as points 
 
 ### Two gates before any grant counts
 
-1. **The allow list.** A discovered point is read-only. It becomes commandable when a person with the engineering right adds it to the site’s allow list, with its limits and its behaviour on loss.
+1. **The allow list.** A discovered point is read-only. It becomes commandable when a person with Administer access adds it to the site’s allow list, as an authority change with a fresh sign-in ([configuration-identity.md](configuration-identity.md), change classes; amended 2026-12-20, AIO-548), with its limits and its behaviour on loss.
 2. **Qualification.** Before a sequence, a schedule or an agent may command a point, a person runs a test write on site: command, read back, release, read back. People with Write may command an unqualified point, since that is how the test is made. The owner decided on 2026-12-19 that qualification is required. Decided by the owner on 2026-12-19 (AIO-185): before automation or an agent drives a direct output that has a feedback point, the test write must also show the physical effect on that feedback point; where no feedback point exists, recorded commissioning evidence stands in. Node-held points are exempt from the test write, since there is no device to test. Decided by the owner on 2026-12-20 (AIO-409): a published binding change that changes a point’s target device or object returns it to unqualified, so automation and agents wait for a new test write while people with Write can still command it; a new network address for the same device instance and object keeps the qualification.
 
 Until v0.4 Command closes, every write to a device that is not on loopback is refused, with no switch, whatever the allow list and qualification say (owner, 2026-12-20; AIO-536 builds it, AIO-526 lifts it).
@@ -364,8 +364,10 @@ Agent claims always release. An agent has no hold setting.
 | Time was lost, as after a pause of the virtual machine | Once the loss is confirmed, each lease and timed override loses its length from the time it has left. Every value read before the loss is unusable until it is read again (AIO-405) |
 | A virtual machine has no clock profile | Claims at every level except a person’s are refused, renewals included. Releases and expiries go ahead (AIO-405) |
 | The clock cannot be trusted | Writes still work and leases run on the monotonic clock. After a reboot leased claims are released, except Schedule claims, which hold 60 minutes first; a restart of the node alone releases none for this (see “Leases across a restart”) |
-| A planned restart or update | Claims are kept and checked on start-up. An update waits at most one agent lease (60 minutes), then trips Stop agents for the update and says so |
-| A planned shutdown | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |
+| A planned restart (`node.restart`, its own exit code) or an update (the updater's console stop), or a restart the node makes itself after a fault of its core | Claims are kept and checked on start-up (the self-restart: owner, 2026-12-20, AIO-537). An update waits at most one agent lease (60 minutes), then trips Stop agents for the update and says so |
+| A planned shutdown: any stop signal, from `systemctl stop`, a host shutdown or a package upgrade; the node never reads intent from a signal ([`supervision-recovery.md`](supervision-recovery.md)) | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |
+| A return to the previous build after a failed health window (the updater's console stop for a return) | Claims placed since this start are released, paced; the others are kept ([`node-updater.md`](node-updater.md)) |
+| A restore or a rollback (the updater's console stop for either) | Every claim is released, paced, as at a planned shutdown, because the restored or rolled-back ledger replaces the running one; while the updater holds `/run/kelva-updater/hold`, neither the node nor its console socket starts ([`node-updater.md`](node-updater.md)) |
 | The node loses power or crashes | Nothing can be released until it is back. See below |
 
 ### The hard stop
