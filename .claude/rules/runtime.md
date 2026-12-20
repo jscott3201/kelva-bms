@@ -34,8 +34,8 @@ later decision, the note wins: tell the lead so this file is corrected.
   time plus one period after a restore, counted in whole periods on the boot clock and never moved
   while it runs. A frame within a quarter period of its instant carries the planned time; a later one
   runs at its measured time and is not continuous, and the next one on time is continuous again (owner,
-  2026-12-20; until AIO-195 the code starts a fault rule fresh in that next frame too). Wall time is
-  recorded beside engine time, never turned into it. A missed frame is skipped, never replayed; frame
+  2026-12-20). The new run of a fault rule begins at that next frame, never in the late one. Wall time
+  is recorded beside engine time, never turned into it. A missed frame is skipped, never replayed; frame
   continuity is a host-supplied input.
 - Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
   Replay needs them, and they cannot be added later.
@@ -65,10 +65,9 @@ later decision, the note wins: tell the lead so this file is corrected.
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters. Carry
   it along each path as an arrival time, by the list of blocks in the note, and never as a plain sum:
-  a sampler or a unit delay behind a delay waits for its own next instant. The span counts from the
-  time at which the run's first frame ran, also when that frame was late. Clear also needs every ready
-  output of the rule to be true. The rule's vectors check the span in tests; admission refuses nothing for
-  a difference. It refuses a rule with a block on that path that has no such time (a hysteresis, a counter,
+  a sampler or a unit delay behind a delay waits for its own next instant. Clear also needs
+  every ready output of the rule to be true. The rule's vectors check the span in tests; admission refuses
+  nothing for a difference. It refuses a rule with a block on that path that has no such time (a hysteresis, a counter,
   a latch, a loop), unless the rule is on the note's named list of 13.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
