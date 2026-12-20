@@ -72,14 +72,17 @@ wins: tell the lead so this file is corrected.
   takeover, or by adopting it as the relinquish default. Listed in the override register.
 - Relinquish default: seeded at the allow list from a good, in-date read within limits; operated field,
   changed only by the configured value act (agents never); its write is its own ledger entry committed
-  before I/O. On a shared point it follows the other writer while no node claim is in control (owner,
-  2026-12-20). With none: nothing written, point "left at", no agent claims, automation only with Hold
+  before I/O. On a shared point (marked only by a person's act) it follows the other writer while no
+  node claim is in control, and a followed value replaces the node's values (owner, 2026-12-20). An
+  outside value seen during a claim on a shared point means the release writes nothing. With none: nothing written, point "left at", no agent claims, automation only with Hold
   or Safe value, Requests refused.
 - The write model is recorded at the allow list and checked at every inspect; a mismatch refuses every
   write until the point is allow-listed again. Binary and multistate virtual points pace every write,
   release-caused ones included, by a minimum interval above zero; the release itself is never refused.
 - Start-up on a virtual array: rebuild array and set, read the device, decide claims, then write only
-  over a node value. Only the claim whose write was unconfirmed ends for "write not confirmed".
+  over a node value. Only the claim whose write was unconfirmed ends for "write not confirmed". During
+  the clock wait a person's new claim is recorded and its write waits too. On a shared point with an
+  empty array a changed value is followed, unless it is the declared power-up value after a restart.
 - The level table gives each level one slot on every array, device or virtual. Slots 1, 2, 5, 6 and 16
   stay empty on virtual arrays too.
 - A published change of a point's driver binding (its device or object) voids the point's write
