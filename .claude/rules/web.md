@@ -16,9 +16,14 @@ decision, the note wins: tell the lead so this file is corrected.
   through the generated API client.
 - Organised by place (site, building, space, equipment, point) with a Now home page; services are
   lists scoped to the place.
+- Now shows one "needs you" list ordered by urgency: the attention list's records plus every item
+  due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
+  each with its one action; it reads those records and changes nothing twice (AIO-231).
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
   header; each has its own fixed section tabs, and the header's safety parts, the place rail and the
   side panel are shared (AIO-773).
+- Equipment pages lead with the generated schematic and live values where the class has parts;
+  other classes fall back to key values by role and a 24 hour trend (AIO-242).
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
 - Writes show the plan first and wait for the node; no optimistic updates.
