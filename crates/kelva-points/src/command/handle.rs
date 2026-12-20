@@ -20,11 +20,13 @@ use super::settings::LedgerError;
 /// freely.
 ///
 /// It cannot write by itself: it hands each request on, and the command path alone decides. A request is
-/// taken when the method is called, so two of them keep their order. Whoever does not wait for the answer
-/// takes nothing back: the request is carried out to its end, and the ledger says how that was.
+/// taken when the method is called, so two writes keep their order, and a [release](Self::release) overtakes the
+/// writes that wait. Whoever does not wait for the answer takes nothing back: the request is carried out to its
+/// end, and the ledger says how that was.
 #[derive(Clone, Debug)]
 pub struct Commands {
     orders: mpsc::Sender<Order>,
+    releases: mpsc::Sender<Release>,
     view: Arc<View>,
 }
 
@@ -32,11 +34,15 @@ pub struct Commands {
 #[derive(Debug)]
 pub(super) enum Order {
     Write(Box<WriteRequest>, oneshot::Sender<Answer>),
-    Release(
-        ReleaseRequest,
-        oneshot::Sender<Result<Claim, ReleaseRefused>>,
-    ),
     TimeWasLost(Duration, oneshot::Sender<()>),
+}
+
+/// A release that was asked for.
+#[derive(Debug)]
+pub(super) struct Release {
+    pub(super) request: ReleaseRequest,
+    /// Gets what [`Commands::release`] answers.
+    pub(super) answer: oneshot::Sender<Result<Claim, ReleaseRefused>>,
 }
 
 /// What came of a request to write.
@@ -63,8 +69,16 @@ impl From<Claim> for Answer {
 }
 
 impl Commands {
-    pub(super) const fn new(orders: mpsc::Sender<Order>, view: Arc<View>) -> Self {
-        Self { orders, view }
+    pub(super) const fn new(
+        orders: mpsc::Sender<Order>,
+        releases: mpsc::Sender<Release>,
+        view: Arc<View>,
+    ) -> Self {
+        Self {
+            orders,
+            releases,
+            view,
+        }
     }
 
     /// Asks for a write, and waits for what came of it: as long as the requests before it take, and then
@@ -100,20 +114,49 @@ impl Commands {
     /// [over](super::ClaimState::Over) then, and [ending](super::ClaimState::Ending) else. The command path goes
     /// on trying by itself.
     ///
+    /// # When it is decided
+    ///
+    /// Before the device is asked for anything new, and it is stored then too. So it waits for the one call that is
+    /// running, however many writes and releases wait, and a node that stops after that goes on with the release
+    /// when it starts again. While the [storage fails](Self::storage_error) the end is only in memory, and
+    /// [`Claim::is_recorded`] says so.
+    ///
+    /// # When it answers
+    ///
+    /// After the first try to release the slot, so on a device that answers the claim is over. That holds for one
+    /// release at a time. Those that are decided before its answer are answered as soon as their end is stored, and
+    /// the claim is ending. So is one that was ending before: its next try is due now, and nothing more is sent for
+    /// a second release.
+    ///
+    /// The first try takes turns with the next tries for other claims that are to end, and with the reads of slots.
+    /// So it waits for one of each at most and for as many writes, and no number of releases keeps another claim
+    /// from its end.
+    ///
+    /// # Beside a write to the same point
+    ///
+    /// A release comes before each write that waits, also one that was asked for earlier. Such a write finds the
+    /// claim ending, and goes out once the slot is released, or is refused. A write that is carried out already is
+    /// carried out to its end. A release of the claim that it takes the place of is stored before its value goes
+    /// out, and a release of its own claim is decided right after.
+    ///
+    /// # What else it may name
+    ///
     /// A claim that a later one took the place of can be ended too, while it is not known whether the later one
     /// is in the slot. It is given as ending. If the later one never landed, the claim is released and not in
     /// force again.
     ///
-    /// A claim that is over is given as it is, and nothing is sent. So this can be asked as often as you
-    /// like.
+    /// # When nothing was decided
     ///
-    /// The answer is one of the [`ReleaseRefused`] when nothing was decided.
+    /// The answer is one of the [`ReleaseRefused`] then. A claim that is over when this is decided is
+    /// [not open](ReleaseRefused::NotOpen), also when an earlier release has ended it: look it up with
+    /// [`claim`](Self::claim). This reads nothing from the disk. Whoever ended the claim is given it, also when it
+    /// is over and stored by then.
     pub fn release(
         &self,
         request: ReleaseRequest,
     ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let taken = self.orders.try_send(Order::Release(request, answer));
+        let taken = self.releases.try_send(Release { request, answer });
         async move {
             match taken {
                 Ok(()) => answered.await.unwrap_or(Err(ReleaseRefused::Stopped)),
@@ -149,9 +192,7 @@ impl Commands {
     ///
     /// [`LedgerError`] when the ledger cannot be read. A claim that is open is always found.
     pub async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
-        let view = Arc::clone(&self.view);
-        let found = spawn_blocking(move || view.claim(id)).await;
-        found.unwrap_or_else(|error| Err(LedgerError::Store(StoreError::Sqlite(error.to_string()))))
+        look_up(Arc::clone(&self.view), id).await
     }
 
     /// Every claim that is not over.
@@ -185,14 +226,19 @@ impl Commands {
     }
 }
 
+/// The claim with `id`. It waits for the disk only when the claim is over.
+async fn look_up(view: Arc<View>, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+    let found = spawn_blocking(move || view.claim(id)).await;
+    found.unwrap_or_else(|error| Err(LedgerError::Store(StoreError::Sqlite(error.to_string()))))
+}
+
 /// Why a claim was not ended. Nothing was decided and nothing was sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReleaseRefused {
-    /// The ledger has no claim with this id.
-    UnknownClaim(ClaimId),
-    /// No claim that is open has this id, and the ledger could not be read for one that is over.
-    Ledger(LedgerError),
-    /// Too many requests wait already.
+    /// No open claim that the node can end had this id when the release was decided. [`Commands::claim`] says
+    /// whether there is one that is over, or none, or [one that cannot be read](Commands::unreadable_claims).
+    NotOpen(ClaimId),
+    /// Too many releases wait already. Writes that wait do not count.
     TooManyWaiting,
     /// The command path ended before it answered. The claim may have been ended. Ask again when the node
     /// runs.
@@ -202,9 +248,8 @@ pub enum ReleaseRefused {
 impl fmt::Display for ReleaseRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownClaim(id) => write!(f, "there is no claim {id}"),
-            Self::Ledger(error) => error.fmt(f),
-            Self::TooManyWaiting => f.write_str("too many requests wait already"),
+            Self::NotOpen(id) => write!(f, "the node has no open claim {id}"),
+            Self::TooManyWaiting => f.write_str("too many releases wait already"),
             Self::Stopped => Stopped.fmt(f),
         }
     }

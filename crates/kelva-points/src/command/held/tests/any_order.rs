@@ -177,7 +177,7 @@ proptest! {
                 }
                 Event::EndEarlier => {
                     let row = held.end_earlier(claim(1).id, person(), None, now);
-                    (Some(held), row.into_iter().map(|(_, row)| row).collect(), None)
+                    (Some(held), row.into_iter().filter_map(|(_, row)| row).collect(), None)
                 }
                 Event::Shorten(seconds) => {
                     let changed = held.shorten(Duration::from_secs(seconds), now.monotonic());

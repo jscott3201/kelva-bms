@@ -52,6 +52,7 @@ pub(super) fn refused(rule: Refusal, text: impl Into<String>) -> Refused {
     Refused {
         rule,
         text: text.into(),
+        try_again_in: None,
     }
 }
 

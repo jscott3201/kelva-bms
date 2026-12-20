@@ -87,12 +87,13 @@ async fn a_person_ends_a_write_by_its_id_and_may_ask_for_it_again() {
     assert_eq!(site.slots(FAN).await, []);
     assert_eq!(site.sent(), (1, 1));
 
-    // Its end is told again, and nothing is sent.
+    // What is over is not open any more, and nothing is sent. Its end can be looked up.
     let again = site.release(&node, claim.id).await;
-    assert_eq!(again, Ok(over));
+    assert_eq!(again, Err(ReleaseRefused::NotOpen(claim.id)));
+    assert_eq!(site.look_up(&node, claim.id).await, over);
     let unknown = kelva_base::id::ClaimId::mint(std::time::UNIX_EPOCH, [9; 10]).unwrap();
     let refused = site.release(&node, unknown).await;
-    assert_eq!(refused, Err(ReleaseRefused::UnknownClaim(unknown)));
+    assert_eq!(refused, Err(ReleaseRefused::NotOpen(unknown)));
     let commands = node.commands.clone();
     let found: Result<Option<Claim>, LedgerError> = site
         .finish(async move { commands.claim(unknown).await })

@@ -364,6 +364,7 @@ fn when_a_later_write_does_not_land_the_earlier_claim_is_in_force_again() {
     let why = Refused {
         rule: Refusal::AnotherDevice,
         text: String::new(),
+        try_again_in: None,
     };
     let (held, changed) = later().not_written(&blocked, why.clone(), now);
     assert_eq!(held.unwrap().claim, in_force(1, 18.0).claim);

@@ -405,6 +405,7 @@ fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
         "refused" => Outcome::Refused(Refused {
             rule: coded(row, "outcome_code", Refusal::from_code)?,
             text: text()?,
+            try_again_in: None,
         }),
         "failed" => Outcome::Failed(Failed {
             cause: coded(row, "outcome_code", EndCause::from_code)?,
