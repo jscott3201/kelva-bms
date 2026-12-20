@@ -124,9 +124,10 @@ impl Program {
 
     /// Sends the signal `name`, such as `TERM`.
     fn signal(&self, name: &str) {
-        let sent = Command::new("kill")
-            .arg(format!("-{name}"))
-            .arg(self.id.to_string())
+        // The shell's own kill, which every system with a shell has.
+        let sent = Command::new("sh")
+            .arg("-c")
+            .arg(format!("kill -{name} {}", self.id))
             .status()
             .unwrap();
         assert!(sent.success(), "kill -{name} failed");
@@ -178,9 +179,14 @@ async fn address_of(program: &mut Program) -> SocketAddrV4 {
 }
 
 async fn client_of(address: SocketAddrV4) -> Client<BipTransport> {
+    client_waiting(address, REQUEST_TIMEOUT).await
+}
+
+/// A client that waits `request_timeout` for each answer, and never asks twice.
+async fn client_waiting(address: SocketAddrV4, request_timeout: Duration) -> Client<BipTransport> {
     let loopback = Ipv4Addr::LOCALHOST;
     let transport = BipTransport::new(loopback, 0, loopback);
-    let config = client_config(REQUEST_TIMEOUT);
+    let config = client_config(request_timeout);
     Client {
         bacnet: BACnetClient::start(config, transport).await.unwrap(),
         device_mac: encode_bip_mac(address.ip().octets(), address.port()).to_vec(),
@@ -256,12 +262,14 @@ async fn a_closed_standard_output_does_not_stop_the_device() {
     drop(free);
     let port = address.port().to_string();
     let mut program = Program::start_with_closed_output(&["--port", &port]);
-    let client = client_of(address).await;
-    let answers = async { while client.read(Point::SupplyFanStatus).await.is_err() {} };
+    // Nothing says when the device is up, so a client that asks often looks for it.
+    let probe = client_waiting(address, Duration::from_millis(100)).await;
+    let answers = async { while probe.read(Point::SupplyFanStatus).await.is_err() {} };
     assert!(
         timeout(LONG, answers).await.is_ok(),
         "the device does not answer"
     );
+    let client = client_of(address).await;
     client
         .write(Point::SupplyFanCommand, 8, ACTIVE)
         .await
