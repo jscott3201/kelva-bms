@@ -6,6 +6,7 @@ paths:
 # kelva-api: the one API
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
+[`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
 [`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
@@ -27,5 +28,17 @@ decision, the note wins: tell the lead so this file is corrected.
   current rights) or standalone (created by an administrator with their own grants).
 - The MCP route lives in the node on rmcp and is not mounted with AI off. There is no model client in
   the node; the assistant is a separate optional process.
+- `rmcp`: exact pin aged two weeks, `default-features = false`, server role, Streamable HTTP,
+  `legacy_session_mode` off (stateless for every revision), Host and Origin checks set, body capped.
+  It appears only in `kelva-api` and, for the stdio bridge, `kelva-cli`.
+- `/mcp` accepts agent principals only, by bearer credential; it serves OAuth protected resource
+  metadata and answers 401 with `WWW-Authenticate`. A person may make their own sponsored agent at
+  Observe; anything higher needs an administrator. An agent off the site network needs the remote
+  flag on its grant.
+- Tool lists in catalog order with cache hints; strict input schemas; a `cost` block and page caps on
+  every result; a call that needs a person returns the proposal it made, never an `input_required`
+  round trip. Watching is `kelva_watch` with a cursor.
+- Assistant conversations are node records; the node never connects to the assistant.
+- AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

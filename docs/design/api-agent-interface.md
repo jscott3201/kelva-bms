@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothing here is built or measured. All eight owner decisions at the end were answered on 2026-12-19. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
+**Since acceptance.** The [agent experience note](agent-experience.md) (AIO-569, accepted 2026-12-20) corrected four statements in “What the Rust SDK gives us” that the 2026-07-28 protocol revision and the SDK's defaults overtook: watching is the `kelva_watch` tool, not subscriptions; sampling is deprecated and elicitation travels inside multi round-trip requests, and none is used; serving every revision statelessly needs the SDK's legacy session mode off; and `/mcp` publishes OAuth protected resource metadata. That note also settles how agent hosts sign in, self-serve sponsored agents, how the workspace reaches the assistant, the stdio bridge in the `kelva` tool and agents on a remote road; where the two disagree, it wins.
+
 ## Summary and recommendation
 
 The node has one API: HTTP with JSON, described by an OpenAPI document, with one event stream beside it. Every operation is defined once in a typed catalog. The HTTP routes, the agent tools, the description of what a caller may do and the generated clients all come from that catalog. An operation therefore has one schema, one permission check and one audit record, whichever door the call came through.
@@ -264,12 +266,12 @@ The official Rust SDK, `rmcp`, was read at release 3.16.0 (2026-12-17). It fits 
 | Fact read in the SDK | Consequence for the node |
 | --- | --- |
 | Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second listener. |
-| It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. A fresh handler is built per request. | The MCP door holds no state of its own. All state is in the node’s services, which is what the catalog already assumes. |
+| It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. Older revisions keep per-session state unless `legacy_session_mode` is turned off. | The node turns legacy session mode off, so the MCP door holds no state of its own for any revision. All state is in the node’s services, which is what the catalog already assumes. |
 | A tool can be registered at run time from a schema and a closure (`ToolRoute::new_dyn`), not only by macro. | Tools are built from the catalog at start-up, so the HTTP route and the tool share one schema by construction. |
 | The HTTP request’s parts, including what the node’s own middleware attached, reach the tool handler. | The principal is resolved once, by the same middleware as for HTTP, and handed to the tool call. |
 | Host checking is on by default and allows localhost only. Origin checking is off by default and must be switched on. | The node sets both explicitly and tests them. |
-| Its OAuth support is for the client role. The server examples do bearer checks in their own middleware. | The node checks its own agent tokens. Nothing is needed from the SDK for that. |
-| It supports subscriptions, multi round-trip requests, tasks, elicitation and sampling. | Subscriptions are used for watching points. Sampling is never used. The others are not needed for the first agent milestone. |
+| Its OAuth support is for the client role. The server examples do bearer checks in their own middleware. | The node checks its own agent tokens, and serves OAuth protected resource metadata for `/mcp` so an agent host can discover how to sign in ([agent experience](agent-experience.md)). |
+| It supports `subscriptions/listen`, multi round-trip requests (which carry elicitation), the tasks extension and sampling, which the revision deprecates. | None is used in the first agent milestone. Watching points is the `kelva_watch` tool with a cursor, because few hosts open a subscription stream. Sampling is never used. |
 | It follows semantic versioning with a stated policy, needs Rust 1.88 or later, and passes the conformance suites for 2025-11-25 and 2026-07-28. | It can be pinned exactly, as rusty-bacnet does, and it builds on the node’s toolchain (1.99.1). |
 
 rusty-bacnet pins `rmcp` to an exact version and takes a release only after it has aged two weeks, because the SDK had three major versions and two server-side advisories in 2026. The node should adopt the same rule and keep `rmcp` inside `kelva-api`.
