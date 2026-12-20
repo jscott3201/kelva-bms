@@ -205,7 +205,9 @@ The first release has these reports, all on this one view: the monthly alarm rep
 
 ### Now: the home page
 
-The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, the attention list, “since you were last here”, overrides expiring or past review, and node conditions (an update waiting, a failed backup, disk). It is the same page on a phone, stacked.
+The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, one “needs you” list, then “since you were last here”. It is the same page on a phone, stacked.
+
+**One list, ordered by urgency** (owner decision 2026-12-20, AIO-231). The “needs you” list merges the attention list (alarms and fault cases, in its own order) with every other item that asks a person to act by a time: overrides ending soon or past review, maintenance and out-of-use marks ending, comfort call follow-ups due, one-off schedule changes today, rounds overdue, and node conditions (an update waiting, a failed backup, disk). Rows are grouped by urgency: alarms by priority first, then items due within the hour, then items due today. Each row says what it is, where, and when it is due, and carries its one action (acknowledge, extend, release, log the follow-up). Filter chips narrow it by kind and priority; the place comes from the rail, as on every list. The attention list keeps its own page under Attention; the Now list only reads the same records, so nothing is acknowledged or changed twice. The place rail and section tabs stay as the shell defines them; an activity-first shell without the rail and a picture-first home were drawn and set aside.
 
 ### “Since you were last here”, the AI-off twin of the morning brief
 
