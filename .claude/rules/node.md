@@ -16,6 +16,7 @@ paths:
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576),
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a

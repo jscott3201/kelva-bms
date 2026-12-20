@@ -84,6 +84,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `fc_` `wi_` | Fault case, work item | Fault detection (AIO-16) |
 | `pr_` | Proposal: a validated plan that expires and is approved by someone other than its author | API and agents (AIO-18) |
 | `de_` | Demand event | Demand response (AIO-58) |
+| `ky_` `ce_` | Key, certificate: rows of the key register | Certificates and keys (AIO-576) |
 
 A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched BMS records always point at an id.
 
@@ -298,7 +299,7 @@ The configuration bundle is small enough to take before every publish of the aut
 
 ### Form
 
-A bundle is one archive, encrypted as a whole with the age format to one or more recipients. The candidate implementation is the `age` crate (0.13.0, checked on crates.io, not yet tried). A short plain header in front names the format, the site id, the node version, the creation time and the SHA-256 of the encrypted part. Inside, the manifest is first, so `kelva bundle verify` with the key can check every part and report what the bundle is without restoring it.
+A bundle is one archive, encrypted as a whole with the age format to one or more recipients, every one of them age's hybrid post-quantum recipient (ML-KEM-768 with X25519; amended 2026-12-20, [certificates-and-keys.md](certificates-and-keys.md)). The candidate implementation is the `age` crate (0.13.0, checked on crates.io, not yet tried), with its `legacy` feature off so no classical recipient can be written. A short plain header in front names the format, the site id, the node version, the creation time and the SHA-256 of the encrypted part. Inside, the manifest is first, so `kelva bundle verify` with the key can check every part and report what the bundle is without restoring it.
 
 The store is copied through SQLite’s own online backup, so a bundle is a consistent point in time and taking one does not stop the node. The store is the node store: one SQLite file holding every crate’s configured and operated tables, the claim ledger and the journal. kelva-node opens it and hands each crate a writer. History samples keep their own hot store and sealed files (AIO-55).
 
@@ -438,6 +439,7 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Restore and update | Restore a bundle, install an update, run recovery steps |
 | Read audit | Read the audit trail and sign-in history |
 | Manage secrets | Write a secret. No right reads one back |
+| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, and the console rotations of the data key, recovery key, node authority and node signing key. Never granted by name, never held by an agent ([certificates-and-keys.md](certificates-and-keys.md)) |
 
 ### Starter roles
 
@@ -449,7 +451,7 @@ Six built-in roles are proposed, read from the eleven personas and the roles the
 | Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch |
 | Technician | Service technician | Operator, plus test writes and commissioning actions. Usually granted for a visit |
 | Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, and binding and deployment work |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Back up, Restore and update, Manage secrets, Read audit |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Back up, Restore and update, Manage secrets, Manage certificates, Read audit |
 | Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
@@ -685,6 +687,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
 10. The permission engine is Cedar (owner decision, 2026-12-20, after the trial in AIO-59). “The permission engine: Cedar” under roles and grants says how the node uses it (AIO-113).
+11. Certificates and keys (owner decisions, 2026-12-20; AIO-576; [certificates-and-keys.md](certificates-and-keys.md)): bundles go only to age's hybrid post-quantum recipient and the recovery key is a post-quantum identity; the prefix register gains `ky_` and `ce_`; the rights gain Manage certificates, held by the Administrator starter role.
 
 ## Sources, and what was not checked
 

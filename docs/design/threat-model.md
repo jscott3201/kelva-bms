@@ -4,6 +4,8 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-409). This file
 
 **Since acceptance.** The owner accepted the note on 2026-12-19, and with it each finding's fix became a decision; question 2 stays deferred. The build lead's review of 20 December corrected it against the built code and the later notes: the v0.1 gate row, the console socket (already settled in the lifecycle note), what v0.1 already builds, the release gates and suites mapped to the milestones as renamed on 20 December, and the owner's decision of 20 December on binding changes, which this change also writes into [command-authority.md](command-authority.md). Passages in other notes still to amend, each by its own pull request: [configuration-identity.md](configuration-identity.md), where the second factor “can be required by role” becomes the default for Administrator, Engineer and remote sign-ins (question 1); [node-lifecycle-security.md](node-lifecycle-security.md), for the firewall profile and SSH on management only (question 3) and the chain head leaving the box only once a person sets up a sender (F10); [api-agent-interface.md](api-agent-interface.md), its Never row and rights register (agents never hold device-action rights, W9, and the deny list of question 4); command-authority.md, the question 4 deny list; [simulation-bench.md](simulation-bench.md), the attacker host for S8 and the hard-stop harness for S9.
 
+**Amended 2026-12-20** by [certificates-and-keys.md](certificates-and-keys.md) (AIO-576): row B11 now names the 90-day SC certificates and the authority's revocation lists, and rows H10 to H13 add the post-quantum and site authority threats.
+
 ## Summary
 
 The accepted notes already hold most of the controls a site node needs. What was missing is the attacker’s view across all of them, and a test plan that proves each control before the milestone that depends on it. This document supplies both. The owner accepted it on 2026-12-19. It is design only: nothing here is built or measured.
@@ -175,7 +177,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | B8 | Modbus write or restore fooled by a forged response | A1 | Restore only if the register still holds the node’s value (AIO-15) | Same as F2; rusty-modbus fuzzing exists (5 targets) |
 | B9 | The node used as a pivot between management and field | A2, A7 | Listeners bound by interface role; no routing; install warns if IP forwarding is on (AIO-177) | F3, question 3 |
 | B10 | Decrypted BACnet/SC traffic leaks through a capture | A3 | SC frames never exported; capture right only, 7 days (toolbox) | Test S8 |
-| B11 | A BACnet/SC certificate revoked at the site still works | A1 | Stack checks no revocation lists; short certificate life (AIO-177) | Recommend at most 90-day SC certificates in the guide |
+| B11 | A BACnet/SC certificate revoked at the site still works | A1 | 90-day SC certificates by default, ceiling 397 days; the site authority writes a revocation list with every signing batch (AIO-576) | The stack checks no lists yet: asked of rusty-bacnet |
 
 ### 6. The site link (after the first release)
 
@@ -217,6 +219,10 @@ The site link (FS-29, AIO-51) is designed later, with a spike (AIO-356) on its t
 | H7 | A process escape gives the attacker the host | A2 | No unsafe code; systemd sandbox; own user; one capability (AIO-177); built in v0.1: the node refuses to run as root | Hardening score in the gate, S12 |
 | H8 | Log injection or a log flood hides an attack or fills the disk | A1, A2 | Logs to the system journal only, structured, with redaction (AIO-177); built in v0.1: a bounded, lossy log that counts what it drops | Field text in log fields cleaned as at intake; test: a line break or escape sequence in a field never splits or forges a log record |
 | H9 | The store and its lock are readable by other local users | A7 | None in the notes; v0.1 creates both with the process umask | Create the store, its lock and the key directory readable by the service only. No v0.1 risk: sessions and token hashes arrive at v0.3; tested in the v0.3 Watch gate (AIO-417) |
+| H10 | A backup bundle recorded now and opened later by a quantum computer | A7 | Bundles only to age's hybrid post-quantum recipient (AIO-576) | Covered once AIO-115 ships it |
+| H11 | An audit export or handover package forged after classical signatures fall | A3, A7 | Signed with Ed25519 and ML-DSA-65, both checked (AIO-576) | Covered once AIO-472 ships it |
+| H12 | A hostile signing batch reply or CA interchange archive | A3, A7 | Every certificate checked against its key, names and purpose before install; Manage certificates right (AIO-576) | Add both formats to suite S2 |
+| H13 | The site authority's laptop is lost or leaked | A3, A7 | Authority directory encrypted with a passphrase; one issuing CA per job; short leaf lives; rollover (AIO-576) | Hardware token for the root after the first release |
 
 ### 9. Integrations
 

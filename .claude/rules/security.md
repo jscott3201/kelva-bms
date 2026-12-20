@@ -14,7 +14,8 @@ paths:
 # Every node crate, the workspace, the bench, the guide and the gate: the threat model
 
 Source: [`docs/design/threat-model.md`](../../docs/design/threat-model.md) (AIO-409), with
-[`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177). If a rule
+[`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177) and
+[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576). If a rule
 here disagrees with a note or a later decision, the note wins: tell the lead so this file is
 corrected.
 

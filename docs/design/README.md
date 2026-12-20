@@ -39,6 +39,7 @@ piece of work differs from its issue's milestone in Linear, the issue's mileston
 | [Workspace theme](workspace-theme.md) | AIO-175 | `web/`, `guide/` (`kelva-web`) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | `web/`, commissioning services, the `kelva` tool |
 | [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | `kelva-node`, packaging, CI (`kelva-platform`) |
+| [Certificates, keys and post-quantum readiness](certificates-and-keys.md) | AIO-576 | `kelva-base` (key register ids), `kelva-node` (crypto policy, key register, `kelva authority`), `kelva-drivers` (BACnet/SC certificates), `web/` (`kelva-platform`) |
 | [Common driver model and data paths](driver-model.md) | none | `kelva-drivers` (`kelva-field`) |
 | [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | driver diagnose half, `web/`, the `kelva` tool |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | energy services (`kelva-services`) |
