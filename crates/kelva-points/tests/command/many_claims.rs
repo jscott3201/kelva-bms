@@ -1,5 +1,6 @@
 //! Many claims on one device: which comes first, and what goes on beside them.
 
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
@@ -9,6 +10,8 @@ use kelva_points::command::{
 };
 use kelva_points::point::{Accepts, Point};
 use kelva_points::sample::Value;
+use tokio::task::JoinHandle;
+use tokio::time::sleep;
 
 use crate::support::{
     MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, id, set, setpoint, settings,
@@ -248,9 +251,33 @@ async fn however_often_the_device_is_lost_each_of_the_claims_that_end_gets_its_t
     assert!(most.unwrap() - least.unwrap() <= 1, "{tried:?}");
 }
 
-/// Two people release what they have just written, all the time, so that a write waits behind each new release.
+/// Each of them writes to one of the points `numbers`, waits for a while and releases that, all the time.
+fn people(node: &Node, numbers: RangeInclusive<u8>, wait: Duration) -> Vec<JoinHandle<()>> {
+    let people = numbers.map(|number| {
+        let (commands, releaser) = (node.commands.clone(), node.releaser.clone());
+        tokio::spawn(async move {
+            for count in 0_u32.. {
+                let request = choice(number, &format!("{number}-{count}"), AskedEnd::Default);
+                let written = commands.write(request).await;
+                assert_eq!(written.outcome, Outcome::Applied);
+                sleep(wait).await;
+                releaser.release(written.claim.unwrap().id).await.unwrap();
+            }
+        })
+    });
+    people.collect()
+}
+
+fn they_stop(people: Vec<JoinHandle<()>>) {
+    for person in people {
+        assert!(!person.is_finished());
+        person.abort();
+    }
+}
+
+/// With two of them a write waits behind each new release.
 #[tokio::test(start_paused = true)]
-async fn however_many_new_releases_come_first_the_other_ends_have_their_turns() {
+async fn two_people_who_write_and_release_all_the_time_keep_no_other_claim_from_its_tries() {
     let selectors = Selectors::new(13).await;
     let (site, node) = (&selectors.site, selectors.start_node().await);
     for number in 2..=11 {
@@ -259,30 +286,55 @@ async fn however_many_new_releases_come_first_the_other_ends_have_their_turns() 
         selectors.choose(&node, number, end).await;
     }
     selectors.silence(11);
-    let people = [12, 13].map(|number| {
-        let commands = node.commands.clone();
-        tokio::spawn(async move {
-            for count in 0_u32.. {
-                let request = choice(number, &format!("{number}-{count}"), AskedEnd::Default);
-                let written = commands.write(request).await;
-                assert_eq!(written.outcome, Outcome::Applied);
-                let claim = written.claim.unwrap().id;
-                commands.release(end_of(claim)).await.unwrap();
-            }
-        })
-    });
+    let people = people(&node, 12..=13, Duration::ZERO);
     // There is always a claim in doubt as well.
     for _ in 0..120 {
         node.device_was_lost();
         site.pass(SECOND).await;
     }
-    for person in people {
-        assert!(!person.is_finished());
-        person.abort();
-    }
+    they_stop(people);
     let (_, released) = site.sent();
     assert!(released > 40, "{released}");
     assert!(tries(&node, 11) >= 6, "{}", tries(&node, 11));
+}
+
+/// With three of them, and these times, a new release comes during each write. Nothing else had its turn when the
+/// first try for a release had none, and came before all others.
+#[tokio::test(start_paused = true)]
+async fn three_people_who_write_and_release_all_the_time_keep_no_other_claim_from_its_end() {
+    for (answer, wait) in [
+        (50, 450),
+        (50, 650),
+        (100, 700),
+        (200, 1200),
+        (400, 2200),
+        (600, 3200),
+    ] {
+        let (answer, wait) = (Duration::from_millis(answer), Duration::from_millis(wait));
+        let selectors = Selectors::new(10).await;
+        let (site, node) = (&selectors.site, selectors.start_node().await);
+        for (number, minutes) in [(2, 60), (3, 1), (4, 1)] {
+            let end = AskedEnd::After(minutes * MINUTE);
+            selectors.choose(&node, number, end).await;
+        }
+        site.device.answer_after(answer);
+        let people = people(&node, 8..=10, wait);
+        site.pass(20 * SECOND).await;
+        node.device_was_lost();
+        let of = |number| {
+            let claims = node.commands.open_claims().into_iter();
+            claims.into_iter().find(|claim| claim.point == id(number))
+        };
+        let ends = of(4).unwrap().hold.unwrap().ends;
+        site.pass(ends.checked_duration_since(site.now()).unwrap())
+            .await;
+        assert_eq!(of(2).unwrap().state, ClaimState::Applied);
+
+        // Time for a few calls and as many writes.
+        site.pass(3 * SECOND + 40 * answer).await;
+        assert_eq!((of(3), of(4)), (None, None), "{answer:?}, {wait:?}");
+        they_stop(people);
+    }
 }
 
 /// A write reads the slot of its own point before it writes. The others wait for their turn.

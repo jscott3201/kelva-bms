@@ -123,10 +123,14 @@ impl Commands {
     ///
     /// # When it answers
     ///
-    /// After the first try to release the slot, so on a device that answers the claim is over. When several are
-    /// decided together, that holds for the first. The others are answered as soon as their end is stored, and the
-    /// claim is ending. So is one that was ending before: it is tried next, and nothing more is sent for a second
-    /// release.
+    /// After the first try to release the slot, so on a device that answers the claim is over. That holds for one
+    /// release at a time. Those that are decided before its answer are answered as soon as their end is stored, and
+    /// the claim is ending. So is one that was ending before: its next try is due now, and nothing more is sent for
+    /// a second release.
+    ///
+    /// The first try takes turns with the next tries for other claims that are to end, and with the reads of slots.
+    /// So it waits for one of each at most and for as many writes, and no number of releases keeps another claim
+    /// from its end.
     ///
     /// # Beside a write to the same point
     ///

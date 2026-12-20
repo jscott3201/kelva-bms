@@ -1,8 +1,8 @@
 //! The command path with the BACnet driver, on a simulated device and a ledger in a real file.
 //!
 //! Every test here goes through [`support::Site`], which looks at each request that writes at the moment it
-//! leaves the node. So what has to hold for every write is checked in every test, whatever the test is
-//! about. Only [`slow_disk`] does not: its time is the real one, and its device is a list of slots.
+//! leaves the node, and at each call of the command path for a slot. So what has to hold for every write, and that
+//! each kind of work has its [turn](turns), is checked in every test, whatever the test is about. Only [`slow_disk`] does not: its time is the real one, and its device is a list of slots.
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
@@ -16,6 +16,7 @@ mod refusals;
 mod slow_disk;
 mod storage;
 mod support;
+mod turns;
 mod waiting_releases;
 mod wire;
 mod write_and_release;

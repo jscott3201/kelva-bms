@@ -180,6 +180,11 @@ impl Wire {
         }
     }
 
+    /// What somebody else has found wrong, beside the link. It fails the test like the rest.
+    pub fn is_wrong(&self, what: Vec<String>) {
+        self.line().wrong.extend(what);
+    }
+
     pub fn storage_fails(&self, fails: bool) {
         self.line().storage_fails = fails;
     }

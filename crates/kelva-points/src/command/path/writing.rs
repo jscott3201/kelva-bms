@@ -133,6 +133,7 @@ impl CommandPath {
 
         self.notice_losses(self.clock.now()).await;
         if self.is_unsettled(request) {
+            self.decide_releases().await;
             self.visit(point).await;
         }
         // To take its place here would leave its value there, with nobody to release it. It may be one that the

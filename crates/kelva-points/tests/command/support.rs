@@ -31,6 +31,7 @@ use rusqlite::Connection;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
+use crate::turns::{May, Turns};
 use crate::wire::{Cable, INSTANCE, Told, Wire, Writers};
 
 pub const SECOND: Duration = Duration::from_secs(1);
@@ -297,6 +298,8 @@ impl Site {
         let more_losses = Arc::new(AtomicU64::new(0));
         let read_backs = Arc::new(Mutex::new(ReadBacks::default()));
         let released = Arc::new(Mutex::new(BTreeSet::new()));
+        let turns = Turns::default();
+        let points = settings.allowed.iter().map(|point| point.id).collect();
         let device = Halting {
             device: write,
             halt: Arc::clone(&halt),
@@ -305,6 +308,7 @@ impl Site {
             read_backs: Arc::clone(&read_backs),
             wire: Arc::clone(&self.wire),
             released: Arc::clone(&released),
+            turns: turns.clone(),
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
@@ -313,15 +317,20 @@ impl Site {
         self.wire.read_ledger(&file);
         let told = Arc::clone(&read_backs.lock().unwrap().told);
         self.wire.node_is_told(told);
+        turns.node_runs(commands.clone(), points);
         let path = tokio::spawn(async move {
             path.run().await;
         });
         let node = Node {
+            releaser: Releaser {
+                commands: commands.clone(),
+                released,
+                turns,
+            },
             commands,
             read,
             more_losses,
             read_backs,
-            released,
             halt,
             path,
             driver: task,
@@ -515,22 +524,46 @@ pub struct Node {
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,
     read_backs: Arc<Mutex<ReadBacks>>,
-    released: Arc<Mutex<BTreeSet<ClaimId>>>,
+    /// Who asks for releases, in a way that the test device knows of them.
+    pub releaser: Releaser,
     halt: Arc<Mutex<Option<Halt>>>,
     path: JoinHandle<()>,
     driver: DriverTask,
     is_dead: Arc<AtomicBool>,
 }
 
-impl Node {
+#[derive(Clone)]
+pub struct Releaser {
+    commands: Commands,
+    released: Arc<Mutex<BTreeSet<ClaimId>>>,
+    turns: Turns,
+}
+
+impl Releaser {
     /// Asks for the release of `claim`. From now on its end is in the ledger before the device is asked for
-    /// anything new.
+    /// anything new, and it has its turn.
     pub fn release(
         &self,
         claim: ClaimId,
     ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
         self.released.lock().unwrap().insert(claim);
-        self.commands.release(end_of(claim))
+        let asked = self.turns.release_is_asked(claim);
+        let answer = self.commands.release(end_of(claim));
+        async move {
+            let answer = answer.await;
+            asked.answer_came();
+            answer
+        }
+    }
+}
+
+impl Node {
+    /// Asks for the release of `claim`.
+    pub fn release(
+        &self,
+        claim: ClaimId,
+    ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
+        self.releaser.release(claim)
     }
 
     /// Lets the command path go no further than `halt`. A crash comes next.
@@ -561,7 +594,8 @@ impl Node {
 
     /// The node without anybody who could ask for something.
     pub fn without_callers(self) -> DriverTask {
-        drop(self.commands);
+        self.releaser.turns.nobody_asks();
+        drop((self.commands, self.releaser));
         self.driver
     }
 }
@@ -614,11 +648,29 @@ struct Halting {
     wire: Arc<Wire>,
     /// The claims that somebody has asked to release.
     released: Arc<Mutex<BTreeSet<ClaimId>>>,
+    turns: Turns,
 }
 
 impl Halting {
     fn asks_anew(&self, own: Option<ClaimId>) {
         self.wire.asks_anew(&self.released.lock().unwrap(), own);
+    }
+
+    /// A call for the slot at `place` begins that writes no value.
+    fn begins(&self, place: &str, released: Option<ClaimId>) {
+        let may = |place: &str| {
+            let place = self.device.place_named(place).ok();
+            let place = place.filter(|place| self.device.may_release(place).is_ok());
+            let may_write = |place: &WritePlace| self.device.may_write(place.device);
+            let is_lost = |why| matches!(why, Err(WriteBlocked::DeviceLost(_)));
+            May {
+                release: place.is_some(),
+                look: place.is_some_and(|place| !is_lost(may_write(&place))),
+            }
+        };
+        let now = self.clock.now().monotonic();
+        let wrong = self.turns.begins(place, released, now, may);
+        self.wire.is_wrong(wrong);
     }
 
     /// What is read of a device that was away says nothing of the writes from before.
@@ -653,6 +705,7 @@ impl WriteHalf for Halting {
     fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
         let may_write = self.device.may_write(device);
         self.is_away(may_write.is_err());
+        self.turns.may_write(may_write.is_ok());
         may_write
     }
 
@@ -666,6 +719,9 @@ impl WriteHalf for Halting {
         let losses = self.device.losses() + self.more_losses.load(Ordering::Relaxed);
         let before = std::mem::replace(&mut self.read_backs.lock().unwrap().losses, losses);
         self.is_away(losses != before);
+        if losses != before {
+            self.turns.device_was_lost();
+        }
         losses
     }
 
@@ -684,19 +740,23 @@ impl WriteHalf for Halting {
     }
 
     fn as_sent(&self, point: PointId, value: &DeviceValue) -> Result<DeviceValue, NotSent> {
+        self.turns.write_begins(point);
         self.device.as_sent(point, value)
     }
 
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
         self.asks_anew(Some(order.claim));
+        self.turns.write_goes_out();
         let (claim, place) = (order.claim.to_string(), order.place.to_string());
         let call = self.around(Halt::BeforeWrite, Halt::AfterWrite, || {
             self.device.apply(order)
         });
         let (clock, until) = (self.clock.clone(), self.in_flight());
         let read_backs = Arc::clone(&self.read_backs);
+        let turns = self.turns.clone();
         Box::pin(async move {
             let result = call.await;
+            turns.ends(&place, clock.now().monotonic());
             if let Ok(report) = &result
                 && report.answer == WriteAnswer::Accepted
             {
@@ -715,12 +775,15 @@ impl WriteHalf for Halting {
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {
         self.asks_anew(None);
         let place = order.place.to_string();
+        self.begins(&place, Some(order.claim));
         let call = self.around(Halt::BeforeRelease, Halt::AfterRelease, || {
             self.device.release(order)
         });
         let read_backs = Arc::clone(&self.read_backs);
+        let (turns, clock) = (self.turns.clone(), self.clock.clone());
         Box::pin(async move {
             let result = call.await;
+            turns.ends(&place, clock.now().monotonic());
             let levels = match &result {
                 Ok(report) => Some(&report.before),
                 Err(why) => why.levels(),
@@ -735,10 +798,14 @@ impl WriteHalf for Halting {
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
         self.asks_anew(None);
         let name = place.to_string();
+        self.begins(&name, None);
         let call = self.device.inspect(place);
         let read_backs = Arc::clone(&self.read_backs);
+        let (turns, clock) = (self.turns.clone(), self.clock.clone());
         Box::pin(async move {
-            let levels = call.await?;
+            let levels = call.await;
+            turns.ends(&name, clock.now().monotonic());
+            let levels = levels?;
             read_backs.lock().unwrap().read(&name, &levels);
             Ok(levels)
         })

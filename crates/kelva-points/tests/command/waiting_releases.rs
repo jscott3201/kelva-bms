@@ -184,6 +184,22 @@ async fn releases_that_come_while_the_disk_is_busy_are_stored_before_the_device_
     assert_eq!(site.sent(), (3, 3));
 }
 
+/// A write reads the ledger, and then the slot of its point when that is in doubt.
+#[tokio::test(start_paused = true)]
+async fn a_release_that_comes_while_a_write_begins_is_stored_before_the_slot_is_read() {
+    let (selectors, node, claims) = in_force(2).await;
+    let site = &selectors.site;
+    site.claim(&node, set("a", 21.0)).await;
+    node.device_was_lost();
+    let write = tokio::spawn(node.commands.write(set("b", 24.0)));
+    // The write has the turn of the command path until it waits for the disk.
+    yield_now().await;
+    let release = release(&node, claims[1]);
+    assert_eq!(site.finish(write).await.unwrap().outcome, Outcome::Applied);
+    let over = site.finish(release).await.unwrap().unwrap();
+    assert_eq!(over.state, RELEASED);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_second_release_sends_nothing_by_itself_and_has_the_next_try_made_now() {
     let (selectors, node, claims) = in_force(1).await;

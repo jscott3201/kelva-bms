@@ -87,8 +87,8 @@ pub struct CommandPath {
     /// The releases that were taken from their line and are not decided.
     waiting: Vec<Release>,
     first: Option<First>,
-    /// Whether the last point that had its turn has a claim that is to end. [`Self::due`] says what follows.
-    was_to_end: bool,
+    /// Whose turn it is. Whoever had the last one is at the back.
+    turns: [Turn; 3],
 }
 
 impl fmt::Debug for CommandPath {
@@ -97,6 +97,17 @@ impl fmt::Debug for CommandPath {
             .field("spots", &self.spots)
             .finish_non_exhaustive()
     }
+}
+
+/// The kinds of work that take turns at the device. [`CommandPath::due`] says how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    /// The first try for a release that somebody waits for.
+    First,
+    /// The next try for another claim that is to end.
+    End,
+    /// The read of the slots of a point.
+    Read,
 }
 
 /// What the command path has to do with one point.
@@ -243,7 +254,7 @@ impl CommandPath {
             releases,
             waiting: Vec::new(),
             first: None,
-            was_to_end: false,
+            turns: [Turn::First, Turn::End, Turn::Read],
         };
         Ok((path, commands))
     }
@@ -274,10 +285,10 @@ impl CommandPath {
                 () = sleep(wait) => {}
             }
             self.decide_releases().await;
+            // While somebody waits for a release, there are two turns for each write.
             if self.first.is_some() {
                 self.step().await;
             }
-            // However many releases come, a write has its turn after each step.
             if let Some(order) = order.or_else(|| self.orders.try_recv().ok()) {
                 self.carry_out(order).await;
             }
@@ -285,60 +296,62 @@ impl CommandPath {
         }
     }
 
-    /// Does what is due at this moment: every end is decided, and one slot is read or released. So neither a
-    /// request nor what is due waits for more than one of the other.
+    /// Does what is due at this moment: every end is decided, and one slot is read or released.
     async fn step(&mut self) {
-        self.decide_releases().await;
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
         self.ledger.retry().await;
-        if let Some(point) = self.due(now.monotonic()) {
-            if self.first.is_none() {
-                self.was_to_end = self.is_to_end(point);
-            }
+        self.decide_releases().await;
+        if let Some((had, point)) = self.due(self.clock.now().monotonic()) {
+            self.turns.sort_by_key(|turn| *turn == had);
             self.visit(point).await;
         }
     }
 
-    /// The point whose slot is to be read or released first, if there is one at `now`.
+    /// Whose turn it is at `now`, and the point whose slot is to be read or released, if there is one.
     ///
     /// What cannot be asked now is not due. It becomes due as soon as it can be, without a wait.
     ///
     /// One at a time is given to the driver, and the next one when that has come to its end. So however many
     /// claims end together, the regular reads of the device go on between two of them.
     ///
-    /// **Claims that are to end and slots that are only read take turns**: after a try to release one, a read that
-    /// is due goes first, and after a read a release. So neither waits for more than one call of the other, however
-    /// many of those are due and however often somebody repeats a release. Among its own kind the one goes first
-    /// that has been due for the longest time, also when devices get lost all the time.
+    /// **Three kinds of work take turns, without an exception**: the first try for a release that somebody waits
+    /// for, the next try for another claim that is to end, and the read of a slot. Whoever had the last turn goes
+    /// to the back, and a kind with nothing to do is passed over. So each waits for two calls of the others at
+    /// most, whatever people ask for and however often.
     ///
-    /// A release for which somebody waits comes before all others, and is tried whatever is known of the device.
-    /// There is one at most for each claim, the first. It takes no turn: whatever it does, the others go on where
-    /// they were.
-    fn due(&self, now: MonotonicTime) -> Option<PointId> {
-        if let Some(first) = &self.first {
-            return Some(first.point);
-        }
-        let spots = self.spots.iter();
-        let due = spots.filter_map(|(point, spot)| {
-            let due = spot.due.filter(|due| *due <= now)?;
-            Some((spot.is_to_end() == self.was_to_end, due, *point))
-        });
-        let mut due: Vec<_> = due.collect();
-        due.sort_unstable();
-        let mut due = due.into_iter();
-        let due = due.find(|(_, _, point)| match self.reach(*point) {
-            Reach::Nothing => false,
-            Reach::Lost => self.is_to_end(*point),
-            Reach::There => true,
-        });
-        due.map(|(_, _, point)| point)
+    /// Within a kind the point goes first that has been due for the longest time, also when devices get lost all
+    /// the time. So when a kind has `n` points that are due, each of them is asked after `3 * n` calls at most. A
+    /// write may take place between two turns.
+    ///
+    /// The first try for a release is made whatever is known of the device.
+    fn due(&self, now: MonotonicTime) -> Option<(Turn, PointId)> {
+        self.turns.iter().find_map(|turn| {
+            let point = match turn {
+                Turn::First => self.first.as_ref().map(|first| first.point),
+                Turn::End => self.longest_due(true, now),
+                Turn::Read => self.longest_due(false, now),
+            };
+            Some((*turn, point?))
+        })
     }
 
-    /// Whether `point` has a claim whose end is decided.
-    fn is_to_end(&self, point: PointId) -> bool {
-        self.spots.get(&point).is_some_and(Spot::is_to_end)
+    /// The point that has been due for the longest time, of those that have a claim which `is_to_end`, or of the
+    /// others. The one that has a turn of its own is not among them.
+    fn longest_due(&self, is_to_end: bool, now: MonotonicTime) -> Option<PointId> {
+        let first = self.first.as_ref().map(|first| first.point);
+        let due = self.spots.iter().filter_map(|(point, spot)| {
+            let due = spot.due.filter(|due| *due <= now)?;
+            (spot.is_to_end() == is_to_end && Some(*point) != first).then_some((due, *point))
+        });
+        let can_be_asked = |point| match self.reach(point) {
+            Reach::Nothing => false,
+            Reach::Lost => is_to_end,
+            Reach::There => true,
+        };
+        let longest = due.filter(|(_, point)| can_be_asked(*point)).min();
+        longest.map(|(_, point)| point)
     }
 
     fn reach(&self, point: PointId) -> Reach {
@@ -409,8 +422,7 @@ impl CommandPath {
 
     /// Releases the slot of the claim on `point` if that is to end, and reads the slots of the point else.
     async fn visit(&mut self, point: PointId) {
-        self.decide_releases().await;
-        if self.is_to_end(point) {
+        if self.spots.get(&point).is_some_and(Spot::is_to_end) {
             self.release(point).await;
         } else {
             self.look(point).await;

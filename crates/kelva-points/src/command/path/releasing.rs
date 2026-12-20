@@ -6,8 +6,8 @@
 //! node that stops after that finds an end that is decided, and goes on with it.
 //!
 //! All that wait are stored in one change. What follows takes as long as the device does, so only one caller at
-//! a time is told what came of the first try: the one whose claim is released next. Everybody else is told that
-//! the end is decided as soon as it is stored.
+//! a time is told what came of the first try, which has a [turn](super::Turn) of its own. Everybody else is told
+//! that the end is decided as soon as it is stored.
 
 use kelva_base::clock::Moment;
 use kelva_base::id::PointId;
@@ -17,7 +17,7 @@ use super::{CommandPath, MOST_WAITING};
 use crate::command::claim::{Claim, ClaimState, EndCause};
 use crate::command::handle::{Release, ReleaseRefused};
 
-/// Whoever is told what came of the first try to release a claim. That try is the next one.
+/// Whoever is told what came of the first try to release a claim.
 #[derive(Debug)]
 pub(super) struct First {
     pub(super) point: PointId,
