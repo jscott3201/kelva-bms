@@ -1,0 +1,86 @@
+# The node's configuration file for the simulated device, as `kelva-bench-device` runs it with no
+# options: device 1001 at 127.0.0.1:47809. For the simulator only, never for a building.
+#
+# Every address is on loopback, so the node talks to this machine alone. The guide page "Run the node
+# against the simulated device" uses this file.
+
+[network]
+id = "nw_01ma9z4tz53qze118fdv5nw37v"
+interface = "127.0.0.1"
+port = 47810
+broadcast = "127.0.0.1"
+
+[device]
+id = "dv_01ma9z4tz75z7429a9qr640mf1"
+instance = 1001
+address = "127.0.0.1:47809"
+
+[[points]]
+id = "pt_01ma9z4tzak7618tgq5xwq8cvj"
+name = "Supply fan command"
+device = "dv_01ma9z4tz75z7429a9qr640mf1"
+object_type = "binary-output"
+object_instance = 1
+property = "present-value"
+kind = "boolean"
+stale_after_seconds = 14
+
+[[points]]
+id = "pt_01ma9z4tzb39gpxsfqw3afd8k2"
+name = "Supply fan status"
+device = "dv_01ma9z4tz75z7429a9qr640mf1"
+object_type = "binary-input"
+object_instance = 1
+property = "present-value"
+kind = "boolean"
+stale_after_seconds = 14
+
+[[points]]
+id = "pt_01ma9z4tzdwwnktmpyyg6ty3c8"
+name = "Supply air temperature"
+device = "dv_01ma9z4tz75z7429a9qr640mf1"
+object_type = "analog-input"
+object_instance = 1
+property = "present-value"
+kind = "number"
+unit = "DEG_C"
+scale = "absolute"
+range = [-10.0, 50.0]
+stale_after_seconds = 60
+
+# The fan is commanded on and does not run, or runs without a command.
+[rule]
+library_id = "AHU-0039"
+program_key = "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+equipment = "eq_01ma9z4tzgt1m2zwx278zwgm3z"
+
+[[rule.inputs]]
+input = "Start_Stop_Command__Supply_Fan"
+point = "pt_01ma9z4tzak7618tgq5xwq8cvj"
+
+[[rule.inputs]]
+input = "Fan_On_Off_Status__Supply_Fan"
+point = "pt_01ma9z4tzb39gpxsfqw3afd8k2"
+
+# The node writes nothing until a person has confirmed this table.
+[level_table]
+confirmed = false
+
+[level_table.priorities]
+emergency = 7
+operator = 8
+demand = 10
+agent = 12
+request = 13
+sequence = 14
+schedule = 15
+
+# The fan command may be commanded, once the table is confirmed.
+[allow_list]
+points = ["pt_01ma9z4tzak7618tgq5xwq8cvj"]
+
+[store]
+path = "/tmp/kelva-simulator/node.db"
+
+[api]
+address = "127.0.0.1:8470"
