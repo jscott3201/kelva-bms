@@ -103,3 +103,17 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   schedule drift is reported, never fought.
 - When a schedule cannot be evaluated (evaluator failed, clock untrusted), hold up to 60 minutes,
   then release.
+- BACnet's date and schedule types are the vocabulary at full fidelity: every Date pattern (odd and
+  even months; last, odd and even days) and every WeekNDay form, BACnet field names in the API.
+- A follower is flattened at save into a plain document citing its parent's revision; the evaluator
+  and field copies never see parents. A parent and its followers save in one action or not at all.
+- A Multi-state target is commanded only through its accepted state map, voided when State_Text or
+  Number_Of_States changes; the shipped modes are occupied, standby, unoccupied. Binary targets take
+  BACnetBinaryPV by Kelva's active value, never BACnet's Polarity. A field copy needs one encoding
+  across all its references.
+- Delivery follows command authority's priority arrays, device or virtual: release, outside values,
+  pacing and no-relinquish-default rules come from there. A slot a field schedule writes is never
+  written by the node, and a node schedule on its points is a second schedule.
+- Time has three shapes: state schedule (never replayed), window (start and end, idle, running,
+  expired; a window that ends a claim keeps command authority's boot clock), job (catches up once, marked late, writes only through command authority).
+- An exception's 1 to 16 is its exception priority; the Schedule level is command priority.
