@@ -1,0 +1,28 @@
+---
+paths:
+  - "bench/**"
+---
+
+# The simulation bench
+
+Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
+the gate plant's physics and the v0.2 fault set). If a rule here disagrees with the note, the note
+wins: tell the lead so this file is corrected.
+
+- The bench is for tests only. A node crate names a bench crate under `[dev-dependencies]` and
+  nowhere else (`scripts/check-bench-containment.py`).
+- The gate plant computes its balances from actual positions and boundary temperatures, and each
+  controller's loops act on sensor readings. It never serves a value its balances did not compute,
+  never reads node state, and never holds a threshold from a fault rule.
+- Same seed and inputs, same bytes: no wall clock, no unseeded randomness, on x86-64 and Arm alike.
+  The plant uses addition, subtraction, multiplication, division and square root only, or one
+  pinned pure Rust maths library for `exp`, `sin`, `powf` and the like, never the system's. The
+  determinism test compares with a digest kept in the repository.
+- A fault is applied only through the plant's override inputs, from a fault script that names
+  faults and simulated times, never a rule or an expected result.
+- What a run must open lives in the reviewed expected-results file, with the least share of
+  frames each quiet rule must have evaluated with its gate open. A run that misses a case, opens
+  an extra one, meets an unlisted refusal or has a quiet rule that evaluated too few frames is a
+  finding: report it, never edit the file to pass. The file changes only in the pull request that
+  changes the cause (a pin, a gate, the plant), with the reason in its description.
+- A fault-free day that is poorly controlled is a plant defect, fixed in the plant.
