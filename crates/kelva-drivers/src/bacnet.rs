@@ -8,11 +8,13 @@
 //! - At every poll interval it reads the watched points with ReadPropertyMultiple, as many in one
 //!   request as fit. A device that does not know that service is read one property at a time, a few
 //!   points in one call.
-//! - Every read also asks for the device's own identity. Values count only when the device says that
-//!   it is the one configured, so a device that was put in the place of another is found out in the
-//!   same answer and none of its values is taken for the other's. Only the device instance is
-//!   compared, not the vendor or the model: a new device that was given the old one's instance is
-//!   taken for it.
+//! - Every read also asks for the device's own identity, first. Values count only when the device says
+//!   that it is the one configured, so a device that was put in the place of another is found out in the
+//!   same answer and none of its values is taken for the other's. A read that takes several requests asks
+//!   for it again at its end, and none of its values counts unless the configured device was there both
+//!   times. One that was away only in between, with another in its place, is not found out. Only the
+//!   device instance is compared, not the vendor or the model: a new device that was given the old one's
+//!   instance is taken for it.
 //! - A request goes out once. The next regular read is the second try.
 //! - While another device answers and has not said which one it is, each probe also asks for the
 //!   identity under the instance that stands for any device, so that the health can name it.
@@ -39,14 +41,17 @@
 //! current again only with its own new value.
 //!
 //! A device that answers under another identity is lost at once, as [`DeviceState::Replaced`]. Any call
-//! can bring that news: a regular read or a probe, a read of a point now, an inventory, and a scan that
-//! hears an I-Am with another instance from the configured address. A station that announces several
-//! instances at one address looks replaced after such a scan, until the next regular read.
+//! can bring that news: a regular read or a probe, a read of a point now, an inventory, and a scan, as
+//! soon as it hears an I-Am with another instance from the configured address. A station that announces
+//! several instances at one address looks replaced then, until the next regular read.
 //!
 //! The device is back when the one that was configured answers a regular read or a probe, and not
 //! before: the other one may fall silent, the link may be opened anew and the driver may fail and start
-//! again. An answer of the right device to any other call ends nothing. There is no call yet by which a
-//! person confirms the new one. [`WriteHalf::may_write`] tells whether a write may go.
+//! again. An answer of the right device to any other call ends nothing. Nor does the answer to a read
+//! that began before the other device was found: calls run beside each other, and what one of them asked
+//! before is older news, however late it ends. Its values are dropped, and the device is asked again after
+//! a poll interval. There is no call yet by which a person confirms the new one.
+//! [`WriteHalf::may_write`] tells whether a write may go.
 //!
 //! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
 //! [`WriteHalf::may_write`]: crate::contract::WriteHalf::may_write
@@ -133,6 +138,7 @@ mod connection;
 mod halves;
 mod listening;
 mod network;
+mod scanning;
 mod settings;
 mod values;
 

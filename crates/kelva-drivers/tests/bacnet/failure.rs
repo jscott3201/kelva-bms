@@ -9,7 +9,7 @@ use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::{Limits, start_on};
 use kelva_drivers::contract::{
     CallError, Cause, Collected, DeviceState, DownReason, FailureKind, NetworkState, Outcome,
-    Reason, ScanScope, Via, WatchRefused,
+    Reason, ScanScope, Update, Via, WatchRefused,
 };
 
 use crate::support::{
@@ -192,6 +192,29 @@ async fn a_driver_whose_task_is_dropped_stops_too() {
     let sent = link.sent_by_node().len();
     tokio::time::sleep(Duration::from_secs(600)).await;
     assert_eq!(link.sent_by_node().len(), sent);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_driver_whose_task_is_dropped_before_it_ran_at_all_stops_too() {
+    let bench = Bench::new(Limits::default());
+    let mut updates = bench.read.watch(sources(&READ)).unwrap();
+    // Nothing was waited for since the start, so the task had no turn yet.
+    assert_eq!(bench.read.health().state, NetworkState::Starting);
+    drop(bench.task);
+    for number in 1..=3 {
+        let Some(Update::Down(down)) = updates.next().await else {
+            panic!("no end for {number}");
+        };
+        assert_eq!(down.point, point(number));
+        assert_eq!(down.reason, DownReason::DriverStopped);
+    }
+    assert_eq!(updates.next().await, None);
+    assert_eq!(bench.read.health().state, NetworkState::Stopped);
+    let refused = bench.read.watch(sources(&READ)).unwrap_err();
+    assert_eq!(refused, WatchRefused::Stopped);
+    let asked = bench.read.read_now(&[point(1)], Cause::CommandAuthority);
+    assert!(asked.await.is_err());
+    assert_eq!(bench.link.sent_by_node().len(), 0);
 }
 
 #[tokio::test(start_paused = true)]

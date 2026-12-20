@@ -4,12 +4,32 @@
 //! It outlives the task, so a task that fails loses no watched point and no count. Once the driver is
 //! stopped the board stays as it is then, whatever a part of the task still does. Only the account and
 //! the record of a call that was cut off then are still added.
+//!
+//! # The order of what it hears
+//!
+//! Calls run beside each other, so the board may hear last what came about first. Everything that tells
+//! of the device therefore has its place in one order ([`Place`]): where a call began, where it ended, and
+//! where something was found. What is older than what the board already knows changes nothing: not the
+//! state of the device, no count of misses, no down mark and no value.
+//!
+//! - A regular read counts if its call began after the newest that is known. That is the place where the
+//!   last regular read that counted began, where another device was found, or where the driver failed.
+//!   Whatever a call brings that began before may be from before.
+//! - That another device answers counts from where it was found, so also when that call began before a
+//!   newer answer. It is over only when the configured device answered a regular read that began after
+//!   that place. A miss or a failure since then says nothing of who is there, and ends nothing. Once the
+//!   board knows of another device, only what is newer than everything else tells more of it.
+//! - What a call brings for a point counts for the collection of the point that it was made for, and not
+//!   for a later one under the same id.
+//!
+//! So a write is allowed only while the newest that is known of who answers is an answer of the
+//! configured device.
 
 mod call;
 mod reads;
 mod state;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,8 +42,8 @@ use tokio::sync::Notify;
 
 pub(super) use self::call::{AllTurns, Call, Turn, Turns};
 pub(super) use self::reads::{Blame, Round, Verdict, Which};
-pub(super) use self::state::Target;
 use self::state::{Device, State, Stream, Watched, not_collected};
+pub(super) use self::state::{Mark, Place, Target};
 use super::settings::Checked;
 use super::values::ObjectAddress;
 use crate::contract::{
@@ -82,6 +102,11 @@ impl Board {
     fn running(&self) -> Option<MutexGuard<'_, State>> {
         let state = self.state();
         (state.network != NetworkState::Stopped).then_some(state)
+    }
+
+    /// The next place in the order of what the board hears, at the time it is now.
+    pub(super) fn mark(&self) -> Mark {
+        self.state().mark(&self.clock)
     }
 
     /// Begins to collect `points`, all of them or none. The points of a device that is known to be
@@ -232,6 +257,7 @@ impl Board {
         let Some(mut state) = self.running() else {
             return;
         };
+        state.device.newest = state.next_place();
         state.last_failure = Some(failure);
         state.network_is(NetworkState::Down { next_start }, at);
         state.late = false;

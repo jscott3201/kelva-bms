@@ -6,15 +6,15 @@ use std::time::Duration;
 
 use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
 use bacnet_ops::limits::RequestLimits;
-use bacnet_ops::{Client, Device, OpsError, PropertyRef};
+use bacnet_ops::{Client, Device, OpsError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::{Error, RemoteError};
-use kelva_base::clock::Moment;
+use bacnet_types::primitives::ObjectIdentifier;
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
-use super::board::{Board, Call, Target};
+use super::board::{Board, Call, Mark, Place, Target};
 use super::listening::Listening;
 use super::settings::Checked;
 use super::values::{
@@ -36,8 +36,8 @@ const MOST_PROPERTIES: usize = 32;
 pub(super) const MOST_POINTS: usize = 15;
 
 /// The most points of one call to a device that reads one property at a time. The question which
-/// device answers is asked once for all of them. The more there are, the older their values look,
-/// because all get the time at which the call began.
+/// device answers is asked twice for all of them, first and last. The more there are, the older their
+/// values look, because all get the time at which the call began.
 const MOST_ONE_BY_ONE: usize = 4;
 
 /// How many segment timeouts the stack waits for the next part of an answer.
@@ -52,7 +52,7 @@ const LONGEST_ERROR: usize = 256;
 pub(super) struct Connection<T: TransportPort + 'static> {
     pub(super) client: Client<Listening<T>>,
     pub(super) device: Device<Listening<T>>,
-    instance: u32,
+    identity: ObjectIdentifier,
     /// Notified when the link hears nothing any more.
     ended: Arc<Notify>,
 }
@@ -122,14 +122,15 @@ impl<T: TransportPort + 'static> Connection<T> {
         };
         let (transport, ended) = Listening::new(transport);
         let client = BACnetClient::start(config, transport).await?;
-        let instance = settings.identity.instance_number();
+        let identity = settings.identity;
+        let instance = identity.instance_number();
         client.add_device(instance, settings.address.mac()).await?;
         let client = Client::new(Arc::new(client), limits);
         let device = client.device(settings.address.clone()).await?;
         Ok(Self {
             client,
             device,
-            instance,
+            identity,
             ended,
         })
     }
@@ -154,7 +155,8 @@ impl<T: TransportPort + 'static> Connection<T> {
             let address = self.device.address();
             let known = self.client.low_level();
             // It fails for no address that was taken when the link was opened.
-            let _ = known.add_device(self.instance, address.mac()).await;
+            let instance = self.identity.instance_number();
+            let _ = known.add_device(instance, address.mac()).await;
         }
         Why::of(error)
     }
@@ -170,6 +172,65 @@ impl<T: TransportPort + 'static> Connection<T> {
         divided(targets, most_points)
     }
 
+    /// Reads `wanted` as a part of `call`, and asks before it which device answers. When that took more
+    /// than one request it asks again after it, because another device may have come in between: what was
+    /// read is given only if the configured one was there at the beginning and at the end. `any` is asked
+    /// for too, as the name of a device that is not the one configured.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing of it can be used, and the error's own text.
+    pub(super) async fn ask(
+        &self,
+        call: &Call<'_>,
+        any: Option<PropertyRef>,
+        wanted: impl Iterator<Item = PropertyRef>,
+    ) -> Result<Vec<Reading>, (Why, String)> {
+        let name = PropertyRef::new(self.identity, PropertyIdentifier::OBJECT_IDENTIFIER);
+        let wanted = std::iter::once(name).chain(any).chain(wanted).collect();
+        let readings = self.request(call, wanted).await?;
+        self.is_configured(any, &readings)?;
+        if call.took_several_requests() {
+            let last = self.request(call, vec![name]).await?;
+            self.is_configured(None, &last)?;
+        }
+        Ok(readings)
+    }
+
+    async fn request(
+        &self,
+        call: &Call<'_>,
+        wanted: Vec<PropertyRef>,
+    ) -> Result<Vec<Reading>, (Why, String)> {
+        // What was read before the device fell silent is not kept: the next read is whole.
+        let error = match call.charge(self.device.read_many(wanted)).await {
+            Ok(read) => match read.stopped {
+                None => return Ok(read.readings),
+                Some(error) => error,
+            },
+            Err(error) => error,
+        };
+        Err((self.why(&error).await, own_text(&error)))
+    }
+
+    /// Whether `readings` are of the configured device, by the name that it gives itself there.
+    fn is_configured(
+        &self,
+        any: Option<PropertyRef>,
+        readings: &[Reading],
+    ) -> Result<(), (Why, String)> {
+        match identity_of(self.identity, readings) {
+            Identity::Confirmed => Ok(()),
+            Identity::Another { instance } => {
+                let instance = instance.or_else(|| instance_of(any?, readings));
+                let text = CallError::WrongDevice.to_string();
+                Err((Why::WrongDevice { instance }, text))
+            }
+            Identity::Unclear => Err((Why::Unreadable, CallError::Unreadable.to_string())),
+            Identity::Withheld(error) => Err((Why::refused(error), own_text(&error))),
+        }
+    }
+
     /// Reads `targets` in one call, and asks in the same call which device answers.
     pub(super) async fn read(
         &self,
@@ -177,56 +238,28 @@ impl<T: TransportPort + 'static> Connection<T> {
         call: Call<'_>,
         targets: &[Target],
     ) -> Result<Answer, Failed> {
-        let identity = board.settings.identity;
         let limits = &board.settings.limits;
-        let name = PropertyRef::new(identity, PropertyIdentifier::OBJECT_IDENTIFIER);
+        let began = call.began.place;
         // Whatever device there is answers to this one.
         let any = board.has_unnamed_replacement().then(any_device).flatten();
         let values = targets.iter().flat_map(|target| target.address.wanted());
-        let wanted = std::iter::once(name).chain(any).chain(values);
-
-        let read = call.charge(self.device.read_many(wanted));
-        let read = timeout(limits.longest_call, read).await;
-        let ended = board.clock.now();
-        let fail = |call: Call<'_>, why: Why, text: String| Failed {
-            exchange: call.end(ended, why.outcome(), Vec::new()),
-            at: ended,
-            why,
-            text,
-        };
-        // What was read before the device fell silent is not kept: the next read is whole.
-        let readings = match read {
-            Ok(Ok(read)) => read.stopped.map_or(Ok(read.readings), Err),
-            Ok(Err(error)) => Err(error),
-            Err(_) => {
-                let text = CallError::TookTooLong.to_string();
-                return Err(fail(call, Why::NoAnswer, text));
-            }
-        };
-        let readings = match readings {
+        let read = timeout(limits.longest_call, self.ask(&call, any, values)).await;
+        let ended = board.mark();
+        let took_too_long = |_| Err((Why::NoAnswer, CallError::TookTooLong.to_string()));
+        let readings = match read.unwrap_or_else(took_too_long) {
             Ok(readings) => readings,
-            Err(error) => {
-                let why = self.why(&error).await;
-                return Err(fail(call, why, own_text(&error)));
+            Err((why, text)) => {
+                return Err(Failed {
+                    exchange: call.end(ended.at, why.outcome(), Vec::new()),
+                    began,
+                    ended,
+                    why,
+                    text,
+                });
             }
         };
-        match identity_of(identity, &readings) {
-            Identity::Confirmed => {}
-            Identity::Another { instance } => {
-                let instance = instance.or_else(|| instance_of(any?, &readings));
-                let text = CallError::WrongDevice.to_string();
-                return Err(fail(call, Why::WrongDevice { instance }, text));
-            }
-            Identity::Unclear => {
-                let text = CallError::Unreadable.to_string();
-                return Err(fail(call, Why::Unreadable, text));
-            }
-            Identity::Withheld(error) => {
-                return Err(fail(call, Why::refused(error), own_text(&error)));
-            }
-        }
 
-        let arrived = call.arrived(ended, limits.request_timeout);
+        let arrived = call.arrived(ended.at, limits.request_timeout);
         let mut texts = Vec::new();
         let samples: Vec<_> = targets
             .iter()
@@ -261,10 +294,11 @@ impl<T: TransportPort + 'static> Connection<T> {
             sample.value.is_err() || unit.is_some_and(|problem| *problem != ReadProblem::NotAsked)
         };
         let problems = samples.iter().filter(has_problem).count();
-        let exchange = call.end(ended, answered(problems), texts);
+        let exchange = call.end(ended.at, answered(problems), texts);
         Ok(Answer {
             exchange,
-            at: ended,
+            began,
+            ended,
             samples,
         })
     }
@@ -281,16 +315,16 @@ pub(super) fn answered(problems: usize) -> Outcome {
 /// The samples of one call, in the order of its targets.
 pub(super) struct Answer {
     pub(super) exchange: ExchangeId,
-    /// When the call ended.
-    pub(super) at: Moment,
+    pub(super) began: Place,
+    pub(super) ended: Mark,
     pub(super) samples: Vec<Sample>,
 }
 
 /// A call that brought nothing usable.
 pub(super) struct Failed {
     pub(super) exchange: ExchangeId,
-    /// When the call ended.
-    pub(super) at: Moment,
+    pub(super) began: Place,
+    pub(super) ended: Mark,
     pub(super) why: Why,
     /// The error's own text, bounded and cleaned.
     pub(super) text: String,

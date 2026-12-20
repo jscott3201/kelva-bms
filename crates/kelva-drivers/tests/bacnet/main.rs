@@ -9,6 +9,7 @@ mod failure;
 mod hostile;
 mod loopback_udp;
 mod loss;
+mod overlapping;
 mod polling;
 mod reader;
 mod receiving;

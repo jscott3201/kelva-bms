@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::time::Duration;
 
-use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::PointId;
 
 use crate::bacnet::values::ObjectAddress;
@@ -29,8 +29,20 @@ pub(super) struct State {
     pub(super) device: Device,
     pub(super) points: BTreeMap<PointId, Watched>,
     pub(super) streams: BTreeMap<u64, Stream>,
-    /// The number given last to a stream or to the collection of a point.
+    /// The number given last to a stream, to the collection of a point or to a [`Place`].
     pub(super) last_number: u64,
+}
+
+/// A place in the order of what the board hears. What came about later has the greater one, also when
+/// both have the same time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::bacnet) struct Place(u64);
+
+/// A place in the order of what the board hears, and the time there.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::bacnet) struct Mark {
+    pub(in crate::bacnet) place: Place,
+    pub(in crate::bacnet) at: Moment,
 }
 
 pub(super) struct Device {
@@ -47,6 +59,11 @@ pub(super) struct Device {
     pub(super) last_replacement: Option<Replacement>,
     /// Another device answered at its address, and it has not answered itself since.
     pub(super) is_replaced: bool,
+    /// The place of the newest that is known of it. A regular read that began before counts for nothing.
+    pub(super) newest: Place,
+    /// The place where the regular read began that it answered last. Another device that was found before
+    /// that is gone.
+    pub(super) answered: Place,
     /// It left calls for many points unanswered, and answered for the same points one by one. That is
     /// how it is made, so a loss changes nothing of it.
     pub(super) smaller: Option<Smaller>,
@@ -117,8 +134,32 @@ impl Device {
             replacements: 0,
             last_replacement: None,
             is_replaced: false,
+            newest: Place(0),
+            answered: Place(0),
             smaller: None,
         }
+    }
+
+    /// Whether a regular read that began at `began` is newer than all that is known. It is the newest
+    /// from now on if so.
+    pub(super) fn hears_of_read(&mut self, began: Place) -> bool {
+        let is_new = began > self.newest;
+        self.newest = self.newest.max(began);
+        is_new
+    }
+
+    /// Whether nothing newer is known than the regular read that began at `began`, which counted.
+    pub(super) fn is_newest(&self, began: Place) -> bool {
+        self.newest == began
+    }
+
+    /// Whether it is news that another device was found at `found`. It is, unless the device answered a
+    /// read that began after that, or the board knew of another one already and has heard newer things
+    /// since. No read that began before `found` counts from now on.
+    pub(super) fn hears_of_another(&mut self, found: Place) -> bool {
+        let is_newest = found > self.newest;
+        self.newest = self.newest.max(found);
+        is_newest || (!self.is_replaced && found > self.answered)
     }
 
     /// Why its points are down when `reason` says so too. That another device is in its place stands
@@ -170,6 +211,18 @@ impl State {
     pub(super) const fn next_number(&mut self) -> u64 {
         self.last_number += 1;
         self.last_number
+    }
+
+    /// The place after all that were given so far.
+    pub(super) const fn next_place(&mut self) -> Place {
+        Place(self.next_number())
+    }
+
+    pub(super) fn mark(&mut self, clock: &Clock) -> Mark {
+        Mark {
+            place: self.next_place(),
+            at: clock.now(),
+        }
     }
 
     /// The watched point of `target` and its stream, unless its collection ended or began anew since.

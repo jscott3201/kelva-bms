@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod order;
+
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
@@ -10,7 +12,9 @@ use kelva_base::id::{DeviceId, NetworkId};
 use super::*;
 use crate::bacnet::connection::{Answer, Failed, MOST_POINTS, Why};
 use crate::bacnet::settings::{DAY, DeviceSettings, Limits, NetworkSettings};
-use crate::contract::{Cause, FailureKind, Operation, Outcome, PointAddress, StationAddress};
+use crate::contract::{
+    Cause, FailureKind, Operation, Outcome, PointAddress, Sample, StationAddress, Value, Via,
+};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -18,7 +22,7 @@ fn device() -> DeviceId {
     DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap()
 }
 
-fn board(clock: &SimulatedClock) -> Board {
+pub(in crate::bacnet) fn board(clock: &SimulatedClock) -> Board {
     board_with(clock, Limits::default())
 }
 
@@ -45,25 +49,50 @@ fn inputs(count: u8) -> Vec<PointSource> {
     (1..=count).map(input).collect()
 }
 
-/// A call for a poll that ends now with nothing usable.
-fn failed(board: &Board, why: Why) -> Failed {
-    let at = board.clock.now();
-    let call = board.begin(Some(device()), Cause::Collection, Operation::Poll);
+fn poll(board: &Board) -> Call<'_> {
+    board.begin(Some(device()), Cause::Collection, Operation::Poll)
+}
+
+/// The end of `call` with nothing usable.
+fn nothing(board: &Board, call: Call<'_>, why: Why) -> Failed {
+    let (began, ended) = (call.began.place, board.mark());
     Failed {
-        exchange: call.end(at, why.outcome(), Vec::new()),
-        at,
+        exchange: call.end(ended.at, why.outcome(), Vec::new()),
+        began,
+        ended,
         why,
         text: String::from("made up"),
     }
 }
 
-/// A call for a poll that was answered just now, without a sample.
-fn answer(board: &Board) -> Answer {
+/// The end of `call` with a value for each of `targets`.
+fn values(board: &Board, call: Call<'_>, targets: &[Target]) -> Answer {
+    let (began, ended) = (call.began.place, board.mark());
+    let sample = |target: &Target| Sample {
+        point: target.point,
+        value: Ok(Value::Boolean(true)),
+        unit: Ok(None),
+        flags: None,
+        arrived: ended.at,
+        device_time: None,
+        via: Via::Poll,
+    };
     Answer {
-        exchange: failed(board, Why::NoAnswer).exchange,
-        at: board.clock.now(),
-        samples: Vec::new(),
+        exchange: call.end(ended.at, Outcome::Answered, Vec::new()),
+        began,
+        ended,
+        samples: targets.iter().map(sample).collect(),
     }
+}
+
+/// A poll that began just now and ends with nothing usable.
+fn failed(board: &Board, why: Why) -> Failed {
+    nothing(board, poll(board), why)
+}
+
+/// A poll that began just now and was answered, without a sample.
+pub(in crate::bacnet) fn answer(board: &Board) -> Answer {
+    values(board, poll(board), &[])
 }
 
 /// All watched points that are due.
@@ -84,6 +113,7 @@ async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_sto
     let answer = answer(&board);
     let silent = failed(&board, Why::NoAnswer);
     let replaced = failed(&board, Why::WrongDevice { instance: Some(7) });
+    let late = self::answer(&board);
 
     clock.advance(SECOND);
     board.stopped();
@@ -101,11 +131,11 @@ async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_sto
     board.starting();
     board.started();
     board.reopened();
-    board.answered(answer, &targets);
+    assert!(!board.answered(answer, &targets));
     board.missed(&silent, &targets, Blame::Device);
     board.missed(&replaced, &targets, Blame::Device);
-    board.proven(&silent, &targets);
-    board.found_another(replaced.at, Some(7));
+    assert!(!board.proven(late, targets[0], &silent, &targets));
+    board.found_another(replaced.ended, Some(7));
     board.round_done(true);
     board.stopped();
     assert_eq!(board.health(), stopped);
@@ -131,7 +161,7 @@ fn a_device_that_left_large_calls_unanswered_is_tried_with_them_again_after_a_da
         let targets = due(&board);
         assert_eq!(targets.len(), 10);
         // Another call in the same round was answered.
-        board.answered(answer(&board), &[]);
+        assert!(board.answered(answer(&board), &[]));
         let verdict = board.missed(&failed(&board, Why::NoAnswer), &targets, Blame::Points);
         assert_eq!(verdict, Verdict::Missed);
     }
@@ -154,19 +184,20 @@ fn the_last_silence_of_a_device_that_stops_says_nothing_of_the_size_of_its_calls
         board.started();
         let _updates = board.watch(inputs(10)).unwrap();
         let targets = due(&board);
-        board.answered(answer(&board), &[]);
+        assert!(board.answered(answer(&board), &[]));
         let silent = failed(&board, Why::NoAnswer);
         let verdict = board.missed(&silent, &targets, Blame::Points);
         assert_eq!(verdict, Verdict::Unproven);
         assert_eq!(board.most_points(), MOST_POINTS);
-        let proof = [board.proof().unwrap()];
+        let proof = board.proof().unwrap();
         if is_there {
-            board.answered(answer(&board), &proof);
-            board.proven(&silent, &targets);
+            assert!(board.proven(answer(&board), proof, &silent, &targets));
             assert_eq!(board.most_points(), 5);
         } else {
-            let verdict = board.missed(&silent, &proof, Blame::Device);
+            let silent = failed(&board, Why::NoAnswer);
+            let verdict = board.missed(&silent, &[proof], Blame::Device);
             assert_eq!(verdict, Verdict::Lost);
+            assert_eq!(board.lost(), Some(DownReason::NoAnswer { missed: 2 }));
             assert_eq!(board.most_points(), MOST_POINTS);
         }
     }
@@ -185,7 +216,7 @@ fn a_device_is_not_silent_any_more_when_another_one_is_heard_at_its_address() {
     board.missed(&failed(&board, Why::NoAnswer), &due(&board), Blame::Device);
     assert!(board.is_silent());
     // So the link is not at fault, and no new one is wanted.
-    board.found_another(clock.clock().now(), Some(7));
+    board.found_another(board.mark(), Some(7));
     assert!(!board.is_silent());
     assert_eq!(board.lost(), Some(DownReason::Replaced));
 }

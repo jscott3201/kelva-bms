@@ -261,9 +261,9 @@ async fn a_device_that_reads_one_property_at_a_time_is_read_and_its_values_are_n
     let [learns, knows] = &records[..] else {
         panic!("{records:?}");
     };
-    // The device's name, three properties of the one and two of the other. The first call also
-    // learns that the device knows no better.
-    for (record, sample, sent) in [(learns, &first[0], 7), (knows, &second[1], 6)] {
+    // The device's name, three properties of the one and two of the other, and the name again. The
+    // first call also learns that the device knows no better.
+    for (record, sample, sent) in [(learns, &first[0], 8), (knows, &second[1], 7)] {
         let Covers::Call { requests, waited } = record.covers else {
             panic!("{record:?}");
         };

@@ -20,7 +20,7 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::board::{AllTurns, Blame, Board, Round, Target, Verdict, Which};
-use super::connection::{Connection, Failed, Why, own_text};
+use super::connection::{Answer, Connection, Failed, Why, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -117,24 +117,38 @@ impl<T: TransportPort + 'static> Network<T> {
     }
 }
 
-/// Runs the network until `stop` is sent or dropped. `connect` makes a new transport for each start.
-pub(super) async fn supervise<T, C>(
+/// The task of the driver: it runs the network until `stop` is sent or dropped. `connect` makes a new
+/// transport for each start.
+///
+/// However the task ends, the driver ends with it, also when the task is dropped before it ran at all.
+pub(super) fn supervise<T, C>(
     network: Arc<Network<T>>,
     connect: C,
+    stop: oneshot::Receiver<()>,
+) -> impl Future<Output = ()> + Send + 'static
+where
+    T: TransportPort + 'static,
+    C: Fn() -> Result<T, Error> + Send + Sync + 'static,
+{
+    // Made before the task is, because nothing in the task runs before its first poll.
+    let end = End(network);
+    async move { watch_over(&end.0, Arc::new(connect), stop).await }
+}
+
+async fn watch_over<T, C>(
+    network: &Arc<Network<T>>,
+    connect: Arc<C>,
     mut stop: oneshot::Receiver<()>,
 ) where
     T: TransportPort + 'static,
     C: Fn() -> Result<T, Error> + Send + Sync + 'static,
 {
-    let connect = Arc::new(connect);
-    // It also runs when this task is aborted.
-    let _end = End(&network);
     let mut wait = FIRST_WAIT;
     loop {
         network.board.starting();
         let began = network.board.clock.now().monotonic();
         let mut task = JoinSet::new();
-        task.spawn(run(Arc::clone(&network), Arc::clone(&connect)));
+        task.spawn(run(Arc::clone(network), Arc::clone(&connect)));
         let ended = tokio::select! {
             biased;
             _ = &mut stop => {
@@ -170,9 +184,9 @@ pub(super) async fn supervise<T, C>(
 
 /// Ends the driver however its task ends. The task that reads may still run for a moment on another
 /// thread when the supervisor is dropped. Nothing that it does then changes the board or opens a link.
-struct End<'a, T: TransportPort + 'static>(&'a Network<T>);
+struct End<T: TransportPort + 'static>(Arc<Network<T>>);
 
-impl<T: TransportPort + 'static> Drop for End<'_, T> {
+impl<T: TransportPort + 'static> Drop for End<T> {
     fn drop(&mut self) {
         self.0.end();
     }
@@ -400,7 +414,8 @@ enum Reply {
     Missed,
     /// Nothing usable came, and then an answer for this point: the device is there.
     Proven(PointId),
-    /// Nothing usable came, and the device is lost.
+    /// The device is lost. Nothing usable came, or it came too late: another device was found while the
+    /// call was under way.
     Lost,
 }
 
@@ -416,8 +431,10 @@ async fn ask<T: TransportPort + 'static>(
     if part.is_empty() {
         return Ok(Reply::Answered);
     }
-    let Some(failed) = call(board, connection, part).await? else {
-        return Ok(Reply::Answered);
+    let or_lost = |counts, reply| if counts { reply } else { Reply::Lost };
+    let failed = match call(board, connection, part).await? {
+        Ok(answer) => return Ok(or_lost(board.answered(answer, part), Reply::Answered)),
+        Err(failed) => failed,
     };
     match board.missed(&failed, part, blame) {
         Verdict::Missed => return Ok(Reply::Missed),
@@ -427,20 +444,24 @@ async fn ask<T: TransportPort + 'static>(
     let Some(proof) = board.proof() else {
         return Ok(Reply::Missed);
     };
-    if let Some(silent) = call(board, connection, &[proof]).await? {
-        board.missed(&silent, &[proof], Blame::Device);
-        return Ok(Reply::Lost);
+    match call(board, connection, &[proof]).await? {
+        Ok(answer) => {
+            let counts = board.proven(answer, proof, &failed, part);
+            Ok(or_lost(counts, Reply::Proven(proof.point)))
+        }
+        Err(silent) => {
+            board.missed(&silent, &[proof], Blame::Device);
+            Ok(Reply::Lost)
+        }
     }
-    board.proven(&failed, part);
-    Ok(Reply::Proven(proof.point))
 }
 
-/// Makes one call for `part` and hands the answer to the board. Gives the failure when there is none.
+/// Makes one call for `part`.
 async fn call<T: TransportPort + 'static>(
     board: &Board,
     connection: &Connection<T>,
     part: &[Target],
-) -> Result<Option<Failed>, LinkFailed> {
+) -> Result<Result<Answer, Failed>, LinkFailed> {
     let operation = if board.lost().is_some() {
         Operation::Probe
     } else {
@@ -448,11 +469,7 @@ async fn call<T: TransportPort + 'static>(
     };
     let call = board.begin(Some(board.settings.device), Cause::Collection, operation);
     match connection.read(board, call, part).await {
-        Ok(answer) => {
-            board.answered(answer, part);
-            Ok(None)
-        }
         Err(failed) if failed.why == Why::Link => Err(LinkFailed(failed.text)),
-        Err(failed) => Ok(Some(failed)),
+        came => Ok(came),
     }
 }

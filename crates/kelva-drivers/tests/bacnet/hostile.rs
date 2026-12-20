@@ -194,9 +194,10 @@ async fn an_answer_that_does_not_decode_as_a_whole_is_asked_for_again_piece_by_p
     assert_eq!(found[0].value, Ok(Value::Number(13.0)));
     assert_eq!(found[1].value, Ok(Value::Boolean(false)));
     let record = bench.exchanges().pop().unwrap();
-    // One for both points, then one for each of their five properties and for the device's name.
+    // One for both points, then one for each of their five properties, and for the device's name one
+    // before them and one after.
     assert!(
-        matches!(record.covers, Covers::Call { requests: 7, .. }),
+        matches!(record.covers, Covers::Call { requests: 8, .. }),
         "{record:?}"
     );
     assert_eq!(found[0].arrived, record.began);

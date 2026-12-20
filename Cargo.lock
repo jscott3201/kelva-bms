@@ -569,6 +569,7 @@ dependencies = [
  "bytes",
  "kelva-base",
  "kelva-bench-device",
+ "proptest",
  "tokio",
 ]
 

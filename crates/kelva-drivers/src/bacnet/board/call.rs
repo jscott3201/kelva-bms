@@ -8,7 +8,7 @@ use kelva_base::clock::Moment;
 use kelva_base::id::DeviceId;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use super::Board;
+use super::{Board, Mark};
 use crate::contract::{Cause, Covers, Ended, ExchangeId, Operation, Outcome, RawText};
 
 /// The calls that go beside the regular reads, one at a time for each cause.
@@ -72,7 +72,7 @@ pub(in crate::bacnet) struct Call<'a> {
     device: Option<DeviceId>,
     cause: Cause,
     pub(in crate::bacnet) operation: Operation,
-    began: Moment,
+    pub(in crate::bacnet) began: Mark,
     is_open: bool,
 }
 
@@ -92,7 +92,7 @@ impl Board {
             device,
             cause,
             operation,
-            began: self.clock.now(),
+            began: self.mark(),
             is_open: true,
         }
     }
@@ -104,6 +104,11 @@ impl Call<'_> {
         charged(Arc::clone(&self.account), part).await
     }
 
+    /// Whether the call sent more than one request so far.
+    pub(in crate::bacnet) fn took_several_requests(&self) -> bool {
+        self.account.requests() > 1
+    }
+
     /// When the values of the call arrived, which ended at `ended`.
     ///
     /// A value of a single request that was answered within `request_timeout` is no older than that.
@@ -113,13 +118,13 @@ impl Call<'_> {
     pub(in crate::bacnet) fn arrived(&self, ended: Moment, request_timeout: Duration) -> Moment {
         let took = ended
             .monotonic()
-            .checked_duration_since(self.began.monotonic());
+            .checked_duration_since(self.began.at.monotonic());
         let took = took.map(|took| took.saturating_sub(self.account.throttled()));
         let is_prompt = took.is_some_and(|took| took <= request_timeout);
-        if self.account.requests() <= 1 && is_prompt {
+        if !self.took_several_requests() && is_prompt {
             ended
         } else {
-            self.began
+            self.began.at
         }
     }
 
@@ -147,7 +152,7 @@ impl Call<'_> {
             device: self.device,
             cause: self.cause,
             operation: self.operation,
-            began: self.began,
+            began: self.began.at,
             ended,
             outcome,
             texts,

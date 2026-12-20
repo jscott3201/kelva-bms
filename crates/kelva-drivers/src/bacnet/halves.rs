@@ -9,16 +9,16 @@ use bacnet_transport::port::TransportPort;
 use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::ObjectIdentifier;
-use kelva_base::clock::Moment;
 use kelva_base::id::{DeviceId, PointId};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 
-use super::board::Turn;
+use super::board::{Mark, Turn};
 use super::connection::{Connection, MOST_POINTS, Why, answered};
 use super::network::Network;
+use super::scanning::discover;
 use super::settings::station_address;
-use super::values::{Identity, identity_of, is_unknown_object, problem_of, reading_of};
+use super::values::{is_unknown_object, problem_of, reading_of};
 use crate::contract::{
     CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
     DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
@@ -121,11 +121,11 @@ impl<T: TransportPort + 'static> Reader<T> {
         })
     }
 
-    /// What the caller gets of a call that ended at `at` with nothing usable. When that is because
+    /// What the caller gets of a call that ended at `ended` with nothing usable. When that is because
     /// another device answered, the board hears of it first.
-    fn failed(&self, at: Moment, why: Why) -> CallError {
+    fn failed(&self, ended: Mark, why: Why) -> CallError {
         if let Why::WrongDevice { instance } = why {
-            self.0.board.found_another(at, instance);
+            self.0.board.found_another(ended, instance);
         }
         why.into()
     }
@@ -150,7 +150,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             .range(instances.clone())
             .wait(board.settings.limits.scan_wait);
         let call = board.begin(None, cause, Operation::Scan);
-        let found = call.charge(connection.client.discover(question)).await;
+        let found = discover(board, &connection, &call, question).await;
         let ended = board.clock.now();
         let found = found.map_err(|error| {
             let why = Why::of(&error);
@@ -163,14 +163,6 @@ impl<T: TransportPort + 'static> Reader<T> {
                 return Err(error);
             }
         };
-        let configured = &board.settings;
-        let another = found.iter().find(|found| {
-            found.address == configured.address
-                && found.instance != configured.identity.instance_number()
-        });
-        if let Some(another) = another {
-            board.found_another(ended, Some(another.instance));
-        }
         let is_ip = connection.client.low_level().transport().data_link() == Some(DataLink::Bip);
         let devices: Vec<_> = found
             .into_iter()
@@ -213,7 +205,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             };
             let call = board.begin(Some(board.settings.device), cause, Operation::ReadNow);
             let read = connection.read(board, call, &part).await;
-            let read = read.map_err(|read| self.failed(read.at, read.why))?;
+            let read = read.map_err(|read| self.failed(read.ended, read.why))?;
             samples.extend(read.samples.into_iter().map(|one| (one.point, one)));
             rest.retain(|target| !samples.contains_key(&target.point));
         }
@@ -255,30 +247,16 @@ impl<T: TransportPort + 'static> Reader<T> {
         let board = &self.0.board;
         let identity = board.settings.identity;
         let about = |property| PropertyRef::new(identity, property);
-        let name = about(PropertyIdentifier::OBJECT_IDENTIFIER);
-        let wanted = std::iter::once(name).chain(FACTS.map(about));
         let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         // A call that is cut off here is recorded as abandoned.
-        let read = in_time(deadline, call.charge(connection.device.read_many(wanted))).await?;
-        let ended = board.clock.now();
+        let wanted = FACTS.map(about).into_iter();
+        let read = in_time(deadline, connection.ask(&call, None, wanted)).await?;
+        let ended = board.mark();
         let readings = match read {
-            Ok(read) => read.stopped.map_or(Ok(read.readings), Err),
-            Err(error) => Err(error),
-        };
-        let readings = match readings {
-            Ok(readings) => match identity_of(identity, &readings) {
-                Identity::Confirmed => Ok(readings),
-                Identity::Another { instance } => Err(Why::WrongDevice { instance }),
-                Identity::Unclear => Err(Why::Unreadable),
-                Identity::Withheld(error) => Err(Why::refused(error)),
-            },
-            Err(error) => Err(connection.why(&error).await),
-        };
-        let readings = match readings {
             Ok(readings) => readings,
-            Err(why) => {
-                call.end(ended, why.outcome(), Vec::new());
+            Err((why, _)) => {
+                call.end(ended.at, why.outcome(), Vec::new());
                 return Err(self.failed(ended, why));
             }
         };
@@ -287,7 +265,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             FACTS.map(|property| text_of(reading_of(about(property), &readings), longest));
         let facts = [&name, &vendor, &model, &firmware];
         let problems = facts.iter().filter(|fact| fact.is_err()).count();
-        call.end(ended, answered(problems), Vec::new());
+        call.end(ended.at, answered(problems), Vec::new());
         Ok(DeviceFacts {
             name,
             vendor,
@@ -307,10 +285,10 @@ impl<T: TransportPort + 'static> Reader<T> {
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         let list = call.charge(connection.device.list_objects_whole());
         let list = in_time(deadline, list).await?;
-        let ended = board.clock.now();
+        let ended = board.mark();
         match list {
             Ok(mut objects) => {
-                call.end(ended, Outcome::Answered, Vec::new());
+                call.end(ended.at, Outcome::Answered, Vec::new());
                 objects.retain(|object| *object != board.settings.identity);
                 Ok(objects)
             }
@@ -321,7 +299,7 @@ impl<T: TransportPort + 'static> Reader<T> {
                 } else {
                     connection.why(&error).await
                 };
-                call.end(ended, why.outcome(), Vec::new());
+                call.end(ended.at, why.outcome(), Vec::new());
                 Err(self.failed(ended, why))
             }
         }

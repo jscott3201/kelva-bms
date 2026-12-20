@@ -6,7 +6,7 @@ use std::time::Duration;
 use kelva_base::clock::Moment;
 
 use super::Board;
-use super::state::{Alone, Smaller, State, Target};
+use super::state::{Alone, Mark, Smaller, State, Target};
 use crate::bacnet::connection::{Answer, Failed, MOST_POINTS, Why};
 use crate::bacnet::settings::{DAY, Limits};
 use crate::contract::{
@@ -51,7 +51,8 @@ pub(in crate::bacnet) enum Verdict {
     /// As many misses in a row as the device may have, and they may be the points'. The next call has
     /// to prove that the device is there.
     Unproven,
-    /// The device is lost.
+    /// The device is lost. Also if the call is older than what is known: then another device was found
+    /// while it was under way.
     Lost,
 }
 
@@ -107,32 +108,11 @@ impl Board {
         smaller.map_or(MOST_POINTS, |smaller| smaller.points)
     }
 
-    /// The device answered a regular read of `targets`.
-    pub(in crate::bacnet) fn answered(&self, answer: Answer, targets: &[Target]) {
-        let Some(mut state) = self.running() else {
-            return;
-        };
-        let device = &mut state.device;
-        device.last_answer = Some(answer.at);
-        device.missed = 0;
-        device.lost = None;
-        device.is_silent = false;
-        device.is_replaced = false;
-        state.device_is(DeviceState::Online, answer.at);
-        for (target, sample) in targets.iter().zip(answer.samples) {
-            if let Some((watched, sink)) = state.collecting(target) {
-                watched.is_read = true;
-                watched.missed = 0;
-                watched.down = None;
-                watched.alone = None;
-                watched.state = CollectionState {
-                    collected: Collected::Polled(Reason::PollOnly),
-                    last_exchange: Some(answer.exchange),
-                };
-                sink.send(Update::Sample(sample));
-            }
-        }
-        state.settle(answer.at);
+    /// The device answered a regular read of `targets`. Gives whether that counts: it does not when
+    /// something newer is known, such as that another device was found while the read was under way.
+    pub(in crate::bacnet) fn answered(&self, answer: Answer, targets: &[Target]) -> bool {
+        let state = self.running();
+        state.is_some_and(|mut state| state.take(answer, targets))
     }
 
     /// A regular read of `targets` got nothing usable.
@@ -148,11 +128,20 @@ impl Board {
         targets: &[Target],
         blame: Blame,
     ) -> Verdict {
-        let at = failed.at;
+        let at = failed.ended.at;
         let limit = self.settings.limits.misses_before_offline;
         let Some(mut state) = self.running() else {
             return Verdict::Lost;
         };
+        let is_another = matches!(failed.why, Why::WrongDevice { .. });
+        let is_new = if is_another {
+            state.device.hears_of_another(failed.ended.place)
+        } else {
+            state.device.hears_of_read(failed.began)
+        };
+        if !is_new {
+            return Verdict::Lost;
+        }
         let text = failed.text.clone();
         state.device.last_error = Some(LastError { at, text });
         if state.device.state == DeviceState::NotAsked {
@@ -168,42 +157,59 @@ impl Board {
         device.missed = device.missed.saturating_add(1);
         device.is_silent = matches!(failed.why, Why::NoAnswer | Why::NoRoute);
         let is_at_limit = device.missed >= limit;
-        let verdict = if device.lost.is_some()
-            || matches!(failed.why, Why::WrongDevice { .. })
-            || (is_at_limit && blame == Blame::Device)
-        {
-            let reason = failed.why.down(device.missed);
-            state.lose(reason, failed.why, at);
-            Verdict::Lost
-        } else if is_at_limit {
-            Verdict::Unproven
-        } else {
-            if blame == Blame::Points {
-                state.doubt(targets, failed, &self.settings.limits);
-            }
-            Verdict::Missed
-        };
+        let verdict =
+            if device.lost.is_some() || is_another || (is_at_limit && blame == Blame::Device) {
+                let reason = failed.why.down(device.missed);
+                state.lose(reason, failed.why, at);
+                Verdict::Lost
+            } else if is_at_limit {
+                Verdict::Unproven
+            } else {
+                if blame == Blame::Points {
+                    state.doubt(targets, failed, &self.settings.limits);
+                }
+                Verdict::Missed
+            };
         state.settle(at);
         verdict
     }
 
-    /// The device is there after a [`Verdict::Unproven`], so `failed` speaks against its `targets`.
-    pub(in crate::bacnet) fn proven(&self, failed: &Failed, targets: &[Target]) {
-        if let Some(mut state) = self.running() {
+    /// The device answered for `proof` after a [`Verdict::Unproven`], so `failed` speaks against its
+    /// `targets`, unless something newer than that failure was known before. Gives whether the answer
+    /// counts, as [`answered`](Self::answered) does.
+    pub(in crate::bacnet) fn proven(
+        &self,
+        answer: Answer,
+        proof: Target,
+        failed: &Failed,
+        targets: &[Target],
+    ) -> bool {
+        let Some(mut state) = self.running() else {
+            return false;
+        };
+        // The call for the proof began after that failure, so its answer counts then too.
+        let is_newest = state.device.is_newest(failed.began);
+        let counts = state.take(answer, &[proof]);
+        if is_newest {
             state.doubt(targets, failed, &self.settings.limits);
         }
+        counts
     }
 
-    /// A call beside the regular reads found that another device answers at the address, with this
-    /// `instance` if it said so. That is the same news as from a regular read, and it does not wait for
-    /// the next one.
+    /// A call beside the regular reads found at `found` that another device answers at the address, with
+    /// this `instance` if it said so. That is the same news as from a regular read, and it does not wait
+    /// for the next one.
     ///
     /// Nothing is told here of such a call that the configured device answered: only a regular read ends
     /// what a replacement began.
-    pub(in crate::bacnet) fn found_another(&self, at: Moment, instance: Option<u32>) {
+    pub(in crate::bacnet) fn found_another(&self, found: Mark, instance: Option<u32>) {
         let Some(mut state) = self.running() else {
             return;
         };
+        if !state.device.hears_of_another(found.place) {
+            return;
+        }
+        let at = found.at;
         let text = CallError::WrongDevice.to_string();
         state.device.last_error = Some(LastError { at, text });
         state.device.is_silent = false;
@@ -230,6 +236,38 @@ impl Board {
 }
 
 impl State {
+    /// Takes the answer to a regular read of `targets`, unless something newer is known. Gives whether it
+    /// did.
+    fn take(&mut self, answer: Answer, targets: &[Target]) -> bool {
+        let at = answer.ended.at;
+        let device = &mut self.device;
+        if !device.hears_of_read(answer.began) {
+            return false;
+        }
+        device.answered = device.newest;
+        device.last_answer = Some(at);
+        device.missed = 0;
+        device.lost = None;
+        device.is_silent = false;
+        device.is_replaced = false;
+        self.device_is(DeviceState::Online, at);
+        for (target, sample) in targets.iter().zip(answer.samples) {
+            if let Some((watched, sink)) = self.collecting(target) {
+                watched.is_read = true;
+                watched.missed = 0;
+                watched.down = None;
+                watched.alone = None;
+                watched.state = CollectionState {
+                    collected: Collected::Polled(Reason::PollOnly),
+                    last_exchange: Some(answer.exchange),
+                };
+                sink.send(Update::Sample(sample));
+            }
+        }
+        self.settle(at);
+        true
+    }
+
     /// Takes every point of the device down. One that was replaced stays so when the other device
     /// falls silent or fails in another way: that brings back neither the one configured nor the
     /// right to write.
@@ -263,7 +301,7 @@ impl State {
     /// the device does not answer calls that large: they are asked for one by one from now on, and
     /// the calls for points that answer are half as large.
     fn doubt(&mut self, targets: &[Target], failed: &Failed, limits: &Limits) {
-        let (why, at) = (failed.why, failed.at);
+        let (why, at) = (failed.why, failed.ended.at);
         let limit = limits.misses_before_offline;
         if let [target] = targets {
             let Some((watched, sink)) = self.collecting(target) else {

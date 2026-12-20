@@ -79,14 +79,14 @@ impl Drop for DriverTask {
 ///
 /// Any of its calls may find that another device answers in the place of the one configured. The driver
 /// then takes every point of the device down at once, as after a regular read. The other way round only
-/// a regular read counts: an answer of the right device to one of these calls goes to the caller and
-/// does not end the state [`Replaced`](super::DeviceState::Replaced).
+/// a regular read counts, and only one that began after that: an answer of the right device to one of
+/// these calls goes to the caller and does not end the state [`Replaced`](super::DeviceState::Replaced).
 pub trait ReadHalf: Send + Sync {
     /// Looks for devices in `scope` and sends nothing outside of it. Devices that do not answer are
     /// not in the result, and no result proves that a device is not there.
     ///
     /// An answer from the address of a configured device under another identity is taken for its
-    /// replacement when the scan ends. Nothing proves who sent it. If it was not so, the next regular
+    /// replacement as soon as it comes. Nothing proves who sent it. If it was not so, the next regular
     /// read ends it.
     fn scan(
         &self,
@@ -118,7 +118,8 @@ pub trait ReadHalf: Send + Sync {
     fn unwatch(&self, points: &[PointId]);
 
     /// Reads watched points once, now, beside their regular collection. The samples go to the caller
-    /// and not to the stream, in the order asked. One request without an answer fails the call.
+    /// and not to the stream, in the order asked. One request without an answer fails the call, and so
+    /// does another device that answers any part of it.
     ///
     /// A device that is lost is not asked: the driver asks it now and then itself, and more requests
     /// would only hold that up. For the same reason the calls of one cause wait for each other.
@@ -151,7 +152,8 @@ pub trait WriteHalf: Send + Sync {
     /// to write needs a point that is collected now and that the configured device answered for, with no
     /// more than the usual few misses since. So it is refused while none of its points is collected,
     /// however their collection ended, and then until a new answer. It is refused as soon as any call
-    /// finds another device at the address, and until the configured one answers a regular read itself.
+    /// finds another device at the address, and until the configured one answers a regular read itself
+    /// that began after that.
     ///
     /// It asks no device. **A yes is as old as the last regular read**, which can be a day, and the
     /// device may have been replaced since. [`apply`](Self::apply) and [`release`](Self::release)
