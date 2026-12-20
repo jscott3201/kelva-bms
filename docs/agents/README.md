@@ -54,7 +54,7 @@ lane runs dry; the lead keeps the queue.
 
 | Milestone | Slot 1 | Slot 2 | Slot 3 | Where the weight is |
 | --- | --- | --- | --- | --- |
-| v0.1 Thin slice | `kelva-field`: AIO-74, then AIO-68 | `kelva-platform` AIO-109, then `kelva-command` AIO-67, AIO-71 | `kelva-control`: AIO-75, AIO-69, AIO-70 | ends with `kelva-api` AIO-72 and `kelva-platform` AIO-73 |
+| v0.1 Thin slice | `kelva-field`: AIO-74, then AIO-68 | `kelva-platform` AIO-109, then `kelva-command` AIO-67, AIO-71 | `kelva-control`: AIO-75, AIO-69, AIO-70 | ends with `kelva-api` AIO-72 and `kelva-platform` AIO-450, AIO-451 and AIO-73, in that order |
 | v0.2 Watch | `kelva-field`, then `kelva-control` | `kelva-services` | `kelva-api`, then `kelva-web` | services 16, platform 15, web 14, field 13, control 11, API 10 |
 | v0.3 Command | `kelva-command` | `kelva-services` | `kelva-web` | command 17, services 16, web 13, model 7 |
 | v0.4 Sequences | `kelva-control` | `kelva-model` | `kelva-web` | control 13, web 7, model 6, services 5 |
@@ -116,7 +116,8 @@ they appear in the lead's session, name the specialist that asks, and are the ow
    update needs no local re-run, and a conflict goes back to the specialist that owns the branch. A
    branch with no pull request yet is updated by its specialist, in the fix stage.
 5. **Mind the machine.** Three specialists is the most, not the target: the lead checks memory and
-   load first and starts fewer when other work shares the machine. When the machine has a wrapper
+   load first and starts fewer when other work shares the machine. When the machine has a check that
+   names a number, the lower of that number and three holds. When the machine has a wrapper
    for heavy commands, the brief and the review request name it, and every build and test goes
    through it. Each worktree has its own `target/`, a few gigabytes each. While working, build and
    test one crate (`cargo nextest run -p <crate>`); the whole gate runs once, before the pull
@@ -129,7 +130,8 @@ they appear in the lead's session, name the specialist that asks, and are the ow
 Two roles share the lead, and the owner carries messages between them:
 
 - **The design project** (the Kelva project in Claude) owns design and planning. It keeps the design
-  notes, cuts new issues, shapes them to Ready and records decisions in Linear.
+  notes, cuts new issues, shapes them to Ready and records decisions in Linear. An issue makes one
+  promise and states its expected size, 2,000 to 5,000 lines with tests.
 - **The implementation lead** (the Claude Code session in the main checkout) always orchestrates and
   does not build issues itself. It picks the next Ready issue for a free slot, writes the brief (the
   issue text, its blockers, the design note to read and anything decided since), starts and
@@ -139,6 +141,7 @@ Two roles share the lead, and the owner carries messages between them:
   It keeps the issues being built current in Linear: their status from In Progress to Done, links
   and blockers, and text that the build has shown to be wrong (owner decision, 2026-12-19). Moving
   an issue to Ready stays with the design project. It does not reopen a recorded decision there. A
+  change that grows well past the size its issue states is its cue to stop and ask for a split. A
   design question, a change of scope or a new issue goes in a short note for the owner to pass to the
   design project.
 
