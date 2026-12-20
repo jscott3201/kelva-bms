@@ -17,7 +17,8 @@ decision, the note wins: tell the lead so this file is corrected.
 
 Every service is a supervised child ([`supervision-recovery.md`](../../docs/design/supervision-recovery.md),
 AIO-537): it declares its child specification, marks its heartbeat, restarts as a fresh start
-(stored state, live conditions unknown, nothing raised), holds no claim without an end, and ships
+(stored state, live conditions unknown, nothing raised), holds no claim without an end, writes the store only through prepared changes (never a closure
+inside the transaction), and ships
 tests that make it panic, stall and hold the store lock while the core keeps renewing leases.
 
 ## Alarms and the journal

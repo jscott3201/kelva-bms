@@ -66,19 +66,30 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537).
 
 - Every running part is a child of the one supervisor in `kelva-node`, declared with its class
-  (core, service or job), restart rule, restart limit (3 in 10 minutes), back-off (1 s to 60 s),
-  stall limit, stop limit and group. A child marks progress on its heartbeat; a silent child is
+  (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
+  The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
+  setting with bounds, listed in the note's "Settings" table, read at each decision. A child marks progress on its heartbeat; a silent child is
   stalled.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. A service fault restarts the service in place; past its limit it is parked and the core
   runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+- A planned restart is one asked for through the node, which first writes a restart intent to the
+  start log. A stop signal with no intent is a planned shutdown: release automation claims, list
+  operator overrides. Never guess from the signal.
 - Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
-  the node. The unit never gives up restarting.
+  the node. In a restricted start, record the stop and run the release sweep with only the driver
+  write half running, before collection, the scan threads and the services; no start-up grace. The
+  unit never gives up restarting. The start log is hostile input to its root reader.
 - Core and services run on two Tokio runtimes; the console socket and the watchdog ping are on the
   core one. The ping goes out only while every core child shows progress.
 - Release builds unwind: never set `panic = "abort"`. Change shared state only in steps that cannot
   panic halfway; never hold a lock across an await.
-- A service transaction that holds the node store's write lock for more than 2 s is interrupted.
+- A service never runs its own code inside a store transaction: it hands the writer a prepared
+  change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
+  Every change checks its writer's generation, so an abandoned writer cannot commit.
+- A core write that would raise authority fails with a typed busy error when the lock is taken;
+  a release goes ahead from memory.
+- The node heartbeat object advances only when the watchdog ping goes out.
 
 ## Repository tooling
 
