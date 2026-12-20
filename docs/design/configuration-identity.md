@@ -122,7 +122,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 | Kind | What it is | Where it lives | How it changes | In the text export | In the bundle |
 | --- | --- | --- | --- | --- | --- |
-| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, log level | One TOML file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
+| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, and the log level, which is needed before the store opens | One TOML file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
 | Site configuration | What the building is and what the node should do with it | Typed tables in the store, under revisions | Draft, plan, publish, apply | Yes | Yes |
 | Secrets | Device passwords, certificate keys, the identity provider’s client secret, token and password hashes | A separate encrypted table; configuration refers to a secret by its id | Written through the API by an administrator; never read back | Never. Only the reference | Yes, encrypted |
 | Operating state | Claims and the ledger, latest values, history, alarm and case state, the override register, engine snapshots, the audit trail | The store and the history files | By the node as it runs, and by operators acting within their rights | No | Yes, except engine snapshots |
@@ -131,7 +131,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node --check <file>` runs the same check without starting (in `v0.1`, AIO-450), and the service unit runs it first.
 
-Everything else moves into site configuration, so it is revisioned, exported and restored with the site. The thin slice’s one file may name devices, points and bindings for now. From `v0.2` those sections are imported into the store and leave the file.
+Everything else moves into the store: site settings into site configuration, so they are revisioned, exported and restored with the site, and per-box tuning such as the supervision figures into box settings, which change while the node runs under the Administer node right (owner, 2026-12-20; [settings-and-rights.md](settings-and-rights.md), Three homes). The thin slice’s one file may name devices, points and bindings for now. From `v0.2` those sections are imported into the store and leave the file.
 
 ### Sections of the site configuration
 
@@ -143,7 +143,7 @@ Everything else moves into site configuration, so it is revisioned, exported and
 | `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |
 | `services` | Configured: alarm classes and the fault rule gate. Operated, kept here but never moving a revision: alarm rules and routes, recording policy, schedule and calendar content, snoozes and exclusions. Fault rule tuning belongs to the control section, through its deployment | AIO-10, AIO-55, AIO-16, AIO-56 |
 | `access` | People and their identity links, agents, applications, roles, grants, policies, sign-in settings | This note |
-| `node` | Site-wide settings that are not per box: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency, backup schedule ([units-locale-time.md](units-locale-time.md)) | This note |
+| `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency, backup schedule ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks. Site settings only: box settings are box state in the store, outside site revisions | [settings-and-rights.md](settings-and-rights.md) |
 
 ### Configured or operated
 
@@ -440,18 +440,22 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Read audit | Read the audit trail and sign-in history |
 | Manage secrets | Write a secret. No right reads one back |
 | Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, and the console rotations of the data key, recovery key, node authority and node signing key. Never granted by name, never held by an agent ([certificates-and-keys.md](certificates-and-keys.md)) |
+| Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
+| Administer node | The Supervision and resources group's Change settings right, for box settings; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
+
+Every right, including those other notes name, is declared once in the rights register of [settings-and-rights.md](settings-and-rights.md).
 
 ### Starter roles
 
-Six built-in roles are proposed, read from the eleven personas and the roles the accepted notes already name. They are fixed and readable. Site-defined roles are proposed for after the first release. This is owner question 9.
+Six built-in roles are proposed, read from the eleven personas and the roles the accepted notes already name. They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
 
 | Role | For | Holds |
 | --- | --- | --- |
 | Viewer | Owner, energy manager, data specialist | Read |
-| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits |
 | Technician | Service technician | Operator, plus test writes and commissioning actions. Usually granted for a visit |
-| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, and binding and deployment work |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Back up, Restore and update, Manage secrets, Manage certificates, Read audit |
+| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, and Change settings for the groups the settings note gives the Engineer |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
 | Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
@@ -643,7 +647,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 | 6 | How does a restored node start? | With all automation stopped and driver writes off until an administrator reviews the boot sweep and resets the stop. A copy also gets a new site id and disabled networks | Decided 2026-12-19: stopped until reviewed, as recommended |
 | 7 | When do store conversions begin? | With the first build installed at a real site, planned as the `v0.10` pilot. Before that, formats change in place and stores are rebuilt | Decided 2026-12-19: from the first real site, as recommended |
 | 8 | Must an outside party’s access carry an end date? | Yes. Default 90 days, renewable, with no hidden support account | Decided 2026-12-19: yes, 90 days by default, as recommended |
-| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended |
+| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended. Amended 2026-12-20 (owner, AIO-548): site-defined roles also ship in the first release |
 
 ## Options rejected
 
@@ -666,8 +670,8 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 Implementation issues are cut only after the owner’s answers. Expected, by milestone:
 
 - `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
-- `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; first boot, local accounts, OpenID Connect sign-in and sessions; the audit envelope; drift findings.
-- `v0.2`, added by owner decision of 2026-12-19 (roles ship with sign-in): grants, roles and the one decision function on Cedar, with fresh sign-in (AIO-113). The confirm window is AIO-470.
+- `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; the audit envelope; drift findings.
+- `v0.3` (Watch, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` before): first boot, local accounts, OpenID Connect sign-in and sessions (AIO-112); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The confirm window is AIO-470.
 - `v0.9`: agent principals, sponsors and tokens.
 - `v0.10`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
 
@@ -687,7 +691,8 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
 10. The permission engine is Cedar (owner decision, 2026-12-20, after the trial in AIO-59). “The permission engine: Cedar” under roles and grants says how the node uses it (AIO-113).
-11. Certificates and keys (owner decisions, 2026-12-20; AIO-576; [certificates-and-keys.md](certificates-and-keys.md)): bundles go only to age's hybrid post-quantum recipient and the recovery key is a post-quantum identity; the prefix register gains `ky_` and `ce_`; the rights gain Manage certificates, held by the Administrator starter role.
+11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 61.
+12. Certificates and keys (owner decisions, 2026-12-20; AIO-576; [certificates-and-keys.md](certificates-and-keys.md)): bundles go only to age's hybrid post-quantum recipient and the recovery key is a post-quantum identity; the prefix register gains `ky_` and `ce_`; the rights gain Manage certificates, held by the Administrator starter role.
 
 ## Sources, and what was not checked
 
