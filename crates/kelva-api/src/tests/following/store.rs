@@ -8,10 +8,11 @@ use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
 use serde_json::{Value as Json, json};
 use tokio::sync::OwnedMutexGuard;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, advance, sleep, sleep_until, timeout};
 
 use super::going_on::{ids, missed, with_many_events};
 use super::shown;
+use crate::answer::recording::StoreTrouble;
 use crate::limits::Limits;
 use crate::tests::support::*;
 
@@ -257,6 +258,120 @@ async fn an_id_that_nobody_knows_is_found_out_when_the_store_is_back() {
         assert_eq!(snapshot.data["event_log"], json!({"is": "all_stored"}));
         assert!(snapshot.id.as_ref().unwrap().starts_with("4."));
         assert_eq!(snapshot.data["last_events"][0]["sequence"], 4);
+    }
+}
+
+/// The answer can come much later than that, and others can have had a good one since.
+#[tokio::test(start_paused = true)]
+async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time() {
+    for (cause, after) in [
+        (StoreTrouble::Failed, Duration::ZERO),
+        (StoreTrouble::TookTooLong, Limits::default().store_time),
+    ] {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        sleep(Duration::from_millis(500)).await;
+        // The node asks in half a second, and once a second.
+        let expected = Instant::now() + Duration::from_millis(500) + after;
+        let mut hanging = api.app.events.hang().await;
+        sleep(Duration::from_secs(1)).await;
+        if cause == StoreTrouble::Failed {
+            let gone = "ALTER TABLE faults_event RENAME TO away";
+            site.sqlite().execute(gone, []).unwrap();
+            sleep(Duration::from_secs(5)).await;
+            drop(hanging);
+            // It stands in the line behind that question, so the next one has no answer yet.
+            hanging = api.app.events.hang().await;
+        } else {
+            // The node is held up, and hears of nothing for half a minute.
+            advance(Duration::from_secs(30)).await;
+        }
+        let mut log = api.app.news.log.clone();
+        let log = log.wait_for(|log| log.trouble.is_some()).await.unwrap();
+        let trouble = log.trouble.unwrap();
+        assert_eq!(trouble.cause, cause);
+        assert!(expected.elapsed() > Duration::from_secs(5));
+        // As exact as a timer is.
+        let first = expected.checked_sub(Duration::from_millis(10)).unwrap();
+        let is_then = (first..first + Duration::from_millis(20)).contains(&trouble.from);
+        assert!(is_then, "{cause:?} {:?}", trouble.from.elapsed());
+        drop(hanging);
+    }
+}
+
+/// The store answers one question at a time, and the stream's before the one of the node.
+#[tokio::test(start_paused = true)]
+async fn when_the_stream_is_told_that_the_store_can_be_read_the_newest_event_is_the_real_one() {
+    // When somebody else gets into the line, and when the store is free for the one before them.
+    let never_answered = [(2_000, 8_500), (10_000, 16_200)].as_slice();
+    let answered_once = &[(500, 2_000), (9_500, 12_000), (13_000, 18_500)];
+    for (line, end) in [(never_answered, 17_000), (answered_once, 19_500)] {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        let began = Instant::now();
+        let at = |millis| sleep_until(began + Duration::from_millis(millis));
+        let mut hanging = api.app.events.hang().await;
+        let heard = async {
+            let mut tap = Tap::open(&api, None).await;
+            of_events(listen(&mut tap, Duration::from_secs(30)).await)
+        };
+        let in_line = async {
+            for (number, (comes, is_free)) in line.iter().enumerate() {
+                at(*comes).await;
+                let (next, ()) = tokio::join!(api.app.events.hang(), async {
+                    at(*is_free).await;
+                    drop(hanging);
+                });
+                hanging = next;
+                if number == 0 {
+                    site.until_fault();
+                }
+            }
+            at(end).await;
+            drop(hanging);
+        };
+        let (said, ()) = tokio::join!(heard, in_line);
+        assert_eq!(said[0].data["event_log"], unavailable("took_too_long"));
+        assert_eq!(said[1].data["event_log"], json!({"is": "all_stored"}));
+        assert_eq!(said[1].data["newest"], 4, "{end}");
+        assert_eq!(numbers(&said[2..]), [1, 2, 3, 4]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_that_is_in_trouble_again_right_after_a_reset_is_told_at_the_next_look() {
+    let limits = Limits::default();
+    for (cause, longest) in [
+        ("failed", two_ticks()),
+        ("took_too_long", limits.store_time + two_ticks()),
+    ] {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        sleep(Duration::from_secs(2)).await;
+        let hanging = api.app.events.hang().await;
+        let mut tap = Tap::open(&api, Some("nonsense")).await;
+        let said = next_of(&mut tap, "event_log").await;
+        assert_eq!(said.data["event_log"], unavailable("took_too_long"));
+        drop(hanging);
+        next_of(&mut tap, "reset").await;
+        let snapshot = tap.expect("snapshot").await;
+        assert_eq!(snapshot["event_log"], json!({"is": "all_stored"}));
+
+        let mut hanging = None;
+        if cause == "failed" {
+            let gone = "ALTER TABLE faults_event RENAME TO away";
+            site.sqlite().execute(gone, []).unwrap();
+        } else {
+            hanging = Some(api.app.events.hang().await);
+        }
+        let began = Instant::now();
+        let said = next_of(&mut tap, "event_log").await;
+        assert_eq!(said.data["event_log"], unavailable(cause));
+        assert!(began.elapsed() <= longest, "{:?}", began.elapsed());
+        drop(hanging);
     }
 }
 

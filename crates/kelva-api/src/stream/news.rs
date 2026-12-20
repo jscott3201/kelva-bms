@@ -48,7 +48,15 @@ pub(crate) struct Log {
     /// gets a tick that was read after them.
     pub(crate) newest: Option<Arc<Newest>>,
     /// What was wrong at the last question, if anything.
-    pub(crate) trouble: Option<StoreTrouble>,
+    pub(crate) trouble: Option<Trouble>,
+}
+
+/// Why a question to the store had no answer, and from when that is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Trouble {
+    pub(crate) cause: StoreTrouble,
+    /// Whoever had an answer of the store later than this knows better.
+    pub(crate) from: Instant,
 }
 
 /// The end of the list of events, read at one go.
@@ -69,7 +77,10 @@ impl News {
         let (log_sender, log) = watch::channel(Log {
             newest: None,
             // Nobody has had an answer. A stream waits for the first one before it says so.
-            trouble: Some(StoreTrouble::TookTooLong),
+            trouble: Some(Trouble {
+                cause: StoreTrouble::TookTooLong,
+                from: Instant::now(),
+            }),
         });
         let desk = NewsDesk {
             ticks: tick_sender,
@@ -151,6 +162,7 @@ impl NewsDesk {
             loop {
                 every.tick().await;
                 let known = log.borrow().newest.clone();
+                let asked = Instant::now();
                 let answer = Newest::ask(&app.events, known.clone()).await;
                 if let Ok(newest) = &answer
                     && known.is_none_or(|known| !Arc::ptr_eq(&known, newest))
@@ -166,7 +178,16 @@ impl NewsDesk {
                             trouble: None,
                         }
                     }
-                    Err(no_answer) => log.trouble = Some(no_answer.into()),
+                    Err(no_answer) => {
+                        let cause = no_answer.into();
+                        // Not from now: this can come late, after the store has answered somebody else.
+                        let from = if cause == StoreTrouble::TookTooLong {
+                            asked + app.limits.store_time
+                        } else {
+                            asked
+                        };
+                        log.trouble = Some(Trouble { cause, from });
+                    }
                 });
             }
         };
