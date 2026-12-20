@@ -90,8 +90,8 @@ Versions have no dates. Each ships when its work is proven.
 | Version | What it adds |
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
-| v0.2 Collect | BACnet discovery, the site model, history recording, site revisions, first boot and sign-in: the node gathers and keeps the building's data |
-| v0.3 Watch | Alarms, fault cases, the API on the management network and the first web pages over the collected data |
+| v0.2 Collect | BACnet discovery, the site model, history recording, site revisions: the node gathers and keeps the building's data |
+| v0.3 Watch | Alarms, fault cases, first boot and sign-in, the API on the management network and the first web pages over the collected data |
 | v0.4 Command | The full write path: overrides, schedules, the switch that stops automation, and the audit trail |
 | v0.5 Commission | The commissioning job, readiness, point checkout and the `kelva` tool's site commands |
 | v0.6 Operate | What an operator needs to run the building day to day without an integrator |
