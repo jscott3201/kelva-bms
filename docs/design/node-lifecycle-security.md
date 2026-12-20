@@ -8,7 +8,7 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended 2026-12-20 by [certificates-and-keys.md](certificates-and-keys.md)** (AIO-576, owner questions 1 to 8 of that note): the HTTPS listener is TLS 1.3 only by default, with TLS 1.2 an off setting; the node signing key is a pair, Ed25519 and ML-DSA-65; the site authority is the offline `kelva authority`, with one issuing CA for the listener and one for BACnet/SC; node-issued listener certificates live 90 days. Where this note and that one differ on certificates, keys or key exchange, that one wins.
 
-**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. The exposure statement gains one outbound row, the paired relay name on UDP 443 and TCP 443, and the firewall profile allows exactly that while a link is paired.
+**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
 ## Summary and recommendation
 

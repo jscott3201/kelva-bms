@@ -7,7 +7,7 @@ The site link lets people, agents and services off site reach a node without a V
 inbound port. It is one outbound connection from the node to a relay. Everything that crosses it is
 an ordinary client of the node's own HTTPS listener, with end-to-end TLS through a relay that sees
 only ciphertext. It ships after the first release (decided 2026-12-20); remote work before then
-runs over the VPN roads of `remote-administration.md`, under the same
+runs over the VPN roads of [remote-administration.md](remote-administration.md), under the same
 rules.
 
 - **No new surface.** The link carries the API, the event stream, `/mcp` and the workspace, and
@@ -27,15 +27,15 @@ rules.
 | The outbound site link and a self-hosted relay are open; a hosted relay is a separate service | AIO-51 |
 | QUIC first on UDP 443 with a required WebSocket over TLS fallback on TCP 443; a bench spike chooses the QUIC library and may drop QUIC if its burden outweighs its use | AIO-51, AIO-356 |
 | A blind relay with end-to-end TLS to the node; the node holds a certificate for its relay name, obtained by a delegated ACME DNS challenge, and watches Certificate Transparency for it | AIO-381 |
-| Writes through the site link are a site setting, off by default | Owner decision of 2026-12-19, recorded in the Decision log; scoped in "Control in" below |
+| Writes through the site link are a site setting, off by default | Decided by the owner on 2026-12-19 (AIO-51); scoped in "Control in" below |
 | Emergency stays local; restore is refused remotely | [command-authority.md](command-authority.md), owner question 8; [configuration-identity.md](configuration-identity.md), case 35 |
 | Requirements L1 to L7 | [threat-model.md](threat-model.md), section 6 |
-| Origin remote, road `site-link`; the remote flag on grants; access windows for outside parties | `remote-administration.md` |
+| Origin remote, road `site-link`; the remote flag on grants; access windows for outside parties | [remote-administration.md](remote-administration.md) |
 | History off the node is a manifest cursor and a fetch by digest | [histories.md](histories.md) |
 | The event stream resumes from the node's one journal by sequence number | [api-agent-interface.md](api-agent-interface.md) |
 | Agent writes carry a lease of at most 60 minutes, released by the node when not renewed | command-authority.md, Leases |
-| `/mcp` admits agent principals only; remote calls need the remote flag | `agent-experience.md` |
-| The key register (`ky_`), the Manage certificates right, the safety group "Certificates and cryptography", trust anchors by purpose | `certificates-and-keys.md` (pull request 74) |
+| `/mcp` admits agent principals only; remote calls need the remote flag | [agent-experience.md](agent-experience.md) |
+| The key register (`ky_`), the Manage certificates right, the safety group "Certificates and cryptography", trust anchors by purpose | [certificates-and-keys.md](certificates-and-keys.md) |
 
 ## Two layers
 
@@ -62,9 +62,9 @@ The relay can route, count and drop. A relay compromise yields no sessions for c
 the node's key, which our own clients do, and is detected through Certificate Transparency for
 browsers on a name in the relay's domain ("The relay operator and the node's name", requirement L2).
 
-The link carries only the listener's routes. The remote tunnels of `remote-administration.md`
-(BACnet foreign device and the single-device TCP relay, AIO-568) never ride it; carrying them would
-be its own decision.
+The link carries only the listener's routes. The remote tunnels of [remote-administration.md](remote-administration.md)
+(AIO-568; the BACnet foreign-device tunnel, after the first release) never ride it; carrying them
+would be its own decision.
 
 ## The relay operator and the node's name
 
@@ -73,20 +73,37 @@ for the node's name itself and end an inner session with a valid public certific
 expose passwords, relayed second-factor codes, and passkeys bound to that name. Watching Certificate
 Transparency only finds it afterwards.
 
-- **Our own clients pin the node's key.** The `kelva` tool, the `kelva mcp connect` bridge, agent
-  hosts that use the node's published keys and our cloud services check the listener key against the
-  node's signed statement, chained to the node signing key, and refuse a session with any other key,
-  whatever the certificate says.
+- **Our own clients pin the node's key.** The `kelva` tool, the `kelva mcp connect` bridge and agent
+  hosts check the listener key against the node's listener key statement (below) and refuse a
+  session with any other key, whatever the certificate says.
 - **A site may name its node in its own DNS zone**, pointed at the relay. The relay operator then
   cannot pass the challenge for that name, and the exposure closes for browsers too.
 - **What remains:** a browser that reaches the node by a name in the relay's domain trusts whoever
   that domain's owner lets a public authority certify. For the hosted relay that is us; for a
-  self-hosted relay, the site owner. The workspace, once loaded, can check the key for its API
-  calls, but it cannot protect its own first load or the sign-in page. The node's Certificate
-  Transparency watch is what detects a certificate it did not ask for.
+  self-hosted relay, the site owner. Browser code cannot read a TLS key, so browsers are the named
+  exposure. The node's Certificate Transparency watch is what detects a certificate it did not ask
+  for.
 
 The owner accepted that remaining exposure on 2026-12-20 (owner question 8): our own clients pin
 the node's key, and a site's own name stays an option, not a requirement.
+
+**The listener key statement.** Each time the node takes a new key for a listener certificate, the
+relay-name certificate included, the node signing key signs a statement with both its algorithms:
+the node, the listener's public key digest, the names the certificate covers, and a validity that
+ends with the certificate. The node signs and publishes the statement before it serves the new
+certificate, so during a renewal the old and new statements are both valid.
+
+- **Where clients fetch it.** Every listener serves the node's current statements at
+  `/.well-known/kelva/keys` without sign-in. The statement is checked by its signature, so the path
+  it travels needs no trust.
+- **How a client knows the signing key.** It records the node signing key once, on site or from
+  something the node handed it: the `kelva` tool at setup on the console or the site network, an
+  agent host from the credential file the workspace issues, which carries the node's signing keys. A
+  rotation of the signing key is announced in a statement both old keys sign
+  ([certificates-and-keys.md](certificates-and-keys.md)), and clients follow it.
+- **Missing or stale.** A client that finds no statement for the key it was shown, or only one whose
+  validity has passed, refuses the session, fetches the statements once more, and then reports the
+  node as untrusted rather than falling back to the certificate.
 
 ## Transports
 
@@ -190,11 +207,12 @@ A write through the link is a write from origin remote, road `site-link`.
   itself included, is refused) covers every act that changes equipment or the site: point claims and
   overrides, device actions, test writes, drafts, publish and promotion, settings and authority
   changes, updates. With it off, road `site-link` reads what the grant allows, acknowledges, shelves
-  and notes, and trips a stop switch, since lowering authority is never blocked. With it on, the
-  remote ceiling of `remote-administration.md` applies to the road exactly as to the VPN roads, and
-  that note's table gains a `site-link` line saying so.
-- The floors of `remote-administration.md` stay whatever the setting: no Emergency, no restore, node
-  settings and recovery at the console.
+  and notes, and trips a stop switch, since lowering authority is never blocked. Unpairing, which
+  narrows reach, also stays allowed. With it on, the
+  remote ceiling of [remote-administration.md](remote-administration.md) applies to the road exactly as to the VPN roads, and
+  that note's table has a `site-link` line saying so.
+- The floors of [remote-administration.md](remote-administration.md) stay whatever the setting: no Emergency, no restore, no
+  rollback of an update; node settings, recovery and decommission at the console.
 - Every check of [command-authority.md](command-authority.md) applies: right, level, bounds, write
   budget, qualification and both stop switches.
 - An agent's write rides its lease. When the link drops the agent cannot renew, and the node
@@ -220,7 +238,7 @@ holds up a scan thread, a store writer, a lease timer or a release.
 | 0-RTT | Off on both layers, outer tunnel and inner sessions | Replayable early data has no place on a path that carries commands |
 | Streams accepted | 256 at once, 32 per client address the relay reports | An office behind one NAT fits; one noisy client cannot crowd out the rest |
 | Priority | Sessions and `/mcp`, then the event stream, then history files | A backfill never delays a click or a release |
-| Bulk rate | Capped by a site setting, 25% of the measured path by default | The link shares the building's uplink |
+| Bulk rate | Capped by a setting in the Remote access group, 25% of the measured path by default | The link shares the building's uplink |
 
 QUIC's own flow control works per stream and per connection, so a slow reader stalls only its own
 stream. On the WebSocket path the same flow control rides inside, with TCP's head-of-line blocking
@@ -235,7 +253,7 @@ name as an inner session, origin remote and road `site-link`, and its grant need
 An agent that serves many sites is a standalone agent at each site, created by that site's
 administrator with its own credential and grant; it never holds one credential across sites.
 Watching is `kelva_watch` resumed by cursor, and a site whose link is down reads as unknown. See
-`agent-experience.md`, "Signing in" and "Agents off the site network".
+[agent-experience.md](agent-experience.md), "Signing in" and "Agents off the site network".
 
 ## The self-hosted relay
 
@@ -264,7 +282,7 @@ A node behind a proxy reaches the authority and the monitor through that proxy. 
 | L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; for browsers on a relay-domain name a certificate the node did not ask for is detected through Certificate Transparency (owner question 8) |
 | L3 | The site-link listener, origin remote, road `site-link` |
 | L4 | A second factor on every remote sign-in, already required |
-| L5 | Unpaired by default; the remote flag and access windows of `remote-administration.md` |
+| L5 | Unpaired by default; the remote flag and access windows of [remote-administration.md](remote-administration.md) |
 | L6 | The pinned relay key and the signed challenges in both directions |
 | L7 | `kelva-relay` meets the same checks |
 
@@ -294,4 +312,4 @@ Read on 2026-12-20: quinn 0.11.12 and iroh 1.0.3 on docs.rs; the iroh 1.0 announ
 2026); the rustls manual at 0.23.49 and the 0.23.44 release notes (ML-DSA certificates verified by
 default with the aws-lc-rs provider); wtransport 0.7; the IETF QUIC-LB draft 22 and the HTTP reverse
 tunnel draft; RFC 8441; APNIC, *A QUIC progress report* (June 2025). Accepted notes at
-`development` 3fa2233 and the notes of pull requests 72, 73 and 74, still open when this was written; their names become links once they merge.
+`development` 3fa2233, with remote-administration.md, agent-experience.md and certificates-and-keys.md as merged on 2026-12-20.

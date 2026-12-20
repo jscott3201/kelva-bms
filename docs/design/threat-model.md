@@ -190,7 +190,7 @@ The site link (FS-29, AIO-51) is designed later, with a spike (AIO-356) on its t
 | # | Requirement | Why |
 | --- | --- | --- |
 | L1 | One outbound connection from the node; no inbound port on the site | No internet-facing listener |
-| L2 | End-to-end TLS from the remote client to the node’s own listener, through the relay; the relay sees only ciphertext | A relay compromise yields no sessions and no commands |
+| L2 | End-to-end TLS from the remote client to the node’s own listener, through the relay; the relay sees only ciphertext | A relay compromise yields no sessions and no commands for clients that pin the node’s key, and is detected through Certificate Transparency for browsers on the relay’s name ([site-link.md](site-link.md)) |
 | L3 | A third listener with origin “site link”; never treated as site network | Emergency and test-write locality stay enforceable (AIO-15) |
 | L4 | A second factor on every remote sign-in, whatever the role’s local setting | Remote takeover is the highest-scale threat (A5) |
 | L5 | Remote access off by default, turned on per site and per person or service, with an end date for outside parties | Matches the outside-party rule of AIO-17 |
