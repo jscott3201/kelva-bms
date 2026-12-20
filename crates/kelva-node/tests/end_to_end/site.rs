@@ -30,7 +30,8 @@ const DEVICE: u32 = 1001;
 const FAN: Point = Point::SupplyFanCommand;
 const ON: PropertyValue = PropertyValue::Enumerated(1);
 
-fn id<K: Kind>(number: u8) -> Id<K> {
+/// The id number `number` of its kind. The fan is point 1, and its status point 2.
+pub fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 
@@ -240,6 +241,11 @@ address = "{api}"
     pub async fn fan_is_held(&self) -> bool {
         self.device.priority_array(FAN).await.unwrap()[7] == ON
     }
+
+    /// Whether the node's slot for an operator on the fan is empty: no value at all, not even off.
+    pub async fn fans_slot_is_empty(&self) -> bool {
+        self.device.priority_array(FAN).await.unwrap()[7] == PropertyValue::Null
+    }
 }
 
 /// A node that was started as a process. It is killed when this is dropped.
@@ -368,6 +374,17 @@ impl Node {
             let wait = answer["retry_after_s"].as_u64().unwrap();
             thread::sleep(Duration::from_secs(wait));
         }
+    }
+
+    /// Lets go of a claim for a person.
+    pub fn release(&self, claim: &str) -> (u16, Json) {
+        let body = json!({"by": "Ada"}).to_string();
+        let head = format!(
+            "POST /api/v0/claims/{claim}/release HTTP/1.1\r\nContent-Type: application/json\r\n\
+             Content-Length: {}",
+            body.len()
+        );
+        self.ask(&head, &body)
     }
 
     fn ask(&self, head: &str, body: &str) -> (u16, Json) {

@@ -11,7 +11,8 @@ Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AI
 [`histories.md`](../../docs/design/histories.md) (AIO-55),
 [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
-[`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md) and the owner
+[`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md),
+[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and the owner
 decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -35,7 +36,10 @@ decision, the note wins: tell the lead so this file is corrected.
 - Every enabled point is recorded by default; inputs of deployed programs with zero dead-band.
 - Nothing is interpolated in storage. Gaps are written down (status marks, heartbeat, node start
   and overflow marks).
-- A SQLite hot store, then daily sealed Parquet files with a digest manifest.
+- A SQLite hot store, then daily sealed Parquet files with a digest manifest. Hot rows are laid in
+  arrival order with the per-series index in memory only; commits every 10 s on the edge and
+  industrial PC classes, 2 s on a server (performance budget, AIO-393). The history share of the
+  edge write budget is 400 MB a day, seal and rollups included.
 - No edits or deletes: corrections are mark-invalid annotations. At the disk reserve, recording
   stops and an alarm is raised; nothing is deleted to make room.
 - Backfill and file import fill gaps only.

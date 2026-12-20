@@ -96,7 +96,7 @@ A meter’s points come in three kinds, and the service prefers them in this ord
 
 ### Where readings come from
 
-Live drivers (BACnet first, Haystack in the first release, Modbus after its refresh); device log backfill (BACnet Trend Log, v0.6 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack pull from an existing building management system. History already records each sample’s origin.
+Live drivers (BACnet first, Haystack in the first release, Modbus after its refresh); device log backfill (BACnet Trend Log, v0.10 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack pull from an existing building management system. History already records each sample’s origin.
 
 ### Meter events
 
@@ -247,7 +247,7 @@ Six choices changed the product’s scope or its open core line; the owner answe
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | When does metering arrive? | Meter facts, energy intervals with quality, virtual meters, interval and hourly exports, and location-based Scope 1 and 2 emissions in the first release (v0.6). Baselines, imports and Portfolio Manager after it. | Decided by the owner, 2026-12-19: core in first release (v0.6), as recommended |
+| 1 | When does metering arrive? | Meter facts, energy intervals with quality, virtual meters, interval and hourly exports, and location-based Scope 1 and 2 emissions in the first release (v0.10). Baselines, imports and Portfolio Manager after it. | Decided by the owner, 2026-12-19: core in first release (v0.10), as recommended |
 | 2 | Is single-site measurement and verification open? | Yes: whole-building baselines and savings for one site are open; portfolio benchmarking stays reserved. FS-21 today reserves M&V, which clashes with “everything single-site open” and with the open demand response baseline. | Decided by the owner, 2026-12-19: open single-site M&V, as recommended |
 | 3 | Does Kelva ship emission factors? | Yes: a public factor pack (eGRID, UK DESNZ, LL97) in the Kelva repository with each licence; licensed services only through a key the site holds. | Decided by the owner, 2026-12-19: ship a public factor pack, as recommended |
 | 4 | Are monthly results sealed? | Yes: seal each month 7 days after it ends; corrections make a new revision with a reason; old revisions stay readable. | Decided by the owner, 2026-12-19: seal months, keep revisions, as recommended |
@@ -276,15 +276,15 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual; Haystack tag mapping (builds on AIO-163) | Site model | v0.4 |
-| E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.4 |
-| E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.4 |
-| E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.5 |
-| E5 | Rollups in site local time, periods, fuel heating value, degree days, energy use intensity | Site services | v0.5 |
-| E6 | Factor set format, the public pack with licence check, site-defined sets | Site services | v0.5 |
-| E7 | Emissions by scope and method, sealed months and revisions | Site services | v0.6 |
-| E8 | Workspace: meter tree, load profile and heat map, energy and emissions views | Web workspace | v0.6 |
-| E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.6 |
+| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual; Haystack tag mapping (builds on AIO-163) | Site model | v0.8 |
+| E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.8 |
+| E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.8 |
+| E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.9 |
+| E5 | Rollups in site local time, periods, fuel heating value, degree days, energy use intensity | Site services | v0.9 |
+| E6 | Factor set format, the public pack with licence check, site-defined sets | Site services | v0.9 |
+| E7 | Emissions by scope and method, sealed months and revisions | Site services | v0.10 |
+| E8 | Workspace: meter tree, load profile and heat map, energy and emissions views | Web workspace | v0.10 |
+| E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.10 |
 | E10 | Avoided energy, emissions and cost on fault cases and demand events (blocked by library #292) | Site services | none |
 
 After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share; a marginal-emissions connector with the site’s key.
