@@ -140,13 +140,14 @@ impl Spot {
         }
     }
 
-    /// Something is to be done now.
-    const fn hurry(&mut self, now: MonotonicTime) {
-        self.due = Some(now);
+    /// Something is to be done now, and the device may do what it did not do before.
+    fn hurry(&mut self, now: MonotonicTime) {
+        self.advance(now);
         self.wait = FIRST_WAIT;
     }
 
-    /// Something is to be done now, and what is known of the device is as it was.
+    /// Something is to be done now, and what is known of the device is as it was. One that waits for its turn
+    /// already keeps its place.
     fn advance(&mut self, now: MonotonicTime) {
         self.due = Some(self.due.map_or(now, |due| due.min(now)));
     }
@@ -309,7 +310,8 @@ impl CommandPath {
     ///
     /// **Claims that are to end and slots that are only read take turns**: after a try to release one, a read that
     /// is due goes first, and after a read a release. So neither waits for more than one call of the other, however
-    /// many of those are due and however often somebody repeats a release.
+    /// many of those are due and however often somebody repeats a release. Among its own kind the one goes first
+    /// that has been due for the longest time, also when devices get lost all the time.
     ///
     /// A release for which somebody waits comes before all others, and is tried whatever is known of the device.
     /// There is one at most for each claim, the first. It takes no turn: whatever it does, the others go on where

@@ -228,6 +228,26 @@ async fn an_end_gets_its_tries_however_many_claims_in_doubt_are_to_be_read() {
     assert_eq!(unconfirmed(&node), 20);
 }
 
+/// After a loss every slot is looked at at once, because the device may answer now for what it did not before.
+#[tokio::test(start_paused = true)]
+async fn however_often_the_device_is_lost_each_of_the_claims_that_end_gets_its_tries() {
+    let selectors = Selectors::new(6).await;
+    let (site, node) = (&selectors.site, selectors.start_node().await);
+    for number in 2..=6 {
+        let end = AskedEnd::After(MINUTE);
+        selectors.choose(&node, number, end).await;
+        selectors.silence(number);
+    }
+    for _ in 0..12 {
+        site.pass(10 * SECOND).await;
+        node.device_was_lost();
+    }
+    let tried: Vec<_> = (2..=6).map(|number| tries(&node, number)).collect();
+    assert!(tried.iter().all(|tries| *tries > 0), "{tried:?}");
+    let (most, least) = (tried.iter().max(), tried.iter().min());
+    assert!(most.unwrap() - least.unwrap() <= 1, "{tried:?}");
+}
+
 /// Two people release what they have just written, all the time, so that a write waits behind each new release.
 #[tokio::test(start_paused = true)]
 async fn however_many_new_releases_come_first_the_other_ends_have_their_turns() {
