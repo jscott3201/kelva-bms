@@ -68,6 +68,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Daily seal of history | 10 min of one core | 10 min | 15 min | Chosen | v0.6 Command (AIO-400) |
 | Logical writes to storage a day | 1 GB (64 GB eMMC) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.6 Command (AIO-400) |
 | Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.12 First release |
+| Disk for the log store, beside the row above | 1 GB | 5 GB | 20 GB | Chosen: the log store's default size limit ([logging.md](logging.md)) | v0.3 Collect (AIO-799) |
 | Sealed history a year | 3 to 5 GB | 26 to 52 GB | 100 to 200 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
 | Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8 Operate on a candidate box if AIO-21 has chosen one; v0.12 at the latest (AIO-200) |
 | Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.6 Command (AIO-400) |
@@ -110,7 +111,8 @@ The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux 
 | Drivers, with exchange logs of 2 MB a network | 64 MB | Troubleshooting note |
 | API, event stream, TLS, agents’ route, web files | 128 MB | Guess |
 | Alarms, schedules, faults, journal | 64 MB | Guess |
-| Total steady | 804 MB, budget 1 GB |  |
+| Log queue, flight recorder, log destinations | 16 MB | Flight recorder 8 MB on the edge class (64 MB on a server); up to 2 MB of buffers per destination ([logging.md](logging.md)) |
+| Total steady | 820 MB, budget 1 GB |  |
 | Peak extras: one seal, reads and exports at their limits | 320 MB, budget 0.5 GB | Read limits bound a query’s memory |
 
 The 4 GB floor holds this with room. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot store index is about 3 GB (1,700 samples a second for 1.25 days), inside its 12 GB.
@@ -175,7 +177,7 @@ The in-memory index costs about 16 bytes a row for up to 1.25 days of rows (a da
 | History hot store, seal and rollups | 400 MB | about 25 GB |
 | Snapshots, flash tier | 300 MB | about 18 GB |
 | Node store: configuration, ledger, journal, audit | 100 MB | not estimated |
-| Logs (journal capped and rate limited) | 100 MB | not capped |
+| Logs: the log store's daily share, uncompressed bytes, and the system journal rate-limited ([logging.md](logging.md)) | 100 MB | not capped |
 | Reserve | 100 MB |  |
 | Total | 1 GB | over 40 GB |
 

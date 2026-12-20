@@ -20,7 +20,8 @@ Source: [`docs/design/configuration-identity.md`](../../docs/design/configuratio
 [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576),
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
-[`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779), the budgets per
+[`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
+[`logging.md`](../../docs/design/logging.md) (AIO-796), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
@@ -176,3 +177,24 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
   never starts a stopped node, and a node with no `agent` descriptor runs normally. No node unit names
   `kelva-assistant.service`; the node cannot start, stop or reach the assistant, and nothing in a node
   crate depends on the assistant package. A missing or failed assistant build never blocks an update.
+
+## Logs
+
+- The node log goes to the node's own log store under `/var/lib/kelva/logs/`; warn and worse, and
+  everything before the store opens, also go to the system journal. A fact that must last is a
+  journal entry, never only a log line.
+- Every log event is declared once in the log event register with its category, default severity
+  and a class for each field (plain, personal, site detail, field text, secret). No undeclared
+  event, no unclassed field, and a secret field is never written.
+- Nothing waits on the log: the queue is bounded and lossy and counts drops; over the daily write
+  share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
+  hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
+- Field text never goes into a message: templates plus classed fields. Values that may carry a
+  secret (URLs, request lines, error chains, exchange records) use self-redacting types.
+- Segment files are hostile input to every reader, `kelva logs` offline included.
+- Destinations (OpenTelemetry over HTTPS, syslog) push, as the one scoped exception to pulling,
+  reading the store by a cursor kept in the log store directory; they are bounded in time and
+  response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
+  exporter. Redaction works on field classes, never on matching text.
+- Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
+  extend it. `auth` records and personal fields need Read audit as well as Read logs.
