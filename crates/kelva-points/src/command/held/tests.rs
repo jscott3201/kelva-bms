@@ -174,11 +174,14 @@ fn after_a_restart_the_boot_clock_decides_in_the_same_run_and_the_civil_clock_in
         left(&trusted, other(MINUTE, 41 * MINUTE)),
         Ok(Duration::ZERO)
     );
-    // Never more than it was given.
-    assert_eq!(
-        left(&trusted, other(MINUTE, Duration::ZERO)),
-        Ok(30 * MINUTE)
-    );
+    assert_eq!(left(&trusted, other(MINUTE, 10 * MINUTE)), Ok(30 * MINUTE));
+    // A clock that is behind the time when the claim was made tells nothing.
+    for civil in [Duration::ZERO, 10 * MINUTE - Duration::from_micros(1)] {
+        assert_eq!(
+            left(&trusted, other(MINUTE, civil)),
+            Err(EndCause::Restarted)
+        );
+    }
     let untrusted = boot("second", false);
     assert_eq!(
         left(&untrusted, other(MINUTE, 30 * MINUTE)),

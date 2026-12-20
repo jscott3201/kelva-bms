@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::spawn_blocking;
 
 use super::check::refused;
-use super::claim::{Claim, Orphan, Outcome, Refusal, Sent, UnreadableClaim};
+use super::claim::{Claim, Orphans, Outcome, Refusal, Sent, UnreadableClaim};
 use super::ledger::View;
 use super::request::{ReleaseRequest, WriteRequest};
 use super::settings::LedgerError;
@@ -123,6 +123,10 @@ impl Commands {
     ///
     /// Only a loss that was **confirmed** belongs here. A step of the civil clock is none, and moves no end.
     ///
+    /// The new ends are stored like any other change. While the [storage fails](Self::storage_error) they are
+    /// only in memory. If the node stops then, it finds the old ends when it starts again in the same run of the
+    /// boot clock, and the claims last up to `length` too long. So tell it again after such a start.
+    ///
     /// # Errors
     ///
     /// [`Stopped`] when the command path ended. It is taken off when this is `Ok`.
@@ -159,14 +163,16 @@ impl Commands {
         self.view.unreadable_claims().to_vec()
     }
 
-    /// The slots of the node's own levels that hold a value without a claim, as they were read last.
+    /// The slots of the node's own levels that hold a value without a claim, and the points of which that is not
+    /// known yet.
     #[must_use]
-    pub fn orphans(&self) -> Vec<Orphan> {
+    pub fn orphans(&self) -> Orphans {
         self.view.orphans()
     }
 
     /// Why the ledger could not store something, until it can again. No new write is taken meanwhile, and
-    /// claims end all the same.
+    /// claims end all the same. When nothing is to be stored, the node looks every half a minute whether the
+    /// file is still there.
     #[must_use]
     pub fn storage_error(&self) -> Option<StoreError> {
         self.view.storage_error()

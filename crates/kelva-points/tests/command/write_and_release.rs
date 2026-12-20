@@ -116,7 +116,7 @@ async fn a_value_of_somebody_else_in_the_slot_stays_and_the_claim_says_so() {
     assert_eq!(site.slots(SETPOINT).await, [(8, theirs.clone())]);
     assert_eq!(site.sent(), (1, 0));
     // The slot has a value and no claim.
-    let orphans = node.commands.orphans();
+    let orphans = node.commands.orphans().found;
     assert_eq!(orphans.len(), 1);
     assert_eq!((orphans[0].point, orphans[0].slot), (setpoint().id, 8));
     assert_eq!(Some(orphans[0].held.clone()), holds(25.0));

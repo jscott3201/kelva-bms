@@ -606,7 +606,7 @@ impl World {
     async fn agree(&self) {
         for point in [SETPOINT, FAN] {
             let held = self.held(point).await;
-            let orphans = self.node().commands.orphans();
+            let orphans = self.node().commands.orphans().found;
             let id = if point == FAN {
                 fan().id
             } else {

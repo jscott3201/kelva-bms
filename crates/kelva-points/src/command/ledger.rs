@@ -39,7 +39,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction};
 
 use self::disk::{Disk, Done};
 pub(super) use self::row::{is_same_request, normal_end, normal_text, to_the_microsecond};
-use super::claim::{Claim, ClaimState, EndCause, Orphan, Outcome, UnreadableClaim};
+use super::claim::{Claim, ClaimState, EndCause, Orphan, Orphans, Outcome, UnreadableClaim};
 use super::request::RequestKey;
 use super::settings::LedgerError;
 
@@ -451,6 +451,8 @@ struct Shown {
     /// Every claim that is open, and every one whose newest state is not on the disk.
     claims: BTreeMap<ClaimId, Claim>,
     orphans: BTreeMap<PointId, Vec<Orphan>>,
+    /// The points whose slots were not read yet.
+    not_read: BTreeSet<PointId>,
     /// Why the storage failed, until it works again.
     storage: Option<StoreError>,
 }
@@ -482,12 +484,23 @@ impl View {
         &self.unreadable
     }
 
-    pub(super) fn orphans(&self) -> Vec<Orphan> {
-        self.lock().orphans.values().flatten().cloned().collect()
+    pub(super) fn orphans(&self) -> Orphans {
+        let shown = self.lock();
+        Orphans {
+            found: shown.orphans.values().flatten().cloned().collect(),
+            not_read: shown.not_read.iter().copied().collect(),
+        }
+    }
+
+    /// Notes that the slots of `points` are to be read, and were not yet.
+    pub(super) fn expect_orphans(&self, points: impl IntoIterator<Item = PointId>) {
+        self.lock().not_read.extend(points);
     }
 
     pub(super) fn show_orphans(&self, point: PointId, orphans: Vec<Orphan>) {
-        self.lock().orphans.insert(point, orphans);
+        let mut shown = self.lock();
+        shown.not_read.remove(&point);
+        shown.orphans.insert(point, orphans);
     }
 
     pub(super) fn storage_error(&self) -> Option<StoreError> {

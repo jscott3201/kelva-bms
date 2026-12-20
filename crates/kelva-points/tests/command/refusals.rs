@@ -108,6 +108,18 @@ async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that
             with(&|ask| ask.reason = FieldText::new(&long)),
             "reason_too_long",
         ),
+        (
+            with(&|ask| ask.reason = FieldText::new("\u{200D}")),
+            "no_reason",
+        ),
+        (
+            with(&|ask| ask.reason = FieldText::new("too\ncold")),
+            "reason_not_plain",
+        ),
+        (
+            with(&|ask| ask.reason = FieldText::new("too\0cold")),
+            "reason_not_plain",
+        ),
     ];
     for (number, (mut request, code)) in cases.into_iter().enumerate() {
         request.key = set(&format!("key-{number}"), 0.0).key;

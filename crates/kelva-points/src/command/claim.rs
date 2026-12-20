@@ -185,7 +185,8 @@ pub enum ClaimState {
     Unconfirmed,
     /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet.
     Ending {
-        /// Whether the node has tried for a day. A person should look at it. The node goes on trying.
+        /// Whether the node has tried for a day. A person should look at it. The node goes on trying. The day
+        /// begins again when the node starts anew.
         is_abandoned: bool,
     },
     /// It is over, and this is why.
@@ -367,10 +368,12 @@ pub enum Refusal {
     EndNotAfterNow,
     /// The end is more than 7 days away.
     EndTooFar,
-    /// No reason was given.
+    /// No reason was given, or nothing in it can be seen.
     NoReason,
     /// The reason is longer than 256 bytes.
     ReasonTooLong,
+    /// The reason has a character that cannot be shown, such as a line break or another control character.
+    ReasonNotPlain,
     /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
     /// the node left there is not known, and nobody ends it.
     EarlierClaimUnreadable,
@@ -393,7 +396,10 @@ pub enum Refusal {
     HeldByAnotherSystem,
     /// The time of the write was over before it could be sent, or the network held it back for too long.
     TooLate,
-    /// The claim could not be stored, so it was not made.
+    /// The claim could not be stored, so it was not made. After a failure the disk is left alone for up to a
+    /// minute, and every write is refused until it works again. [`Commands::storage_error`] says when it does.
+    ///
+    /// [`Commands::storage_error`]: super::Commands::storage_error
     StorageFailed,
     /// Nobody knows whether the claim is stored, so nothing was sent. This is no last word on the request: it
     /// can be made again with the same key.
@@ -404,7 +410,7 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
@@ -417,6 +423,7 @@ impl Refusal {
         Self::EndTooFar,
         Self::NoReason,
         Self::ReasonTooLong,
+        Self::ReasonNotPlain,
         Self::EarlierClaimUnreadable,
         Self::NotCommandable,
         Self::PointMoved,
@@ -448,6 +455,7 @@ impl Refusal {
             Self::EndTooFar => "end_too_far",
             Self::NoReason => "no_reason",
             Self::ReasonTooLong => "reason_too_long",
+            Self::ReasonNotPlain => "reason_not_plain",
             Self::EarlierClaimUnreadable => "earlier_claim_unreadable",
             Self::AnotherDevice => "another_device",
             Self::DeviceUnreachable => "device_unreachable",
@@ -584,6 +592,16 @@ pub struct Orphan {
     pub held: Slot,
     /// When it was seen last, in UTC.
     pub seen: SystemTime,
+}
+
+/// What the node knows of the slots of its own levels that hold a value without a claim.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Orphans {
+    /// Those that it has found, as they were read last.
+    pub found: Vec<Orphan>,
+    /// The points whose slots were not read since the start, among those that may be written or have a claim.
+    /// It is not known whether one of their slots belongs on the list. A point that cannot be read stays here.
+    pub not_read: Vec<PointId>,
 }
 
 /// A row of the ledger whose claim the node does not take up, although it is not over.

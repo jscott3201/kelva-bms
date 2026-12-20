@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use super::claim::{Refusal, Refused};
 use super::level::LevelTable;
-use super::request::{AskedEnd, DEFAULT_LEASE, LONGEST_LEASE, WriteRequest};
+use super::request::{AskedEnd, DEFAULT_LEASE, LONGEST_LEASE, WriteRequest, can_be_seen};
 use crate::point::{Accepts, Kind, Point, PointUnit, Scale};
 use crate::sample::Value;
 
@@ -30,12 +30,20 @@ pub(super) fn check(
     }
     check_value(request, point)?;
     let length = length(request.end, now)?;
-    if request.reason.as_str().trim().is_empty() {
+    if !can_be_seen(&request.reason) {
         return Err(refused(Refusal::NoReason, "a write needs a reason"));
     }
     if request.reason.is_cut() {
         let text = "a reason has at most 256 bytes";
         return Err(refused(Refusal::ReasonTooLong, text));
+    }
+    if request
+        .reason
+        .as_str()
+        .contains(char::REPLACEMENT_CHARACTER)
+    {
+        let text = "the reason has a character that cannot be shown, such as a line break";
+        return Err(refused(Refusal::ReasonNotPlain, text));
     }
     Ok(length)
 }

@@ -69,7 +69,7 @@ mod verdict;
 
 pub use claim::{
     Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, NotABootId,
-    Orphan, Outcome, Refusal, Refused, Sent, Slot, UnreadableClaim,
+    Orphan, Orphans, Outcome, Refusal, Refused, Sent, Slot, UnreadableClaim,
 };
 pub use handle::{Answer, Commands, ReleaseRefused, Stopped};
 pub use level::{Confirmation, Level, LevelTable, TableRefused};

@@ -118,7 +118,7 @@ async fn after_a_restart_the_value_of_the_claim_before_is_still_the_nodes_to_rel
     assert_eq!(over.state, RELEASED);
     let first = site.look_up(&node, first.id).await;
     assert_eq!(first.state, ClaimState::Over(EndCause::Replaced));
-    assert_eq!(node.commands.orphans(), []);
+    assert_eq!(node.commands.orphans().found, []);
 }
 
 #[tokio::test(start_paused = true)]
@@ -221,7 +221,7 @@ async fn a_value_that_the_device_takes_and_shows_later_is_in_doubt_until_then_an
         let over = site.look_up(&node, claim.id).await;
         assert_eq!(over.state, ClaimState::Over(EndCause::Expired));
         assert_eq!(site.held().await, None);
-        assert_eq!(node.commands.orphans(), []);
+        assert_eq!(node.commands.orphans().found, []);
     }
 }
 
@@ -298,7 +298,7 @@ async fn the_first_read_after_a_lost_read_back_tells_what_the_device_made_of_the
     assert_eq!(now.write.after, holds(21.5));
     site.pass(10 * MINUTE).await;
     assert_eq!(site.held().await, None);
-    assert_eq!(node.commands.orphans(), []);
+    assert_eq!(node.commands.orphans().found, []);
 }
 
 /// Nobody can tell the number from the one of somebody else by then.
@@ -321,7 +321,7 @@ async fn a_changed_number_that_was_not_read_back_in_time_is_listed_and_left_alon
         let replaced = EndCause::ReplacedByAnotherWriter.code();
         let rows = site.rows();
         assert_eq!(rows[0][1..], ["over", "failed", replaced], "{rows:?}");
-        let orphans = node.commands.orphans();
+        let orphans = node.commands.orphans().found;
         assert_eq!(orphans.len(), 1);
         assert_eq!(Some(orphans[0].held.clone()), holds(21.5));
         site.pass(10 * MINUTE).await;
@@ -341,14 +341,14 @@ async fn a_write_that_never_landed_is_looked_for_once_more_also_when_its_claim_w
         }
         site.pass(IN_FLIGHT + SECOND).await;
         assert_eq!(node.commands.open_claims(), []);
-        assert_eq!(node.commands.orphans(), []);
+        assert_eq!(node.commands.orphans().found, []);
         // Later than the driver says that it can.
         site.device
             .write_slot(SETPOINT, 8, PropertyValue::Real(21.0))
             .await
             .unwrap();
         site.pass(MINUTE).await;
-        let orphans = node.commands.orphans();
+        let orphans = node.commands.orphans().found;
         assert_eq!(orphans.len(), 1, "{is_released}");
         assert_eq!(Some(orphans[0].held.clone()), holds(21.0));
     }

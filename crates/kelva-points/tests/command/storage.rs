@@ -3,7 +3,7 @@
 use std::fs;
 
 use kelva_base::store::StoreError;
-use kelva_points::command::{ClaimState, EndCause, Outcome, Sent};
+use kelva_points::command::{Claim, ClaimState, EndCause, Outcome, Sent};
 
 use rusqlite::Connection;
 
@@ -102,7 +102,7 @@ async fn a_claim_of_which_nobody_knows_whether_it_is_stored_is_not_sent_and_can_
 
 #[tokio::test(start_paused = true)]
 async fn an_outcome_that_cannot_be_stored_is_told_with_a_sign_and_stored_later() {
-    let (site, node) = Site::with_node().await;
+    let (site, mut node) = Site::with_node().await;
     site.device.answer_after(SECOND / 2);
     let answer = tokio::spawn(node.commands.write(set("a", 21.0)));
     while site.sent().0 == 0 {
@@ -120,17 +120,45 @@ async fn an_outcome_that_cannot_be_stored_is_told_with_a_sign_and_stored_later()
     assert_eq!(site.rows(), [row("applied", "applied")]);
     assert!(site.look_up(&node, claim.id).await.is_recorded);
 
-    // The node loses its power while the disk does not work. It reads the slot at the start.
-    site.take_file_away();
-    let commands = node.commands.clone();
-    let lost = site.finish(async move { commands.time_was_lost(MINUTE).await });
-    lost.await.unwrap();
-    node.crash(&site).await;
-    site.bring_file_back(None).await;
-    let node = site.start_node(boot("first", false)).await;
-    let now = site.look_up(&node, claim.id).await;
-    assert_eq!(now.state, ClaimState::Applied);
+    // The node loses its power while the disk does not work, and has to hear again of a loss of time.
+    let ends = claim.hold.as_ref().unwrap().ends;
+    let deadline = |claim: &Claim| claim.hold.as_ref().unwrap().ends;
+    for is_stored in [false, true] {
+        site.take_file_away();
+        let commands = node.commands.clone();
+        let lost = site.finish(async move { commands.time_was_lost(MINUTE).await });
+        lost.await.unwrap();
+        let sooner = deadline(&site.look_up(&node, claim.id).await);
+        assert_eq!(ends.checked_duration_since(sooner), Some(MINUTE));
+        if is_stored {
+            site.bring_file_back(Some(&node)).await;
+            site.take_file_away();
+        }
+        node.crash(&site).await;
+        site.bring_file_back(None).await;
+        node = site.start_node(boot("first", false)).await;
+        let now = site.look_up(&node, claim.id).await;
+        assert_eq!(now.state, ClaimState::Applied);
+        // What was only in its memory is gone with it, and has to be told again.
+        let expected = if is_stored { sooner } else { ends };
+        assert_eq!(deadline(&now), expected);
+    }
     assert_eq!(site.sent(), (1, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_goes_while_nothing_happens_shows_within_a_minute_and_so_does_its_return() {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await;
+    site.pass(5 * SECOND).await;
+    site.take_file_away();
+    site.pass(MINUTE).await;
+    assert_eq!(node.commands.storage_error(), Some(StoreError::Gone));
+    // What is open is on the disk that is gone.
+    assert!(site.look_up(&node, claim.id).await.is_recorded);
+    site.bring_file_back(None).await;
+    site.pass(MINUTE).await;
+    assert_eq!(node.commands.storage_error(), None);
 }
 
 #[tokio::test(start_paused = true)]

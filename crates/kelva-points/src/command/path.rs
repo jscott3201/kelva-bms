@@ -199,6 +199,7 @@ impl CommandPath {
             let spot = spot.or_insert_with(|| Spot::new(None, None, now.monotonic()));
             spot.held = Some(held);
         }
+        ledger.view().expect_orphans(spots.keys().copied());
         let (sender, orders) = mpsc::channel(MOST_WAITING);
         let commands = Commands::new(sender, ledger.view());
         let path = Self {

@@ -85,8 +85,9 @@ impl Held {
     /// A claim from the ledger after a start. Nothing is known of its slot until it is read.
     ///
     /// Within one run of the boot clock its deadline stands. In another run that deadline means nothing:
-    /// the civil end decides if the claim has one and the clock can be trusted now. It gives the claim no
-    /// more time than it had at the beginning. If neither can tell, it ends now.
+    /// the civil end decides if the claim has one and the clock can be trusted now. A clock that is behind the
+    /// time when the claim was made cannot. If neither can tell, it ends now. In no case does the claim get
+    /// more time than it had at the beginning.
     ///
     /// The node may have stopped right after it had sent the write or a release, so that may land for as long
     /// as `in_flight` from now.
@@ -589,7 +590,8 @@ fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
         hold.ends = hold.ends.min(now.monotonic().saturating_add(hold.length));
         return;
     }
-    if let (Some(ends_at), true) = (hold.ends_at, boot.clock_is_trusted) {
+    let can_tell = boot.clock_is_trusted && claim.made.at <= now.civil();
+    if let (Some(ends_at), true) = (hold.ends_at, can_tell) {
         let left = ends_at.duration_since(now.civil()).unwrap_or_default();
         hold.ends = now.monotonic().saturating_add(left.min(hold.length));
         hold.boot = boot.id.clone();

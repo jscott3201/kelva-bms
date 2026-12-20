@@ -5,7 +5,7 @@ use std::time::UNIX_EPOCH;
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::id::ClaimId;
 use kelva_points::command::{
-    ClaimState, CommandSettings, EndCause, Level, LevelTable, Outcome, PersonName, Sent,
+    ClaimState, CommandSettings, EndCause, Level, LevelTable, Orphans, Outcome, PersonName, Sent,
     StartRefused,
 };
 use kelva_points::point::Point;
@@ -163,6 +163,21 @@ async fn in_another_boot_the_civil_end_decides_only_if_the_clock_was_and_is_trus
     }
 }
 
+/// It would give the claim its whole time again at each start.
+#[tokio::test(start_paused = true)]
+async fn a_trusted_clock_that_is_behind_the_time_of_the_claim_lets_it_go() {
+    let site = Site::new().await;
+    let node = site.start_node(boot("first", true)).await;
+    let claim = site.claim(&node, set("a", 21.0)).await;
+    node.crash(&site).await;
+    site.pass(MINUTE).await;
+    site.clock.set_civil(claim.made.at - SECOND);
+    let node = site.start_node(boot("second", true)).await;
+    let over = site.look_up(&node, claim.id).await;
+    assert_eq!(over.state, ClaimState::Over(EndCause::Restarted));
+    assert_eq!(site.held().await, None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_expired_without_power_is_released_at_the_start_before_anything_new_is_written() {
     let (site, node) = Site::with_node().await;
@@ -214,7 +229,7 @@ async fn slots_of_the_nodes_levels_without_a_claim_are_listed_and_never_released
     let before = site.slots(SETPOINT).await;
     for boot in [boot("first", false), boot("second", true)] {
         let node = site.start_node(boot).await;
-        let found = node.commands.orphans();
+        let found = node.commands.orphans().found;
         let found: Vec<_> = found.iter().map(|one| (one.level, one.slot)).collect();
         assert_eq!(found, [(Level::Operator, 8), (Level::Demand, 10)]);
         site.pass(10 * MINUTE).await;
@@ -222,11 +237,22 @@ async fn slots_of_the_nodes_levels_without_a_claim_are_listed_and_never_released
         node.crash(&site).await;
     }
     assert_eq!(site.sent(), (0, 0));
+    // None that is known is not the same as none.
+    site.device.stop_answering();
     let node = site.start_node(boot("second", true)).await;
+    let unknown = Orphans {
+        found: Vec::new(),
+        not_read: vec![setpoint().id, fan().id],
+    };
+    assert_eq!(node.commands.orphans(), unknown);
+    site.device.resume_answering();
+    site.pass(MINUTE).await;
+    let now = node.commands.orphans();
+    assert_eq!((now.found.len(), now.not_read), (2, Vec::new()));
     site.foreign_write(SETPOINT, 8, PropertyValue::Null).await;
     site.foreign_write(SETPOINT, 10, PropertyValue::Null).await;
     site.pass(61 * SECOND).await;
-    assert_eq!(node.commands.orphans(), []);
+    assert_eq!(node.commands.orphans(), Orphans::default());
 }
 
 #[tokio::test(start_paused = true)]
