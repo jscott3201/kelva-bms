@@ -6,7 +6,10 @@ paths:
 # The simulation bench
 
 Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
-the gate plant's physics and the v0.2 fault set). If a rule here disagrees with the note, the note
+the gate plant's physics and the v0.2 fault set),
+[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
+[`haxall-bench.md`](../../docs/design/haxall-bench.md) (the Haystack lane). If a rule here
+disagrees with the note, the note
 wins: tell the lead so this file is corrected.
 
 - The bench is for tests only. A node crate names a bench crate under `[dev-dependencies]` and
@@ -33,3 +36,36 @@ wins: tell the lead so this file is corrected.
 - A receipt is written by one command an integrator can run for a site's own program (AIO-501).
   A program with a point the plant does not model is refused before the run with a typed error
   that names the point; it never gets a partial receipt.
+
+## Budget runs
+
+- Three hardware classes (edge, industrial PC, server), each with a design load and a budget table
+  in the note. The edge class binds: a 4 GB, 64 GB eMMC box must carry 5,000 points, 100 devices,
+  2,000 fault rules and 200 sequences inside 1 GB resident memory and 1 GB of logical writes a day.
+- Each milestone tag needs a recorded run that meets the rows due by then. A failed row is a
+  finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
+  attached.
+- Until the pilot hardware (AIO-21), runs use containers held to a class's cores and memory and
+  cloud virtual machines; they never claim flash wear, eMMC startup, Arm core timing or heat,
+  except on the owner's 8 GB stand-in board, booted from an SSD or eMMC, never a microSD card. The
+  stand-in never claims device flash wear.
+- Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
+  files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
+- Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
+  sample, and check a soak run against the class's budget file in the repository
+  (`bench/budgets/<class>.toml`, proposed).
+
+## The Haystack lane
+
+- Haxall is a test tool, never a dependency: not in `Cargo.toml`, `deny.toml`, the node binary or
+  the guide's install steps. Kelva does not publish a Haxall image, and the seed data is Kelva's
+  own, generated in `bench/crates` from the bench fixture.
+- The Haxall container image is built only from the release ZIP named in `HAXALL_PIN`, checked
+  by SHA-256, on a JRE pinned by digest; never from Haxall's own Dockerfile. A hash that differs
+  from the pin fails the run closed.
+- Every run makes a fresh database with generated credentials and signs in with SCRAM; no
+  `-noAuth`. Loopback or a job-local network only.
+- Haxall runs on wall time, so it is the nightly oracle, not the per-pull-request double; the Rust
+  replay double in `bench/crates` serves the pull requests, with the fault logic in process on the
+  injected clock. Recordings are redacted by construction (a test holds that none contains a
+  credential or token) and compared on shape after normalising times, watch ids and tokens.
