@@ -297,6 +297,18 @@ The node adds two rules on top:
 
 The node does not write COV\_Increment on a device it does not own. Where a finer increment is needed it uses SubscribeCOVProperty with its own increment if the device supports it, and polls otherwise.
 
+### Many devices on one BACnet network
+
+The v0.1 driver reads one device on its own network. From v0.3 Collect one network task collects every enabled device on its network, on the local link or behind a router (AIO-585). It is built on the watch hub, after the driver returns to it (owner decision on AIO-592, AIO-767), so the hub's per-device work is not written twice.
+
+- **A device is its configured address.** A device on the node's own network is its B/IP address and port. A device behind a router, such as an MS/TP station, is a network number and its MAC on that network. The stack's address rules hold: no broadcast or group form, no network 0 or 65535 for a routed device. The driver watches a device's points on a handle pinned to that address, never on one that follows an instance. An instance alone never chooses a device, and an I-Am never moves a device to a new address.
+- **What happens to one device changes no other.** The hub runs one scheduler per device address, so each device has its own reads, misses, backoff and replaced state, and its own health: online, slow, offline, replaced, moved or no route. Network health rolls up from them. The devices share only the network's request budget. A lost device spends its probes in that budget and nothing more, so the other devices read on time and their writes go out. Every sample carries its device, and a value from one device is never published for a point of another.
+- **Routes.** The stack learns which router serves a network (Who-Is-Router-To-Network and I-Am-Router-To-Network, which the gate lets out). When no router is known (the hub's `Missing`), or a router answers with Reject-Message-To-Network for that network (the client's network reports), the device's points are down with `NoRoute`, never `NoAnswer`. When the route returns, every point is read once before it is current again, as for a device that returns.
+- **The write gate checks where a frame goes.** With one device on the link, the gate did not need to. With several, an opening names the order's device: its MAC on the link for a local device; for a routed device, the network number and MAC in the frame's network header and the router MAC the stack held for that network when the gate opened. A write frame goes out only when all of these match. A broadcast write never goes out. A route that changed between the opening and the frame stops the write as not sent, and the next order asks again.
+- **The node file lists the devices.** Each device has its id, its instance and either an address or a network number and MAC. Every point names its device. Two devices with one instance or one address are refused, and so are a point whose device is not in the file and two points on one property of one object of one device. Every address is on loopback, or none is. The settings register and stored configuration replace the file later (AIO-549, AIO-550).
+
+A device that the hub reports moved is down with the cause “moved” until following a move is built, under “Replaced and moved devices” (AIO-768).
+
 ### Haystack and Modbus
 
 Haystack points are collected through a server watch, polled by the driver at the class’s refresh, with the watch’s lease renewed by the driver task. Modbus has no subscription: the driver groups registers that are adjacent in one table into one request, within the gap and length limits of the device profile, and reads each group at its class’s refresh.
