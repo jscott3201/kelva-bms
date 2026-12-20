@@ -135,8 +135,8 @@ impl<'a> Section<'a> {
         }
     }
 
-    /// Records that the file does not set this field, and that it is taken to say `value`.
-    pub(super) fn apply_default(&self, key: &'static str, value: &'static str) {
+    /// Records that the file does not set this field, and that it is taken to say `value`, which is TOML.
+    pub(super) fn apply_default(&self, key: &'static str, value: String) {
         self.context.defaults.borrow_mut().push(AppliedDefault {
             place: self.missing(key),
             value,

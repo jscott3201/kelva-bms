@@ -35,7 +35,6 @@ fn a_good_file_ends_with_0_and_shows_each_default_and_what_is_fixed() {
     let expected = format!(
         "\"node.toml\" is accepted.\n\
          The level table is confirmed by \"A. Person\".\n\
-         Not checked yet: the rules of the level table, such as the order of its priorities.\n\
          Defaults applied, because the file does not set them:\n  \
          line {line}, rule.inputs[1].device_fault = \"hold\"\n  \
          line {line}, rule.inputs[1].out_of_service = \"pass\"\n\

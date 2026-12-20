@@ -1,69 +1,62 @@
-//! The level table as the file gives it.
+//! The level table of the file.
 //!
-//! Only the shape of the section is checked here: the seven names, a number that is a BACnet priority for
-//! each, and the three fields of the confirmation. The rules of the table, such as the order of the levels
-//! and the priorities that nobody may use, belong to `kelva-points` (AIO-71). [`read`] is the one place
-//! where the section becomes a value, so it is where the conversion to that type goes (AIO-451).
+//! The shape of the section is checked here: the seven names, a number that is a BACnet priority for each,
+//! and the three fields of the confirmation. The rules of the table, such as the order of the levels and the
+//! priorities that nobody may use, belong to [`LevelTable`], which is made here. So a table that the command
+//! path would not take does not pass the check.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_points::text::FieldText;
+use kelva_points::command::{Level, LevelTable, PersonName, TableRefused};
 use toml::value::{Datetime, Offset};
 
-use super::finding::Problem;
-use super::section::Section;
-
-/// The names of the levels, strongest first.
-const LEVELS: [&str; 7] = [
-    "emergency",
-    "operator",
-    "demand",
-    "agent",
-    "request",
-    "sequence",
-    "schedule",
-];
-
-/// Which BACnet priority each level of command writes at, and who confirmed that for the site.
-///
-/// The numbers are from 1 to 16 and nothing more is known of them: the rules of the table have not been
-/// checked. Write nothing with it before they are.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UncheckedLevelTable {
-    /// Each of the seven levels with its priority, strongest level first.
-    pub priorities: Vec<(&'static str, u8)>,
-    /// Who confirmed the table, or `None` when nobody has. Then every write is refused.
-    pub confirmation: Option<Confirmation>,
-}
+use super::finding::{Place, Problem};
+use super::section::{Found, Section};
 
 /// That a person confirmed the level table for the site. Nobody checked who wrote it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Confirmation {
-    /// The person's name.
-    pub by: FieldText,
-    /// When it was, as the file says.
-    pub at: SystemTime,
+struct Confirmation {
+    by: PersonName,
+    at: SystemTime,
 }
 
 /// Reads the section.
-pub(super) fn read(section: &Section<'_>) -> Option<UncheckedLevelTable> {
-    let priorities = section
+pub(super) fn read(section: &Section<'_>) -> Option<LevelTable> {
+    let table = section
         .required("priorities")
         .and_then(|field| field.table(priorities));
     let confirmation = confirmation(section);
-    Some(UncheckedLevelTable {
-        priorities: priorities??,
-        confirmation: confirmation?,
+    let table = table??;
+    Some(match confirmation? {
+        Some(Confirmation { by, at }) => table.confirmed(by, at),
+        None => table,
     })
 }
 
-fn priorities(section: &Section<'_>) -> Option<Vec<(&'static str, u8)>> {
+/// The table with the priorities of the file. It names the first rule that they break, at the level that
+/// breaks it.
+fn priorities(section: &Section<'_>) -> Option<LevelTable> {
     // Every level is read before the first one that is missing ends this.
-    let levels = LEVELS.map(|name| {
-        let priority = section.required(name)?.integer(1..=16)?.value;
-        Some((name, u8::try_from(priority).ok()?))
+    let levels = Level::ALL.map(|level| {
+        let Found { value, place } = section.required(level.code())?.integer(1..=16)?;
+        Some((u8::try_from(value).ok()?, place))
     });
-    levels.into_iter().collect()
+    let levels: Vec<(u8, Place)> = levels.into_iter().collect::<Option<_>>()?;
+    let mut slots = [0; Level::ALL.len()];
+    for (slot, (priority, _)) in slots.iter_mut().zip(&levels) {
+        *slot = *priority;
+    }
+    LevelTable::new(slots)
+        .map_err(|refused| {
+            let (TableRefused::SlotNotAssignable { level, .. }
+            | TableRefused::SharedSlot { weaker: level, .. }
+            | TableRefused::OutOfOrder { weaker: level, .. }) = refused;
+            let (_, place) = &levels[level as usize];
+            section
+                .context
+                .findings
+                .add(place, Problem::LevelTable(refused));
+        })
+        .ok()
 }
 
 /// `None` is a mistake, and `Some(None)` a table that nobody confirmed.
@@ -74,7 +67,13 @@ fn confirmation(section: &Section<'_>) -> Option<Option<Confirmation>> {
     match confirmed.map(|found| found.value) {
         Some(true) => {
             let by = section.needed("confirmed_by", CONFIRMED);
-            let by = by.and_then(|field| field.words());
+            let by = by.and_then(|field| {
+                let name = PersonName::new(field.words()?.value.as_str()).ok();
+                if name.is_none() {
+                    field.refuse(Problem::UnusableText);
+                }
+                name
+            });
             let at = section.needed("confirmed_at", CONFIRMED);
             let at = at.and_then(|field| {
                 let instant = instant(field.datetime()?.value);
@@ -83,10 +82,7 @@ fn confirmation(section: &Section<'_>) -> Option<Option<Confirmation>> {
                 }
                 instant
             });
-            Some(Some(Confirmation {
-                by: by?.value,
-                at: at?,
-            }))
+            Some(Some(Confirmation { by: by?, at: at? }))
         }
         Some(false) => {
             section.forbid("confirmed_by", NOT_CONFIRMED);

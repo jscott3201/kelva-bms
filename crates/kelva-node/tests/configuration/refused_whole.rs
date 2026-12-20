@@ -102,6 +102,44 @@ fn a_point_on_an_input_object_cannot_be_commanded() {
     assert_found(&text, &[(&entry, "allow_list.points[0]", "TakesNoCommand")]);
 }
 
+/// The object can be written, and still the node has no command for it. The command path would refuse it when the
+/// node starts, and then nothing that the node wrote before would end.
+#[test]
+fn a_point_that_holds_text_cannot_be_commanded() {
+    let entry = format!("  \"{}\",\n", id::<Point>(6));
+    let text = edit(&good(), "points = [\n", &format!("points = [\n{entry}"));
+    let expected = [(&*entry, "allow_list.points[0]", "TextTakesNoCommand")];
+    assert_found(&text, &expected);
+}
+
+/// The finding is at the level that breaks the rule, and only the first one is told.
+#[test]
+fn a_level_table_that_the_command_path_would_not_take_is_refused() {
+    for (level, priority, words) in [
+        // For life safety, for the protection of equipment, for the device itself, and the one of a write
+        // without a priority.
+        ("emergency", 1, "the level emergency cannot have the slot 1"),
+        ("emergency", 2, "the level emergency cannot have the slot 2"),
+        ("emergency", 5, "the level emergency cannot have the slot 5"),
+        ("emergency", 6, "the level emergency cannot have the slot 6"),
+        ("schedule", 16, "the level schedule cannot have the slot 16"),
+        ("operator", 7, "emergency"),
+        ("demand", 4, "operator"),
+        ("schedule", 3, "sequence"),
+    ] {
+        let line = format!("{level} = {priority} # wrong");
+        let text = set("[level_table.", level, &line);
+        let key = format!("level_table.priorities.{level}");
+        assert_found(&text, &[("# wrong", &key, "LevelTable")]);
+        let told = refused(&text).to_string();
+        assert!(told.contains(words), "{told}");
+        assert!(told.contains("3, 4 or from 7 to 15"), "{told}");
+    }
+    // The other priorities that nobody else has by the rules of the table.
+    let text = set("[level_table.", "emergency", "emergency = 3");
+    accepted(&set_in(&text, "[level_table.", "operator", "operator = 4"));
+}
+
 /// The driver reads every 5 seconds and waits 3 seconds for an answer.
 #[test]
 fn a_point_outlasts_one_missed_read() {

@@ -4,11 +4,12 @@ use std::net::Ipv4Addr;
 use std::time::{Duration, UNIX_EPOCH};
 
 use bacnet_types::enums::ObjectType;
+use kelva_api::COMMANDS_PER_MINUTE;
 use kelva_base::clock::Clock;
 use kelva_base::id::PointId;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{PointAddress, StationAddress};
-use kelva_node::configuration::{Confirmation, UncheckedLevelTable};
+use kelva_points::command::{LevelTable, PersonName};
 use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
@@ -91,21 +92,9 @@ fn every_value_of_the_file_is_in_the_configuration() {
     assert_eq!(command.out_of_service, OutOfService::Hold);
     assert_eq!((&*status.input, status.point), (STATUS, point(2)));
 
-    let expected = UncheckedLevelTable {
-        priorities: vec![
-            ("emergency", 7),
-            ("operator", 8),
-            ("demand", 10),
-            ("agent", 12),
-            ("request", 13),
-            ("sequence", 14),
-            ("schedule", 15),
-        ],
-        confirmation: Some(Confirmation {
-            by: FieldText::new("A. Person"),
-            at: UNIX_EPOCH + seconds(1_797_690_600),
-        }),
-    };
+    let expected = LevelTable::new([7, 8, 10, 12, 13, 14, 15]).unwrap();
+    let person = PersonName::new("A. Person").unwrap();
+    let expected = expected.confirmed(person, UNIX_EPOCH + seconds(1_797_690_600));
     assert_eq!(configuration.level_table(), &expected);
     assert_eq!(configuration.allow_list(), [point(1), point(4)]);
     assert_eq!(
@@ -113,6 +102,7 @@ fn every_value_of_the_file_is_in_the_configuration() {
         Some("/var/lib/kelva/node.db")
     );
     assert_eq!(configuration.api(), "127.0.0.1:8080".parse().unwrap());
+    assert_eq!(configuration.commands_per_minute().get(), 45);
 }
 
 #[test]
@@ -122,19 +112,27 @@ fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed()
     let status = &configuration.inputs()[1];
     assert_eq!(status.device_fault, DeviceFault::Hold);
     assert_eq!(status.out_of_service, OutOfService::Pass);
-    let listed = |text: &str| -> Vec<(usize, String, &'static str)> {
+    let listed = |text: &str| -> Vec<(usize, String, String)> {
         let configuration = accepted(text);
         let defaults = configuration.defaults().iter();
         defaults
-            .map(|default| (default.place.line, default.place.key.clone(), default.value))
+            .map(|it| (it.place.line, it.place.key.clone(), it.value.clone()))
             .collect()
     };
     let line = line_of(&text, "# of status");
     assert_eq!(
         listed(&text),
         [
-            (line, "rule.inputs[1].device_fault".to_owned(), "hold"),
-            (line, "rule.inputs[1].out_of_service".to_owned(), "pass"),
+            (
+                line,
+                "rule.inputs[1].device_fault".into(),
+                "\"hold\"".into()
+            ),
+            (
+                line,
+                "rule.inputs[1].out_of_service".into(),
+                "\"pass\"".into()
+            ),
         ]
     );
 
@@ -152,12 +150,24 @@ fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed()
     assert_eq!(accepted(&said).inputs(), configuration.inputs());
 }
 
+/// The setting is not in most files. It is then the number of the API, and listed like every other default.
+#[test]
+fn a_file_without_a_number_of_commands_gets_that_of_the_api() {
+    let text = set("[api]", "commands_per_minute", "");
+    let configuration = accepted(&text);
+    assert_eq!(configuration.commands_per_minute(), COMMANDS_PER_MINUTE);
+    let default = configuration.defaults().last().unwrap();
+    assert_eq!(default.place.line, line_of(&text, "[api]"));
+    assert_eq!(default.place.key, "api.commands_per_minute");
+    assert_eq!(default.value, "30");
+}
+
 #[test]
 fn a_table_that_nobody_confirmed_is_taken_and_has_no_confirmation() {
     let text = set("[level_table]", "confirmed_by", "");
     let text = set_in(&text, "[level_table]", "confirmed_at", "");
     let text = set_in(&text, "[level_table]", "confirmed", "confirmed = false");
-    assert_eq!(accepted(&text).level_table().confirmation, None);
+    assert_eq!(accepted(&text).level_table().confirmation(), None);
 }
 
 #[test]

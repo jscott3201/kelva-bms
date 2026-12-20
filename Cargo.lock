@@ -825,6 +825,7 @@ name = "kelva-node"
 version = "0.1.0"
 dependencies = [
  "bacnet-types",
+ "kelva-api",
  "kelva-base",
  "kelva-drivers",
  "kelva-points",

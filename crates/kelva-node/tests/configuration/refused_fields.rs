@@ -15,7 +15,11 @@ fn assert_refuses(table: &str, path: &str, line: &str, name: &str) {
 }
 
 /// Every line of the good file that the node can do without. All the others are needed.
-const DISPENSABLE: [&str; 2] = ["device_fault = ", "out_of_service = "];
+const DISPENSABLE: [&str; 3] = [
+    "device_fault = ",
+    "out_of_service = ",
+    "commands_per_minute = ",
+];
 
 #[test]
 fn a_file_without_any_one_of_its_lines_is_refused() {
@@ -235,6 +239,7 @@ fn a_number_outside_its_range_is_refused() {
             "demand",
             "0 17 -7",
         ),
+        ("[api]", "api", "commands_per_minute", "0 601 -30"),
     ] {
         for value in values.split(' ') {
             assert_refuses(table, path, &format!("{key} = {value}"), "OutOfRange");

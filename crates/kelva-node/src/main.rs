@@ -71,7 +71,7 @@ fn check(path: &Path) -> Result<String, (u8, String)> {
 
 /// What a person has to know of a file that is accepted.
 fn summary(configuration: &Configuration) -> String {
-    let mut text = match &configuration.level_table().confirmation {
+    let mut text = match configuration.level_table().confirmation() {
         Some(confirmation) => {
             let by = confirmation.by.as_str();
             format!("The level table is confirmed by {by:?}.")
@@ -80,13 +80,10 @@ fn summary(configuration: &Configuration) -> String {
                  refused."
             .to_owned(),
     };
-    text.push_str(
-        "\nNot checked yet: the rules of the level table, such as the order of its priorities.\
-         \nDefaults applied, because the file does not set them:",
-    );
+    text.push_str("\nDefaults applied, because the file does not set them:");
     for default in configuration.defaults() {
         // Writing to a string cannot fail.
-        let _ = write!(text, "\n  {} = {:?}", default.place, default.value);
+        let _ = write!(text, "\n  {} = {}", default.place, default.value);
     }
     if configuration.defaults().is_empty() {
         text.push_str(" none");
