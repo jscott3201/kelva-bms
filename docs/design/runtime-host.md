@@ -42,7 +42,7 @@ Out of scope: how a point is bound and polled (AIO-8), how a claim is arbitrated
 
 The site node is one process. AIO-7 asks whether there should be one host per site, one per controller, or both. The answer for the first release is one per site node. The same binary can later run on a smaller box beside one air handler, because nothing in the design assumes a size; that is a packaging question for the hardware horizon, not a second design.
 
-The process is started and restarted by the operating system’s service manager (systemd on Linux), which also runs a watchdog: the node must report in every few seconds or it is killed and started again. Command authority already relies on this fast restart for its start-up sweep. Since 2026-12-20 the node's supervisor sends that report only while every core part, the scan threads among them, shows progress; the supervision note (`supervision-recovery.md`) has the chain and the failure classes.
+The process is started and restarted by the operating system’s service manager (systemd on Linux), which also runs a watchdog: the node must report in every few seconds or it is killed and started again. Command authority already relies on this fast restart for its start-up sweep. Since 2026-12-20 the node's supervisor sends that report only while every core part, the scan threads among them, shows progress; the supervision note ([`supervision-recovery.md`](supervision-recovery.md)) has the chain and the failure classes.
 
 ### Threads
 
