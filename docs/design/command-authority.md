@@ -364,8 +364,10 @@ Agent claims always release. An agent has no hold setting.
 | Time was lost, as after a pause of the virtual machine | Once the loss is confirmed, each lease and timed override loses its length from the time it has left. Every value read before the loss is unusable until it is read again (AIO-405) |
 | A virtual machine has no clock profile | Claims at every level except a person’s are refused, renewals included. Releases and expiries go ahead (AIO-405) |
 | The clock cannot be trusted | Writes still work and leases run on the monotonic clock. After a reboot leased claims are released, except Schedule claims, which hold 60 minutes first; a restart of the node alone releases none for this (see “Leases across a restart”) |
-| A planned restart or update | Claims are kept and checked on start-up. An update waits at most one agent lease (60 minutes), then trips Stop agents for the update and says so |
-| A planned shutdown | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |
+| A planned restart (`node.restart`, its own exit code) or an update (the updater's console stop), or a restart the node makes itself after a fault of its core | Claims are kept and checked on start-up (the self-restart: owner, 2026-12-20, AIO-537). An update waits at most one agent lease (60 minutes), then trips Stop agents for the update and says so |
+| A planned shutdown: any stop signal, from `systemctl stop`, a host shutdown or a package upgrade; the node never reads intent from a signal ([`supervision-recovery.md`](supervision-recovery.md)) | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |
+| A return to the previous build after a failed health window (the updater's console stop for a return) | Claims placed since this start are released, paced; the others are kept ([`node-updater.md`](node-updater.md)) |
+| A restore or a rollback (the updater's console stop for either) | Every claim is released, paced, as at a planned shutdown, because the restored or rolled-back ledger replaces the running one; while the updater holds `/run/kelva-updater/hold`, neither the node nor its console socket starts ([`node-updater.md`](node-updater.md)) |
 | The node loses power or crashes | Nothing can be released until it is back. See below |
 
 ### The hard stop
