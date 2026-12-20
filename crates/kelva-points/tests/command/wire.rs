@@ -25,7 +25,7 @@ use tokio::time::sleep;
 /// For how long the driver writes by what it has read, from when it asked: half the time that it waits for
 /// an answer, a pause between two requests, and the time that the slowest device here takes for its two
 /// answers. What somebody else does in this time may be found too late by any node.
-const READ_COUNTS_FOR: Duration = Duration::from_millis(1500 + 100 + 2 * 500);
+pub const READ_COUNTS_FOR: Duration = Duration::from_millis(1500 + 100 + 2 * 500);
 
 /// How long a request that writes takes when it is late. The node has given it up by then.
 pub const LATE: Duration = Duration::from_secs(5);
@@ -49,6 +49,8 @@ pub struct Written {
     pub claim: Option<String>,
     /// Whether it was lost on its way.
     pub is_lost: bool,
+    /// When it left.
+    pub at: MonotonicTime,
 }
 
 /// What happens on the link, for every node and every device that was on it.
@@ -259,6 +261,7 @@ impl Line {
             priority: write.priority,
             claim: claim.clone(),
             is_lost: matches!(fate, Fate::Lost | Fate::Late(_)),
+            at: now,
         });
         let made_of_it = self.made_of(&value);
         let landing = Landing {

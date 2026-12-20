@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bacnet_types::primitives::PropertyValue;
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
+use kelva_base::clock::MonotonicTime;
 use kelva_bench_device::{Point as Simulated, SimulatedDevice};
 use kelva_points::command::{
     Answer, Claim, ClaimState, EndCause, Outcome, ReleaseRefused, RequestKey, Sent, Slot,
@@ -29,7 +30,7 @@ use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, fan, lasting, set, setpoint,
     turn,
 };
-use crate::wire::{Fate, IN_FLIGHT, INSTANCE, Writers};
+use crate::wire::{Fate, IN_FLIGHT, INSTANCE, READ_COUNTS_FOR, Writers};
 
 /// The degrees that the node is asked for.
 const DEGREES: [u8; 3] = [18, 21, 24];
@@ -200,9 +201,8 @@ struct World {
     other: Option<(Arc<SimulatedDevice>, Writers)>,
     is_right: bool,
     has_disk: bool,
-    /// Whether somebody else wrote a value that the node writes too. It may have come right after a write that
-    /// is still on its way, and passed for it. Nobody can tell from then on whose value a slot holds.
-    has_seen_double: bool,
+    /// The values that somebody else wrote to the slots of the configured device, and when.
+    foreign: Vec<(ObjectIdentifier, PropertyValue, MonotonicTime)>,
 }
 
 impl World {
@@ -220,7 +220,7 @@ impl World {
             other: None,
             is_right: true,
             has_disk: true,
-            has_seen_double: false,
+            foreign: Vec::new(),
         }
     }
 
@@ -290,8 +290,10 @@ impl World {
                 self.set_answers();
             }
             Event::Foreign(ask) => {
-                let is_double = matches!(ask, Ask::Degrees(degrees) if DEGREES.contains(&degrees));
-                self.has_seen_double |= is_double;
+                if self.is_right {
+                    let written = (ask.point().object(), ask.value(), self.site.now());
+                    self.foreign.push(written);
+                }
                 self.site.foreign_write(ask.point(), 8, ask.value()).await;
             }
             Event::Emptied(point) => {
@@ -448,10 +450,10 @@ impl World {
     /// A value that the node wrote is in the slot only while a claim on the point is open.
     async fn check_slot(&self, point: Simulated) {
         let mut tries = 0;
-        while !self.has_seen_double
-            && let Some((held, claim)) = self.held(point).await
+        while let Some((held, claim)) = self.held(point).await
             && let Some(claim) = claim
             && self.claim_on(point).is_none()
+            && !self.has_a_double(&claim)
             && !self.nobody_could_tell(&claim, &held).await
         {
             // The claim may have come or gone between the two questions.
@@ -481,6 +483,24 @@ impl World {
         open.into_iter().find(|claim| claim.point == id)
     }
 
+    /// Whether somebody else wrote the value of `claim` too, after the driver had read the slot for that write.
+    /// `claim` wrote what is in the slot now, so its write has landed later than that. The value of the other
+    /// one may have passed for it until then, and nobody can tell that it did.
+    fn has_a_double(&self, claim: &str) -> bool {
+        let written = self.site.wire.written();
+        let mut writes = written
+            .iter()
+            .filter(|one| one.value != PropertyValue::Null);
+        let write = writes.find(|one| one.claim.as_deref() == Some(claim));
+        write.is_some_and(|write| {
+            let mut foreign = self.foreign.iter();
+            foreign.any(|(object, value, at)| {
+                let is_same = *object == write.object && *value == write.value;
+                is_same && at.saturating_add(READ_COUNTS_FOR) >= write.at
+            })
+        })
+    }
+
     /// Whether `claim` wrote a number that the device changed to `held`, and no read told the node so in time.
     /// It is the one case in which the node leaves a value of its own: nobody can tell it from the number of
     /// somebody else.
@@ -488,11 +508,13 @@ impl World {
         let claim = self.site.look_up(self.node(), claim.parse().unwrap()).await;
         let sent = &claim.hold.as_ref().unwrap().sent;
         let was_seen = matches!(claim.outcome, Outcome::Applied | Outcome::Shadowed { .. });
-        let held = Value::Number(match held {
-            PropertyValue::Real(number) => (*number).into(),
+        let number = match held {
+            PropertyValue::Real(number) => f64::from(*number),
             _ => return false,
-        });
+        };
+        let held = Value::Number(number);
         *sent != held
+            && !self.node().was_told(&claim.id.to_string(), number)
             && claim.state == ClaimState::Over(EndCause::ReplacedByAnotherWriter)
             && !(was_seen && claim.write.after == Some(Slot::Holds(held)))
     }
@@ -626,7 +648,7 @@ impl World {
                     assert!(!is_listed, "{orphans:?}");
                 }
                 // The node looks for what somebody else writes only where it has a claim, and at the start.
-                (None, Some((held, Some(claim)))) if !self.has_seen_double => {
+                (None, Some((held, Some(claim)))) if !self.has_a_double(&claim) => {
                     assert!(is_listed, "{claim} has left {held:?} behind in silence");
                 }
                 (None, _) => {}

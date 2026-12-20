@@ -1,5 +1,6 @@
 //! A building with one device, a node that comes and goes, and the node's file.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::future::pending;
 use std::path::PathBuf;
@@ -8,15 +9,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_base::clock::{MonotonicTime, SimulatedClock};
+use kelva_base::clock::{Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
     DeviceIdentity, Driver, DriverTask, Levels, NotSent, Pending, PointAddress, PointSource,
-    ReadHalf, ReleaseOrder, Report, StationAddress, Value as DeviceValue, WriteBlocked, WriteHalf,
-    WriteOrder, WritePlace,
+    ReadHalf, ReleaseOrder, Report, StationAddress, Value as DeviceValue, WriteAnswer,
+    WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
     Answer, AskedEnd, Boot, BootId, Claim, CommandPath, CommandSettings, Commands, Level,
@@ -283,10 +284,13 @@ impl Site {
 
         let halt = Arc::new(Mutex::new(None));
         let more_losses = Arc::new(AtomicU64::new(0));
+        let read_backs = Arc::new(Mutex::new(ReadBacks::default()));
         let device = Halting {
             device: write,
             halt: Arc::clone(&halt),
             more_losses: Arc::clone(&more_losses),
+            clock: self.clock.clock(),
+            read_backs: Arc::clone(&read_backs),
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
@@ -300,6 +304,7 @@ impl Site {
             commands,
             read,
             more_losses,
+            read_backs,
             halt,
             path,
             driver: task,
@@ -487,6 +492,7 @@ pub struct Node {
     /// The driver's other half.
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,
+    read_backs: Arc<Mutex<ReadBacks>>,
     halt: Arc<Mutex<Option<Halt>>>,
     path: JoinHandle<()>,
     driver: DriverTask,
@@ -502,6 +508,12 @@ impl Node {
     /// The driver has lost the device and has it back, and nobody was there to see it.
     pub fn device_was_lost(&self) {
         self.more_losses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Whether the driver has told the node what the device made of the value of `claim`, and that was `made`.
+    pub fn was_told(&self, claim: &str, made: f64) -> bool {
+        let made = Some(DeviceValue::Number(made));
+        self.read_backs.lock().unwrap().told.get(claim) == Some(&made)
     }
 
     /// Takes the power from the node: nothing of it is sent or stored any more.
@@ -531,15 +543,51 @@ pub enum Halt {
     AfterRelease,
 }
 
+/// What the node was told of the slots right after the device had taken a write. The first read that succeeds says
+/// what the device made of the value, if it was asked for in time and the device was not lost in between.
+#[derive(Default)]
+struct ReadBacks {
+    /// What was in the slot of a claim by that read, unless it was there before.
+    told: BTreeMap<String, Option<DeviceValue>>,
+    /// The writes of which nothing was read since: by place the claim, what was there before, and until when.
+    waiting: BTreeMap<String, (String, Option<DeviceValue>, MonotonicTime)>,
+    losses: u64,
+}
+
+impl ReadBacks {
+    fn read(&mut self, place: &str, levels: &Levels) {
+        if let Some((claim, before, until)) = self.waiting.remove(place) {
+            let made = held_in(levels).filter(|made| Some(made) != before.as_ref());
+            if levels.read.monotonic() < until {
+                self.told.insert(claim, made);
+            }
+        }
+    }
+}
+
+/// The value in the node's slot.
+fn held_in(levels: &Levels) -> Option<DeviceValue> {
+    levels.at(Some(8))?.as_ref().ok().cloned()
+}
+
 /// The driver's write half, which can be held up. It lets every order through as it is, or none.
 struct Halting {
     device: Box<dyn WriteHalf>,
     halt: Arc<Mutex<Option<Halt>>>,
     /// Losses beside those that the driver counts.
     more_losses: Arc<AtomicU64>,
+    clock: Clock,
+    read_backs: Arc<Mutex<ReadBacks>>,
 }
 
 impl Halting {
+    /// What is read of a device that was away says nothing of the writes from before.
+    fn is_away(&self, is_away: bool) {
+        if is_away {
+            self.read_backs.lock().unwrap().waiting.clear();
+        }
+    }
+
     fn around(
         &self,
         before: Halt,
@@ -563,15 +611,22 @@ impl Halting {
 
 impl WriteHalf for Halting {
     fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
-        self.device.may_write(device)
+        let may_write = self.device.may_write(device);
+        self.is_away(may_write.is_err());
+        may_write
     }
 
     fn may_release(&self, place: &WritePlace) -> Result<(), WriteBlocked> {
-        self.device.may_release(place)
+        let may_release = self.device.may_release(place);
+        self.is_away(may_release.is_err());
+        may_release
     }
 
     fn losses(&self) -> u64 {
-        self.device.losses() + self.more_losses.load(Ordering::Relaxed)
+        let losses = self.device.losses() + self.more_losses.load(Ordering::Relaxed);
+        let before = std::mem::replace(&mut self.read_backs.lock().unwrap().losses, losses);
+        self.is_away(losses != before);
+        losses
     }
 
     fn in_flight(&self) -> Duration {
@@ -593,18 +648,56 @@ impl WriteHalf for Halting {
     }
 
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
-        self.around(Halt::BeforeWrite, Halt::AfterWrite, || {
+        let (claim, place) = (order.claim.to_string(), order.place.to_string());
+        let call = self.around(Halt::BeforeWrite, Halt::AfterWrite, || {
             self.device.apply(order)
+        });
+        let (clock, until) = (self.clock.clone(), self.in_flight());
+        let read_backs = Arc::clone(&self.read_backs);
+        Box::pin(async move {
+            let result = call.await;
+            if let Ok(report) = &result
+                && report.answer == WriteAnswer::Accepted
+            {
+                let until = clock.now().monotonic().saturating_add(until);
+                let write = (claim, held_in(&report.before), until);
+                let mut read_backs = read_backs.lock().unwrap();
+                read_backs.waiting.insert(place.clone(), write);
+                if let Ok(levels) = &report.after {
+                    read_backs.read(&place, levels);
+                }
+            }
+            result
         })
     }
 
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {
-        self.around(Halt::BeforeRelease, Halt::AfterRelease, || {
+        let place = order.place.to_string();
+        let call = self.around(Halt::BeforeRelease, Halt::AfterRelease, || {
             self.device.release(order)
+        });
+        let read_backs = Arc::clone(&self.read_backs);
+        Box::pin(async move {
+            let result = call.await;
+            let levels = match &result {
+                Ok(report) => Some(&report.before),
+                Err(why) => why.levels(),
+            };
+            if let Some(levels) = levels {
+                read_backs.lock().unwrap().read(&place, levels);
+            }
+            result
         })
     }
 
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
-        self.device.inspect(place)
+        let name = place.to_string();
+        let call = self.device.inspect(place);
+        let read_backs = Arc::clone(&self.read_backs);
+        Box::pin(async move {
+            let levels = call.await?;
+            read_backs.lock().unwrap().read(&name, &levels);
+            Ok(levels)
+        })
     }
 }
