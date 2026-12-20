@@ -1,6 +1,7 @@
 # Simulation bench
 
-Design note for AIO-212, accepted by the owner on 2026-12-19. The full recommendation, with the
+Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
+gate plant's physics and the v0.2 fault set (AIO-213, AIO-214). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
@@ -15,6 +16,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | Two plants behind one adapter: a Rust gate plant on every pull request, and a Modelica Buildings FMU as the fidelity plant, nightly and by hand. | AIO-213, AIO-222, AIO-221 |
 | The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
+| v0.2 claims a pipeline proof on physical signals: the first set of nine fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 
 The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.5.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
@@ -24,8 +26,10 @@ definitions are reused.
 ## The two plants
 
 - **Gate plant.** One air handler and five VAV boxes with first-order zone, coil, damper and fan
-  responses, written in Rust. Runs in the gate on x86-64 and 64-bit ARM Linux with no Docker,
-  Python or C toolchain. It proves the node's behaviour, not the building's physics.
+  responses, written in Rust (AIO-213). Runs in the gate on x86-64 and 64-bit ARM Linux with no
+  Docker, Python or C toolchain. It proves the node's behaviour, not the building's sensitivity to
+  a fault, but its signals must be physically consistent, because the library's fault rules
+  compare them through balances. See "The gate plant's physics".
 - **Fidelity plant.** BOPTEST's `multizone_office_simple_air` Modelica source (5-zone VAV with
   reheat, Guideline 36 hardwired points, its own baseline control), compiled to an FMI 2.0
   co-simulation FMU by the OpenModelica image the engine already pins, and stepped by a Rust
@@ -42,8 +46,80 @@ definitions are reused.
 - Sensor faults (bias, drift, frozen value, noise, dropout) and actuator faults (stuck or floored
   positions) are injected in the adapter, so the same fault scripts run on both plants. Faults
   inside the equipment, such as a fouled coil, need the fidelity model and come after v0.4.
-- The BMS stand-in (AIO-150), the schedule controller (AIO-86) and the billing meter
-  (AIO-168) sit on the same segment and the same clock.
+- Serving the gate plant as devices, and the fault script that switches faults on and off at
+  simulated times, is AIO-495. A fault script names faults and times only, never a rule or an
+  expected result.
+- The BMS stand-in is three pieces: the export device (AIO-150, v0.2), the scripted writer
+  (AIO-496, v0.3) and a recorded Haystack grid (AIO-497, v0.6). They, the schedule controller
+  (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
+
+## The gate plant's physics
+
+A design-side prototype of this plant, run against the library's rules at the pinned library and
+engine on 2026-12-20, showed that first-order responses are enough only when the balances are
+right and fault-free days are well controlled. Each step the plant computes:
+
+- mixed air from the mixing balance on the outdoor air damper's actual position;
+- each coil's effect from its valve's actual position and the entering air and water
+  temperatures, limited by coil capacity, then fan heat of about 1 K;
+- return air as the flow-weighted zone temperature;
+- each zone's heat balance (gains, envelope loss, supply air at the box discharge temperature),
+  box airflow from the damper's actual position and discharge air from the reheat valve's.
+
+Each controller's own loops act on sensor readings, not true values, so a sensor fault moves the
+plant as it would a building and shows up in the rules the physics points to. A fault-free day
+that is poorly controlled (a zone below setpoint, a coil at capacity all afternoon) is a false
+fault, fixed in the plant. Three day types (winter, shoulder, summer) set outdoor air and gains.
+
+The plant gives the same bytes on x86-64 and Arm. Addition, subtraction, multiplication, division
+and square root give the same bits on both; `exp`, `sin`, `powf` and the like come from the
+system's maths library and may not. So the plant uses the plain operations only, or one pinned
+pure Rust maths library for the others. Its determinism test compares a run with a digest kept in
+the repository, because the pull request gate does not run on Arm.
+
+Besides the usual points, the plant exposes the active zone setpoints, each zone's heating and
+cooling loop outputs, and an operating state point (Guideline 36 states 1 to 5) derived from the
+commands, because fault rule gates need them. Humidity, duct pressure distribution, the water
+plants and faults inside equipment are left out.
+
+## Fault injection in v0.2
+
+AIO-214 proves the first set of nine rules. Each run names its day type and fault start time,
+because the rule a fault trips depends on the operating point. An expected-results file, reviewed
+like code, lists every case a run must open and every expected engine refusal, and for each rule
+that must stay quiet the least share of its frames it must have evaluated with its gate open. A
+run fails on a missing case, an extra case, an unlisted refusal or a quiet rule that evaluated
+too few frames, because a rule whose gate stayed closed or whose input was not bound is quiet
+without having looked. The trial report gives that share.
+
+A failed run is a finding, never a reason to edit the file. The file changes only in the pull
+request that changes the cause (a pin, a gate, the plant), with the reason in its description.
+The replay that checks the plant against the rules uses the engine's `oce-replay` library at
+`ENGINE_PIN` as a dev-dependency, not a command line tool.
+
+| Rule | Fault | Near miss that opens no case from the rule |
+| --- | --- | --- |
+| AHU-0039 | Fan status never proves | Proof within the delay |
+| AHU-0002 | Mixed air sensor 3 to 4 K low, summer | 1.5 K low |
+| AHU-0003 | Mixed air sensor 6 to 8 K high from before the morning start, winter | 4 K high |
+| AHU-0016 | Heating valve output held at 15 or 30%, summer | Held at 5% |
+| AHU-0030 | Outdoor air damper stuck at 40 or 60%, winter | Stuck at 25% |
+| VAV-0003 | One zone's reheat output held at 40%, shoulder and winter | Held at 10% |
+| AHU-0022 | None on the plant: proven quiet only | |
+
+AHU-0028 opens beside AHU-0002 and AHU-0003, and AHU-0025 beside AHU-0016, until cases are grouped
+(AIO-211, v0.4). The statistical rules VAV-0007 and VAV-0008 are not deployed in a run that must
+open cases. Other rules stay for v0.3 with their own runs. So that "quiet only" speaks of the plant
+and not of the wiring, one test without the plant feeds a made-up hunting supply air temperature
+through the node's binding for AHU-0022 and shows that it opens the case.
+
+- **Trial.** A per-pull-request run cannot wait the default trial, so the bench site sets a short
+  one (for example two simulated days and 100 evaluated frames); a nightly run keeps the default.
+- **Gates.** VAV-0003 is gated on its zone heating loop output being zero as well as on the serving
+  fan: on the fan alone it opens a case in every morning warm-up (AIO-77).
+- **Refusals.** In checked mode, rules that divide by outdoor minus return air temperature refuse a
+  frame when the two read equal, and VAV-0004 refuses frames with a zero flow setpoint. A fix is
+  asked of the library; until it is pinned, those refusals are listed as expected.
 
 ## Time
 
@@ -70,7 +146,9 @@ inside Kelva: OpenModelica compiles the model in its own container.
 
 ## Not measured yet
 
-- The speed of any plant. The target for the fidelity plant is at least 100 times real time, a
+- The speed of the Rust gate plant; at a 10 s step a simulated day is a few thousand steps, so the
+  node's own frame handling sets the bench time.
+- The speed of the fidelity plant. The target for the fidelity plant is at least 100 times real time, a
   7-day trial in under 2 hours. AIO-222 measures it.
 - Whether OpenModelica translates the test case, and whether its FMU repeats run to run.
 - The licence terms of the runtime that OpenModelica puts in an exported FMU. The bench does not
