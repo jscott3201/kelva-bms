@@ -94,6 +94,19 @@ later decision, the note wins: tell the lead so this file is corrected.
   a closed ordered list, stored as intervals.
 - A rule opens cases only after a trial (default 7 days silent, 1,000 evaluated frames), with a
   gate or a named waiver, made live by a named person.
+- A gate is data (`fault-gates.json`, one entry per rule, keys defined in the file): tests on one
+  bound point each (true, false, operating state in a set, above or below a value in a unit,
+  known), with at most one of steady_for_s (restarts at a change of value) or held_for_s (restarts
+  when the test turns false), counted in frame times, on the unit or the air handler serving it,
+  optional with a fallback fact. No arithmetic between points. Answers count only once the gate has
+  stayed open for the rule's warm-up span (the two add up); until then, or with a gate point not
+  good, the answer is "not evaluated: gate unmet", never clear. A fan status counts as not good
+  while AHU-0039 is in fault on that air handler. A suppressor in fault gives "suppressed" (the open case is
+  marked, no escalation); one that cannot answer (two of its periods without an answer) gives
+  "suppressor unavailable"; the span runs again after either, under the same reason. Admitted:
+  tier first, or operating-state with a state point bound, gate_complete true, every output with a
+  role; offered only where every required gate point and every suppressor is bound and live. The node computes no operating state
+  itself.
 - One case per rule and subject: the equipment, or the point for a rule that runs per point. Its
   evidence is frozen and replayable. Never key a case on a rule's diagnostic outputs. It closes on a
   passing re-test, or unverified with a person's reason, and nothing else closes it. A re-test cannot
