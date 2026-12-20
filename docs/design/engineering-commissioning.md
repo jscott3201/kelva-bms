@@ -246,7 +246,7 @@ Three screens, all on the site model note’s design:
 
 ### The site sequence editor
 
-Decided (owner, 2026-12-19, question 4, not as recommended): the first release has a drawn block editor, where a person places blocks on a canvas and wires them. It ships in v0.8 Sequences, with the text form beside it as a second view of the same draft.
+Decided (owner, 2026-12-19, question 4, not as recommended): the first release has a drawn block editor, where a person places blocks on a canvas and wires them. It ships in v0.10 Sequences, with the text form beside it as a second view of the same draft.
 
 - **Canvas.** A drawing surface built on React Flow (`@xyflow/react`, MIT; 13.1.0, released 2026-12-10, works with React 18 and 19, so it fits the workspace’s React 19 and Vite stack). Blocks are nodes with one handle per input and output connector, and connections are edges. A palette lists the blocks the engine can author, taken from the class list in the JSON Schema oce-author publishes for its sequence wire form, searchable by CDL name and by what a block does. Selecting a block opens its parameters in the side panel, with types, units and bounds from the same schema. A connection between connectors of different types (Real, Integer, Boolean) is refused as it is drawn, so nobody draws an edge the validator would reject later. The same component, read-only and with live values, is the live logic view of AIO-31 and the graph on a phone.
 - **Text.** The oce-author text form in a code editor tab beside the canvas. A person may edit either view; both show the same draft. The validator’s findings, with their stable codes, show at their line in the text and on their block in the canvas. Saving formats to the canonical text.
@@ -341,7 +341,7 @@ The accepted notes name about a dozen commands across two binaries. This note ma
 | Handover | `kelva handover build`, `kelva handover verify` (digest check, offline) | Both | This note |
 | Backup and update | `kelva bundle verify`; `kelva preflight <bundle> --to <version>`, the requalification check run from a bundle on any machine | Offline | AIO-17, AIO-64 |
 | At the box | `kelva setup`, the network part of first setup; `kelva console`, a live status screen that only reads | Console socket | AIO-390, AIO-391 |
-| Diagnostics | `kelva diag trace`, `health`, `exchanges`, `run` and `capture`; `kelva diag watch`, a live screen, at v0.5 Commission | Online; `decode` and `open-pcap` offline | AIO-301, AIO-392 |
+| Diagnostics | `kelva diag trace`, `health`, `exchanges`, `run` and `capture`; `kelva diag watch`, a live screen, at v0.7 Commission | Online; `decode` and `open-pcap` offline | AIO-301, AIO-392 |
 | Any operation | `kelva api <operation>` | Online | AIO-18 catalog |
 
 **Output.** Human text goes to stderr and a JSON document to stdout, with exit codes 0 (yes), 1 (no: findings or a refusal) and 2 (error), the convention the engine’s `oce` tool already uses. A script or an agent branches on stable codes.
@@ -370,15 +370,15 @@ An agent’s proposed facts about the site model land in the classification revi
 
 ## Screens by milestone, and what is shared
 
-The release plan needs fault rules live in v0.3, so the model and binding screens come first, before this note’s own v0.4 deadline.
+The release plan needs fault rules live in v0.5, so the model and binding screens come first, before this note’s own v0.6 deadline.
 
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
-| v0.2 Collect | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
-| v0.5 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
-| v0.8 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
-| v0.9 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
-| v0.10 First release | Handover report and acceptance; integrator template authoring and file packs; the `kelva` tool complete | Package builder; the HTML report; `kelva preflight` |
+| v0.3 Collect | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
+| v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
+| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
+| v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
+| v0.12 First release | Handover report and acceptance; integrator template authoring and file packs; the `kelva` tool complete | Package builder; the HTML report; `kelva preflight` |
 
 ### Shared with the operator workspace (AIO-175)
 
@@ -390,7 +390,7 @@ This note draws no shell of its own. It uses, from the operator workspace note:
 - the one report view with JSON and CSV export, for checkout, test runs, coverage, divergence and the handover report;
 - the proposals inbox, where the assistant’s `pr_` proposals land; its proposed facts go to the classification review.
 
-The import pages (scan, review, enable) are that note’s, in v0.2.
+The import pages (scan, review, enable) are that note’s, in v0.3.
 
 ### Where the code lives
 
@@ -407,7 +407,7 @@ The job, readiness, checkout judgement, the test runner and the package builder 
 | Functional test results as a promotion gate | AIO-31 keeps conformance evidence out of the gate. A sign-off can require a run; the promotion gate stays as decided |
 | Checkout records that expire after a time | Nothing physical ages on a calendar. Device replacement and point changes invalidate a record; time would only make work |
 | A remote test write with nobody on site watching | The physical effect needs a person at the equipment (owner decision 1: remote writes need a local witness) |
-| A text-only sequence editor, with a read-only graph, in the first release | Owner decision 4: integrators expect to draw logic; the drawn block editor ships in v0.8 |
+| A text-only sequence editor, with a read-only graph, in the first release | Owner decision 4: integrators expect to draw logic; the drawn block editor ships in v0.10 |
 | PDF generation on the node | Reports in PDF are FS-16, Next. A printable HTML file covers the handover (owner decision 5) |
 | A balancing workflow | Contractors’ own tools do it better; the node keeps their report (owner decision 6) |
 | A `kelva` tool that reads the node store directly | Breaks the one-API rule, and a CLI that bypasses rights is a back door |
@@ -422,7 +422,7 @@ Nothing new is asked of the engine or the library, and nothing blocks.
 | Library | A question for later, not filed: whether functional test scripts for library routines belong beside the routine. Raised once the script format is built | No |
 | rusty-bacnet | The priority array before and after a test write uses the per-slot read already asked in RB-3123 | No; the record keeps what can be read |
 | Operator workspace (AIO-175) | Shell, navigation, point display with the two added marks, phone layout, report view, proposals inbox | Yes, for the screens |
-| Node lifecycle and security (AIO-177) | A listener certificate a phone accepts on the site network; a node key to sign the package | Yes for phone checkout in v0.4; no for the package |
+| Node lifecycle and security (AIO-177) | A listener certificate a phone accepts on the site network; a node key to sign the package | Yes for phone checkout in v0.6; no for the package |
 | Test write record (AIO-185) | The record gains the fields in “The record” above: physical effect, method, evidence, device identity, session origin | Yes, before AIO-185 is built |
 | Fault service (AIO-16) | Its frame condition form, with an operator, a value, a unit and a tolerance, is reused for functional test steps; the in-commissioning mark keeps rules in trial | No |
 | Alarms (AIO-10) | Out of service with a review date is reused for equipment in commissioning | No |
@@ -450,22 +450,22 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.2 Collect |
-| Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.3 Watch |
-| Workspace: classification review, template apply, drafts, plan and publish | Web workspace | v0.2 Collect |
-| Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.3 Watch |
-| Workspace: readiness board and worklist | Web workspace | v0.3 Watch |
-| Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.5 Commission |
-| Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.5 Commission |
-| Workspace: point checkout on a phone | Web workspace | v0.5 Commission |
-| Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.5 Commission |
-| Functional test script format, check and runner | Runtime and sequences | v0.8 Sequences |
-| Promotion preconditions computed and enforced in the API | Runtime and sequences | v0.8 Sequences |
-| Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.8 Sequences |
-| Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.8 Sequences |
-| Integrator templates, naming rules and profiles as file packs | Site model | v0.8 Sequences |
-| Handover package, printable report and owner acceptance | Node platform | v0.10 First release |
-| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.2 for site commands; complete by v0.10 |
+| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.3 Collect |
+| Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.5 Watch |
+| Workspace: classification review, template apply, drafts, plan and publish | Web workspace | v0.3 Collect |
+| Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.5 Watch |
+| Workspace: readiness board and worklist | Web workspace | v0.5 Watch |
+| Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7 Commission |
+| Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.7 Commission |
+| Workspace: point checkout on a phone | Web workspace | v0.7 Commission |
+| Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.7 Commission |
+| Functional test script format, check and runner | Runtime and sequences | v0.10 Sequences |
+| Promotion preconditions computed and enforced in the API | Runtime and sequences | v0.10 Sequences |
+| Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.10 Sequences |
+| Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
+| Integrator templates, naming rules and profiles as file packs | Site model | v0.10 Sequences |
+| Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
+| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.3 for site commands; complete by v0.12 |
 
 The agent side needs no issue of its own: the proposals ride on AIO-158 and the agent operations already cut in API and agents.
 
@@ -483,5 +483,5 @@ Not checked:
 - Nothing was built, run or measured. The feedback bands and settle times, the batch size of 10 and the test value defaults are guesses to be set on the bench (Simulation bench) and at the pilot.
 - The list of Brick classes that count as direct outputs is not written.
 - Whether a phone browser on a site network accepts the node’s certificate depends on AIO-177’s node authority, which waits on that note’s owner question 2.
-- The operator workspace note (AIO-175) confirmed on 2026-12-19 that the shared pieces named here fit its draft (one mark slot on the point display, the phone sheet, the report view, the proposals inbox at v0.9); that note is not yet accepted.
+- The operator workspace note (AIO-175) confirmed on 2026-12-19 that the shared pieces named here fit its draft (one mark slot on the point display, the phone sheet, the report view, the proposals inbox at v0.11); that note is not yet accepted.
 - Commissioning practice (ASHRAE Guideline 0 and Standard 202, functional test conventions) is drawn from working knowledge, not from the documents.

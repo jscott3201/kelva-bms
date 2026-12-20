@@ -318,10 +318,10 @@ Four small pieces land before the first release so that demand response is added
 
 | Hook | What lands | Where | Milestone |
 | --- | --- | --- | --- |
-| Demand state points | The demand group kind of equipment group, the exempt fact, and the reserved point classes. One site group that reads normal and level 0 | Site model; Points and commands | v0.8 |
-| Demand command level | Already in the decided level table. The hook is a test that a claim at the Demand level orders correctly and is refused from any deployment not assigned it | Points and commands | v0.4 |
-| Interval demand | The billing meter mark and its tariff facts in the site model, and an interval demand series in history | Site model; Site services | v0.4 |
-| Journal event kinds | Reserved record kinds: signal received, state changed, opt out, event report sealed | Site services | v0.3, with the journal |
+| Demand state points | The demand group kind of equipment group, the exempt fact, and the reserved point classes. One site group that reads normal and level 0 | Site model; Points and commands | v0.10 |
+| Demand command level | Already in the decided level table. The hook is a test that a claim at the Demand level orders correctly and is refused from any deployment not assigned it | Points and commands | v0.6 |
+| Interval demand | The billing meter mark and its tariff facts in the site model, and an interval demand series in history | Site model; Site services | v0.6 |
+| Journal event kinds | Reserved record kinds: signal received, state changed, opt out, event report sealed | Site services | v0.5, with the journal |
 
 A strategy written before `kelva-demand` exists can bind to the demand state points and will read level 0. Nothing else from this note is built before the first release.
 
@@ -394,7 +394,7 @@ Positions this note takes without a question, because earlier decisions settle t
 The feature set is built after the first release, in steps that each leave something a site can use.
 
 1. **Demand monitoring.** The billing meter, alignment, projection and period peak. No writes. Needs a meter the node can read, which for many sites means the Modbus driver.
-2. **The demand state and operator shed.** The resolver, demand groups, opt out, and one strategy: zone setpoint adjustment. This proves the write path end to end. Needs the sequence deployment path of v0.8 and the library routine.
+2. **The demand state and operator shed.** The resolver, demand groups, opt out, and one strategy: zone setpoint adjustment. This proves the write path end to end. Needs the sequence deployment path of v0.10 and the library routine.
 3. **The baseline and the event report.** Built with step 2, so the first shed already has a result.
 4. **The demand limiter.** Limit mode from the meter. Needs node-held points.
 5. **The OpenADR 3 client.** Enrollment, polling, mapping, reports, and the bench VTN.

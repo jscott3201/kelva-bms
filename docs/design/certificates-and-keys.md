@@ -12,7 +12,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 4. **Long-lived documents signed twice,** with Ed25519 and ML-DSA-65, both checked (owner question 4).
 5. **Post-quantum authentication prepared, not default.** ECDSA certificates stay the default, as BACnet/SC's required profile and today's phones need (owner question 5).
 6. **Short lives plus revocation lists** from the authority (owner question 6).
-7. **The authority enrols the site's other BACnet/SC devices** by signing batch at v0.10 (owner question 7).
+7. **The authority enrols the site's other BACnet/SC devices** by signing batch at v0.12 (owner question 7).
 8. **A key register, a Manage certificates right, a safety settings group** and fixed floors; remote rules as the remote administration note sets them (owner question 8).
 
 ## Decisions this note respects
@@ -21,7 +21,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 | --- | --- |
 | The node makes a name-constrained authority at first boot that signs only its listener certificate; a phone trusts it once by QR code (AIO-177, question 2) | Unchanged. This note adds its rotation and the life of the certificates it issues |
 | The node as a certificate authority for other devices was rejected (AIO-177) | Kept. The site authority runs on a laptop, never on the node |
-| BACnet/SC at v0.10 as a node joining the site's hub, certificate from the site's authority by signing request (AIO-177, question 3) | Unchanged. This note defines the authority for sites that have none |
+| BACnet/SC at v0.12 as a node joining the site's hub, certificate from the site's authority by signing request (AIO-177, question 3) | Unchanged. This note defines the authority for sites that have none |
 | Every private key is made on the node and never leaves it except wrapped inside a full bundle (AIO-177) | Kept for every key here, including field devices' own keys, which stay on the device |
 | The data key is sealed to a TPM or held in a root-only file; `kelva keys rotate` at the console (AIO-177, question 6; node-updater.md) | Unchanged |
 | Releases signed keylessly with Sigstore (AIO-177, question 4), checked by the updater, not the node ([node-updater.md](node-updater.md)) | Unchanged; the updater takes whatever algorithms its shipped trusted root allows |
@@ -179,7 +179,7 @@ The authority writes no cryptography of its own; it signs with rcgen. A hardware
 
 ## Post-quantum authentication
 
-ECDSA stays the default (owner question 5). The opt-in all-ML-DSA BACnet/SC hierarchy ships at v0.10 for sites where every SC device runs rusty-bacnet. The listener serves an ML-DSA certificate beside the classical one, chosen by the signature schemes the client offers, once the major phone browsers verify ML-DSA under a privately installed root. The decision is revisited after addendum 135-2024de is published and at each release. rusty-bacnet is adopting the draft's second BACnet/SC profile (ML-DSA-44 signatures, ML-KEM-768 key exchange without an elliptic-curve half) now, as a draft to adjust on publication (#3172): `prefer-hybrid` also offers pure ML-KEM-768 after the hybrids and before the classical groups, a new `post-quantum-required` policy admits a hybrid or pure ML-KEM-768 and refuses classical groups (`hybrid-required` stays the stricter one), `ml-dsa-required` admits ML-DSA-44 beside 65 and 87, and session reports name the profile a session matched. Once the pin has #3172, the opt-in hierarchy may issue ML-DSA-44 leaves beside ML-DSA-65 where a network runs the new profile; before it, ML-DSA-44 leaves verify under the default policy but not under `ml-dsa-required`. The floor below allows that pairing only on a BACnet/SC network set to the standard's post-quantum profile, never on the listener or an outbound client.
+ECDSA stays the default (owner question 5). The opt-in all-ML-DSA BACnet/SC hierarchy ships at v0.12 for sites where every SC device runs rusty-bacnet. The listener serves an ML-DSA certificate beside the classical one, chosen by the signature schemes the client offers, once the major phone browsers verify ML-DSA under a privately installed root. The decision is revisited after addendum 135-2024de is published and at each release. rusty-bacnet is adopting the draft's second BACnet/SC profile (ML-DSA-44 signatures, ML-KEM-768 key exchange without an elliptic-curve half) now, as a draft to adjust on publication (#3172): `prefer-hybrid` also offers pure ML-KEM-768 after the hybrids and before the classical groups, a new `post-quantum-required` policy admits a hybrid or pure ML-KEM-768 and refuses classical groups (`hybrid-required` stays the stricter one), `ml-dsa-required` admits ML-DSA-44 beside 65 and 87, and session reports name the profile a session matched. Once the pin has #3172, the opt-in hierarchy may issue ML-DSA-44 leaves beside ML-DSA-65 where a network runs the new profile; before it, ML-DSA-44 leaves verify under the default policy but not under `ml-dsa-required`. The floor below allows that pairing only on a BACnet/SC network set to the standard's post-quantum profile, never on the listener or an outbound client.
 
 **Automated enrolment (addendum 135-2024dd).** The node stays a client and never a signer. Its first-release path, the signing batch and CA interchange archives carried by hand, stays as decided (owner question 7). The network path that comes after the first release fits that annex: the node, or `kelva authority` on its laptop acting as the server, would exchange the same archives over HTTPS. A site whose BMS already runs such a server would have the node submit to it with an installer's API key, held as a secret. Revisit when the annex is published. rusty-bacnet read the draft (#3168): it is an HTTPS exchange of CA interchange archives with an API key issued beforehand, with no ACME accounts, challenges or revocation and nothing new on the device; revocation lists are not carried, so they stay a local matter. The authority's role would be the server in its front-for-the-CA form, queueing requests and serving results once a batch is signed offline. A client in the stack is #3171, waiting on publication.
 
@@ -251,7 +251,7 @@ Nothing is asked of the engine, library or ontology.
 | 4 | Should long-lived documents carry an ML-DSA signature beside Ed25519? | Decided 2026-12-20: both, both checked, as recommended |
 | 5 | When do certificates move to ML-DSA? | Decided 2026-12-20: prepared now, default later, as recommended |
 | 6 | How are certificates revoked? | Decided 2026-12-20: short lives plus revocation lists, as recommended |
-| 7 | Does Kelva's authority enrol other BACnet/SC devices? | Decided 2026-12-20: by batch at v0.10, over the network after the first release, as recommended |
+| 7 | Does Kelva's authority enrol other BACnet/SC devices? | Decided 2026-12-20: by batch at v0.12, over the network after the first release, as recommended |
 | 8 | Who manages certificates, and from where? | Decided 2026-12-20: Manage certificates right and the origin rules above, as recommended |
 
 ## Options rejected
@@ -270,18 +270,18 @@ Nothing is asked of the engine, library or ontology.
 
 | Milestone | Issue | Change |
 | --- | --- | --- |
-| v0.2 Collect | AIO-549 settings register | The certificates and cryptography group and its floors |
-| v0.3 Watch | New: one crypto policy for every TLS surface | Lists per policy, TLS 1.3 only by default, session counts, the algorithm table; blocks AIO-264 |
-| v0.3 Watch | AIO-264 HTTPS listener | Uses the policy; its certificate is in the key register |
-| v0.3 Watch | New: the key register | `ky_` and `ce_`, read operation, `kelva certs list` and `show` |
-| v0.3 Watch | AIO-551 rights register | Manage certificates |
-| v0.10 First release | AIO-115 bundle and recovery key | `age::pq` only, `legacy` off; recovery key rotation |
-| v0.10 First release | AIO-471 node authority | Console rotation, 90-day listener certificates |
-| v0.10 First release | AIO-472 node signing key | The Ed25519 and ML-DSA-65 pair and its rotation statement |
-| v0.10 First release | AIO-267 site CA certificates | Signing batch, revocation lists, outside-life ceiling |
-| v0.10 First release | New: the offline authority | `kelva authority`, split out of AIO-277 |
-| v0.10 First release | AIO-277 BACnet/SC node | Settings per network, session report as a device fact |
-| v0.10 First release | New: the certificates and keys page | Page, signing batch sheet, alarms, the bill of materials, with AIO-278's posture rows |
+| v0.2 Core | AIO-549 settings register | The certificates and cryptography group and its floors |
+| v0.4 Serve | New: one crypto policy for every TLS surface | Lists per policy, TLS 1.3 only by default, session counts, the algorithm table; blocks AIO-264 |
+| v0.4 Serve | AIO-264 HTTPS listener | Uses the policy; its certificate is in the key register |
+| v0.4 Serve | New: the key register | `ky_` and `ce_`, read operation, `kelva certs list` and `show` |
+| v0.4 Serve | AIO-551 rights register | Manage certificates |
+| v0.12 First release | AIO-115 bundle and recovery key | `age::pq` only, `legacy` off; recovery key rotation |
+| v0.12 First release | AIO-471 node authority | Console rotation, 90-day listener certificates |
+| v0.12 First release | AIO-472 node signing key | The Ed25519 and ML-DSA-65 pair and its rotation statement |
+| v0.12 First release | AIO-267 site CA certificates | Signing batch, revocation lists, outside-life ceiling |
+| v0.12 First release | New: the offline authority | `kelva authority`, split out of AIO-277 |
+| v0.12 First release | AIO-277 BACnet/SC node | Settings per network, session report as a device fact |
+| v0.12 First release | New: the certificates and keys page | Page, signing batch sheet, alarms, the bill of materials, with AIO-278's posture rows |
 | After the first release | Not cut | Certificates pushed to field devices over BACnet, an ML-DSA listener certificate, ACME, a TPM-held listener key |
 
 ## Sources

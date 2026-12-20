@@ -1,13 +1,13 @@
 # Simulation bench
 
 Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
-gate plant's physics and the v0.2 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
+gate plant's physics and the v0.5 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
 Haystack lane ([haxall-bench.md](haxall-bench.md)). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
-The node goes into a pilot building only for the v0.10 run, so v0.1 to v0.9 are proven on this
+The node goes into a pilot building only for the v0.12 run, so v0.1 to v0.11 are proven on this
 bench. No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
 
 ## Decisions
@@ -17,10 +17,10 @@ bench. No real controller and no building management system (BMS) are used: the 
 | Two plants behind one adapter: a Rust gate plant on every pull request, and a Modelica Buildings FMU as the fidelity plant, nightly and by hand. | AIO-213, AIO-222, AIO-221 |
 | The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
-| v0.2 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
+| v0.5 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
-The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.3 to v0.9.
+The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.4 to v0.11.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
 Spawn ships Linux x86-64 and Windows binaries only. BOPTEST's test case, point list and KPI
 definitions are reused.
@@ -55,17 +55,17 @@ definitions are reused.
   model's control takes over again. A baseline run is a run with no writes.
 - Sensor faults (bias, drift, frozen value, noise, dropout) and actuator faults (stuck or floored
   positions) are injected in the adapter, so the same fault scripts run on both plants. Faults
-  inside the equipment, such as a fouled coil, need the fidelity model and come after v0.4.
+  inside the equipment, such as a fouled coil, need the fidelity model and come after v0.10.
 - Serving the gate plant as devices, and the fault script that switches faults on and off at
   simulated times, is AIO-495. A fault script names faults and times only, never a rule or an
   expected result.
-- The BMS stand-in is three pieces: the export device (AIO-150, v0.2), the scripted writer
-  (AIO-496, v0.3) and a recorded Haystack grid (AIO-497, v0.6). They, the schedule controller
+- The BMS stand-in is three pieces: the export device (AIO-150, v0.3), the scripted writer
+  (AIO-496, v0.6) and a recorded Haystack grid (AIO-497, v0.12). They, the schedule controller
   (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
 - Haystack has its own lane ([haxall-bench.md](haxall-bench.md)): a pinned Haxall release runs
   nightly as the interop target and conformance oracle, in real time, and a Rust replay double in
-  `bench/crates` stands in for it on every pull request. AIO-422 to AIO-424 land at v0.5, before
-  the Haystack driver, and the scenarios (AIO-425) at v0.6. Haxall is a test server, not a BMS
+  `bench/crates` stands in for it on every pull request. AIO-422 to AIO-424 land at v0.11, before
+  the Haystack driver, and the scenarios (AIO-425) at v0.12. Haxall is a test server, not a BMS
   stand-in: it runs on wall time and never sits on this segment. The recorded grid above (AIO-497)
   serves a BMS's model for import tests; the replay double (AIO-424) serves Haxall's replies for the
   driver kit.
@@ -99,7 +99,7 @@ cooling loop outputs, and an operating state point (Guideline 36 states 1 to 5) 
 commands, because fault rule gates need them. Humidity, duct pressure distribution, the water
 plants and faults inside equipment are left out.
 
-## Fault injection in v0.2
+## Fault injection in v0.5
 
 AIO-214 proves the first set of eight rules. Each run names its day type and fault start time,
 because the rule a fault trips depends on the operating point. An expected-results file, reviewed
@@ -124,8 +124,8 @@ The replay that checks the plant against the rules uses the engine's `oce-replay
 | VAV-0003 | One zone's reheat output held at 40%, shoulder and winter | Held at 10% |
 
 AHU-0028 opens beside AHU-0002 and AHU-0003, and AHU-0025 beside AHU-0016, until cases are grouped
-(AIO-211, v0.4). The statistical rules VAV-0007 and VAV-0008 are not deployed in a run that must
-open cases. Other rules stay for v0.3 with their own runs.
+(AIO-211, v0.10). The statistical rules VAV-0007 and VAV-0008 are not deployed in a run that must
+open cases. Other rules stay for v0.6 with their own runs.
 
 AHU-0022 left the first set (owner, 2026-12-20): nothing on the plant tripped it, and the library
 lead traced that to the rule (library #327). It reports only the onset of hunting after at least two

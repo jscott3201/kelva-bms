@@ -29,7 +29,7 @@ corrected.
 
 - A second factor is required by default for Administrator and Engineer; a site may relax it per
   role for local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a
-  fixed floor (L4), on every remote road from v0.4.
+  fixed floor (L4), on every remote road from v0.6.
 - The Debian package ships a host firewall profile generated from the exposure statement, on by
   default: HTTPS and SSH on management only, BACnet on field only, outbound only to what is
   configured. The host's own outbound traffic named by the install (operating-system updates,
@@ -43,7 +43,7 @@ corrected.
 - Owner, 2026-12-20: a published change of a point's driver binding that changes its target
   device or object voids its write qualification; a new address for the same device instance
   and object keeps it.
-- Owner, 2026-12-20: until v0.4 Command closes, every write to a device that is not on loopback
+- Owner, 2026-12-20: until v0.6 Command closes, every write to a device that is not on loopback
   is refused, with no switch (AIO-536 builds it, AIO-526 lifts it).
 
 ## Remote administration (remote-administration.md, AIO-560)

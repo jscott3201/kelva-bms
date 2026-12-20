@@ -417,23 +417,23 @@ Made on 2026-12-19 from the engine lead’s review of fifteen OCE, OCL and ontol
 
 ## Implementation issues to cut
 
-Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; the read-only parts fit v0.3 Watch and the rest v0.4 Command.
+Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; the read-only parts fit v0.5 Watch and the rest v0.6 Command.
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| 1 | Schedule and calendar model, canonical document, validation and bounds | Site services | v0.3 |
-| 2 | Pure evaluator with zone handling, next-change search and the oracle and zone tests | Site services | v0.3 |
+| 1 | Schedule and calendar model, canonical document, validation and bounds | Site services | v0.5 |
+| 2 | Pure evaluator with zone handling, next-change search and the oracle and zone tests | Site services | v0.5 |
 | 3 | Clock trust state and clock events on the node | Node platform | v0.2 |
-| 4 | Schedule points in the latest-value table and in history | Site services | v0.3 |
-| 5 | BACnet driver “schedules” capability: read Schedule, Calendar and device clock | Kelva drivers | v0.2 |
-| 6 | Observed field schedules: import, check read, drift events, device clock alarm | Site services | v0.2 |
-| 7 | Target rules: resolution at save and at site model publish, impact report entry, conflict refusal | Site services, Site model | v0.4 |
-| 8 | Schedule writer: claims at the Schedule level, lease, hold and release on failure | Site services | v0.4 |
-| 9 | Property write entry and right in the command ledger | Points and commands | v0.4 |
-| 10 | Managed field schedules: push, read-back, copies of a node schedule, calendar copies, removal of expired one-off changes | Site services | v0.4 |
-| 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.4 |
-| 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.4 |
-| 13 | iCalendar import into a calendar | Site services | v0.4 |
-| 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.8 |
-| 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.9 |
-| 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.2 |
+| 4 | Schedule points in the latest-value table and in history | Site services | v0.5 |
+| 5 | BACnet driver “schedules” capability: read Schedule, Calendar and device clock | Kelva drivers | v0.3 |
+| 6 | Observed field schedules: import, check read, drift events, device clock alarm | Site services | v0.3 |
+| 7 | Target rules: resolution at save and at site model publish, impact report entry, conflict refusal | Site services, Site model | v0.6 |
+| 8 | Schedule writer: claims at the Schedule level, lease, hold and release on failure | Site services | v0.6 |
+| 9 | Property write entry and right in the command ledger | Points and commands | v0.6 |
+| 10 | Managed field schedules: push, read-back, copies of a node schedule, calendar copies, removal of expired one-off changes | Site services | v0.6 |
+| 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.6 |
+| 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.6 |
+| 13 | iCalendar import into a calendar | Site services | v0.6 |
+| 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.10 |
+| 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.11 |
+| 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.3 |

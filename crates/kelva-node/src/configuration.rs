@@ -29,7 +29,7 @@
 //! The check knows the file and nothing of the site: whether the device is there, whether a point is the
 //! one that its name says, or whether an object takes commands.
 //!
-//! In v0.1 one file names the points and the bindings as well. They move into the store with v0.2 and the
+//! In v0.1 one file names the points and the bindings as well. They move into the store with v0.3 and the
 //! file keeps what one box needs to start (configuration and identity note, "The node settings file is kept
 //! small").
 
