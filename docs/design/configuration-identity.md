@@ -246,7 +246,7 @@ The publish step works out the class of each change from the rows it touches, no
 | Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
 | Control | A new binding or program revision, a deployment’s mode | Through shadow and promotion (AIO-31). Never by editing a running instance | The promotion gate |
 | Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings | At once | Administrator right and a fresh sign-in |
-| Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed |
+| Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed. Site link pairing is confirmed by its first tunnel handshake and unpairing applies at once ([site-link.md](site-link.md)) |
 
 Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release.
 

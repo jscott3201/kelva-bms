@@ -8,6 +8,8 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-409). This file
 
 **Amended 2026-12-20** by [certificates-and-keys.md](certificates-and-keys.md) (AIO-576): row B11 now names the 90-day SC certificates and the authority's revocation lists, and rows H11 to H14 add the post-quantum and site authority threats.
 
+**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** Section 6 is designed there: an outer tunnel from the node to a paired relay, carrying one stream per client connection that the node terminates. L6 is met by a separate site-link key made at pairing on site, the relay's key pinned at pairing, and signed challenges in both directions with Ed25519 and ML-DSA-65. A TLS-inspecting proxy may be trusted for the outer tunnel only; inner sessions stay end to end. L2 reads, as decided by the owner on 2026-12-20: a relay compromise yields no sessions for clients that pin the node's key (the `kelva` tool, agent hosts, the project's services), and is detected through Certificate Transparency for browsers on a name in the relay's domain; a site may give the node a name under a domain it controls for browser use.
+
 ## Summary
 
 The accepted notes already hold most of the controls a site node needs. What was missing is the attacker’s view across all of them, and a test plan that proves each control before the milestone that depends on it. This document supplies both. The owner accepted it on 2026-12-19. It is design only: nothing here is built or measured.
@@ -188,7 +190,7 @@ The site link (FS-29, AIO-51) is designed later, with a spike (AIO-356) on its t
 | # | Requirement | Why |
 | --- | --- | --- |
 | L1 | One outbound connection from the node; no inbound port on the site | No internet-facing listener |
-| L2 | End-to-end TLS from the remote client to the node’s own listener, through the relay; the relay sees only ciphertext | A relay compromise yields no sessions and no commands |
+| L2 | End-to-end TLS from the remote client to the node’s own listener, through the relay; the relay sees only ciphertext | A relay compromise yields no sessions and no commands for clients that pin the node’s key, and is detected through Certificate Transparency for browsers on the relay’s name ([site-link.md](site-link.md)) |
 | L3 | A third listener with origin “site link”; never treated as site network | Emergency and test-write locality stay enforceable (AIO-15) |
 | L4 | A second factor on every remote sign-in, whatever the role’s local setting | Remote takeover is the highest-scale threat (A5) |
 | L5 | Remote access off by default, turned on per site and per person or service, with an end date for outside parties | Matches the outside-party rule of AIO-17 |

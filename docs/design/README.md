@@ -43,6 +43,7 @@ workspace manifests. Configuration and identity, under Start here, is this layer
 | [Certificates, keys and post-quantum readiness](certificates-and-keys.md) | AIO-576 | Hybrid post-quantum key exchange on every TLS surface, backup bundles to a post-quantum recipient, the offline site authority with separate listener and BACnet/SC issuing CAs, the dual signing pair, certificate lives and revocation lists, the key register and the Manage certificates right |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
 | [Supervision, restart and recovery](supervision-recovery.md) | AIO-537 | Every running part is a supervised child of class core, service or job: a service restarts in place and is parked past its limit while the core runs on, a core fault restarts the process with its claims kept, and a crash loop ends in a restricted start that stops automation and releases first |
+| [The site link](site-link.md) | AIO-51 | One outbound connection to a paired relay that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, control enters through command authority; after the first release |
 
 Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
 commands, and the [troubleshooting toolbox](troubleshooting-toolbox.md) for its diagnose commands.

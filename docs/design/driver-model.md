@@ -8,6 +8,8 @@ Kelva can take on new protocols and new outside systems without changing its cor
 
 Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner questions decided as recommended. Design only; nothing here is built, compiled or measured.
 
+**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs.
+
 The recommendation, in nine points:
 
 1. **One intake.** Every value enters the point table as a sample from a network of some driver kind. A new network kind, the API-fed network, lets an outside system (a weather service, an IoT gateway, a protocol with no driver yet) push samples with the same quality, staleness and health as a field point. Today the API has no way to do this.

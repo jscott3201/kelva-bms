@@ -103,6 +103,26 @@ corrected.
   until an issuer's first list; outside chains (identity provider, webhooks, Haystack, update
   checks) are not checked for revocation; an expired list stays in use with an alarm.
 
+## The site link (after the first release)
+
+From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
+
+- The relay copies streams and never terminates a client's TLS. The site-link listener serves the
+  management listener's routes with origin remote, road `site-link`.
+- The link has its own key (`ky_`, purpose "site link", Ed25519 and ML-DSA-65), bound by a
+  statement the node signing key signs; the signing key never signs a live challenge. Pairing is
+  local only; unpairing may be remote with a fresh second factor.
+- An inspection authority is trusted for the outer tunnel only, never for an inner session.
+- Writes through the link are a site setting (Remote access), off by default; off means read,
+  acknowledge, shelve, note and trip a stop switch only. Emergency, restore, node settings and
+  recovery are never reached through the link.
+- Pairing and unpairing need Administer access and a fresh sign-in; never an agent.
+- Our own clients pin the node's listener key through the listener key statement the node signing
+  key signs at each new certificate key, fetched from `/.well-known/kelva/keys`; missing or stale
+  means refuse, never fall back to the certificate.
+- Off-site copies pull by cursor; the node adds no push outbox for them. A reader past retention
+  restarts from a snapshot. 0-RTT stays off on both layers. Remote tunnels never ride the link.
+
 ## Tests
 
 - Each change to a surface names the suite (S1 to S12) that covers it and adds its cases: the
