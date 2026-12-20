@@ -128,6 +128,9 @@ corrected.
   follows no redirects, caps authorizations, polls and `Retry-After`, bounds every answer
   (64 KiB, 30 s), answers `tls-alpn-01` only for `acme-tls/1` while an order is open, only on
   port 443 and only for servers on the site network, and never falls back to another source.
+  A site ACME server without an external account binding key is refused
+  (`certificate.acme_eab_required`). A site statement is signed by a site issuing CA under its
+  own signing context and never accepted as a certificate.
   A renewal window in the past means renew now. Enrolment compares whole fingerprints. A
   renewal round is one site, keys unlocked only offline. A crypto profile is only settings
   values, never a floor; `Standard` is the default.
