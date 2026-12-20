@@ -51,16 +51,16 @@ Values from devices and outside systems enter through one intake; services read 
 
 | Path | What it carries | Enters through | When | State |
 | --- | --- | --- | --- | --- |
-| BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.2; trend backfill v0.6 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
-| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.6 | Designed (AIO-177, AIO-277) |
-| Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.6 | Designed (AIO-193, AIO-149, AIO-134) |
+| BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.2; trend backfill v0.10 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
+| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.10 | Designed (AIO-177, AIO-277) |
+| Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.10 | Designed (AIO-193, AIO-149, AIO-134) |
 | Modbus driver | Samples from register maps | Read half | After the stack refresh | Designed in AIO-8; no build issue |
-| Read back after a write | The value the device now holds | Write half returns it as a sample | v0.3 | Designed (AIO-192) |
-| Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.2; Load Control after v1 | Designed (AIO-191, AIO-173) |
-| HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.2 to v0.4 | Designed (AIO-18) |
-| MCP | The same operations for agents | The same application layer | v0.5 | Designed (AIO-160) |
+| Read back after a write | The value the device now holds | Write half returns it as a sample | v0.4 | Designed (AIO-192) |
+| Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.3; Load Control after v1 | Designed (AIO-191, AIO-173) |
+| HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.3 to v0.8 | Designed (AIO-18) |
+| MCP | The same operations for agents | The same application layer | v0.9 | Designed (AIO-160) |
 | Content | Library data package, device profiles, templates, integrator file packs | Schema-checked data with a digest, through the API | As services land | Designed (AIO-18, AIO-260) |
-| Files | History CSV, bulk edit CSV, update file; BMS backup later | API, then the owning service | v0.3 to v0.6 | Designed (AIO-128, AIO-255, AIO-273) |
+| Files | History CSV, bulk edit CSV, update file; BMS backup later | API, then the owning service | v0.4 to v0.10 | Designed (AIO-128, AIO-255, AIO-273) |
 | OpenADR 3 | Demand events, polled from the utility’s server | Demand resolver | After v1 | Designed (AIO-58) |
 | Outside data with no device | Weather, utility interval data, prices, occupancy counts, sensors behind an IoT gateway | **None** | Not planned | **Gap 1** |
 
@@ -68,18 +68,18 @@ Values from devices and outside systems enter through one intake; services read 
 
 | Path | What it carries | Leaves through | When | State |
 | --- | --- | --- | --- | --- |
-| Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.3 | Designed (AIO-15, AIO-192) |
-| HTTP API reads and the SSE stream | Values, events, claims, model, health | Pull | v0.2 | Designed (AIO-18, AIO-140) |
-| MCP reads | The same, for agents | Pull | v0.5 | Designed (AIO-160) |
-| Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.3 | Designed (AIO-153) |
-| Alarm routes | Email, webhook, work item | Push, own outbox per destination | v0.3 | Designed (AIO-98) |
-| History export and archive | CSV and Parquet files; sealed files to a path or an S3 bucket | Pull; push to the archive | v0.2; archive v0.6 | Designed (AIO-122, AIO-135) |
-| Site model export | Canonical JSON document; generated RDF graph | Pull | v0.3 to v0.5 | Designed (AIO-9, AIO-205) |
-| Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key | v0.6 | Designed (AIO-261, AIO-275) |
-| BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.2; later | Designed (AIO-191, AIO-173, AIO-19) |
+| Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.4 | Designed (AIO-15, AIO-192) |
+| HTTP API reads and the SSE stream | Values, events, claims, model, health | Pull | v0.3 | Designed (AIO-18, AIO-140) |
+| MCP reads | The same, for agents | Pull | v0.9 | Designed (AIO-160) |
+| Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.4 | Designed (AIO-153) |
+| Alarm routes | Email, webhook, work item | Push, own outbox per destination | v0.4 | Designed (AIO-98) |
+| History export and archive | CSV and Parquet files; sealed files to a path or an S3 bucket | Pull; push to the archive | v0.3; archive v0.10 | Designed (AIO-122, AIO-135) |
+| Site model export | Canonical JSON document; generated RDF graph | Pull | v0.4 to v0.9 | Designed (AIO-9, AIO-205) |
+| Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key | v0.10 | Designed (AIO-261, AIO-275) |
+| BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.3; later | Designed (AIO-191, AIO-173, AIO-19) |
 | Haystack server | Read-only view generated from the site model | Pull | After v1 | Designed (AIO-156) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
-| Logs and node health | systemd journal; health as published points | Journal; point table | v0.2 | Designed (AIO-266) |
+| Logs and node health | systemd journal; health as published points | Journal; point table | v0.3 | Designed (AIO-266) |
 | Samples to another system | A live feed to a data platform, a cloud store or an MQTT broker | **None**: only pull through the stream or history export | Not planned | **Gap 7** |
 
 Nothing leaves the node unless a person configured it: no telemetry, and the update check is off by default (AIO-177).
@@ -100,7 +100,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 8 | No rule for writes that arrive through a serving surface. Load Control requests are designed; Haystack pointWrite and writes to a future BACnet mirror are not | A later serving protocol could create a second write path | Every write arriving through a serving surface becomes a claim by that surface’s principal at a named level, or is refused |
 | 9 | Silence detection is written for BACnet (the check read). Protocols that only send on change have nothing to poll | A dead MQTT or KNX device would look steady forever | Each collection mode declares its silence rule; the conformance kit tests it |
 | 10 | Driver time. The bench runs drivers in lockstep on a simulated clock (AIO-244). rusty-bacnet reads Tokio’s clock, which a test can pause; a plugin has no Tokio | A driver that reads the system clock breaks lockstep runs and replays | Drivers read time only from the node’s clock port; a conformance check |
-| 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.6 | A Backlog issue for the Modbus driver, blocked by rusty-modbus #152 and #153 |
+| 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.10 | A Backlog issue for the Modbus driver, blocked by rusty-modbus #152 and #153 |
 | 12 | The contract’s version was left open in AIO-8 | Plugins and the developer kit need a stable target | Contract revision 1 lives in kelva-drivers and changes in place until Kelva 1.0, like every other format (repository rule 10); a published WIT package version starts with the loader |
 
 ## The common driver model
@@ -359,7 +359,7 @@ Three questions go to the owner as decision cards, one at a time, each with a re
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | Do API-fed networks, outside data pushed in as points, come in the first release? | Yes, read only, at v0.4: weather and interval meter data feed demand and fault work, and it is the route for any protocol without a driver | Decided 2026-12-19, as recommended |
+| 1 | Do API-fed networks, outside data pushed in as points, come in the first release? | Yes, read only, at v0.8: weather and interval meter data feed demand and fault work, and it is the route for any protocol without a driver | Decided 2026-12-19, as recommended |
 | 2 | Which protocol follows the first release? | Modbus as the second implementation once its stack refresh lands, then MQTT with Sparkplug B as the first new protocol, OPC UA after a licence decision, KNX later on its own codec, LonWorks through gateways only | Decided 2026-12-19, as recommended |
 | 3 | File the new stack asks now? | Yes: one rusty-modbus issue (simulator device-double controls) and the two Haystack items as a comment on AIO-60; the observer hooks are asked through the toolbox note | Decided 2026-12-19, as recommended: [rusty-modbus #154](https://github.com/jscott3201/rusty-modbus/issues/154) filed; Haystack items go on AIO-60 |
 
@@ -373,16 +373,16 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.2 | 5, 9, 10 |
 | New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.2 | 2, 4 |
 | Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.2 | 3 |
-| Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.3 | 3 |
+| Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.4 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
-| New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.3 | 7 |
+| New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.4 | 7 |
 | Comments on AIO-156 and AIO-173: a write through a serving surface is a claim by its principal, or refused | As they are | 8 |
 | Comments on AIO-189 and AIO-179: silence rules per collection mode; status mapping tables | As they are | 5, 9 |
-| New (question 1, decided): API-fed networks, read only, and the catalog operation that feeds them | Kelva drivers and API and agents, v0.4 | 1 |
+| New (question 1, decided): API-fed networks, read only, and the catalog operation that feeds them | Kelva drivers and API and agents, v0.8 | 1 |
 | New: Modbus driver as the contract’s second implementation, blocked by rusty-modbus #152 and #153 | Kelva drivers, no milestone | 11 |
 | New (question 2, decided): MQTT Sparkplug B driver; sample feeds through the outbox; OPC UA licence decision | Kelva drivers, no milestone | 7 |
 
-One more line comes from the planned points section: a new issue for plan import (CSV from the address schema, BACnet EDE) and the match step, in Kelva drivers at v0.3, with a comment on AIO-188 that the planned state and plan sources belong to the import flow.
+One more line comes from the planned points section: a new issue for plan import (CSV from the address schema, BACnet EDE) and the match step, in Kelva drivers at v0.4, with a comment on AIO-188 that the planned state and plan sources belong to the import flow.
 
 ## Sources, and what was not checked
 

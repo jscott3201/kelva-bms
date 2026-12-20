@@ -294,7 +294,7 @@ The toolbox is a part of the engineering workspace (AIO-176), with one piece in 
 
 ### The kelva tool
 
-The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.2, is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.3, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
+The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.10 First release (moved by the owner on 2026-12-20), is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.5 Commission, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
 
 ### MCP, with AI on
 
@@ -355,10 +355,10 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | Milestone | What lands | Rides with |
 | --- | --- | --- |
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
-| v0.2 Watch | Health counters and events; passive evidence; the point trace for BACnet; BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run`; `kelva console` | AIO-189, AIO-190, AIO-262, AIO-249 to 251, AIO-391 |
-| v0.3 Command | Surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; `kelva diag watch` | AIO-188, AIO-192, AIO-392 |
-| v0.5 | The five MCP tools and the agent rights for diagnostics; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.3 write lane (AIO-192) | AIO-160, AIO-157 |
-| v0.6 First release | Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
+| v0.2 Collect | Health counters and events; passive evidence; the point trace for BACnet; BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run`; `kelva console` | AIO-189, AIO-190, AIO-262, AIO-249 to 251, AIO-391 |
+| v0.4 Command | Surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; `kelva diag watch` | AIO-188, AIO-192, AIO-392 |
+| v0.9 | The five MCP tools and the agent rights for diagnostics; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.4 write lane (AIO-192) | AIO-160, AIO-157 |
+| v0.10 First release | Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
 | After the first release | Modbus tools and a Modbus frame tap, with the Modbus driver after the stack refresh; wire capture if owner question 1 is answered yes later | Modbus driver issue (not cut yet) |
 
 ## What this asks of the protocol stacks
@@ -370,7 +370,7 @@ The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to m
 | Ask | Why the node needs it |
 | --- | --- |
 | A library function that writes tapped frames as pcap (B/IP as Ethernet or raw IPv4, MS/TP as link type 165), moved out of the terminal UI’s capture code | Capture export without the node copying CLI code |
-| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.6, and the path step of the point trace |
+| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.10, and the path step of the point trace |
 | A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account | The exchange log and the counters, without wrapping every call |
 | A share cap for a group of accounts within a network’s rate, beside the per-caller token buckets | The capped diagnose share |
 | A check command or schema for the tool’s profile file | The node writes profiles for laptops; the tool should be able to say one is valid |
@@ -409,7 +409,7 @@ Three questions change what the node is allowed to do on a site; everything else
 | --- | --- | --- | --- | --- |
 | 1 | Should the node capture the wire (every host’s BACnet/IP traffic through libpcap), or only its own traffic? | Own traffic only in v1, plus opening laptop pcaps. Wire capture needs raw socket rights that AIO-177’s sandboxed unit does not grant, and a laptop on the same switch does it today | Decided as recommended | Own traffic only, plus opening laptop pcaps (owner, 2026-12-19, decision card) |
 | 2 | Which tool classes may an agent run without a person? | Passive tools, the point trace and probes, under the agent’s own account inside the diagnose share; surveys and captures only by a person or a person’s approval of the agent’s plan | Decided as recommended | Passive tools, the point trace and probes on their own; surveys and captures need a person (owner, 2026-12-19, decision card) |
-| 3 | Do device management actions (reinitialize, communication control, time sync) belong in the toolbox? | Not as toolbox tools. Offer them as command authority actions (the Invoke right, a reason, a record), off by default and enabled per device by an engineer, refused at sites with a BMS unless enabled there per device as AIO-8 says; built after the v0.3 write lane | Decided as recommended | Command authority actions, off by default, enabled per device (owner, 2026-12-19, decision card) |
+| 3 | Do device management actions (reinitialize, communication control, time sync) belong in the toolbox? | Not as toolbox tools. Offer them as command authority actions (the Invoke right, a reason, a record), off by default and enabled per device by an engineer, refused at sites with a BMS unless enabled there per device as AIO-8 says; built after the v0.4 write lane | Decided as recommended | Command authority actions, off by default, enabled per device (owner, 2026-12-19, decision card) |
 
 ## Sources, and what was not checked
 
