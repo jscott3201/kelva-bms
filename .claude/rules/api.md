@@ -60,16 +60,24 @@ decision, the note wins: tell the lead so this file is corrected.
   queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
   refuses a turn written with it to any other.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
-- The read-only Haystack view (AIO-531) answers at `/haystack/{op}` only while its Integration
-  setting is on (404 when off), to service principals only: SCRAM SHA-256 against a stored salt,
-  stored key and server key (never the secret), or a node service token as `BEARER authToken`.
-  Served: `about`, `ops`, `formats`, `read` (native filter bounds, 10,000 rows, refused over the
-  cap, never cut short), `nav` (one level), `hisRead` (32 points, the raw read's ceiling, bad
-  quality as `NA`), `close`. No watches, no writes, no `defs`. Rows are the generated tag set plus
-  `tz`, `his`, `curVal`, `curStatus`; never addresses, proposals, drafts, site tags or secrets. Zinc
-  and Haystack JSON; request grids capped at 64 KiB. Encodings and SCRAM come from
-  `rusty-haystack-core` only, never its server or app crates.
-- `model.graph` serves the published revision's RDF export (AIO-286) as Turtle with the digest as
-  `ETag`, from the file written at publish; it never needs Oxigraph. SPARQL stays with the graph path.
+- The read-only Haystack and Brick view (AIO-531): one Integration setting, off by default (404
+  when off), a looser change that widens remote reach. Application principals only. An application
+  token as `BEARER authToken` (remote only under the grant's remote flag), or SCRAM SHA-256 against
+  a node-made 256-bit secret (salt, iterations >= 4,096, stored and server keys under the data key;
+  never the secret). SCRAM: refused on a remote road; 64 open handshakes, 4 per source, 30 s, single
+  use; stable fake salt for unknown names; PLAINTEXT, BASIC, SHA-512 refused; its token only on
+  `/haystack/*`, hashed, one hour; `close` revokes only that token.
+- Served (Haystack 4.0): `about`, `ops`, `filetypes`, `read`, `nav`, `hisRead`, `close`; never
+  `formats`, `defs`, `libs`, watches or writes. Read by ids keeps order with all-null rows for
+  unknown and unreadable ids; read by filter leaves them out. Filter: 2,048 bytes, 64 terms, `->`
+  depth 3, `siteTag()` refused, a path stops at an unreadable entity. 10,000 rows for `read` and
+  `nav`, refused over the cap, never cut short. Failures are HTTP 200 error grids with `errCode`.
+- Rows: generated tags plus `tz`, `his`, `curVal` (ok or stale only), `curStatus` (ok, stale, bad
+  as `fault`, down, disabled, never read as `unknown`), `curErr` node text only; `dis` cleaned.
+  Never addresses, proposals, drafts, site tags or secrets. `hisRead`: 32 points, the raw ceiling
+  across the call, `NA` for not-ok samples, every mark and each invalid span start.
+- `model.graph`: whole-site model read only; Turtle from the cache file written on first request
+  after a publish (never backed up), no site tags, at most 256 MiB, quoted byte digest as `ETag`;
+  stale or unchecked graph said in a header. No Oxigraph, no SPARQL.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

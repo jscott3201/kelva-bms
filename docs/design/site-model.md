@@ -189,7 +189,7 @@ The set is derived on read. It is never edited. To change a tag, a person change
 
 Brick’s associated tags follow Haystack’s style but are not a guaranteed match for the current Project Haystack definitions. A correction table shipped in the vocabulary pack closes the known gaps. How large that table needs to be was not measured.
 
-The view itself is in the first release because the workspace’s filter language uses it. From v0.8 Operate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves each revision’s RDF export as Turtle through the API.
+The view itself is in the first release because the workspace’s filter language uses it. From v0.8 Operate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves the published revision’s graph as Turtle through the API (“Two query paths”). Both views leave out site tags, which can name tenants and scope permissions; a `siteTag()` test is refused on the Haystack route.
 
 ### Site tags
 
@@ -364,11 +364,13 @@ The binder never touches Oxigraph, SPARQL or the generated graph. Its request is
 | Path | Reads | Serves | Limits |
 | --- | --- | --- | --- |
 | Typed | SQLite tables, the class closure, a full-text index over names, descriptions and tags | The workspace, navigation, search, point pickers, the binder request, alarms and schedules that select by class or location | Indexed lookups only; this path is always on |
-| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device, and is off by default on the edge class if AIO-205 measures more than 200 MB at 5,000 points (performance budget, finding 7) |
+| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device, and is off by default on the edge class if AIO-205 measures more than 200 MB at 5,000 points (performance budget, finding 7) |
 
 Nothing the node needs to run depends on the graph path. If Oxigraph fails to load, control, faults, alarms and the workspace keep working, and the graph endpoint reports that it is down.
 
 Live values are in neither path. The API joins them by point id from the point layer’s latest-value table.
+
+The Turtle export of a published revision is on neither path (amended 2026-12-20, AIO-531). The same generator writes it from the typed tables on the first request after a publish, into the node’s cache directory: never backed up, removed at the next publish or a node update, so the rule that the graph is rebuilt and never backed up still holds. It needs neither Oxigraph nor the graph path. If the revision’s generated graph failed the SHACL check at publish, the last revision that passed is served and marked stale; where no check ran because the graph path is off, it is marked unchecked. The API note, “Haystack as an external interface”, has the operation (`model.graph`) and its bounds.
 
 ### Navigation
 
