@@ -21,8 +21,10 @@ decision, the note wins: tell the lead so this file is corrected.
   business rules of its own.
 - Conventions: stable ids as change targets, a value in the point's own unit with the unit's
   identity beside it (convert only when the caller asks), signed cursors, one filter
-  language, `Idempotency-Key`, `If-Match` on drafts, RFC 9457 errors with stable codes, refused,
-  failed and unknown kept apart, device text in an untrusted envelope.
+  language, `Idempotency-Key` on a change that creates a record or reaches a device (kept as long
+  as the record that holds it: a command's key for good in its claim row, others 7 days; none on a
+  release, whose repeat changes nothing), `If-Match` on drafts, RFC 9457 errors with stable
+  codes, refused, failed and unknown kept apart, device text in an untrusted envelope.
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).

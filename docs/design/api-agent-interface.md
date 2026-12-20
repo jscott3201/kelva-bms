@@ -57,7 +57,7 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | Its effect class | read, plan, change, administer |
 | Whether a fresh sign-in is required | yes for grants, the level table and a stop switch reset |
 | Its audit class | recorded always, recorded on refusal, or counted |
-| Whether it is idempotent, and whether it takes an idempotency key | key required |
+| Whether it is idempotent, and whether it takes an idempotency key | key required, kept as long as the claim; or idempotent by nature, no key |
 | Its agent exposure | none, or the tool it belongs to and the lowest autonomy level |
 | Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
@@ -96,7 +96,7 @@ The conventions below apply to every operation. The notes for alarms, histories,
 | Time | RFC 3339 in UTC. The site’s time zone is read once from the site description. |
 | Lists | Paged with an opaque cursor signed by the node, bound to the caller and to the operation, with an expiry. Page sizes are capped by the node. |
 | Filters | One language everywhere: the Haystack filter plus a class test. |
-| Changes | Every changing call takes an `Idempotency-Key`, kept 24 hours. The same key with the same body returns the first result. The same key with a different body is refused. |
+| Changes | A change that creates a record or sends something to a device takes an `Idempotency-Key`. The same key with the same body returns the first result; the same key with a different body is refused. A key is kept as long as the record that holds it: a command's key lives in its claim row, which is never deleted, so a repeat after a restart or days later still gets the first claim and is never written twice. A key whose record does not hold it is kept in a `kelva-api` table for 7 days from first use, then the same key is a new call. An operation whose repeat cannot change the outcome takes no key: a release (a claim that is over is given as it is, and nothing is sent). A draft edit takes no key either; `If-Match` refuses its repeat as stale. Each catalog entry says which of these it is (amended 2026-12-20, AIO-583). |
 | Edits to drafts | The caller sends the revision it read (`If-Match`). A stale revision is refused, never merged silently. |
 | Text from devices and people | Returned only in typed fields, cleaned, capped in length and marked untrusted. It is never spliced into a message the node writes. |
 | Limits | Per caller: a request rate, a cap on open streams and a page budget. A refusal for rate says how long to wait. |
