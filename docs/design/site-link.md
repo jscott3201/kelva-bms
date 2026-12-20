@@ -186,7 +186,8 @@ only registered readers get a lag point and the alarm.
 A write through the link is a write from origin remote, road `site-link`.
 
 - **What "writes" covers.** The site setting "Writes through the site link" (settings group Remote
-  access, off by default) covers every act that changes equipment or the site: point claims and
+  access, off by default; it widens remote reach, so turning it on from any remote session, the link
+  itself included, is refused) covers every act that changes equipment or the site: point claims and
   overrides, device actions, test writes, drafts, publish and promotion, settings and authority
   changes, updates. With it off, road `site-link` reads what the grant allows, acknowledges, shelves
   and notes, and trips a stop switch, since lowering authority is never blocked. With it on, the
