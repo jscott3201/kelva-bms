@@ -72,6 +72,11 @@ corrected.
   source inside a declared remote range cannot use a session. A
   service interface serves no HTTPS. No other traffic crosses from management to field. Remote tunnels do not exist before the first
   release, and no TCP relay to a device exists in v1.
+- A remote BACnet tunnel (after the first release) is a routing session whose tool side is a
+  foreign-device port on a remote interface: opened by an Engineer inside an access window naming
+  them, one foreign-device entry for the named source only, no BBMD table and no BBMD role on the
+  field side, its own network number, closed and its entry deleted at the window's end, its own
+  length, the idle limit or a restart. The allow list keeps writes out; the source address is no proof.
 
 ## Rules from the findings
 

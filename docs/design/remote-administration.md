@@ -67,8 +67,9 @@ needs no screen recording to be fully auditable.
 - **Local** means console or site network. Every rule that says "local" or "on site" in another
   note means exactly this.
 - **Interface roles** become management, field, both, remote or service (decided 2026-12-20, owner
-  questions 1 and 6b). A remote interface serves the HTTPS listener and never BACnet; a request on
-  it has origin remote, road `host-vpn`. A service interface serves no HTTPS and no sign-in at all:
+  questions 1 and 6b). A remote interface serves the HTTPS listener and no BACnet, except the port of
+  an open remote tunnel after the first release ("Remote tunnels"); a request on it has origin
+  remote, road `host-vpn`. A service interface serves no HTTPS and no sign-in at all:
   only the BACnet routing session's network, while one is open. A one-interface box still gives
   its interface both management and field.
 - **Remote ranges** are a list of address ranges per management interface. A request from inside
@@ -281,6 +282,46 @@ inside an access window:
 Each tunnel session is an audit record: person, window, targets, requests and refusals, start and
 end. The exposure statement and posture view list open tunnels.
 
+#### The tunnel port (design pass, 2026-12-20, AIO-568)
+
+A tunnel is a routing session whose tool side is a foreign-device port instead of a service
+interface. Everything the routing-session section says holds for it: the allow list, the refusal
+in the device's name, its own request budget, the bounded audit records and the stop switches.
+These rules are added:
+
+- **Who and when.** A person with the Engineer right opens a tunnel over HTTPS on a remote road, and
+  only inside an open access window that names them. They give the source address of their tool as
+  the remote interface sees it. One routing session exists at a time, local or tunnel. A tunnel
+  ends at the first of: the window's end, its own length (the routing session length, 8 hours by
+  default), the person's grant ending, an early close by them or by an Administrator, no BACnet
+  traffic from the tool for the remote idle limit, or a node restart. Nothing reopens it by itself.
+- **Only on a remote interface.** The port is a B/IP UDP port bound to one interface whose role is
+  remote (road `host-vpn`). It is never opened on a management, field, service or both interface,
+  for a declared remote range, or on the site link. The firewall profile opens it only while the
+  tunnel is open, and only from the named source address.
+- **A foreign-device table of one entry, and no BBMD.** The port answers Register-Foreign-Device
+  under the stack's fail-closed foreign-device policy: the named source address only, one entry,
+  a time to live no longer than the tunnel has left, a low registration rate. Its broadcast
+  distribution table is empty, so it forwards to and from no other BBMD, and it refuses
+  Read-Broadcast-Distribution-Table, Read-Foreign-Device-Table and
+  Delete-Foreign-Device-Table-Entry. Distribute-Broadcast-To-Network from the registered tool is
+  taken as a request from the tool and judged by the allow list: Who-Is and Who-Has pass, every
+  other broadcast is dropped. On the field side the node stays a foreign device or a plain
+  station, as "Beside an existing BMS" in the driver binding note says; it never becomes a BBMD there.
+- **Its own network number.** The port is a network of the node's router, with a number of its own,
+  as the service network is. A field device sees the tool behind the node's router and nothing
+  else of the remote road.
+- **The end is enforced.** At the end the node deletes the table entry, closes the port, and drops
+  any answer still on its way to the tool. A registration after the end is refused with a NAK.
+- **The source is not proof.** UDP sources can be forged, so the remote interface's own peer
+  authentication, the window and the time box are the boundary, as for a routing session. The
+  allow list is what keeps writes out.
+
+The stack's hosted BBMD (`bacnet-transport` `bbmd`, with `ForeignDevicePolicy`) holds the table
+and the policy. Whether its port can be a port of the hosted router, beside the admission hook on
+forwarded requests (GitHub #3162), is checked when the work is scheduled; if not, it is an issue
+in that repository before the build starts.
+
 ## Site settings
 
 Every control above is a site setting with the owner's answers as defaults, in the "Remote access"
@@ -319,6 +360,7 @@ case 48 of settings-and-rights.md).
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
 | Writes through the site link, after the first release (widens remote reach) | Off | On or off |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
+| Remote BACnet tunnel port, after the first release (widens remote reach) | 47808 | A UDP port, on remote interfaces only |
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
 never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote
