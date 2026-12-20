@@ -14,7 +14,10 @@ kelva-base = { path = "../kelva-base" }
 kelva-drivers = { path = "../kelva-drivers" }
 
 [dev-dependencies]
+bacnet-encoding.workspace = true
+bacnet-services.workspace = true
 bacnet-types.workspace = true
+bytes = "1.10.1"
 kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }
 kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
 # Without the default features: they add process forking, which no test here uses.

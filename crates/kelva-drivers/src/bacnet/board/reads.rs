@@ -303,6 +303,7 @@ impl State {
     fn doubt(&mut self, targets: &[Target], failed: &Failed, limits: &Limits) {
         let (why, at) = (failed.why, failed.ended.at);
         let limit = limits.misses_before_offline;
+        let down_from = self.device.down_from(at);
         if let [target] = targets {
             let Some((watched, sink)) = self.collecting(target) else {
                 return;
@@ -319,7 +320,7 @@ impl State {
                 point: target.point,
                 reason: why.down(watched.missed),
                 is_alone: true,
-                at,
+                at: down_from,
             };
             watched.goes_down(down, Some(sink));
             if is_found_out {

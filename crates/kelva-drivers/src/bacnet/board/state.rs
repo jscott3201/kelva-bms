@@ -162,6 +162,17 @@ impl Device {
         is_newest || (!self.is_replaced && found > self.answered)
     }
 
+    /// When its points go down that were found so at `at`: not before its last answer.
+    ///
+    /// What is found out while a read is under way is told after it, and is older than its values then. A
+    /// mark from before them would look outdated to whoever keeps the newest of a point, and the point
+    /// would stay as if it were answered for.
+    pub(super) fn down_from(&self, at: Moment) -> Moment {
+        let last = self.last_answer;
+        last.filter(|last| last.monotonic() > at.monotonic())
+            .unwrap_or(at)
+    }
+
     /// Why its points are down when `reason` says so too. That another device is in its place stands
     /// above everything else until it answers itself.
     pub(super) const fn cause(&self, reason: DownReason) -> DownReason {
@@ -272,6 +283,7 @@ impl State {
     /// Marks every point down, and forgets the misses that led to it: they were the device's. A
     /// point that is down alone is asked for again as soon as the device answers.
     pub(super) fn all_down(&mut self, reason: DownReason, at: Moment) {
+        let at = self.device.down_from(at);
         for (&point, watched) in &mut self.points {
             let sink = self.streams.get(&watched.stream).map(|stream| &stream.sink);
             if let Some(alone) = &mut watched.alone {

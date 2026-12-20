@@ -1,5 +1,6 @@
 //! A driver and a simulated device on one in-memory link, and time that moves for both clocks.
 
+use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -144,6 +145,8 @@ pub struct Bench {
     pub defect: Arc<AtomicBool>,
     /// Set once the driver has closed its port and waited for it.
     pub closed: Arc<AtomicBool>,
+    /// While it is set, no broadcast gets out and none fails.
+    pub stuck: Arc<AtomicBool>,
 }
 
 impl Bench {
@@ -156,7 +159,9 @@ impl Bench {
         let clock = SimulatedClock::starting_at(start());
         let defect = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
+        let stuck = Arc::new(AtomicBool::new(false));
         let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
+        let is_stuck = Arc::clone(&stuck);
         let Driver {
             read,
             write,
@@ -167,6 +172,7 @@ impl Bench {
                 port: port.node_port(),
                 trap: Arc::clone(&trap),
                 closed: Arc::clone(&end),
+                stuck: Arc::clone(&is_stuck),
             })
         })
         .unwrap();
@@ -179,6 +185,7 @@ impl Bench {
             task,
             defect,
             closed,
+            stuck,
         }
     }
 
@@ -287,6 +294,7 @@ pub struct Trapped {
     port: NodePort,
     trap: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
+    stuck: Arc<AtomicBool>,
 }
 
 impl Trapped {
@@ -316,6 +324,9 @@ impl TransportPort for Trapped {
 
     async fn send_broadcast(&self, npdu: &[u8]) -> Result<(), Error> {
         self.check();
+        if self.stuck.load(Ordering::Relaxed) {
+            pending::<()>().await;
+        }
         self.port.send_broadcast(npdu).await
     }
 

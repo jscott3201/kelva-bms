@@ -151,7 +151,7 @@ fn when_a_rule_last_gave_an_answer_is_known_after_a_restart_and_never_newer_than
         again.clock.set_civil(fan.clock().now().civil());
         let first = again.frame_as_is();
         let (queue, frames) = frame_queue(ROOM);
-        let recorder = Recorder::open(&folder.file(), &rule(), equipment(1)).unwrap();
+        let recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
         let recording = recorder.start(frames, again.clock()).unwrap();
         let before_any_frame = recording.monitor().status().evaluated;
         assert_eq!(before_any_frame.last, Some(became_clear));

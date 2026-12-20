@@ -24,9 +24,17 @@ use crate::reader::EventReader;
 const SHORT: Duration = Duration::from_millis(1);
 
 fn recorder(folder: &Folder) -> Recorder {
-    let recorder = Recorder::open(&folder.file(), &rule(), equipment(1)).unwrap();
-    recorder.connection.busy_timeout(SHORT).unwrap();
+    let mut recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
+    set_up(&mut recorder, |connection| connection.busy_timeout(SHORT));
     recorder
+}
+
+/// Changes a setting of the recorder's connection, which stays.
+fn set_up(recorder: &mut Recorder, how: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
+    let done = recorder
+        .writer
+        .read(|moment| how(moment).map_err(StoreError::from));
+    done.unwrap();
 }
 
 /// The worker as [`Recorder::start`] makes it, but it tries again after a millisecond and not after a
@@ -130,7 +138,7 @@ fn other(folder: &Folder) -> Connection {
 }
 
 /// Fills the disk, as far as `recorder` can see. Dropping the table `filler` makes room again.
-fn fill_the_disk(folder: &Folder, recorder: &Recorder) {
+fn fill_the_disk(folder: &Folder, recorder: &mut Recorder) {
     let other = other(folder);
     other
         .execute_batch("CREATE TABLE filler (x); INSERT INTO filler VALUES (zeroblob(4000000))")
@@ -138,18 +146,17 @@ fn fill_the_disk(folder: &Folder, recorder: &Recorder) {
     let pages: i64 = other
         .query_row("PRAGMA page_count", [], |row| row.get(0))
         .unwrap();
-    recorder
-        .connection
-        .pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))
-        .unwrap();
+    set_up(recorder, |connection| {
+        connection.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))
+    });
 }
 
 #[test]
 fn a_full_disk_stops_nothing_and_recording_goes_on_by_itself_when_there_is_room() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let recorder = recorder(&folder);
-    fill_the_disk(&folder, &recorder);
+    let mut recorder = recorder(&folder);
+    fill_the_disk(&folder, &mut recorder);
     let (mut queue, recording) = start(recorder, ROOM, fan.clock());
     let monitor = recording.monitor();
 
@@ -301,16 +308,15 @@ fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
     assert_eq!(recorder.store_next(), None);
     let change = recorder.changes.take(fan.frame_as_is()).unwrap();
     recorder.keep(change);
-    let query_only = |recorder: &Recorder, on| {
-        recorder
-            .connection
-            .pragma_update(None, "query_only", on)
-            .unwrap();
+    let query_only = |recorder: &mut Recorder, on| {
+        set_up(recorder, |connection| {
+            connection.pragma_update(None, "query_only", on)
+        });
     };
-    query_only(&recorder, true);
+    query_only(&mut recorder, true);
     assert_eq!(recorder.store_next(), Some(Err(StoreError::ReadOnly)));
     assert_eq!(recorder.waiting.len(), 1);
-    query_only(&recorder, false);
+    query_only(&mut recorder, false);
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert_eq!(recorder.store_next(), None);
     assert_eq!(stored(&folder).len(), 1);
@@ -320,12 +326,11 @@ fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
 fn the_scan_thread_goes_on_while_the_storage_hangs_and_each_dropped_frame_is_counted() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let recorder = recorder(&folder);
+    let mut recorder = recorder(&folder);
     // Every try takes as long as it does in the node.
-    recorder
-        .connection
-        .busy_timeout(Duration::from_secs(5))
-        .unwrap();
+    set_up(&mut recorder, |connection| {
+        connection.busy_timeout(Duration::from_secs(5))
+    });
     let lock = other(&folder);
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let room = NonZeroUsize::new(2).unwrap();

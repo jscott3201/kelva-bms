@@ -12,6 +12,11 @@ publish.workspace = true
 [features]
 # The clock a test or the bench steps. A crate of the node enables it in [dev-dependencies] only.
 simulated-clock = []
+# The node store. A crate that keeps something in it enables this; the command line tool does not.
+store = ["dep:rusqlite"]
+
+[dependencies]
+rusqlite = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The monotonic clock that counts while the system is suspended, which std does not read.

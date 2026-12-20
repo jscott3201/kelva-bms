@@ -146,16 +146,14 @@ impl<T: TransportPort + 'static> Reader<T> {
         }
         let (_turn, connection) = self.turn(cause).await?;
         let board = &self.0.board;
+        let limits = &board.settings.limits;
         let question = Discover::local()
             .range(instances.clone())
-            .wait(board.settings.limits.scan_wait);
+            .wait(limits.scan_wait);
+        let longest = limits.scan_wait.saturating_add(limits.longest_call);
         let call = board.begin(None, cause, Operation::Scan);
-        let found = discover(board, &connection, &call, question).await;
+        let found = discover(board, &connection, &call, question, longest).await;
         let ended = board.clock.now();
-        let found = found.map_err(|error| {
-            let why = Why::of(&error);
-            (why.outcome(), CallError::from(why))
-        });
         let found = match found {
             Ok(found) => found,
             Err((outcome, error)) => {
