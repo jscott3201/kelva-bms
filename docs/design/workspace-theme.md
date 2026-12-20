@@ -103,6 +103,7 @@ else changes.
   not-live rule, and 23- and 25-hour days.
 - **Labels on the trend**: in the equipment picture "No data" and "Override" sit over the line;
   they need a place that keeps the line readable.
+- **The workspace switch** in the header (AIO-773, owner decision of 2026-12-20): its place beside the person menu, the narrow layout, and the tabs of each workspace.
 - **Phone layouts** beyond the attention list: the equipment page and the alarm detail sheet.
 
 Rule 1 has one known exception in `reference/pages.css`: the status band in print uses plain
