@@ -1,6 +1,6 @@
 # Design note: how the assistant runs beside the node (AIO-779)
 
-Status: accepted by the owner on 2026-12-20, with all four owner questions answered as recommended.
+Status: accepted by the owner on 2026-12-20, with all five owner questions answered as recommended.
 Corrected in the build lead's first review the same day: the socket's own directory, no socket
 activation, the token endpoint and event stream on the socket, every role credential road-bound, the
 `local-agent` road in the origin table, an allow-list field fence, the node switching without the
@@ -298,3 +298,4 @@ package manager, so an assistant updated by the package manager would drift from
 | 2 | Where does the assistant run? | The node box only; the model anywhere | Decided 2026-12-20, as recommended |
 | 3 | How does it reach the node on the box? | A systemd-made Unix socket with road-bound tokens | Decided 2026-12-20, as recommended |
 | 4 | How does its build arrive and update? | Through the updater beside the node build, opted in by the `kelva-assistant` package | Decided 2026-12-20, as recommended |
+| 5 | With the package installed and AI off, may the assistant stay installed, parked? (from the build lead's review) | Yes: parked counts as off; a box that never opted in holds nothing that can call a model | Decided 2026-12-20, as recommended |
