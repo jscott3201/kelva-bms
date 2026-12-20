@@ -299,7 +299,15 @@ The configuration bundle is small enough to take before every publish of the aut
 
 A bundle is one archive, encrypted as a whole with the age format to one or more recipients. The candidate implementation is the `age` crate (0.13.0, checked on crates.io, not yet tried). A short plain header in front names the format, the site id, the node version, the creation time and the SHA-256 of the encrypted part. Inside, the manifest is first, so `kelva bundle verify` with the key can check every part and report what the bundle is without restoring it.
 
-The store is copied through SQLite’s own online backup, so a bundle is a consistent point in time and taking one does not stop the node. The store is the node store: one SQLite file holding every crate’s configured and operated tables, the claim ledger and the journal. kelva-node opens it and hands each crate a transaction. History samples keep their own hot store and sealed files (AIO-55).
+The store is copied through SQLite’s own online backup, so a bundle is a consistent point in time and taking one does not stop the node. The store is the node store: one SQLite file holding every crate’s configured and operated tables, the claim ledger and the journal. kelva-node opens it and hands each crate a writer. History samples keep their own hot store and sealed files (AIO-55).
+
+Rules of the node store, from the review of the claim ledger (2026-12-20). All but the last are built in v0.1 under AIO-71:
+
+- **One store per file and process.** Whoever starts the node opens it once and gives each crate a writer. A crate changes its own tables only through that writer.
+- **A change has three outcomes:** stored, not stored, and not known. Not known means the commit failed, or a file of the store was gone after it. Nothing is sent to equipment on a change whose outcome is not known, and whoever tries again first checks, inside a new change, whether the old one is there.
+- **A start is refused** when the file is a database of another program (SQLite's application id in the header says that a file is a Kelva node store; it is the same in every store, so it does not tell one node's file from another's), when its log may not be written, when a file was replaced while it was being opened, or when another process still holds a deleted log of it open. So every process lets go of the old files before a restored node starts.
+- **A backup copies the database, never its SQL text.** A copy made as SQL text loses the application id and is refused at start. The online backup above keeps it.
+- **A start counter** of the node is kept in the store and stamped on journal entries, so a reader can tell the first entry of each start. Still to build (AIO-457).
 
 ### Who can open a bundle
 
