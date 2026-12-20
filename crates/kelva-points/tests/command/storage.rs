@@ -36,7 +36,7 @@ async fn a_claim_that_cannot_be_stored_is_refused_and_nothing_is_sent() {
     assert_eq!(other, b"another file");
 
     fs::remove_file(site.folder.file()).unwrap();
-    site.bring_file_back().await;
+    site.bring_file_back(Some(&node)).await;
     assert_eq!(node.commands.storage_error(), None);
     assert!(node.commands.open_claims()[0].is_recorded);
     // The key is free for the same request, which can be carried out now.
@@ -112,7 +112,7 @@ async fn an_outcome_that_cannot_be_stored_is_told_with_a_sign_and_stored_later()
     let id = claim.id.to_string();
     let row = |state: &str, outcome: &str| [&id, state, outcome, ""].map(str::to_owned);
     assert_eq!(site.rows(), [row("pending", "unknown")]);
-    site.bring_file_back().await;
+    site.bring_file_back(Some(&node)).await;
     assert_eq!(site.rows(), [row("applied", "applied")]);
     assert!(site.look_up(&node, claim.id).await.is_recorded);
 
@@ -122,7 +122,7 @@ async fn an_outcome_that_cannot_be_stored_is_told_with_a_sign_and_stored_later()
     let lost = site.finish(async move { commands.time_was_lost(MINUTE).await });
     lost.await.unwrap();
     node.crash(&site).await;
-    site.bring_file_back().await;
+    site.bring_file_back(None).await;
     let node = site.start_node(boot("first", false)).await;
     let now = site.look_up(&node, claim.id).await;
     assert_eq!(now.state, ClaimState::Applied);
@@ -153,7 +153,7 @@ async fn ends_come_without_the_disk_and_are_stored_when_it_is_back() {
     assert_eq!(shown.state, ClaimState::Over(EndCause::Expired));
     assert!(!shown.is_recorded);
 
-    site.bring_file_back().await;
+    site.bring_file_back(Some(&node)).await;
     assert_eq!(states(&site), ["over", "over"]);
     assert_eq!(node.commands.storage_error(), None);
     assert!(site.look_up(&node, expires.id).await.is_recorded);
@@ -167,7 +167,7 @@ async fn a_crash_before_an_end_could_be_stored_is_put_right_by_the_slot() {
     let over = site.release(&node, claim.id).await.unwrap();
     assert_eq!(over.state, ClaimState::Over(EndCause::Released));
     node.crash(&site).await;
-    site.bring_file_back().await;
+    site.bring_file_back(None).await;
     let node = site.start_node(boot("first", false)).await;
     let over = site.look_up(&node, claim.id).await;
     assert_eq!(over.state, ClaimState::Over(EndCause::Lost));

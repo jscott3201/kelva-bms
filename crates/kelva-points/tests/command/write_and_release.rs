@@ -190,7 +190,7 @@ async fn a_stronger_slot_shadows_the_claim_by_name_and_the_release_empties_the_n
 #[tokio::test(start_paused = true)]
 async fn the_node_knows_its_own_value_on_a_device_that_rounds() {
     let (site, node) = Site::with_node().await;
-    site.wire.round_to(0.5);
+    site.wire.round_to(Some(0.5));
     let claim = site.claim(&node, set("a", 21.3)).await;
     assert_eq!(claim.outcome, Outcome::Applied);
     assert_eq!(claim.write.after, holds(21.5));

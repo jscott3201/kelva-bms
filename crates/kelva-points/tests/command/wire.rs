@@ -30,6 +30,10 @@ const READ_COUNTS_FOR: Duration = Duration::from_millis(1500 + 100 + 2 * 500);
 /// How long a request that writes takes when it is late. The node has given it up by then.
 pub const LATE: Duration = Duration::from_secs(5);
 
+/// How long a write may still land after the node gave it up, as the driver says: twice the time that it
+/// waits for an answer.
+pub const IN_FLIGHT: Duration = Duration::from_secs(6);
+
 const WRITE: ConfirmedServiceChoice = ConfirmedServiceChoice::WRITE_PROPERTY;
 
 /// The device that the node is configured for.
@@ -59,22 +63,35 @@ pub enum Fate {
     Arrives,
     /// The device never sees it.
     Lost,
-    /// It waits somewhere, and is carried out when nobody waits for an answer any more.
-    Late,
+    /// It waits somewhere for this long, and is carried out then. Nobody answers it.
+    Late(Duration),
+    /// The device says yes at once, and its slot shows it only after this time.
+    ShownLate(Duration),
+    /// It is carried out and answered. The first read after it gets lost.
+    ReadBackLost,
 }
+
+/// The claims that may have written what the node's slot of an object holds, and what the device made of
+/// their values: all since somebody else wrote there last. A device does not say who wrote, so the node
+/// cannot know this.
+pub type Writers = Arc<Mutex<BTreeMap<ObjectIdentifier, Vec<(String, PropertyValue)>>>>;
 
 struct Line {
     written: Vec<Written>,
     /// What was wrong with a request at the moment it left.
     wrong: Vec<String>,
-    fate: Fate,
+    /// What becomes of the requests that write a value, and of those that release.
+    fates: [Fate; 2],
     /// The device makes a number out of this step from the one that it is sent.
     rounds_to: Option<f64>,
     /// The device at the address.
     instance: u32,
     device: Arc<SimulatedDevice>,
-    /// What others wrote last to each slot that is the node's.
-    foreign: BTreeMap<ObjectIdentifier, PropertyValue>,
+    writers: Writers,
+    /// Whether the next request that reads gets lost.
+    loses_a_read: bool,
+    /// Whether nothing of the node comes to the device.
+    is_cut: bool,
     /// When another device came or somebody else wrote.
     changed: MonotonicTime,
     /// The ledger, by a connection of its own. It goes on reading the file when that is moved away.
@@ -88,11 +105,13 @@ impl Wire {
         let line = Line {
             written: Vec::new(),
             wrong: Vec::new(),
-            fate: Fate::Arrives,
+            fates: [Fate::Arrives; 2],
             rounds_to: None,
             instance: INSTANCE,
             device,
-            foreign: BTreeMap::new(),
+            writers: Writers::default(),
+            loses_a_read: false,
+            is_cut: false,
             changed: clock.now().monotonic(),
             ledger: None,
             storage_fails: false,
@@ -132,33 +151,51 @@ impl Wire {
 
     /// What becomes of the requests that write from now on.
     pub fn writes_are(&self, fate: Fate) {
-        self.line().fate = fate;
+        self.fates_are(fate, fate);
     }
 
-    /// From now on the device rounds each number that is written.
-    pub fn round_to(&self, step: f64) {
-        self.line().rounds_to = Some(step);
+    /// What becomes of the requests that write a value from now on, and of those that release.
+    pub fn fates_are(&self, values: Fate, releases: Fate) {
+        self.line().fates = [values, releases];
     }
 
-    /// Another device is at the address, with nothing of others in its slots.
-    pub fn exchanged(&self, instance: u32, device: Arc<SimulatedDevice>) {
+    /// From now on the device makes a number out of this step from each one that is written, or takes it as
+    /// it is.
+    pub fn round_to(&self, step: Option<f64>) {
+        self.line().rounds_to = step;
+    }
+
+    /// Another device is at the address, with nothing in its slots. Gives who wrote to the one before.
+    pub fn exchanged(&self, instance: u32, device: Arc<SimulatedDevice>) -> Writers {
         let mut line = self.line();
         line.instance = instance;
         line.device = device;
-        line.foreign.clear();
         line.changed = self.clock.now().monotonic();
+        std::mem::take(&mut line.writers)
     }
 
-    /// Somebody else has written `value` to the node's slot of `object`.
-    pub fn written_by_another(&self, object: ObjectIdentifier, value: PropertyValue) {
+    /// From now on nothing of the node comes to the device, or everything.
+    pub fn is_cut(&self, is_cut: bool) {
+        self.line().is_cut = is_cut;
+    }
+
+    /// The slots of the device at the address hold what `writers` wrote.
+    pub fn restored(&self, writers: &Writers) {
+        let writers = writers.lock().unwrap().clone();
+        *self.line().writers.lock().unwrap() = writers;
+    }
+
+    /// Somebody else writes to the node's slot of `object`.
+    pub fn written_by_another(&self, object: ObjectIdentifier) {
         let mut line = self.line();
-        line.foreign.insert(object, value);
+        line.writers.lock().unwrap().remove(&object);
         line.changed = self.clock.now().monotonic();
     }
 
-    /// Whether somebody else wrote `held` to the node's slot of `object` last.
-    pub fn is_foreign(&self, object: ObjectIdentifier, held: &PropertyValue) -> bool {
-        self.line().foreign.get(&object) == Some(held)
+    /// The claim whose value is in the node's slot of `object`, which holds `held`. `None` when somebody else
+    /// wrote it.
+    pub fn claim_behind(&self, object: ObjectIdentifier, held: &PropertyValue) -> Option<String> {
+        claim_behind(&self.line().writers, object, held)
     }
 
     /// What the node's slot of the object that `frame` writes holds now, if it writes one.
@@ -191,7 +228,7 @@ impl Line {
     /// Takes one frame of the node, which finds `held` in the slot that it writes. Gives what the device
     /// gets.
     fn take(&mut self, frame: &[u8], held: &PropertyValue, now: MonotonicTime) -> Option<Bytes> {
-        let same = Some(Bytes::copy_from_slice(frame));
+        let same = (!self.is_cut).then(|| Bytes::copy_from_slice(frame));
         let Some((npdu, request)) = service(frame) else {
             return same;
         };
@@ -201,7 +238,8 @@ impl Line {
             ConfirmedServiceChoice::READ_PROPERTY_MULTIPLE,
         ];
         if reads.contains(&service) {
-            return same;
+            let is_lost = std::mem::take(&mut self.loses_a_read);
+            return same.filter(|_| !is_lost);
         }
         if service != WRITE {
             self.wrong.push(format!("the service {service} was sent"));
@@ -210,37 +248,54 @@ impl Line {
         let write = WritePropertyRequest::decode(&request.service_request).unwrap();
         let (value, _) = decode_application_value(&write.property_value, 0).unwrap();
         let claim = self.check(&write, &value, held, now);
+        let fate = match (self.is_cut, &value) {
+            (true, _) => Fate::Lost,
+            (_, PropertyValue::Null) => self.fates[1],
+            _ => self.fates[0],
+        };
         self.written.push(Written {
             object: write.object_identifier,
             value: value.clone(),
             priority: write.priority,
-            claim,
-            is_lost: self.fate != Fate::Arrives,
+            claim: claim.clone(),
+            is_lost: matches!(fate, Fate::Lost | Fate::Late(_)),
         });
-        match self.fate {
-            Fate::Arrives => {}
+        let made_of_it = self.made_of(&value);
+        let landing = Landing {
+            device: Arc::clone(&self.device),
+            writers: Arc::clone(&self.writers),
+            object: write.object_identifier,
+            value: made_of_it.clone(),
+            claim,
+        };
+        match fate {
             Fate::Lost => return None,
-            Fate::Late => {
-                let device = Arc::clone(&self.device);
-                let object = write.object_identifier;
-                tokio::spawn(async move {
-                    sleep(LATE).await;
-                    device.write_slot(object, 8, value).await.unwrap();
-                });
+            Fate::Late(after) => {
+                tokio::spawn(landing.carry_out(after));
                 return None;
             }
+            // It gets what it has already, so that it says yes and changes nothing.
+            Fate::ShownLate(after) => {
+                tokio::spawn(landing.carry_out(after));
+                return Some(rewritten(npdu, request, write, held));
+            }
+            Fate::Arrives => {}
+            Fate::ReadBackLost => self.loses_a_read = true,
         }
+        landing.note();
+        if made_of_it == value {
+            return same;
+        }
+        Some(rewritten(npdu, request, write, &made_of_it))
+    }
+
+    /// What the device makes of a value.
+    fn made_of(&self, value: &PropertyValue) -> PropertyValue {
         match (value, self.rounds_to) {
             (PropertyValue::Real(number), Some(step)) => {
-                let number = ((f64::from(number) / step).round() * step) as f32;
-                Some(rewritten(
-                    npdu,
-                    request,
-                    write,
-                    &PropertyValue::Real(number),
-                ))
+                PropertyValue::Real(((f64::from(*number) / step).round() * step) as f32)
             }
-            _ => same,
+            _ => value.clone(),
         }
     }
 
@@ -272,8 +327,8 @@ impl Line {
             if self.instance != INSTANCE {
                 wrong.push(format!("the device {} is there", self.instance));
             }
-            let is_free = *held == PropertyValue::Null && !is_release;
-            if !is_free && !self.is_ours(&place, is_release, held) {
+            let is_free = *held == PropertyValue::Null;
+            if !is_free && !self.is_ours(object, &place, is_release, held) {
                 wrong.push(format!("the slot holds {held:?}, which is not the node's"));
             }
         }
@@ -320,30 +375,77 @@ impl Line {
         claim
     }
 
-    /// Whether `held` is the value that the node has at `place`, by its ledger. Nobody can tell it from the
-    /// same value of somebody else.
+    /// Whether `held` is a value that the node has in the slot of `object`, which is at `place`.
     ///
-    /// The claim's own value counts for a release, and that of the claim before it for as long as nobody
-    /// knows what came of the write.
-    fn is_ours(&self, place: &str, is_release: bool, held: &PropertyValue) -> bool {
-        let ours = "SELECT coalesce(own.write_after, own.sent_value), own.outcome,
-                coalesce(before.write_after, before.sent_value)
+    /// It is if the claim there wrote it, or the one before that claim. And so is the same value of somebody
+    /// else, since nobody can tell the two apart: what was found in the slot or what was sent, for the claim
+    /// when it is released, and for the one before until the claim itself was seen.
+    fn is_ours(
+        &self,
+        object: ObjectIdentifier,
+        place: &str,
+        is_release: bool,
+        held: &PropertyValue,
+    ) -> bool {
+        let ours = "SELECT own.claim, own.outcome IN ('applied', 'shadowed'), own.write_after,
+                own.sent_value, before.claim, before.write_after, before.sent_value
             FROM points_claim own LEFT JOIN points_claim before ON before.claim = own.replaces
             WHERE own.place = ?1 AND own.state NOT IN ('over', 'refused')";
         let ledger = self.ledger.as_ref().unwrap();
         let ours = ledger.query_row(ours, [place], |row| {
-            let (own, outcome): (String, String) = (row.get(0)?, row.get(1)?);
-            let before: Option<String> = row.get(2)?;
-            let own = is_release.then_some(own);
-            Ok([own, before.filter(|_| outcome == "unknown")])
+            let text = |column: usize| row.get::<_, Option<String>>(column);
+            let was_seen: bool = row.get(1)?;
+            let found = text(2)?.filter(|_| was_seen);
+            let own = [text(0)?, found, text(3)?].map(|one| one.filter(|_| is_release));
+            let before = [text(4)?, text(5)?, text(6)?].map(|one| one.filter(|_| !was_seen));
+            Ok([own, before])
         });
-        let ours = ours.optional().unwrap().unwrap_or_default();
-        *held != PropertyValue::Null && ours.contains(&Some(as_stored(held)))
+        let ours: [[Option<String>; 3]; 2] = ours.optional().unwrap().unwrap_or_default();
+        let claim = claim_behind(&self.writers, object, held);
+        let held = Some(as_stored(held));
+        ours.iter().any(|[of, found, sent]| {
+            (claim.is_some() && claim == *of) || held == *found || held == *sent
+        })
+    }
+}
+
+fn claim_behind(
+    writers: &Writers,
+    object: ObjectIdentifier,
+    held: &PropertyValue,
+) -> Option<String> {
+    let writers = writers.lock().unwrap();
+    let mut writers = writers.get(&object)?.iter().rev();
+    let (claim, _) = writers.find(|(_, value)| value == held)?;
+    Some(claim.clone())
+}
+
+/// A request that writes on its way to the device.
+struct Landing {
+    device: Arc<SimulatedDevice>,
+    writers: Writers,
+    object: ObjectIdentifier,
+    value: PropertyValue,
+    claim: Option<String>,
+}
+
+impl Landing {
+    fn note(&self) {
+        let writer = (self.claim.clone().unwrap_or_default(), self.value.clone());
+        let mut writers = self.writers.lock().unwrap();
+        writers.entry(self.object).or_default().push(writer);
+    }
+
+    async fn carry_out(self, after: Duration) {
+        sleep(after).await;
+        self.note();
+        let write = self.device.write_slot(self.object, 8, self.value);
+        write.await.unwrap();
     }
 }
 
 /// A value as the ledger has it.
-fn as_stored(value: &PropertyValue) -> String {
+pub fn as_stored(value: &PropertyValue) -> String {
     match value {
         PropertyValue::Real(number) => format!("number:{:?}", f64::from(*number)),
         PropertyValue::Enumerated(state) => format!("boolean:{}", *state == 1),

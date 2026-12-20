@@ -1,39 +1,91 @@
 //! Whatever happens in whatever order: requests, releases, requests that are lost or late, lost answers,
-//! silence, an exchange of the device, other writers, a disk that fails, lost time, crashes and restarts.
+//! silence, an exchange of the device, a device that rounds or is slow to show what it took, other writers,
+//! a disk that fails, lost time, crashes and restarts. On two points of one device.
 //!
-//! The [wire](crate::wire) checks every request that writes when it leaves the node. After each event the
-//! node is asked what it knows, and that is compared with the ledger and with the requests. At the end
-//! everything works again, and nothing may be left of what was in doubt.
+//! The [wire](crate::wire) checks every request that writes when it leaves the node, and it knows who wrote
+//! what a slot holds, which the node cannot. After each event the node is asked what it knows, and that is
+//! compared with the ledger, with the requests and with the slots: **a value that the node wrote is in a slot
+//! only while a claim of the node on that point is open.** At the end everything works again, and nothing may
+//! be left of what was in doubt.
+//!
+//! More cases than the gate runs, and the same ones again:
+//! `PROPTEST_CASES=20000 PROPTEST_RNG_SEED=1 cargo test -p kelva-points --test command any_order`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use bacnet_types::primitives::PropertyValue;
-use kelva_bench_device::SimulatedDevice;
-use kelva_points::command::{Answer, Answered, Claim, ClaimState, Outcome, Sent};
+use kelva_bench_device::{Point as Simulated, SimulatedDevice};
+use kelva_points::command::{
+    Answer, Claim, ClaimState, Outcome, ReleaseRefused, RequestKey, Sent, WriteRequest,
+};
 use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
-use crate::support::{Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, lasting, set};
-use crate::wire::{Fate, INSTANCE};
+use crate::support::{
+    FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, fan, lasting, set, setpoint,
+    turn,
+};
+use crate::wire::{Fate, IN_FLIGHT, INSTANCE, Writers, as_stored};
+
+/// The degrees that the node is asked for.
+const DEGREES: [u8; 3] = [18, 21, 24];
+
+/// What somebody wants, or writes to the node's slot without it.
+#[derive(Clone, Copy, Debug)]
+enum Ask {
+    Degrees(u8),
+    Fan(bool),
+}
+
+impl Ask {
+    fn request(self, number: usize) -> WriteRequest {
+        let key = format!("key-{number}");
+        match self {
+            Self::Degrees(degrees) => set(&key, degrees.into()),
+            Self::Fan(on) => turn(&key, on),
+        }
+    }
+
+    const fn point(self) -> Simulated {
+        match self {
+            Self::Degrees(_) => SETPOINT,
+            Self::Fan(_) => FAN,
+        }
+    }
+
+    fn value(self) -> PropertyValue {
+        match self {
+            Self::Degrees(degrees) => PropertyValue::Real(degrees.into()),
+            Self::Fan(on) => PropertyValue::Enumerated(on.into()),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 enum Event {
-    /// Asks for these degrees for so many seconds, and does not wait for the answer.
-    Write { degrees: u8, lasts: u16 },
-    /// Asks for the same as the request with this number again.
+    /// Asks for this for so many seconds, and does not wait for the answer.
+    Write { ask: Ask, lasts: u16 },
+    /// Asks for what was asked for last once more, with another end. It may be released as soon as the node
+    /// has a claim for it.
+    Renew { lasts: u16, is_released: bool },
+    /// Asks for the same as the request with this number again, with the same key.
     Again(u8),
     /// Releases one of the claims that were made.
     Release(u8),
-    /// Lets seconds pass.
-    Pass(u16),
-    /// What becomes of the requests that write from now on.
-    Writes(Fate),
+    /// Lets time pass.
+    Pass(Duration),
+    /// What becomes of the requests that write a value from now on, and of those that release.
+    Writes(Fate, Fate),
+    /// The device makes a number out of each step of five degrees from now on, or takes them as they are.
+    Rounds(bool),
     /// What the device does with requests from now on.
     Device(Answers),
-    /// Somebody else writes this to the node's slot, or empties it.
-    Foreign(Option<u8>),
+    /// Somebody else writes this to the node's slot.
+    Foreign(Ask),
+    /// Somebody else empties the node's slot.
+    Emptied(Simulated),
     /// Somebody else uses a stronger slot, or no longer.
     Stronger(bool),
     /// Another device is at the address, or the right one again. It may have forgotten its slots.
@@ -61,8 +113,27 @@ enum Answers {
     Silent,
 }
 
+fn any_fate() -> impl Strategy<Value = Fate> {
+    // At any moment for as long as the driver says that a request may be on its way.
+    let after = || (0..60_u32).prop_map(|tenths| IN_FLIGHT * tenths / 60);
+    prop_oneof![
+        3 => Just(Fate::Arrives),
+        2 => Just(Fate::Lost),
+        2 => after().prop_map(Fate::Late),
+        1 => after().prop_map(Fate::ShownLate),
+        1 => Just(Fate::ReadBackLost),
+    ]
+}
+
 fn any_event() -> impl Strategy<Value = Event> {
-    let degrees = || proptest::sample::select(vec![18, 21, 24]);
+    let degrees = |degrees| proptest::sample::select(degrees).prop_map(Ask::Degrees);
+    let ask = prop_oneof![
+        3 => degrees(DEGREES.to_vec()),
+        1 => any::<bool>().prop_map(Ask::Fan),
+    ];
+    // Now and then a value of the node.
+    let foreign = degrees(vec![26, 27, 26, 27, 26, 27, 21]);
+    let emptied = proptest::sample::select(vec![SETPOINT, SETPOINT, FAN]);
     let device = proptest::sample::select(vec![
         Answers::Promptly,
         Answers::Promptly,
@@ -76,17 +147,23 @@ fn any_event() -> impl Strategy<Value = Event> {
         Halt::BeforeRelease,
         Halt::AfterRelease,
     ]));
-    // The node's own values too: nobody can tell then who wrote them.
-    let foreign = proptest::sample::select(vec![None, Some(21), Some(26), Some(27)]);
+    let time = prop_oneof![
+        (0..80_u64).prop_map(|tenths| Duration::from_millis(100 * tenths)),
+        (3..90_u64).prop_map(Duration::from_secs),
+    ];
     prop_oneof![
-        6 => (degrees(), 5..120_u16).prop_map(|(degrees, lasts)| Event::Write { degrees, lasts }),
+        6 => (ask, 5..120_u16).prop_map(|(ask, lasts)| Event::Write { ask, lasts }),
+        2 => (5..120_u16, any::<bool>())
+            .prop_map(|(lasts, is_released)| Event::Renew { lasts, is_released }),
         1 => any::<u8>().prop_map(Event::Again),
         3 => any::<u8>().prop_map(Event::Release),
-        6 => prop_oneof![0..3_u16, 3..90_u16].prop_map(Event::Pass),
-        2 => proptest::sample::select(vec![Fate::Arrives, Fate::Lost, Fate::Late])
-            .prop_map(Event::Writes),
+        6 => time.prop_map(Event::Pass),
+        4 => (any_fate(), any_fate())
+            .prop_map(|(values, releases)| Event::Writes(values, releases)),
+        1 => any::<bool>().prop_map(Event::Rounds),
         3 => device.prop_map(Event::Device),
         2 => foreign.prop_map(Event::Foreign),
+        1 => emptied.prop_map(Event::Emptied),
         1 => any::<bool>().prop_map(Event::Stronger),
         2 => (any::<bool>(), any::<bool>())
             .prop_map(|(is_right, forgets)| Event::Exchange { is_right, forgets }),
@@ -103,15 +180,21 @@ struct World {
     site: Site,
     node: Option<Node>,
     boots: u32,
-    requests: Vec<(u8, u16)>,
+    requests: Vec<(Ask, u16)>,
     answers: Vec<JoinHandle<Answer>>,
+    releases: Vec<JoinHandle<Result<Claim, ReleaseRefused>>>,
     /// Every claim that the node has ever told of, with its end when that came.
     told: BTreeMap<String, Claim>,
+    /// The claims that a person has ended, as the node has told that person.
+    ended: BTreeSet<String>,
     answer: Answers,
     /// The device that is not at the address now, and whether the right one is.
-    other: Option<Arc<SimulatedDevice>>,
+    other: Option<(Arc<SimulatedDevice>, Writers)>,
     is_right: bool,
     has_disk: bool,
+    /// Whether somebody else wrote a value that the node writes too. It may have come right after a write that
+    /// is still on its way, and passed for it. Nobody can tell from then on whose value a slot holds.
+    has_seen_double: bool,
 }
 
 impl World {
@@ -123,11 +206,14 @@ impl World {
             boots: 0,
             requests: Vec::new(),
             answers: Vec::new(),
+            releases: Vec::new(),
             told: BTreeMap::new(),
+            ended: BTreeSet::new(),
             answer: Answers::Promptly,
             other: None,
             is_right: true,
             has_disk: true,
+            has_seen_double: false,
         }
     }
 
@@ -136,18 +222,45 @@ impl World {
     }
 
     fn ask(&mut self, number: usize) {
-        let (degrees, lasts) = self.requests[number];
+        let (ask, lasts) = self.requests[number];
         let length = Duration::from_secs(lasts.into());
-        let request = set(&format!("key-{number}"), degrees.into());
-        let answer = self.node().commands.write(lasting(length, request));
+        let request = lasting(length, ask.request(number));
+        let answer = self.node().commands.write(request);
         self.answers.push(tokio::spawn(answer));
+    }
+
+    fn release(&mut self, claim: &Claim) {
+        let answer = self.node().commands.release(end_of(claim.id));
+        self.releases.push(tokio::spawn(answer));
+    }
+
+    /// Releases the claim of the request with this number as soon as there is one, however the write goes.
+    async fn release_at_once(&mut self, number: usize) {
+        let key = RequestKey::new(&format!("key-{number}")).ok();
+        for _ in 0..100 {
+            let open = self.node().commands.open_claims();
+            if let Some(claim) = open.iter().find(|claim| claim.key == key) {
+                return self.release(claim);
+            }
+            self.site.pass(SECOND / 20).await;
+        }
     }
 
     async fn happen(&mut self, event: Event) {
         match event {
-            Event::Write { degrees, lasts } => {
-                self.requests.push((degrees, lasts));
+            Event::Write { ask, lasts } => {
+                self.requests.push((ask, lasts));
                 self.ask(self.requests.len() - 1);
+            }
+            Event::Renew { lasts, is_released } => {
+                if let Some((ask, _)) = self.requests.last().copied() {
+                    let number = self.requests.len();
+                    self.requests.push((ask, lasts));
+                    self.ask(number);
+                    if is_released {
+                        self.release_at_once(number).await;
+                    }
+                }
             }
             Event::Again(number) => {
                 if !self.requests.is_empty() {
@@ -155,25 +268,26 @@ impl World {
                 }
             }
             Event::Release(number) => {
-                let claims: Vec<_> = self.told.values().map(|claim| claim.id).collect();
-                if !claims.is_empty() {
-                    let claim = claims[usize::from(number) % claims.len()];
-                    tokio::spawn(self.node().commands.release(end_of(claim)));
+                let number = usize::from(number) % self.told.len().max(1);
+                if let Some(claim) = self.told.values().nth(number).cloned() {
+                    self.release(&claim);
                 }
             }
-            Event::Pass(seconds) => {
-                self.site.pass(Duration::from_secs(seconds.into())).await;
-            }
-            Event::Writes(fate) => self.site.wire.writes_are(fate),
+            Event::Pass(time) => self.site.pass(time).await,
+            Event::Writes(values, releases) => self.site.wire.fates_are(values, releases),
+            Event::Rounds(rounds) => self.site.wire.round_to(rounds.then_some(5.0)),
             Event::Device(answers) => {
                 self.answer = answers;
                 self.set_answers();
             }
-            Event::Foreign(degrees) => {
-                let value = degrees.map_or(PropertyValue::Null, |degrees| {
-                    PropertyValue::Real(degrees.into())
-                });
-                self.site.foreign_write(SETPOINT, 8, value).await;
+            Event::Foreign(ask) => {
+                let is_double = matches!(ask, Ask::Degrees(degrees) if DEGREES.contains(&degrees));
+                self.has_seen_double |= is_double;
+                self.site.foreign_write(ask.point(), 8, ask.value()).await;
+            }
+            Event::Emptied(point) => {
+                let nothing = PropertyValue::Null;
+                self.site.foreign_write(point, 8, nothing).await;
             }
             Event::Stronger(is_used) => {
                 let value = if is_used {
@@ -201,6 +315,7 @@ impl World {
                 }
                 self.node.take().unwrap().crash(&self.site).await;
                 self.answers.clear();
+                self.releases.clear();
                 // What was only in its memory is gone with it, such as an end that the disk did not take.
                 self.told.retain(|_, claim| claim.is_recorded);
                 self.set_disk(true).await;
@@ -231,17 +346,25 @@ impl World {
             return;
         }
         self.is_right = is_right;
+        // The one that goes has done what it was asked to do by then.
+        self.site.pass(SECOND).await;
         let instance = if is_right { INSTANCE } else { INSTANCE + 1 };
+        // Nobody asks it before it holds what it has to.
+        self.site.wire.is_cut(true);
         let before = self.site.exchange(instance).await;
         if is_right && !forgets {
             // The right one keeps its slots while it is away.
-            let was = self.other.take().unwrap();
-            for (slot, value) in (1..).zip(was.priority_array(SETPOINT).await.unwrap()) {
-                if value != PropertyValue::Null {
-                    self.site.foreign_write(SETPOINT, slot, value).await;
+            let (was, writers) = self.other.take().unwrap();
+            for point in [SETPOINT, FAN] {
+                for (slot, value) in (1..).zip(was.priority_array(point).await.unwrap()) {
+                    if value != PropertyValue::Null {
+                        self.site.foreign_write(point, slot, value).await;
+                    }
                 }
             }
+            self.site.wire.restored(&writers);
         }
+        self.site.wire.is_cut(false);
         self.other = Some(before);
         self.set_answers();
     }
@@ -252,7 +375,7 @@ impl World {
         }
         self.has_disk = works;
         if works {
-            self.site.bring_file_back().await;
+            self.site.bring_file_back(self.node.as_ref()).await;
         } else {
             self.site.take_file_away();
         }
@@ -262,24 +385,30 @@ impl World {
     /// they are not.
     async fn check(&mut self) {
         self.site.wire.check();
+        // What was answered is older than what is open now.
+        let answers = finished(&mut self.answers).await;
+        let releases = finished(&mut self.releases).await;
         let (open, on_disk) = self.open().await;
-        let mut answers = Vec::new();
-        let mut waiting = Vec::new();
-        for answer in self.answers.drain(..) {
-            if answer.is_finished() {
-                answers.push(answer.await.unwrap());
-            } else {
-                waiting.push(answer);
-            }
-        }
-        self.answers = waiting;
-        let told = answers.into_iter().filter_map(|answer| {
-            let claim = answer.claim?;
+        for answer in answers {
+            let Some(claim) = answer.claim else {
+                continue;
+            };
             assert_eq!(answer.outcome, claim.outcome);
             assert_eq!(answer.sent, claim.write.sent);
-            Some(claim)
-        });
-        for claim in told.chain(open.iter().cloned()) {
+            self.take(claim);
+        }
+        for claim in releases.into_iter().flatten() {
+            let is_in_force = !matches!(
+                claim.state,
+                ClaimState::Ending { .. } | ClaimState::Over(_) | ClaimState::Refused
+            );
+            assert!(!is_in_force, "it was released: {claim:?}");
+            if claim.is_recorded {
+                self.ended.insert(claim.id.to_string());
+            }
+            self.take(claim);
+        }
+        for claim in open.iter().cloned() {
             self.take(claim);
         }
 
@@ -292,19 +421,75 @@ impl World {
                 assert!(!known.is_open(), "{known:?}");
             }
         }
+        for point in [SETPOINT, FAN] {
+            self.check_slot(point).await;
+        }
     }
 
-    /// The claim that is open as the node says, and the one that is open on its disk. They are the same,
-    /// unless the node says that it is not recorded.
+    /// A value that the node wrote is in the slot only while a claim on the point is open.
+    async fn check_slot(&self, point: Simulated) {
+        let mut tries = 0;
+        while !self.has_seen_double
+            && let Some((held, claim)) = self.held(point).await
+            && let Some(claim) = claim
+            && self.claim_on(point).is_none()
+            && !self.nobody_could_tell(&claim, &held)
+        {
+            // The claim may have come or gone between the two questions.
+            tries += 1;
+            let rows = self.site.rows();
+            assert!(tries < 3, "{claim} has left {held:?} behind: {rows:?}");
+            self.site.pass(SECOND / 20).await;
+        }
+    }
+
+    /// What the node's slot of `point` holds, and the claim that wrote it, unless somebody else did.
+    async fn held(&self, point: Simulated) -> Option<(PropertyValue, Option<String>)> {
+        let slots = self.site.slots(point).await;
+        let (_, held) = slots.into_iter().find(|(slot, _)| *slot == 8)?;
+        let claim = self.site.wire.claim_behind(point.object(), &held);
+        Some((held, claim))
+    }
+
+    /// The claim that is open on `point`.
+    fn claim_on(&self, point: Simulated) -> Option<Claim> {
+        let id = if point == FAN {
+            fan().id
+        } else {
+            setpoint().id
+        };
+        let open = self.node().commands.open_claims().into_iter();
+        open.into_iter().find(|claim| claim.point == id)
+    }
+
+    /// Whether `claim` wrote a number that the device changed to `held`, and no read told the node so in time.
+    /// It is the one case in which the node leaves a value of its own: nobody can tell it from the number of
+    /// somebody else.
+    fn nobody_could_tell(&self, claim: &str, held: &PropertyValue) -> bool {
+        let row = "SELECT sent_value, outcome IN ('applied', 'shadowed') AND write_after IS ?2,
+            over_cause IS 'replaced_by_another_writer' FROM points_claim WHERE claim = ?1";
+        let held = as_stored(held);
+        let (sent, was_seen, is_replaced): (String, bool, bool) =
+            self.site.wire.in_ledger(|ledger| {
+                let row = ledger.query_row(row, [claim, &held], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                });
+                row.unwrap()
+            });
+        sent != held && !was_seen && is_replaced
+    }
+
+    /// The claims that are open as the node says, and those that are open on its disk. They are the same, unless the node says that it is not recorded.
     async fn open(&self) -> (Vec<Claim>, BTreeSet<String>) {
         let mut tries = 0;
         loop {
             let open = self.node().commands.open_claims();
-            assert!(open.len() <= 1, "{open:?}");
+            let points: BTreeSet<_> = open.iter().map(|claim| claim.point).collect();
+            assert_eq!(points.len(), open.len(), "{open:?}");
             let rows = self.site.rows().into_iter();
             let on_disk = rows.filter(|[_, state, _, _]| !["over", "refused"].contains(&&**state));
             let on_disk: BTreeSet<_> = on_disk.map(|[claim, _, _, _]| claim).collect();
-            assert!(on_disk.len() <= 1, "{on_disk:?}");
+            assert!(on_disk.len() <= 2, "{on_disk:?}");
             let is_there = |claim: &Claim| on_disk.contains(&claim.id.to_string());
             if open
                 .iter()
@@ -322,6 +507,10 @@ impl World {
     /// Compares a claim with what was told of it before, and with what was sent for it.
     fn take(&mut self, claim: Claim) {
         let id = claim.id.to_string();
+        if self.ended.contains(&id) {
+            let is_in_force = claim.is_open() && !matches!(claim.state, ClaimState::Ending { .. });
+            assert!(!is_in_force, "somebody has ended it: {claim:?}");
+        }
         let sent = self.site.wire.written();
         let mut writes = sent
             .iter()
@@ -362,70 +551,85 @@ impl World {
         self.answer = Answers::Promptly;
         self.set_answers();
         self.exchange(true, false).await;
-        // The driver leaves a device that is silent alone for a minute at most.
+        // The driver leaves a device that is silent alone for a minute at most, and the node one that has
+        // not done what it was to do.
         self.site.pass(90 * SECOND).await;
         self.check().await;
         assert!(self.answers.is_empty());
+        assert!(self.releases.is_empty());
         // The end of one may have come at this very moment.
         if !self.node().commands.open_claims().iter().all(is_seen) {
             self.site.pass(3 * SECOND).await;
         }
-        let open = self.node().commands.open_claims();
-        let held = self.site.held().await;
-        let is_tried_later = open.iter().any(has_lost_its_release);
-        for claim in &open {
+        for claim in self.node().commands.open_claims() {
             assert!(claim.is_recorded, "{claim:?}");
-            if is_tried_later {
-                continue;
-            }
-            assert!(is_seen(claim), "{claim:?}");
+            assert!(is_seen(&claim), "{claim:?}");
             // Its end may have come within the last second.
             let ends = claim.hold.as_ref().unwrap().ends;
-            assert!(
-                ends.saturating_add(2 * SECOND) > self.site.now(),
-                "{claim:?}"
-            );
+            let is_due = ends.saturating_add(2 * SECOND) <= self.site.now();
+            assert!(!is_due, "{claim:?}");
         }
-        if !is_tried_later {
-            self.agree(&open, held).await;
-        }
+        self.agree().await;
 
-        // The longest write has two minutes, and a release is tried every five minutes at least.
+        // The longest write has two minutes.
         self.site.pass(2 * MINUTE).await;
-        if is_tried_later {
-            self.site.pass_quickly(4 * MINUTE).await;
-        }
         self.check().await;
         assert_eq!(self.node().commands.open_claims(), []);
         assert_eq!(self.node().commands.storage_error(), None);
-        let held = self.site.held().await;
-        self.agree(&[], held).await;
+        self.agree().await;
         for [claim, state, outcome, _] in self.site.rows() {
             assert!(["over", "refused"].contains(&&*state), "{claim} {state}");
             assert_ne!(outcome, "unknown", "{claim}");
         }
     }
 
-    /// A value in the slot is the one of the claim, or it is listed as one without a claim.
-    async fn agree(&self, open: &[Claim], held: Option<f32>) {
-        let orphans = self.node().commands.orphans();
-        match (open, held) {
-            ([claim], held) => {
-                let found = held.map(|held| format!("{:?}", f64::from(held)));
-                let expected = format!("{:?}", claim.write.after);
-                assert!(expected.contains(&found.unwrap()), "{claim:?}");
-                assert_eq!(orphans, []);
+    /// The value in a slot is the one of its claim, or the node has none there. If it wrote that all the same,
+    /// it lists the slot as one without a claim.
+    async fn agree(&self) {
+        for point in [SETPOINT, FAN] {
+            let held = self.held(point).await;
+            let orphans = self.node().commands.orphans();
+            let id = if point == FAN {
+                fan().id
+            } else {
+                setpoint().id
+            };
+            let is_listed = orphans.iter().any(|orphan| orphan.point == id);
+            match (self.claim_on(point), held) {
+                (Some(claim), held) => {
+                    let sent = claim.hold.as_ref().map(|hold| hold.sent.clone());
+                    let expected = format!("{sent:?} {:?}", claim.write.after);
+                    let found = match held.unwrap().0 {
+                        PropertyValue::Real(number) => format!("{:?}", f64::from(number)),
+                        PropertyValue::Enumerated(state) => (state == 1).to_string(),
+                        other => panic!("{other:?}"),
+                    };
+                    assert!(expected.contains(&found), "{found} {claim:?}");
+                    assert!(!is_listed, "{orphans:?}");
+                }
+                // The node looks for what somebody else writes only where it has a claim, and at the start.
+                (None, Some((held, Some(claim)))) if !self.has_seen_double => {
+                    assert!(is_listed, "{claim} has left {held:?} behind in silence");
+                }
+                (None, _) => {}
             }
-            // The node looks for what somebody else writes only where it has a claim, and at the start.
-            (_, Some(value)) => {
-                let held = PropertyValue::Real(value);
-                let wire = &self.site.wire;
-                let is_foreign = wire.is_foreign(SETPOINT.object(), &held);
-                assert!(is_foreign || orphans.len() == 1, "{held:?}");
-            }
-            (_, None) => {}
         }
     }
+}
+
+/// What has come of those of `calls` that are finished. The others stay.
+async fn finished<T>(calls: &mut Vec<JoinHandle<T>>) -> Vec<T> {
+    let mut results = Vec::new();
+    let mut waiting = Vec::new();
+    for call in calls.drain(..) {
+        if call.is_finished() {
+            results.push(call.await.unwrap());
+        } else {
+            waiting.push(call);
+        }
+    }
+    *calls = waiting;
+    results
 }
 
 /// Whether the claim is in force and was seen in its slot.
@@ -436,15 +640,17 @@ const fn is_seen(claim: &Claim) -> bool {
     )
 }
 
-/// Whether the claim is to end, and the last request to empty its slot got lost. While the device answers to
-/// everything else, nothing tells the node that the next one would arrive.
-fn has_lost_its_release(claim: &Claim) -> bool {
-    matches!(claim.state, ClaimState::Ending { .. })
-        && claim.release.answer == Some(Answered::Nothing)
+/// The gate runs few cases, so that it stays fast. `PROPTEST_CASES` asks for more.
+fn cases() -> u32 {
+    let cases = std::env::var("PROPTEST_CASES").ok();
+    cases.and_then(|cases| cases.parse().ok()).unwrap_or(64)
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::with_cases(64) })]
+    #![proptest_config(ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(cases())
+    })]
 
     #[test]
     fn no_order_of_events_breaks_a_rule(

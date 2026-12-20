@@ -1,7 +1,6 @@
 //! Answers that are lost, devices that are silent, and devices that are exchanged.
 
 use std::slice::from_ref;
-use std::time::Duration;
 
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::Point as Simulated;
@@ -12,11 +11,7 @@ use kelva_points::command::{
 use kelva_points::sample::Value;
 
 use crate::support::{MINUTE, Node, SECOND, SETPOINT, Site, boot, lasting, set, settings, turn};
-use crate::wire::{Fate, INSTANCE, LATE};
-
-/// How long a write without an answer may still land after the node gave it up: twice the time that the
-/// driver waits for an answer.
-const TO_LAND: Duration = Duration::from_secs(6);
+use crate::wire::{Fate, IN_FLIGHT, INSTANCE, LATE};
 
 const ENDING: ClaimState = ClaimState::Ending {
     is_abandoned: false,
@@ -77,7 +72,7 @@ async fn a_write_that_is_lost_on_its_way_has_failed_at_the_second_look_and_not_b
         panic!("{refused:?}");
     };
     assert_eq!(why.rule.code(), "earlier_claim_open");
-    site.pass(TO_LAND - SECOND).await;
+    site.pass(IN_FLIGHT - SECOND).await;
     assert_eq!(site.look_up(&node, claim.id).await, claim);
     site.pass(2 * SECOND).await;
     let claim = site.look_up(&node, claim.id).await;
@@ -98,7 +93,7 @@ async fn a_write_that_is_lost_on_its_way_has_failed_at_the_second_look_and_not_b
     site.wire.writes_are(Fate::Lost);
     let second = site.claim(&node, set("c", 22.0)).await;
     assert_eq!(second.state, ClaimState::Unconfirmed);
-    site.pass(TO_LAND + SECOND).await;
+    site.pass(IN_FLIGHT + SECOND).await;
     let second = site.look_up(&node, second.id).await;
     assert_eq!(second.state, over);
     assert_eq!(second.replaces, None);
@@ -116,12 +111,12 @@ async fn a_write_that_is_lost_on_its_way_has_failed_at_the_second_look_and_not_b
 #[tokio::test(start_paused = true)]
 async fn a_write_that_lands_after_the_first_look_is_the_nodes_own() {
     let (site, node) = Site::with_node().await;
-    site.wire.writes_are(Fate::Late);
+    site.wire.writes_are(Fate::Late(LATE));
     let claim = site.claim(&node, set("a", 21.0)).await;
     assert_eq!(claim.state, ClaimState::Unconfirmed);
     assert_eq!(claim.outcome, Outcome::Unknown);
     assert_eq!(site.held().await, None);
-    site.pass(TO_LAND + SECOND).await;
+    site.pass(IN_FLIGHT + SECOND).await;
     let now = site.look_up(&node, claim.id).await;
     assert_eq!(now.outcome, Outcome::Applied);
     assert_eq!(now.state, ClaimState::Applied);
@@ -135,7 +130,7 @@ async fn a_write_that_lands_after_the_first_look_is_the_nodes_own() {
     assert_eq!(site.held().await, None);
     site.pass(LATE).await;
     assert_eq!(site.held().await, Some(22.0));
-    site.pass(TO_LAND).await;
+    site.pass(IN_FLIGHT).await;
     let over = site.look_up(&node, claim.id).await;
     assert_eq!(over.state, ClaimState::Over(EndCause::Released));
     assert_eq!(over.outcome, Outcome::Applied);
@@ -147,7 +142,7 @@ async fn a_write_that_lands_after_the_first_look_is_the_nodes_own() {
 #[tokio::test(start_paused = true)]
 async fn a_write_that_lands_after_a_crash_belongs_to_its_claim() {
     let (site, node) = Site::with_node().await;
-    site.wire.writes_are(Fate::Late);
+    site.wire.writes_are(Fate::Late(LATE));
     let answer = tokio::spawn(node.commands.write(lasting(MINUTE, set("a", 21.0))));
     while site.sent().0 == 0 {
         site.pass(SECOND / 10).await;
@@ -161,7 +156,7 @@ async fn a_write_that_lands_after_a_crash_belongs_to_its_claim() {
     };
     assert_eq!(claim.state, ClaimState::Unconfirmed);
     assert_eq!(claim.write.sent, Sent::Unknown);
-    site.pass(TO_LAND).await;
+    site.pass(IN_FLIGHT).await;
     let now = site.look_up(&node, claim.id).await;
     assert_eq!(now.outcome, Outcome::Applied);
     site.pass(MINUTE).await;

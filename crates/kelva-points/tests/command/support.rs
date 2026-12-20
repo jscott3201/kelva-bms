@@ -29,7 +29,7 @@ use kelva_points::text::FieldText;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
-use crate::wire::{Cable, INSTANCE, Wire};
+use crate::wire::{Cable, INSTANCE, Wire, Writers};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 pub const MINUTE: Duration = Duration::from_secs(60);
@@ -398,17 +398,16 @@ impl Site {
     pub async fn foreign_write(&self, point: Simulated, slot: u8, value: PropertyValue) {
         // The link hears of it first: a request of the node may leave while the device carries this out.
         if slot == 8 {
-            let object = point.object();
-            self.wire.written_by_another(object, value.clone());
+            self.wire.written_by_another(point.object());
         }
         self.device.write_slot(point, slot, value).await.unwrap();
     }
 
-    /// Puts another device in the place of the one there, and gives the old one.
-    pub async fn exchange(&mut self, instance: u32) -> Arc<SimulatedDevice> {
+    /// Puts another device in the place of the one there, and gives the old one, with who wrote to it.
+    pub async fn exchange(&mut self, instance: u32) -> (Arc<SimulatedDevice>, Writers) {
         let device = Arc::new(start_device(&self.link, instance).await);
-        self.wire.exchanged(instance, Arc::clone(&device));
-        std::mem::replace(&mut self.device, device)
+        let last = self.wire.exchanged(instance, Arc::clone(&device));
+        (std::mem::replace(&mut self.device, device), last)
     }
 
     /// Takes the file away, so that the node can store nothing.
@@ -417,10 +416,15 @@ impl Site {
         self.wire.storage_fails(true);
     }
 
-    /// Puts the file back, and waits until the node has stored what it kept.
-    pub async fn bring_file_back(&self) {
+    /// Puts the file back, and waits until `node` has stored what it kept, if there is one that runs. It may
+    /// be in the middle of something else.
+    pub async fn bring_file_back(&self, node: Option<&Node>) {
         self.folder.carry(true);
         self.pass(3 * SECOND).await;
+        let open = || node.map(|node| node.commands.open_claims());
+        while !open().iter().flatten().all(|claim| claim.is_recorded) {
+            self.pass(SECOND).await;
+        }
         self.wire.storage_fails(false);
     }
 
