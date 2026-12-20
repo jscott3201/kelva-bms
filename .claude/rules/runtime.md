@@ -93,7 +93,7 @@ later decision, the note wins: tell the lead so this file is corrected.
 - A rule opens cases only after a trial (default 7 days silent, 1,000 evaluated frames), with a
   gate or a named waiver, made live by a named person.
 - A gate is data (`fault-gates.json`, one entry per rule): tests on one bound point each (true,
-  false, operating state in a set, above, below, known), optionally steady for a time, on the unit
+  false, operating state in a set, above, below, known), optionally steady or held for a time, on the unit
   or the air handler serving it, optional with a fallback fact. No arithmetic between points. It
   must have held for the rule's warm-up span before an answer counts; an unmet gate or a gate point
   that is not good gives "not evaluated: gate unmet", never clear. The file also records each

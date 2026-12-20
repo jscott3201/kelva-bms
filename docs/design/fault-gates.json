@@ -16,6 +16,7 @@
       "known": "point is bound and good, any value"
     },
     "steady_for_s": "the point's value has not changed for at least this long (G36 ModeDelay)",
+    "held_for_s": "the condition's test has been true continuously for at least this long",
     "held": "every gate must have held continuously for the rule's warm-up span before an answer counts; until then the answer is not evaluated, gate unmet",
     "optional": "used when the site has such a point; otherwise the fact named in if_absent_fact is confirmed instead",
     "point_not_good": "a gate point that is stale, down or missing makes the gate unmet"
@@ -207,6 +208,10 @@
         {
           "obligation": "SAT sensor integrity first.",
           "how": "No SAT sensor-health rule is eligible at this pin; stated on the case."
+        },
+        {
+          "obligation": "A fault that opens a case.",
+          "how": "None the bench prototype injected kept scatter above twice the 2 h baseline for 30 min; v0.2 proves this rule quiet, not that it opens."
         }
       ],
       "tuning": []
@@ -318,7 +323,12 @@
       "exclusions": [
         "commissioning"
       ],
-      "not_covered": [],
+      "not_covered": [
+        {
+          "obligation": "No frame where outdoor and return air read the same.",
+          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). They are counted as engine refusals until the library and engine fix lands."
+        }
+      ],
       "tuning": []
     },
     "AHU-0039": {
@@ -378,6 +388,14 @@
           "point": "Fan_On_Off_Status__Supply_Fan",
           "of": "serving_unit",
           "test": "true"
+        },
+        {
+          "point": "Heating_Demand_Sensor",
+          "of": "unit",
+          "test": "below",
+          "value": 0.5,
+          "held_for_s": 300,
+          "bound_by_hand": "zone heating loop output; no library dictionary row yet (library ask 5)"
         }
       ],
       "facts": [
@@ -390,6 +408,10 @@
         {
           "obligation": "Zone sensor trustworthy (VAV-0010).",
           "how": "VAV-0010 is not eligible at this pin."
+        },
+        {
+          "obligation": "A zone held at its heating setpoint with reheat open is inside the satisfied band (the card's own vector zone_just_inside_lower_band_edge).",
+          "how": "The heating loop condition: the bench prototype opened false cases in every zone during fault-free morning warm-up with the serving fan gate alone, and none with it."
         }
       ],
       "tuning": []
