@@ -276,7 +276,7 @@ impl fmt::Display for Problem {
             Self::DuplicateAddress(line) => {
                 write!(f, "the point in line {line} has the same address")
             }
-            Self::SameAddress(other) => write!(f, "{other} has the same address"),
+            Self::SameAddress(other) => write!(f, "the same address is in {other}"),
             Self::OnlySomeLoopback => write!(
                 f,
                 "the interface, the broadcast and the device are all loopback addresses, or none is"

@@ -61,7 +61,7 @@ fn the_node_the_device_and_the_broadcast_have_an_address_each() {
         &[("broadcast = ", "network.broadcast", "SameAddress")],
     );
     let first = format!(
-        "line {}, network.interface has",
+        "the same address is in line {}, network.interface",
         line_of(&text, "interface")
     );
     assert!(refused(&text).to_string().contains(&first));
