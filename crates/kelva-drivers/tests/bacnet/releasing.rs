@@ -84,6 +84,45 @@ async fn a_release_without_collection_goes_to_the_right_device_only() {
     assert_eq!(written(&bench.link).len(), 1);
 }
 
+/// The only point that is left is one that the device never answers for, so it counts as lost.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_counts_as_lost_is_released_if_it_answers_and_written_nothing() {
+    let (bench, device) = Bench::with_device().await;
+    let fan = Point::SupplyFanCommand.object();
+    let updates = bench.watch(&[SETPOINT]);
+    let _silent = bench.read.watch(vec![source(2, fan)]).unwrap();
+    bench.settle().await;
+    let late = write(&bench, 22.0);
+    let applied = finished(&bench, bench.write.apply(write(&bench, 21.0))).await;
+    assert_eq!(applied.unwrap().answer, WriteAnswer::Accepted);
+    let place = late.place.clone();
+    device.ignore(fan);
+    drop(updates);
+    bench.pass(60 * SECOND).await;
+    let blocked = bench.write.may_write(place.device);
+    let is_lost = matches!(blocked, Err(WriteBlocked::DeviceLost(_)));
+    assert!(is_lost, "{blocked:?}");
+    assert_eq!(bench.write.may_release(&place), Ok(()));
+    assert!(finished(&bench, bench.write.apply(late)).await.is_err());
+
+    // It is really gone for a while.
+    device.stop_answering();
+    let released = bench.write.release(release_at(place.clone(), &[21.0]));
+    let released = finished(&bench, released).await;
+    assert_eq!(released, Err(NotSent::Unread(CallError::NoAnswer)));
+    device.resume_answering();
+    assert_eq!(written(&bench.link).len(), 1);
+
+    let levels = finished(&bench, bench.write.inspect(place.clone())).await;
+    let held = levels.unwrap().at(Some(8)).cloned();
+    assert_eq!(held, Some(Ok(Value::Number(21.0))));
+    let released = bench.write.release(release_at(place, &[21.0]));
+    let released = finished(&bench, released).await.unwrap();
+    assert_eq!(released.answer, WriteAnswer::Accepted);
+    assert_eq!(slots(&device).await.0, PropertyValue::Null);
+    assert_eq!(written(&bench.link).len(), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_place_of_another_device_is_neither_found_nor_looked_at_nor_released() {
     let (bench, _device, _updates) = collecting().await;

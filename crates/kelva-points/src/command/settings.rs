@@ -8,7 +8,7 @@ use kelva_base::store::StoreError;
 
 use super::claim::BootId;
 use super::level::LevelTable;
-use crate::point::{Accepts, Point};
+use crate::point::Point;
 
 /// What the command path has to be told before it starts. Nothing of it changes while it runs.
 #[derive(Clone, Debug)]
@@ -94,17 +94,4 @@ impl From<StoreError> for LedgerError {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
     }
-}
-
-/// Whether something can be written to `point`, by what is declared of it.
-pub(super) fn is_writable(point: &Point) -> bool {
-    let takes_some = match &point.accepts {
-        Accepts::Number { range, .. } => range.as_ref().is_some_and(|range| {
-            range.start().is_finite() && range.end().is_finite() && !range.is_empty()
-        }),
-        Accepts::Multistate { range } => range.as_ref().is_some_and(|range| !range.is_empty()),
-        Accepts::Boolean => true,
-        Accepts::Text => false,
-    };
-    takes_some && point.enabled
 }

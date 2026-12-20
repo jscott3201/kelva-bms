@@ -227,10 +227,14 @@ impl Board {
     /// Whether what was written to `device` may be released, or looked at, by what is known now. `since` is
     /// where the question began that was to say who is there, once it was asked.
     ///
-    /// While points are collected, the regular reads say who is there, as for a write. But no point needs
-    /// to be read for it: whoever releases asks the device who it is anyway. And when none is collected no
-    /// regular read comes that could end a loss or a replacement. Then only that question counts, and what
-    /// was found after it.
+    /// No point needs to be read for it, and it does not matter whether the device is lost: whoever releases
+    /// asks the device who it is anyway, and gets no answer from one that is gone. The points that are
+    /// collected may be the very ones that the device never answers for, and then it counts as lost while
+    /// it is there.
+    ///
+    /// Another device at the address does matter, until the configured one answers a regular read. When no
+    /// point is collected none comes. Then only the question of the release counts, and what was found
+    /// after it.
     pub(super) fn may_release(
         &self,
         device: DeviceId,
@@ -240,14 +244,11 @@ impl Board {
             return Err(WriteBlocked::UnknownDevice(device));
         }
         let state = self.state();
-        if state.is_asked() {
-            return state.is_there();
-        }
-        let is_found_since = |since| state.device.is_replaced && state.device.newest > since;
-        if !state.is_open() {
-            Err(WriteBlocked::NotRunning)
-        } else if since.is_some_and(is_found_since) {
+        let counts = state.is_asked() || since.is_some_and(|since| state.device.newest > since);
+        if state.device.is_replaced && counts {
             Err(WriteBlocked::Replaced)
+        } else if !state.is_open() {
+            Err(WriteBlocked::NotRunning)
         } else {
             Ok(())
         }

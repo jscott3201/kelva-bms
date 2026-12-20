@@ -4,6 +4,10 @@
 //! behind another one, and anything may happen meanwhile: that other request may find that the device was
 //! exchanged, or the time for the write may run out. So the decision is made again here, where the frame
 //! is handed to the link. And here it is known for certain whether one was, and whether the link took it.
+//!
+//! The gate does not compare where the frame goes. It does not need to: the link has one device, and the
+//! handle through which every order goes is made from the configured address and never follows what a station
+//! announces of itself. Who answers at that address is what the question of the order is about.
 
 use std::io;
 use std::sync::{Mutex, MutexGuard, PoisonError};

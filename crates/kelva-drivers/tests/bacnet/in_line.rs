@@ -7,10 +7,12 @@ use bacnet_types::enums::{ConfirmedServiceChoice, PropertyIdentifier};
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::Point;
 use kelva_drivers::bacnet::Limits;
-use kelva_drivers::contract::{Cause, Operation, PointSource, Value, WriteAnswer};
+use kelva_drivers::contract::{Cause, Operation, PointAddress, PointSource, Value, WriteAnswer};
 
 use crate::orders::{SETPOINT, collecting, finished, release, release_at, slots, write, write_as};
-use crate::support::{Bench, SECOND, confirmed, device_id, inputs, person, point, source, written};
+use crate::support::{
+    Bench, SECOND, address_of, confirmed, device_id, inputs, person, point, source, written,
+};
 
 /// The setpoint as point 200, and so many analog inputs.
 fn setpoint_among(inputs_too: u8) -> Vec<PointSource> {
@@ -184,6 +186,79 @@ async fn nothing_else_is_asked_of_the_device_between_the_two_reads_of_a_slot() {
             .count()
     };
     assert!(count(Operation::ReadNow) > 10 && count(Operation::Inventory) > 10);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_order_among_inventories_waits_for_one_call_at_most_also_at_a_slow_device_with_short_answers()
+ {
+    let limits = Limits {
+        poll_interval: 60 * SECOND,
+        ..Limits::default()
+    };
+    let longest = limits.longest_call;
+    let (bench, device) = Bench::with_limits(limits).await;
+    let _updates = bench.watch(&[SETPOINT]);
+    bench.settle().await;
+    // What asks for more than three things gets no answer of it, and each is asked for by itself.
+    device.answer_at_most(3);
+    device.answer_after(SECOND * 5 / 2);
+    let look = || async {
+        let began = bench.now().monotonic();
+        let place = bench.write.place_of(point(1)).unwrap();
+        let seen = finished(&bench, bench.write.inspect(place)).await;
+        assert!(seen.is_ok(), "{seen:?}");
+        bench.now().monotonic().checked_duration_since(began)
+    };
+    look().await;
+    let alone = look().await.unwrap();
+    let read = Arc::clone(&bench.read);
+    let inventory = tokio::spawn(async move { read.inventory(device_id(), person()).await });
+    let mut looks = 0;
+    while !inventory.is_finished() {
+        bench.pass(SECOND * 7 / 10 + SECOND / 100 * looks).await;
+        let took = look().await.unwrap();
+        assert!(took <= longest + alone + SECOND / 10, "{took:?}");
+        looks += 1;
+    }
+    assert!(looks > 3);
+    let found = inventory.await.unwrap().unwrap();
+    assert!(found.device.name.is_ok() && found.device.firmware.is_ok());
+    assert_eq!(found.points.len(), Point::ALL.len());
+    assert_eq!((found.unread, found.stopped), (vec![], None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_object_that_takes_longer_than_a_call_may_is_named_as_unread_and_the_others_are_read() {
+    let (bench, device) = Bench::with_limits(Limits {
+        poll_interval: 60 * SECOND,
+        longest_call: 8 * SECOND,
+        ..Limits::default()
+    })
+    .await;
+    let _updates = bench.watch(&[SETPOINT]);
+    bench.settle().await;
+    device.answer_at_most(3);
+    device.answer_after(2 * SECOND);
+    let read = Arc::clone(&bench.read);
+    let inventory = tokio::spawn(async move { read.inventory(device_id(), person()).await });
+    let found = finished(&bench, Box::pin(inventory)).await.unwrap();
+    let found = found.unwrap();
+    assert_eq!(found.stopped, None);
+    // The inventory asks three things of a temperature and four of a setpoint.
+    let temperature = Point::SupplyAirTemperature.object();
+    let is_of = |object| move |address: &PointAddress| *address == address_of(object);
+    let is_read = |object| {
+        found
+            .points
+            .iter()
+            .map(|one| &one.address)
+            .any(is_of(object))
+    };
+    let mut unread = found.unread.iter().map(|one| &one.address);
+    assert!(is_read(temperature) && !is_read(SETPOINT.object()));
+    assert!(unread.any(is_of(SETPOINT.object())));
+    let all = found.points.len() + found.unread.len();
+    assert_eq!(all, Point::ALL.len());
 }
 
 #[tokio::test(start_paused = true)]

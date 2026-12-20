@@ -241,15 +241,26 @@ impl<T: TransportPort + 'static> Reader<T> {
             unread: Vec::new(),
             stopped: None,
         };
-        let mut read = 0;
+        let (mut read, mut at_once) = (0, most);
         while read < most && inventory.stopped.is_none() {
-            let rest = &objects[read..most];
-            let (points, stopped) = self.page(deadline, rest, cause).await;
-            read += points.len();
-            inventory.points.extend(points);
-            inventory.stopped = stopped;
+            let rest = &objects[read..most.min(read + at_once)];
+            match self.page(deadline, rest, cause).await {
+                Page::Read(points, stopped) => {
+                    read += points.len();
+                    inventory.points.extend(points);
+                    inventory.stopped = stopped;
+                }
+                // It stays so for the objects after these, so that the device is not found slow again and
+                // again.
+                Page::TooLong { asked_for } if asked_for > 1 => at_once = asked_for / 2,
+                Page::TooLong { .. } => {
+                    inventory.unread.push(unread(objects[read]));
+                    read += 1;
+                }
+            }
         }
-        inventory.unread = objects[read..].iter().copied().map(unread).collect();
+        let rest = objects[read..].iter().copied().map(unread);
+        inventory.unread.extend(rest);
         Ok(inventory)
     }
 
@@ -257,33 +268,65 @@ impl<T: TransportPort + 'static> Reader<T> {
     async fn facts(&self, deadline: Instant, cause: Cause) -> Result<DeviceFacts, CallError> {
         let board = &self.0.board;
         let identity = board.settings.identity;
-        let about = |property| PropertyRef::new(identity, property);
-        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
-        let _place = in_time(deadline, self.place()).await?;
-        let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        // A call that is cut off here is recorded as abandoned.
-        let wanted = FACTS.map(about).into_iter();
-        let read = in_time(deadline, connection.ask(&call, None, wanted)).await?;
-        let ended = board.mark();
-        let readings = match read {
-            Ok(readings) => readings,
-            Err((why, _)) => {
-                call.end(ended.at, why.outcome(), Vec::new());
-                return Err(self.failed(ended, why));
+        let wanted = FACTS.map(|property| PropertyRef::new(identity, property));
+        let readings = match self.ask(deadline, cause, &wanted).await {
+            Err(CallError::TookTooLong) => {
+                let mut readings = Vec::new();
+                for one in wanted {
+                    readings.extend(self.ask(deadline, cause, &[one]).await?);
+                }
+                readings
             }
+            read => read?,
         };
         let longest = board.settings.limits.longest_text;
         let [name, vendor, model, firmware] =
-            FACTS.map(|property| text_of(reading_of(about(property), &readings), longest));
-        let facts = [&name, &vendor, &model, &firmware];
-        let problems = facts.iter().filter(|fact| fact.is_err()).count();
-        call.end(ended.at, answered(problems), Vec::new());
+            wanted.map(|property| text_of(reading_of(property, &readings), longest));
         Ok(DeviceFacts {
             name,
             vendor,
             model,
             firmware,
         })
+    }
+
+    /// Reads `wanted` with one place in the line, which it gives up after the longest time for a call.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::TookTooLong`] when that time or `deadline` comes first.
+    async fn ask(
+        &self,
+        deadline: Instant,
+        cause: Cause,
+        wanted: &[PropertyRef],
+    ) -> Result<Vec<Reading>, CallError> {
+        let board = &self.0.board;
+        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
+        let _place = in_time(deadline, self.place()).await?;
+        let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
+        // A call that is cut off here is recorded as abandoned.
+        let asked = connection.ask(&call, None, wanted.iter().copied());
+        let read = in_time(self.one_call(deadline), asked).await?;
+        let ended = board.mark();
+        match read {
+            Ok(readings) => {
+                let problems = readings.iter().filter(|one| one.value.is_err()).count();
+                call.end(ended.at, answered(problems), Vec::new());
+                Ok(readings)
+            }
+            Err((why, _)) => {
+                call.end(ended.at, why.outcome(), Vec::new());
+                Err(self.failed(ended, why))
+            }
+        }
+    }
+
+    /// When a call that begins now gives up its place in the line: not after `deadline`, and not after the
+    /// [longest time](super::Limits::longest_call) for one call. An order may stand behind it.
+    fn one_call(&self, deadline: Instant) -> Instant {
+        let longest = self.0.board.settings.limits.longest_call;
+        deadline.min(Instant::now() + longest)
     }
 
     /// The device's list of its objects, without the Device object itself.
@@ -375,34 +418,34 @@ impl<T: TransportPort + 'static> Reader<T> {
         }
     }
 
-    /// The records of the first of `objects`, as many as fit in one request, and why there are fewer
-    /// if there are.
-    async fn page(
-        &self,
-        deadline: Instant,
-        objects: &[ObjectIdentifier],
-        cause: Cause,
-    ) -> (Vec<FoundPoint>, Option<CallError>) {
+    /// The records of the first of `objects`, as many as fit in one request.
+    ///
+    /// A device that cannot answer that request may be asked for each property of each object by itself,
+    /// which can take a minute. So it ends after the longest time for one call, with nothing.
+    async fn page(&self, deadline: Instant, objects: &[ObjectIdentifier], cause: Cause) -> Page {
         let board = &self.0.board;
         let (_turn, connection) = match in_time(deadline, self.turn(cause)).await {
             Ok(Ok(turn)) => turn,
-            Ok(Err(error)) | Err(error) => return (Vec::new(), Some(error)),
+            Ok(Err(error)) | Err(error) => return Page::Read(Vec::new(), Some(error)),
         };
         let _place = match in_time(deadline, self.place()).await {
             Ok(place) => place,
-            Err(error) => return (Vec::new(), Some(error)),
+            Err(error) => return Page::Read(Vec::new(), Some(error)),
         };
         let options = InventoryOptions::new();
         let device = &connection.device;
         let batch = device
             .point_batch(objects, &options)
             .clamp(1, objects.len());
+        let asked_for = batch;
         let batch = objects[..batch].iter().copied();
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         let read = call.charge(device.point_records(batch, &options));
-        let read = match in_time(deadline, read).await {
+        let until = self.one_call(deadline);
+        let read = match in_time(until, read).await {
             Ok(read) => read,
-            Err(error) => return (Vec::new(), Some(error)),
+            Err(_) if until < deadline => return Page::TooLong { asked_for },
+            Err(error) => return Page::Read(Vec::new(), Some(error)),
         };
         let ended = board.clock.now();
         let (records, stopped) = match read {
@@ -422,8 +465,16 @@ impl<T: TransportPort + 'static> Reader<T> {
         let problems = points.iter().filter(|point| !point.problems.is_empty());
         let outcome = why.map_or_else(|| answered(problems.count()), Why::outcome);
         call.end(ended, outcome, Vec::new());
-        (points, why.map(CallError::from))
+        Page::Read(points, why.map(CallError::from))
     }
+}
+
+/// A part of an inventory that was read with one place in the line.
+enum Page {
+    /// What was read, and why there is no more if there is not.
+    Read(Vec<FoundPoint>, Option<CallError>),
+    /// So many objects took longer than one call may. Nothing of them is known.
+    TooLong { asked_for: usize },
 }
 
 /// What `part` gives, unless `deadline` comes first. The part is dropped then.

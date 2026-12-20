@@ -56,7 +56,8 @@
 //! before is older news, however late it ends. Its values are dropped, and the device is asked again after
 //! a poll interval. There is no call yet by which a person confirms the new one.
 //! [`WriteHalf::may_write`] tells whether a write may go, and [`WriteHalf::may_release`] whether one may be
-//! ended.
+//! ended. A device that is lost is written nothing, but a release is tried: it asks the device who it is
+//! first, and that decides.
 //!
 //! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
 //! [`WriteHalf::may_write`]: crate::contract::WriteHalf::may_write
@@ -126,7 +127,8 @@
 //! that tells of another device is on its way, and an order waits for one call of the regular reads and not
 //! for the rest of the round. With a device that answers everything in one request that is one request. With
 //! one that reads one property at a time it is a call for a few points, and
-//! [`Limits::longest_call`] is the bound.
+//! [`Limits::longest_call`] is the bound. An inventory, which can take minutes, is made of such calls too:
+//! one that takes longer is given up and asked for again in smaller parts, behind the order that waits.
 //!
 //! A scan asks everybody, so it stands in no line.
 //!

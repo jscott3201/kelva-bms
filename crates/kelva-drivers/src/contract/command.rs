@@ -72,13 +72,18 @@ pub trait WriteHalf: Send + Sync {
     ///
     /// **What was written can be ended for as long as the device is there**, whatever became of the point:
     /// it may be collected no more, or be somewhere else now. So this does not need an answer for a point
-    /// that is collected. As long as any point is, it says no while the device is lost or replaced, until a
-    /// regular read says otherwise. When none is, no such read comes, and [`release`](Self::release) finds
-    /// out who is there.
+    /// that is collected, and it says yes also while the device is lost: [`release`](Self::release) and
+    /// [`inspect`](Self::inspect) ask the device who it is before anything else, and end with
+    /// [`NotSent::Unread`] when it does not answer. A device can count as lost although it is there, when
+    /// it answers for none of the points that are collected.
+    ///
+    /// It says no when the driver does not run, and while another device is in the place of the configured
+    /// one, until a regular read is answered by the right one. When no point is collected no such read comes,
+    /// and [`release`](Self::release) finds out who is there.
     ///
     /// # Errors
     ///
-    /// [`WriteBlocked`]. Nothing may be sent then.
+    /// [`WriteBlocked`], but never [`WriteBlocked::DeviceLost`]. Nothing may be sent then.
     fn may_release(&self, place: &WritePlace) -> Result<(), WriteBlocked>;
 
     /// How often the driver has lost a device so far: it fell silent, another one answered in its place, or
@@ -229,8 +234,9 @@ pub struct ReleaseOrder {
 pub struct Report {
     /// What was read right before.
     pub before: Levels,
-    /// Whether the link took the request. If not, the link failed while it was asked to, or the driver was
-    /// stopped meanwhile, and nobody can tell how far the request came.
+    /// Whether the link took the request. If not, it was asked to and did not say that it had: it failed, or
+    /// the time for the call ran out or the driver was stopped before it said so. Nobody can tell then how
+    /// far the request came.
     pub taken: bool,
     /// What the device said to the request.
     pub answer: WriteAnswer,
@@ -312,8 +318,19 @@ pub enum NotSent {
     /// The slot holds a value that is not one of the order's. This was read.
     SlotTaken(Levels),
     /// There is nothing to release: the slot is empty. This was read.
+    ///
+    /// It proves nothing of a write that was not answered and may still land: for as long as
+    /// [`in_flight`](WriteHalf::in_flight) after that write, the slot may be empty now and hold the value a
+    /// moment later. Only a slot that was [read](Levels::read) after that time says that nothing is left.
     SlotEmpty(Levels),
-    /// The time for it was over: the deadline of the order, or the longest time for one call.
+    /// What was read was too old by the time at which the request would have gone out, and again when it was
+    /// read once more. The slot may hold something else by now. The device answers, so it can be tried again.
+    Outdated,
+    /// There was no time left to send it. Either the deadline of the order has passed, or the request was
+    /// held back, for its turn or by the pace of the network, for longer than the driver gives to one call.
+    ///
+    /// A release has no deadline, so for one it is always the second. That says nothing of the slot, and the
+    /// release has to be tried again.
     TooLate,
     /// The node's own side failed before the request came to the link. This was read before.
     LinkFailed(Levels),
@@ -346,7 +363,8 @@ impl fmt::Display for NotSent {
             Self::UnitDiffers => f.write_str("the device has the point in another unit"),
             Self::SlotTaken(_) => f.write_str("the slot holds the value of another system"),
             Self::SlotEmpty(_) => f.write_str("the slot is empty"),
-            Self::TooLate => f.write_str("the time for it was over"),
+            Self::Outdated => f.write_str("what was read was too old to write by, twice"),
+            Self::TooLate => f.write_str("there was no time left to send it"),
             Self::LinkFailed(_) => f.write_str("the network link did not take it"),
         }
     }
@@ -363,7 +381,8 @@ pub enum WriteBlocked {
     Replaced,
     /// The driver has no link now: it starts, waits to start again, or was stopped.
     NotRunning,
-    /// The device is lost for this reason. Who answers at its address when it is back is not known.
+    /// The device is lost for this reason. Who answers at its address when it is back is not known. Only a
+    /// write is blocked by that, and neither a release nor a look at the levels.
     DeviceLost(DownReason),
     /// The device has not answered for any of the points that are collected now, since their collection
     /// began or the driver's task last started. So it is not known which one is at its address. It is

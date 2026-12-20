@@ -97,6 +97,8 @@ pub trait ReadHalf: Send + Sync {
     /// Lists what one device offers, with each problem beside the thing it concerns. A device that
     /// falls silent on the way, and a list that takes too long, leave what was read before and the
     /// reason. Which device answers is asked once, at the beginning.
+    ///
+    /// It is read in parts, and an order to write goes between two of them.
     fn inventory(
         &self,
         device: DeviceId,

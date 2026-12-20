@@ -10,7 +10,8 @@
 //! 4. The [gate](super::gate) is opened for the one request that writes. When that request is about to be
 //!    handed to the link, the question of step 1 and the deadline are asked once more, and whether what was
 //!    read is still [young enough](levels::levels). If it is not, the steps begin again from 2, one time at
-//!    most. Nothing that writes was sent then.
+//!    most. Nothing that writes was sent then, and the second time the order ends as
+//!    [`NotSent::Outdated`].
 //! 5. The device's name and the priority array are read again.
 //!
 //! A request that writes and gets no answer is never sent again. Each step runs for as long as
@@ -209,9 +210,6 @@ struct Work {
     change: Change,
 }
 
-/// What was read is too old to write by.
-const OUTDATED: NotSent = NotSent::Unread(CallError::TookTooLong);
-
 impl<T: TransportPort + 'static> Run<T> {
     async fn look(mut self, place: WritePlace) -> Result<Levels, NotSent> {
         let board = &self.network.board;
@@ -258,23 +256,18 @@ impl<T: TransportPort + 'static> Run<T> {
         };
         let call = board.begin(Some(device), Cause::CommandAuthority, operation);
         let mut done = self.steps(&call, &work).await;
-        if done == Err(OUTDATED) {
+        if done == Err(NotSent::Outdated) {
             done = self.steps(&call, &work).await;
         }
         let outcome = match &done {
             Err(why) => outcome_of(why),
-            Ok(report) => match (report.answer, &report.after) {
-                (_, Err(error)) => outcome_of_call(error),
-                (WriteAnswer::Refused(error), _) => Outcome::Refused(error),
-                (WriteAnswer::Nothing, _) => Outcome::NoAnswer,
-                (WriteAnswer::Accepted, _) => Outcome::Answered,
-            },
+            Ok(report) => outcome_of_report(report),
         };
         call.end(board.clock.now(), outcome, Vec::new());
         done
     }
 
-    /// The steps 2 to 5. [`OUTDATED`] says that nothing was sent, and that they may begin again.
+    /// The steps 2 to 5. [`NotSent::Outdated`] says that they may begin again.
     async fn steps(&mut self, call: &Call<'_>, work: &Work) -> Result<Report, NotSent> {
         let (board, connection) = (&self.network.board, &*self.connection);
         let (spot, end) = (&work.spot, &mut self.end);
@@ -300,7 +293,11 @@ impl<T: TransportPort + 'static> Run<T> {
         let question = move || {
             may_go(&network, device, change, Some(began))?;
             let is_young = network.board.clock.now().monotonic() < until;
-            if is_young { Ok(()) } else { Err(OUTDATED) }
+            if is_young {
+                Ok(())
+            } else {
+                Err(NotSent::Outdated)
+            }
         };
         let opening = connection.gate.open(allowed, Box::new(question));
         let longest = board.settings.limits.longest_call;
@@ -426,6 +423,21 @@ fn outcome_of(why: &NotSent) -> Outcome {
     }
 }
 
+/// What the exchange log says of a call that sent the request that writes. The device's answer to that one
+/// comes first: what failed of the read after it must not look like what became of the write.
+const fn outcome_of_report(report: &Report) -> Outcome {
+    match (report.answer, &report.after) {
+        (WriteAnswer::Refused(error), _) => Outcome::Refused(error),
+        (WriteAnswer::Accepted, Ok(_)) => Outcome::Answered,
+        (WriteAnswer::Accepted, Err(_)) => Outcome::AnsweredInPart { problems: 1 },
+        // Neither of these is an answer to the write.
+        (WriteAnswer::Nothing, Ok(_) | Err(CallError::Refused(_) | CallError::Unreadable)) => {
+            Outcome::NoAnswer
+        }
+        (WriteAnswer::Nothing, Err(error)) => outcome_of_call(error),
+    }
+}
+
 const fn outcome_of_call(error: &CallError) -> Outcome {
     match error {
         CallError::NoAnswer => Outcome::NoAnswer,
@@ -435,5 +447,59 @@ const fn outcome_of_call(error: &CallError) -> Outcome {
         CallError::WrongDevice => Outcome::WrongDevice,
         CallError::LinkFailed => Outcome::LinkFailed,
         _ => Outcome::Abandoned,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+    use std::time::UNIX_EPOCH;
+
+    use kelva_base::clock::SimulatedClock;
+
+    use super::*;
+
+    #[test]
+    fn the_log_says_what_the_device_answered_to_the_write_also_when_the_read_after_it_failed() {
+        let levels = Levels {
+            in_use: Vec::new(),
+            present: Ok(Value::Number(20.0)),
+            read: SimulatedClock::starting_at(UNIX_EPOCH).clock().now(),
+        };
+        let read_only =
+            ProtocolError::Bacnet(crate::contract::BacnetError::Error { class: 2, code: 40 });
+        let denied =
+            ProtocolError::Bacnet(crate::contract::BacnetError::Error { class: 2, code: 27 });
+        let (refused, part) = (
+            WriteAnswer::Refused(read_only),
+            Outcome::AnsweredInPart { problems: 1 },
+        );
+        let (accepted, nothing) = (WriteAnswer::Accepted, WriteAnswer::Nothing);
+        for (answer, after, outcome) in [
+            (accepted, Ok(()), Outcome::Answered),
+            (accepted, Err(CallError::NoAnswer), part),
+            (accepted, Err(CallError::WrongDevice), part),
+            (refused, Ok(()), Outcome::Refused(read_only)),
+            (
+                refused,
+                Err(CallError::NoAnswer),
+                Outcome::Refused(read_only),
+            ),
+            (nothing, Ok(()), Outcome::NoAnswer),
+            (nothing, Err(CallError::Refused(denied)), Outcome::NoAnswer),
+            (nothing, Err(CallError::Unreadable), Outcome::NoAnswer),
+            (nothing, Err(CallError::WrongDevice), Outcome::WrongDevice),
+            (nothing, Err(CallError::LinkFailed), Outcome::LinkFailed),
+            (nothing, Err(CallError::NotRunning), Outcome::Abandoned),
+        ] {
+            let report = Report {
+                before: levels.clone(),
+                taken: true,
+                answer,
+                after: after.map(|()| levels.clone()),
+            };
+            assert_eq!(outcome_of_report(&report), outcome, "{report:?}");
+        }
     }
 }
