@@ -393,6 +393,7 @@ Until these land, v0.1's rule stands: any part that ends stops the node in order
 | AIO-539 | Two runtimes and the reserved lane | v0.2 Collect |
 | AIO-540 | The store guard: service writes without closures, the 2 s interrupt, writer generations, the typed busy error for raising writes | v0.2 Collect |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.3 Watch |
+| The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.10 First release | v0.3 Watch |
 | AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.3 Watch |
 | AIO-543 | Overload signals and `503` on the API | v0.3 Watch |
 | AIO-544 | The parser child process | v0.3 Watch |
