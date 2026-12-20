@@ -49,8 +49,11 @@ was learned in and stays out of the repository.
 
 ## Which specialists run when
 
-Three slots, filled by milestone from the open issue counts. The milestones are the ten the owner set on 2026-12-20 (v0.1 Thin slice, v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6 Operate, v0.7 Notify, v0.8 Sequences, v0.9 Agents, v0.10 First release). The lead re-plans this table for them with the v0.2 alignment; until then each row below names the new milestones it covers. A slot switches specialist when its
-lane runs dry; the lead keeps the queue.
+Three slots, filled by milestone from the open issue counts. The milestones are the ten the owner
+set on 2026-12-20 (v0.1 Thin slice, v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6
+Operate, v0.7 Notify, v0.8 Sequences, v0.9 Agents, v0.10 First release). The lead re-plans this
+table for them with the v0.2 alignment; until then each row below names the new milestones it
+covers. A slot switches specialist when its lane runs dry; the lead keeps the queue.
 
 | Milestone | Slot 1 | Slot 2 | Slot 3 | Where the weight is |
 | --- | --- | --- | --- | --- |
