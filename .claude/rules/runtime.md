@@ -39,8 +39,8 @@ later decision, the note wins: tell the lead so this file is corrected.
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
 - Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
   Replay needs them, and they cannot be added later.
-- Within one process, seed a new input tracker only from the old engine's tracker for that input
-  (its last sighting, moved to the new engine's time); with no sighting, no seed. Never seed from the
+- Within one process, first report every known loss of time to the old engine's trackers, then seed
+  a new input tracker only from the old engine's tracker for that input (its last sighting, moved to the new engine's time); with no sighting, no seed. Never seed from the
   point table. Report every accepted frame as accepted, a late one included, and make the next frame
   not continuous with a reported break, never by leaving out an accept. Never copy a tracker.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
