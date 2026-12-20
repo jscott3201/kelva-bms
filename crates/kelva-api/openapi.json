@@ -1769,7 +1769,7 @@
           },
           "sent_to_device": {
             "$ref": "#/components/schemas/Sent",
-            "description": "Whether something that writes went out to a device. With a `claim` it speaks of that claim, and else of this\nrequest alone. An earlier request with the same key may have sent its value when there is no `claim`, and when\nthe `code` is `key_of_another_request`."
+            "description": "Whether something that writes went out to a device. With a `claim` it speaks of that claim, and else of this\nrequest alone. An earlier request with the same key may have sent its value when there is no `claim`, and when\nthe `code` is `key_of_another_request` or `earlier_claim_unreadable`."
           },
           "sequence": {
             "description": "The number of the event that cannot be read. Ask for the events after it to go on without it.",

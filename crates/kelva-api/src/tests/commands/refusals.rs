@@ -321,6 +321,11 @@ async fn an_earlier_claim_at_another_place_or_damaged_is_in_the_way() {
     let mut node = building.start(settings()).await;
     let answer = node.command(SETPOINT, "c", &to(22.0)).await;
     check(&answer, Refusal::EarlierClaimUnreadable);
+    let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+    assert!(!detail.contains(SAYS_NOTHING), "{detail}");
+    // The node cannot end what it cannot read, and does not say that it did.
+    let answer = node.release(&claim).await;
+    assert_eq!((answer.status, &*answer.code()), (500, "unreadable_claim"));
     assert_eq!(building.sent(), (1, 0));
 }
 
@@ -359,6 +364,30 @@ async fn a_write_that_may_still_land_keeps_the_next_one_waiting_for_a_number_of_
     let claim = node.set("c", 22.0).await;
     assert_eq!(claim["outcome"]["is"], "applied");
     assert_eq!(building.degrees().await, Some(22.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_only_an_answer_of_the_device_is_missing_no_time_is_named() {
+    let (building, mut node) = Building::with_node().await;
+    let claim = node.set("a", 21.0).await;
+    building.device.stop_answering();
+    assert_eq!(node.release(&claim).await.json()["state"]["is"], "ending");
+    let mut with_a_time = 0;
+    let answer = loop {
+        let key = format!("later-{with_a_time}");
+        let answer = node.command(SETPOINT, &key, &to(22.0)).await;
+        check(&answer, Refusal::EarlierClaimOpen);
+        if answer.json().get("retry_after_s").is_none() {
+            break answer;
+        }
+        with_a_time += 1;
+    };
+    let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+    assert!(
+        detail.ends_with("the device has to answer first."),
+        "{detail}"
+    );
+    assert_eq!(answer.header("retry-after"), None);
 }
 
 /// From here on the last step of every change of the claims fails, after which nobody can know whether it is
@@ -418,14 +447,32 @@ async fn a_refusal_that_the_ledger_does_not_keep_has_no_claim_and_leaves_the_key
     assert!(detail.ends_with(SAYS_NOTHING), "{detail}");
 }
 
+/// This very request was carried out, and the node cannot know it.
 #[tokio::test(start_paused = true)]
-async fn when_the_ledger_cannot_look_for_the_key_the_answer_claims_nothing_of_an_earlier_request() {
+async fn when_the_row_with_the_key_cannot_be_read_only_a_new_key_helps() {
     let (building, mut node) = Building::with_node().await;
     let claim = node.set("a", 21.0).await;
     node.release(&claim).await;
     let damage = "UPDATE points_claim SET unit = 'X'";
     assert_eq!(building.sqlite().execute(damage, []).unwrap(), 1);
-    // This very request was carried out, and the node cannot know it.
+    for _ in 0..2 {
+        let answer = node.command(SETPOINT, "a", &to(21.0)).await;
+        check(&answer, Refusal::EarlierClaimUnreadable);
+        let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+        assert!(detail.ends_with(SAYS_NOTHING), "{detail}");
+    }
+    assert_eq!(building.sent(), (1, 1));
+    assert_eq!(node.set("b", 22.0).await["outcome"]["is"], "applied");
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_the_ledger_cannot_look_for_the_key_the_answer_claims_nothing_of_an_earlier_request() {
+    let (building, mut node) = Building::with_node().await;
+    let claim = node.set("a", 21.0).await;
+    node.release(&claim).await;
+    let disk = building.sqlite();
+    disk.execute("ALTER TABLE points_claim RENAME TO elsewhere", [])
+        .unwrap();
     let answer = node.command(SETPOINT, "a", &to(21.0)).await;
     assert_eq!(answer.status, 503);
     assert_eq!(answer.problem(), says("storage_failed", "no", "same_key"));
@@ -433,4 +480,12 @@ async fn when_the_ledger_cannot_look_for_the_key_the_answer_claims_nothing_of_an
     let detail = answer.json()["detail"].as_str().unwrap().to_owned();
     assert!(detail.ends_with(SAYS_NOTHING), "{detail}");
     assert_eq!(building.sent(), (1, 1));
+    disk.execute("ALTER TABLE elsewhere RENAME TO points_claim", [])
+        .unwrap();
+    sleep(60 * SECOND).await;
+    let again = node.set("a", 21.0).await;
+    assert_eq!(
+        (&again["id"], &again["state"]["is"]),
+        (&claim["id"], &json!("over"))
+    );
 }

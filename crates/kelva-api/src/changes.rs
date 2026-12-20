@@ -6,10 +6,13 @@
 //! - **So many commands in a minute.** The ledger keeps every request for good, also a refused one. A program
 //!   that asks without end would fill the disk, and then nobody could write. What is over the limit is refused
 //!   without asking the ledger.
-//! - **One command at a time.** The command path does one thing after the other. Commands wait for their turn
-//!   here, so at most one of them stands before a release. A release never waits here, and counts for no limit.
+//! - **One command at a time.** Commands wait for their turn here and not in the command path. So one whose
+//!   caller is gone by then is never carried out, and the answer to a release waits for few of them at the device.
 //! - **A few commands that wait.** Each holds a connection. If all could wait, no connection would be left for a
 //!   release.
+//!
+//! A release counts for no limit, and waits here only while the line of the command path is full. The command path
+//! decides every one before it asks a device for anything new.
 //!
 //! A caller that hangs up takes nothing back that the command path has. One that still waits here for its turn
 //! does, and so does one that waits when the node stops: the ledger never hears of it.
@@ -22,19 +25,20 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_points::command::{
-    Answer, BootId, Claim, ClaimState, Commands, Outcome, Refusal, Refused, ReleaseRefused,
-    ReleaseRequest, Sent, WriteRequest,
+    Answer, BootId, Claim, ClaimState, Commands, Outcome, Refusal, ReleaseRefused, ReleaseRequest,
+    Sent, WriteRequest,
 };
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{sleep, timeout};
 
 use crate::answer::claim::ClaimAnswer;
 use crate::limits::Limits;
-use crate::problem::{Code, Problem};
+use crate::problem::{Code, Key, Problem};
 
 const MINUTE: Duration = Duration::from_secs(60);
 
-/// How long a release waits before it asks again for a place in a full line.
+/// How long a release waits before it asks again for a place in a full line. The command path empties the line
+/// before each call to a device.
 const ASK_AGAIN: Duration = Duration::from_millis(50);
 
 /// What every request that writes, releases or reads a claim goes through.
@@ -107,7 +111,6 @@ impl Changes {
         drop(place);
         // Others had their turn since.
         self.has_room(Count::take)?;
-        let asked = self.clock.now().monotonic();
         // It is taken here. From now on nothing that this caller does changes what becomes of it.
         let answer = self.commands.write(request);
         let last_word = self.last_word();
@@ -121,7 +124,7 @@ impl Changes {
             answer
         });
         match self.in_time(carried_out).await {
-            Some(Ok(Some(answer))) => self.tell(answer, asked),
+            Some(Ok(Some(answer))) => self.tell(answer),
             _ => Err(Problem::outcome_unknown(
                 "The node took the command, and did not hear in time what came of it. It may be in force, or come into force. Ask again with the same key: nothing is written twice.",
                 Sent::Unknown,
@@ -130,31 +133,46 @@ impl Changes {
         }
     }
 
-    /// Ends a claim. The end is decided when this gives the claim, which may not be over yet.
+    /// Ends a claim, or finds that it has ended. The end is decided when this gives the claim, which may not be over
+    /// yet.
     ///
     /// # Errors
     ///
-    /// When there is no such claim, and when nobody can say how far the release got.
+    /// When there is no such claim, and when nobody can say whether it ends.
     pub(crate) async fn release(&self, request: ReleaseRequest) -> Result<ClaimAnswer, Problem> {
+        let id = request.claim;
         let released = async {
             loop {
                 match self.commands.release(request.clone()).await {
+                    // It has no place in the line yet, so it is asked for once in the end.
                     Err(ReleaseRefused::TooManyWaiting) => sleep(ASK_AGAIN).await,
                     released => break released,
                 }
             }
         };
-        match self.in_time(released).await {
-            Some(Ok(claim)) => Ok(self.show(&claim)),
-            Some(Err(ReleaseRefused::UnknownClaim(_))) => Err(unknown_claim()),
-            Some(Err(ReleaseRefused::Ledger(error))) => Err(Problem::ledger(&error)),
-            Some(Err(ReleaseRefused::Stopped)) => Err(Problem::command_path_ended()),
-            Some(Err(ReleaseRefused::TooManyWaiting)) | None => Err(Problem::outcome_unknown(
-                "The node did not hear in time how far the release got. Ask again: a claim can be released as often as you like.",
-                Sent::Unknown,
-                None,
-            )),
+        let found = match self.in_time(released).await {
+            Some(Ok(claim)) => return Ok(self.show(&claim)),
+            Some(Err(ReleaseRefused::Stopped)) => return Err(Problem::command_path_ended()),
+            // It may be over, unreadable or not there.
+            Some(Err(ReleaseRefused::NotOpen(_) | ReleaseRefused::TooManyWaiting)) => {
+                Some(self.look_up(id).await?)
+            }
+            // It may be decided all the same. A node that stops has no time to wait long for the disk.
+            None => {
+                let found = timeout(self.limits.stop_time / 4, self.look_up(id)).await;
+                found.ok().transpose()?
+            }
+        };
+        if let Some(claim) = found
+            && (has_an_end(&claim) || claim.state == ClaimState::Refused)
+        {
+            return Ok(self.show(&claim));
         }
+        Err(Problem::outcome_unknown(
+            "The node did not decide in time that the claim ends, and may still do so. Ask again: a claim can be released as often as you like.",
+            Sent::Unknown,
+            None,
+        ))
     }
 
     /// The claim with this id, as it stands now.
@@ -163,10 +181,15 @@ impl Changes {
     ///
     /// When there is none, and when the ledger cannot be read. A claim that is not over is always found.
     pub(crate) async fn claim(&self, id: ClaimId) -> Result<ClaimAnswer, Problem> {
+        let claim = self.look_up(id).await?;
+        Ok(self.show(&claim))
+    }
+
+    async fn look_up(&self, id: ClaimId) -> Result<Claim, Problem> {
         // These are in memory, and wait for nothing.
         let open = self.commands.open_claims().into_iter();
         if let Some(claim) = { open }.find(|claim| claim.id == id) {
-            return Ok(self.show(&claim));
+            return Ok(claim);
         }
         let (commands, reading) = (self.commands.clone(), Arc::clone(&self.reading));
         let found = async move {
@@ -179,8 +202,11 @@ impl Changes {
             found.await
         };
         match timeout(self.limits.store_time, found).await {
-            Ok(Ok(Ok(Some(claim)))) => Ok(self.show(&claim)),
-            Ok(Ok(Ok(None))) => Err(unknown_claim()),
+            Ok(Ok(Ok(Some(claim)))) => Ok(claim),
+            Ok(Ok(Ok(None))) => Err(Problem::new(
+                Code::UnknownClaim,
+                "The id has the right form, and no claim has it.",
+            )),
             Ok(Ok(Err(error))) => Err(Problem::ledger(&error)),
             Ok(Err(_)) | Err(_) => Err(Problem::new(
                 Code::ClaimsUnavailable,
@@ -246,8 +272,8 @@ impl Changes {
         }
     }
 
-    /// What the command path says of a request that it was given at `asked`.
-    fn tell(&self, answer: Answer, asked: MonotonicTime) -> Result<ClaimAnswer, Problem> {
+    /// What the command path says of a command.
+    fn tell(&self, answer: Answer) -> Result<ClaimAnswer, Problem> {
         let Answer {
             outcome,
             sent,
@@ -257,29 +283,24 @@ impl Changes {
         match (outcome, shown) {
             (Outcome::Applied | Outcome::Shadowed { .. }, Some(shown)) => Ok(shown),
             (Outcome::Refused(why), shown) => {
-                let keeps_key = claim.as_ref().is_some_and(|claim| claim.key.is_some());
-                let is_free = !keeps_key && why.rule != Refusal::KeyOfAnotherRequest;
-                // The answer to a request from before says nothing of the time from now on.
-                let is_new = |claim: &Claim| {
-                    claim.made.boot == self.boot && claim.made.on_boot_clock >= asked
+                let key = match why.rule {
+                    _ if claim.as_ref().is_some_and(|claim| claim.key.is_some()) => Key::Kept,
+                    Refusal::KeyOfAnotherRequest | Refusal::EarlierClaimUnreadable => Key::Another,
+                    _ => Key::Free,
                 };
                 let wait = match why.rule {
-                    Refusal::EarlierClaimOpen if claim.as_ref().is_some_and(is_new) => {
-                        seconds_in(&why)
-                    }
+                    // Without a time the device has to answer first, and nobody knows when it does.
+                    Refusal::EarlierClaimOpen => why.try_again_in.map(|wait| wait.as_secs()),
                     // The ledger leaves a disk alone for up to a minute after it has failed.
                     Refusal::StorageFailed => Some(MINUTE.as_secs()),
                     Refusal::StorageNotKnown | Refusal::TooManyWaiting => Some(1),
                     _ => None,
                 };
-                Err(Problem::refused(&why, shown, is_free, wait))
+                Err(Problem::refused(&why, shown, key, wait))
             }
             (Outcome::Failed(why), shown) => Err(Problem::failed(&why, sent, shown)),
             (_, shown @ Some(_)) => {
-                let has_an_end = claim.as_ref().is_some_and(|claim| {
-                    matches!(claim.state, ClaimState::Ending { .. } | ClaimState::Over(_))
-                });
-                let detail = if has_an_end {
+                let detail = if claim.as_ref().is_some_and(has_an_end) {
                     "The write went out or may have, and the device did not say what came of it. The claim has been ended since, and `state` says how far that is. Read the claim until it is over."
                 } else {
                     "The write went out or may have, and the device did not say what came of it. It counts as in force. Read the claim until its outcome is known."
@@ -328,17 +349,9 @@ fn not_asked(why: &str) -> Problem {
     Problem::too_many_commands(why, Duration::ZERO)
 }
 
-/// In how many seconds the text of a refusal says to try again. The ledger has the number in its text alone.
-fn seconds_in(why: &Refused) -> Option<u64> {
-    let (_, seconds) = why.text.rsplit_once("try again in ")?;
-    seconds.strip_suffix(" s")?.parse().ok()
-}
-
-fn unknown_claim() -> Problem {
-    Problem::new(
-        Code::UnknownClaim,
-        "The id has the right form, and no claim has it.",
-    )
+/// Whether the end of a claim is decided, or behind it.
+fn has_an_end(claim: &Claim) -> bool {
+    matches!(claim.state, ClaimState::Ending { .. } | ClaimState::Over(_))
 }
 
 #[cfg(test)]

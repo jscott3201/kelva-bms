@@ -269,7 +269,7 @@ pub(crate) struct Document {
     detail: Cow<'static, str>,
     /// Whether something that writes went out to a device. With a `claim` it speaks of that claim, and else of this
     /// request alone. An earlier request with the same key may have sent its value when there is no `claim`, and when
-    /// the `code` is `key_of_another_request`.
+    /// the `code` is `key_of_another_request` or `earlier_claim_unreadable`.
     sent_to_device: SentName,
     /// For a change that the ledger was or could be asked for: the key to use if you ask again. When there is a
     /// `claim` whose `outcome` is `unknown`, read the claim instead.
@@ -302,6 +302,17 @@ pub(crate) enum AskAgainWith {
     SameKey,
     /// A new key, once what `code` names has changed. The node keeps this answer for the old key.
     NewKey,
+}
+
+/// What the ledger has under the key of a command that it refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Key {
+    /// This refusal. It is given again for the same key.
+    Kept,
+    /// Nothing that stands against the same request.
+    Free,
+    /// Another request, or one that cannot be read.
+    Another,
 }
 
 /// The lowest and the highest value that is taken.
@@ -362,24 +373,23 @@ impl Problem {
         problem
     }
 
-    /// A write that the ledger or the driver refused. `is_free` says whether its key can be used again, and
-    /// `wait` after what time that makes sense.
+    /// A write that the ledger or the driver refused, with what became of its `key`. `wait` says in how many
+    /// seconds it makes sense to ask again.
     pub(crate) fn refused(
         why: &Refused,
         claim: Option<ClaimAnswer>,
-        is_free: bool,
+        key: Key,
         wait: Option<u64>,
     ) -> Self {
         let mut detail = sentence(words(why));
-        if claim.is_none() || why.rule == Refusal::KeyOfAnotherRequest {
+        if claim.is_none() || key == Key::Another {
             detail.push(' ');
             detail.push_str(SAYS_NOTHING);
         }
         let mut problem = Self::new(why.rule.into(), detail);
-        problem.0.ask_again_with = Some(if is_free {
-            AskAgainWith::SameKey
-        } else {
-            AskAgainWith::NewKey
+        problem.0.ask_again_with = Some(match key {
+            Key::Free => AskAgainWith::SameKey,
+            Key::Kept | Key::Another => AskAgainWith::NewKey,
         });
         problem.0.retry_after_s = wait;
         problem.0.claim = claim;

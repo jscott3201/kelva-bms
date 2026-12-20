@@ -2,8 +2,13 @@
 //! driver and the simulated device, each of them the real one.
 
 use std::fs;
+use std::future::poll_fn;
 use std::num::NonZeroU32;
 use std::path::Path;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 use std::time::{Duration, UNIX_EPOCH};
 
 use axum::body::Bytes;
@@ -190,8 +195,15 @@ impl Building {
         let (boot, clock) = (settings.boot.id.clone(), self.clock.clock());
         let opened = CommandPath::open(settings, write, &store, self.clock.clock());
         let (path, commands) = opened.unwrap();
+        let is_hanging = Arc::new(AtomicBool::new(false));
+        let hangs = Arc::clone(&is_hanging);
         let path = tokio::spawn(async move {
-            path.run().await;
+            let mut run = pin!(path.run());
+            poll_fn(|context| match hangs.load(Ordering::Relaxed) {
+                true => Poll::Pending,
+                false => run.as_mut().poll(context),
+            })
+            .await;
         });
         // The driver hears of the device, and a second later the command path looks at it.
         sleep(2 * SECOND).await;
@@ -210,6 +222,7 @@ impl Building {
             api: Api::of(first, Limits::default()),
             state: Box::new(state),
             path: path.abort_handle(),
+            is_hanging,
             driver: Some(task),
         }
     }
@@ -324,6 +337,7 @@ pub struct Node {
     pub commands: Commands,
     state: Box<dyn Fn(NonZeroU32) -> State>,
     path: AbortHandle,
+    is_hanging: Arc<AtomicBool>,
     driver: Option<DriverTask>,
 }
 
@@ -391,6 +405,11 @@ impl Node {
         }
         // What the disk is at ends by itself.
         sleep(STEP).await;
+    }
+
+    /// From now on the command path does nothing more, as when the disk never answers it.
+    pub fn hang_the_path(&self) {
+        self.is_hanging.store(true, Ordering::Relaxed);
     }
 
     /// Ends the command path alone, as a panic in it would.

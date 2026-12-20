@@ -60,8 +60,9 @@ pub(crate) struct Limits {
     /// How many commands wait for that at once. Each holds one of the `connections`, so it is far below that number.
     pub(crate) waiting_commands: usize,
     /// How long a caller waits for what came of its change. The change goes on after that, and nobody knows yet
-    /// how it ends. It is twice as long as a driver may take for one write. With the times for the head, the body
-    /// and the turn it is shorter than [`request_time`](Self::request_time), so every caller gets its answer.
+    /// how it ends. It is twice as long as a driver may take for one write. With the times for the head and the body,
+    /// and for the turn of a command or a look at the ledger after a release, it is shorter than
+    /// [`request_time`](Self::request_time), so every caller gets its answer.
     pub(crate) change_time: Duration,
     /// How many streams are open at once.
     pub(crate) streams: usize,

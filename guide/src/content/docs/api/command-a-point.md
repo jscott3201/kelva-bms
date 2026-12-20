@@ -85,7 +85,7 @@ With the status 200, `outcome` is `applied`, or `shadowed` when a stronger level
 says which one.
 
 A refusal speaks only of the request that it answers. An earlier one with the same key may have sent its value.
-That holds for `key_of_another_request` too.
+That holds for `key_of_another_request` and `earlier_claim_unreadable` too.
 
 Read a claim by its id, as often as you like:
 
@@ -165,7 +165,7 @@ It has the `claim` too, which is left out here. These are the codes that you may
 | `level_table_not_confirmed` | Nobody has confirmed which priority each level has at this site. Nothing is written before that. |
 | `point_not_allowed` | The point is not on the list of those that may be written. |
 | `held_by_another_system` | The slot holds a value that the node did not write. The node never overwrites it. |
-| `earlier_claim_open` | An earlier write on the point may still land. Wait for `retry_after_s`, then use a new key. |
+| `earlier_claim_open` | An earlier write on the point may still land. Wait for `retry_after_s`, then use a new key. Without `retry_after_s` the device has to answer first. |
 | `device_unreachable` | The device does not answer. Nothing was sent, and nothing is sent later. |
 | `too_many_commands` | The node took as many commands as it may in a minute, or others are still waiting. |
 
