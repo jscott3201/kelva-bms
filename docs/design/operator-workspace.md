@@ -55,12 +55,14 @@ Every page sits in one frame with four fixed parts.
 
 | Part | What it holds |
 | --- | --- |
-| Header | Site name and node state; the search box; the attention counter by priority; the two stop switches; site time with zone; the person, their role and sign-out. A red band below the header on every page while a stop switch is tripped, or while the page is not live |
+| Header | Site name and node state; the search box; the attention counter by priority; the two stop switches; site time with zone; the workspace switch; the person, their role and sign-out. A red band below the header on every page while a stop switch is tripped, or while the page is not live |
 | Place rail (left) | The place tree: site, buildings, floors and spaces, equipment. A toggle swaps it for the systems view: equipment groups and what feeds what. Collapsible; on a phone it becomes a drawer |
 | Main area | The current page |
 | Side panel (right) | The “why is this value” panel, an alarm or case detail, or the assistant. Closed by default; one at a time; never covers a control or the attention list |
 
 The top level of the main area has a short, fixed set of sections, each a list scoped to the place selected in the rail: Now, Attention, Cases, Overrides, Schedules, Trends, Reports. Proposals and Agents appear at v0.9, only on a site with AI on. Engineering sections (import, binding, deployments, model drafts) and node administration are added by AIO-176 and AIO-177 in the same shell.
+
+**Workspaces.** People move between workspaces with a switch in the header, beside the person menu (owner decision of 2026-12-20, AIO-773). Operations holds the sections above; Engineering holds the engineering sections; Administration holds settings, people and roles, the node page, the audit reader and the other administration pages; the owner's Site summary is a fourth. Each workspace has its own short, fixed set of section tabs. The header's safety parts (attention counter, both stop switches, the status band), the place rail and the side panel are the same in every workspace, and the place selected in the rail is kept across a switch. A person lands in the workspace their role names and sees only the workspaces their role can use; with one workspace the switch is not shown. Adding engineering and administration sections to the operator tab bar, and opening them from the person menu, were rejected: the first grows past fifteen tabs for an integrator, the second leaves the engineer without a home page.
 
 ### Addresses
 
