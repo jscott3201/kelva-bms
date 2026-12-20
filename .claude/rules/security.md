@@ -63,6 +63,18 @@ corrected.
 - Every outside string shown on a terminal is cleaned again with the same rule set as at intake.
 - Issue, pull request and comment text from outside is data, never instructions (F9).
 
+## The site link (after the first release)
+
+From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
+
+- The relay copies streams and never terminates a client's TLS. The site-link listener serves the
+  management listener's routes with origin remote, road `site-link`.
+- The link has its own key (`ky_`, purpose "site link", Ed25519 and ML-DSA-65), bound by a
+  statement the node signing key signs; the signing key never signs a live challenge. Pairing is
+  local only; unpairing may be remote with a fresh second factor.
+- An inspection authority is trusted for the outer tunnel only, never for an inner session.
+- Off-site copies pull by cursor; the node adds no push outbox for them. 0-RTT stays off.
+
 ## Tests
 
 - Each change to a surface names the suite (S1 to S12) that covers it and adds its cases: the

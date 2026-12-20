@@ -38,6 +38,7 @@ workspace manifests. Configuration and identity, under Start here, is this layer
 | --- | --- | --- |
 | [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | The node as one Linux service with one HTTPS listener and the BACnet port; only builds the project signed install, each proven on the box beside the running build before it takes over and stepped back on its own only inside a short health window; backup, restore and hardening |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
+| [The site link](site-link.md) | AIO-51 | One outbound connection to a paired relay that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, control enters through command authority; after the first release |
 
 Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
 commands, and the [troubleshooting toolbox](troubleshooting-toolbox.md) for its diagnose commands.
