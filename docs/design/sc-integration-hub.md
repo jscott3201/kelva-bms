@@ -91,7 +91,8 @@ rusty-bacnet already has a standalone hub (`bacnet-transport`, `sc_hub`), read a
    session. Unicast from a peer to the node gets its own budget per peer (part of Ask 7), on top of
    the node server's request limits.
 7. **The node's own port** is attached to its own hub inside the process (Ask 1), never by dialling
-   itself over loopback. Its Network Port object then serves the hub function rows. The hosted network
+   itself over loopback. Its Network Port object then serves the hub function rows. There is no
+   loopback fallback, so the hosted hub cannot ship before Ask 1 (rusty-bacnet #3176) lands. The hosted network
    accepts no direct connections and advertises no direct-connect URIs: a direct connection would
    bypass the hub's enrolment check, and it is no path for writes either, since the node's device
    refuses them (point 9).
@@ -103,7 +104,11 @@ rusty-bacnet already has a standalone hub (`bacnet-transport`, `sc_hub`), read a
    above.
 9. **The node's own device refuses writes on this network** (owner question 4). A server policy
    refuses every mutation, DeviceCommunicationControl and ReinitializeDevice arriving over the hosted
-   network's port, routed or not, with a test. This includes a served Load Control object: a BMS shed
+   network's port, routed or not, with a test. The policy knows the port from an ingress port id the
+   stack adds to its mutation context (Ask 8): today that context carries the source MAC, the source
+   network, the provenance and the trust, and a request relayed by the node's own hub has the same
+   provenance as one relayed by a hub the node joins, while a 6-byte VMAC looks like a 6-byte
+   BACnet/IP MAC. Like Ask 1, Ask 8 must land before the hosted hub ships. This includes a served Load Control object: a BMS shed
    request reaches the node over a BACnet/IP network, under B7, until the later note below. Write
    rights for enrolled peers wait for Ask 2 and a design note of their own, which defines the
    principal kind, the level, the claim and the audit row. Ask 2 alone names only the peer that
@@ -190,7 +195,7 @@ Added to the threat model as B12 to B17.
 | B12 | Anyone on the field network opens TLS to the hub | Handshake caps; no enrolment, no registration; no BACnet traffic before Connect-Accept | S2 (Connect-Request and frame parsers), S8 |
 | B13 | An enrolled peer floods broadcasts or requests | Broadcast budget drops broadcasts; a unicast budget per peer toward the node (Ask 7) and the server's request limits; counts per peer | S8 with a flood generator |
 | B14 | A peer answers for networks it was not enrolled for and moves the held router MAC | Routes only from the enrolment that lists the network; alarm otherwise | S8 |
-| B15 | A write, DeviceCommunicationControl or ReinitializeDevice to the node's device over the hosted network, routed or not | Server policy refuses every mutation on that port | S8 |
+| B15 | A write, DeviceCommunicationControl or ReinitializeDevice to the node's device over the hosted network, routed or not | Server policy refuses every mutation on that port, known by the ingress port id (Ask 8) | S8 |
 | B16 | The node carries frames between two outside systems, such as a write from one peer to a controller another routes | One enrolled peer until Ask 7; then the peer-to-node rule; dropped frames counted per peer | S8 |
 | B17 | An enrolled peer is treated as a principal | It is none of the principal kinds; the authorization matrix gains the enrolled-peer row, refused for every operation | S1 |
 
@@ -215,7 +220,7 @@ Standing rule 1 applies to the build: bad input, loss of a peer, restart.
 ## Asks of rusty-bacnet
 
 The stack's lead checked asks 1 to 5 against its code on 2026-12-20: one is built, two are half
-built, one is in an open issue and one is not built. Asks 6 and 7 were filed the same day.
+built, one is in an open issue and one is not built. Asks 6 and 7 were filed the same day; Ask 8 came from review.
 
 | # | Ask | Why | Stack state (2026-12-20) |
 | --- | --- | --- | --- |
@@ -226,6 +231,7 @@ built, one is in an open issue and one is not built. Asks 6 and 7 were filed the
 | 5 | Session facts with the peer leaf's digest and end date, and the negotiated key exchange group | Renewal alarms; closing an expired peer; the hybrid precondition | Half built: the key exchange group is in `sessions()`; digest and end date are #3177 (0.18.0) |
 | 6 | Replace the certificate bindings of a running hub, closing sessions they no longer allow | An enrolment change without dropping every peer | Filed: rusty-bacnet #3178, later |
 | 7 | A relay policy that delivers peers' frames only to one destination (the attached local port) and drops the rest, with counts per peer; the local port's frames still reach every peer; and a unicast budget per peer in the peer-to-node direction | Peer-to-node only (owner question 5 as amended); lifts the one-peer limit; B13 | Filed: rusty-bacnet #3179, later |
+| 8 | The ingress port (its Network Port instance) in the server's mutation authorization context | The server policy of point 9 refuses mutations by port; B15 | New |
 
 ## Owner questions
 
@@ -255,4 +261,5 @@ built, one is in an open issue and one is not built. Asks 6 and 7 were filed the
 | The node's port dialling its own hub over loopback TLS | A second TLS session for nothing, and the port could not tell peers apart |
 | Relay between enrolled peers, as Annex AB's hub does | The node would carry writes to equipment outside the command path (standing rule 5); owner question 5 as amended |
 | Direct connections on the hosted network | They bypass the hub's enrolment check |
+| One server instance per port, so the hosted port's policy needs no port id | The hosted network would carry a second BACnet device with its own instance and object list, so the node would no longer be one device on its networks |
 | A hub run off site that the BMS dials | Puts an off-site service in the field path; the site link keeps everything off site a reader of the node |

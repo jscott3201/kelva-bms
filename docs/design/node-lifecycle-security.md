@@ -122,7 +122,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
-| BACnet/SC integration hub | TCP 443 in `node.toml`, console only; 8443 where 443 is the HTTPS listener's on the same interface (after v0.12 First release) | Field only; management, service and remote roles refused | Enrolled peers, such as a BMS, each reaching only the node ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
+| BACnet/SC integration hub | TCP 443 in `node.toml`, console only; 8443 where 443 is the HTTPS listener's on the same interface (after v0.12 First release) | Field only; management, service and remote roles refused | Enrolled peers, such as a BMS, each reaching only the node; the exposure statement lists each enrolment and the networks it routes ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
 
 Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, and any Haystack or Modbus server. SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 
