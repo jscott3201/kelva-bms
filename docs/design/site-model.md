@@ -364,7 +364,7 @@ The binder never touches Oxigraph, SPARQL or the generated graph. Its request is
 | Path | Reads | Serves | Limits |
 | --- | --- | --- | --- |
 | Typed | SQLite tables, the class closure, a full-text index over names, descriptions and tags | The workspace, navigation, search, point pickers, the binder request, alarms and schedules that select by class or location | Indexed lookups only; this path is always on |
-| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device |
+| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device, and is off by default on the edge class if AIO-205 measures more than 200 MB at 5,000 points (performance budget, finding 7) |
 
 Nothing the node needs to run depends on the graph path. If Oxigraph fails to load, control, faults, alarms and the workspace keep working, and the graph endpoint reports that it is down.
 

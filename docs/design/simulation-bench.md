@@ -1,13 +1,14 @@
 # Simulation bench
 
 Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
-gate plant's physics and the v0.2 fault set (AIO-213, AIO-214). The full recommendation, with the
+gate plant's physics and the v0.2 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
+Haystack lane ([haxall-bench.md](haxall-bench.md)). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
-The node goes into a pilot building only for the v0.6 run, so v0.1 to v0.5 are proven on this
-bench. No real controller and no building management system (BMS) are used: the bench is simulation only.
+The node goes into a pilot building only for the v0.10 run, so v0.1 to v0.9 are proven on this
+bench. No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
 
 ## Decisions
 
@@ -19,7 +20,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | v0.2 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
-The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.5.
+The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.3 to v0.9.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
 Spawn ships Linux x86-64 and Windows binaries only. BOPTEST's test case, point list and KPI
 definitions are reused.
@@ -61,6 +62,13 @@ definitions are reused.
 - The BMS stand-in is three pieces: the export device (AIO-150, v0.2), the scripted writer
   (AIO-496, v0.3) and a recorded Haystack grid (AIO-497, v0.6). They, the schedule controller
   (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
+- Haystack has its own lane ([haxall-bench.md](haxall-bench.md)): a pinned Haxall release runs
+  nightly as the interop target and conformance oracle, in real time, and a Rust replay double in
+  `bench/crates` stands in for it on every pull request. AIO-422 to AIO-424 land at v0.5, before
+  the Haystack driver, and the scenarios (AIO-425) at v0.6. Haxall is a test server, not a BMS
+  stand-in: it runs on wall time and never sits on this segment. The recorded grid above (AIO-497)
+  serves a BMS's model for import tests; the replay double (AIO-424) serves Haxall's replies for the
+  driver kit.
 
 ## The gate plant's physics
 
@@ -155,6 +163,7 @@ from the start, which the fixed rule must report after its warm-up span.
 | Devices, adapter, gate plant, stand-ins, scenario runner | `bench/crates/*`, members of the main workspace, and a dev-dependency of a node crate at most | A `bench` part of `.agents/gate.sh`, every pull request. Until it exists, the Rust parts cover these crates |
 | Fidelity plant host | `bench/fidelity/`, its own cargo workspace | A `bench-fidelity` part, nightly and by hand |
 | Model sources | `bench/models/`, `.mo` text with its licence notice | FMUs are build outputs keyed by source hash, never committed |
+| Haystack oracle | `bench/haystack/`: `HAXALL_PIN` (release version and ZIP SHA-256); the image is built in CI from that ZIP on a JRE pinned by digest | A `bench-haystack` part, nightly on x86-64 and Arm and by hand |
 
 Nothing in the bench enters the node's build or its shipped binary, and nothing parses Modelica
 inside Kelva: OpenModelica compiles the model in its own container.

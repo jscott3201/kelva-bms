@@ -17,8 +17,10 @@ Read in this order before the first change, as the lead session or as a speciali
 1. This file.
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
    Linear, team `AIO`.
-3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
-   crate's `//!` header names it.
+3. The design notes. Know what each note under "Start here" in [the index](docs/design/README.md)
+   settles, since they hold for every crate, and read the sections your issue touches. Then read
+   the note behind the crate you touch: its `//!` header names it, and the index lists the notes by
+   layer with the path rule that restates them.
 
 A decision is settled when it stands in the issue text, which says what a piece delivers, or in the
 design note, which says how it works and why. The lead puts every decision there before it writes a
@@ -31,7 +33,7 @@ a pull request.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, the clock port, and how a crate opens the node store (feature `store`). The node journal joins it. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, the clock port, the field-text character classes, and how a crate opens the node store (feature `store`). The node journal joins it. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -160,11 +162,12 @@ design note; where they disagree, the note wins and the rule is corrected.
    sessions, artifacts) out of every tracked file; the tracked-file scan rejects them. Commit
    messages, pull requests and comments carry no such link either: name the document instead.
    Generate identifiers in tests instead of pasting them.
-10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place:
-    no importer, no dual-read path. One exception begins with the first build installed at a real
-    site, planned as the `v0.6` pilot: from then each release ships one forward conversion of the
-    node store from the release before, which the updater runs once. A running node still reads
-    only its own layout (owner, 2026-12-19; `docs/design/configuration-identity.md`, question 7).
+10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
+    importer, no dual-read path. One exception begins with the first build installed at a real site,
+    planned as the `v0.10` pilot (the first release): from then each release ships one forward
+    conversion of the node store from the release before, which the updater runs once. A running
+    node still reads only its own layout (owner, 2026-12-19;
+    `docs/design/configuration-identity.md`, question 7).
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
 12. The licence is `MIT OR Apache-2.0`. A new dependency must pass `cargo deny check`; do not
     widen `deny.toml` without an issue.

@@ -222,7 +222,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 - A site with an identity provider can use it through OpenID Connect. The node is a client of that provider and is not itself a provider for others.
 - Tokens are opaque random strings, stored hashed and looked up on every call. Revocation is therefore immediate. One node has no need for self-contained signed tokens.
 - Administrator operations need a fresh sign-in, as the command authority note requires.
-- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.2.
+- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.2 Collect, and the listener opens to the management network at v0.3 Watch.
 
 The detail of session lifetime, lockout, password rules and certificate handling belongs to platform security (FS-24), which has no design note yet.
 
@@ -353,16 +353,16 @@ The node is extended at four seams. None of them puts another party’s applicat
 
 | Seam | What it adds | How | When |
 | --- | --- | --- | --- |
-| API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.2 |
+| API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.3 |
 | Content | Sequences and fault rules from the library, equipment templates, device profiles, request types, report templates | Schema-checked data with a digest, imported through the API | As each service lands |
 | Driver | A new protocol or device family | A compiled-in Rust crate now; a sandboxed component later (AIO-8) | Loader after three drivers exist |
-| Agent | Model-driven work | The agent interface | v0.5 |
+| Agent | Model-driven work | The agent interface | v0.9 |
 
 A commercial product, a hosted or portfolio service included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
 
 Not offered: plugins that run inside the node, scripts stored and run by the node, and routes mounted by a third party. Each would widen the safety case of a process that commands equipment. If in-process extensions are wanted later, they follow the driver loader and use the same sandbox.
 
-Clients are generated from the OpenAPI document. The TypeScript client is the one the workspace uses, so it is exercised every day. A Python SDK for notebooks and data work follows at v0.6. A command line client is one more API client.
+Clients are generated from the OpenAPI document. The TypeScript client is the one the workspace uses, so it is exercised every day. A Python SDK for notebooks and data work follows at v0.10. A command line client is one more API client.
 
 ## Haystack as an external interface
 
@@ -384,16 +384,16 @@ Not checked: what rusty-haystack’s core crate offers on the server side, and H
 | Description | Site, vocabulary, rights, all readable | The same answers, as tools |
 | When the model or its network is lost | Nothing | Leases run out and claims release; proposals stay queued; the route keeps answering |
 
-The catalog, the error shape, the stream and plan and commit are all needed with AI off. The agent work at v0.5 is then mostly exposure.
+The catalog, the error shape, the stream and plan and commit are all needed with AI off. The agent work at v0.9 is then mostly exposure.
 
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.2 Watch | Sign-in, people and services, roles, the describe operations, paging and filters, the generated TypeScript client, the permission check on Cedar and the rights register (AIO-113). |
-| v0.3 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
-| v0.4 Sequences | Deployment operations, model drafts through the API. |
-| v0.5 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
-| v0.6 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The Haystack adapter follows the release. |
+| v0.2 Collect | Sign-in, people and services, roles, the describe operations, paging and filters, the generated TypeScript client, the permission check on Cedar and the rights register (AIO-113). |
+| v0.4 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
+| v0.8 Sequences | Deployment operations, model drafts through the API. |
+| v0.9 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
+| v0.10 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The Haystack adapter follows the release. |
 
 ## What the service notes hand to the API
 

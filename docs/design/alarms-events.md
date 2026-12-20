@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. The workflows people run with alarms (lifecycle, suppression causes, ownership, handover, metrics, work items) are in the later [alarm handling](alarm-handling.md) note, which wins where the two differ. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary
 
@@ -271,6 +271,8 @@ Alarm rules are edited live by a person with the right, and each change is journ
 
 ## Routing, escalation and notification
 
+Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in (v0.8 Sequences), web push is sent by the node itself, routes can name people by place (“responsible for the place”), each delivery id is unique per recipient and cannot be guessed, and SMS, voice and chat stay behind a webhook.
+
 The list in the workspace is always the truth and needs no network beyond the site. Email and webhook are best-effort copies of it. The node never depends on a cloud service to alarm.
 
 ### Routes
@@ -296,7 +298,8 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 | Email | Yes | Through the site’s mail relay. Plain text with a link to the alarm. No acknowledgement by reply |
 | Webhook | Yes | HTTPS POST of a JSON document, signed with a shared secret, with a timestamp and a delivery id |
 | Work item | Yes | A class can open a light work item on the node (FS-17) |
-| SMS, push, pager | Through a webhook | To a paging or messaging service the site already uses |
+| SMS, voice, chat, pager | Through a webhook | To a paging or messaging service the site already uses |
+| Web push | Yes, sent by the node | Changed by the notifications note: the node sends web push itself, off until a site turns it on |
 | BACnet notification out | Later | With the BACnet point mirror |
 
 ### Delivery
@@ -304,7 +307,7 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 Each destination has its own durable queue in the node’s database, so one slow mail relay never delays a webhook or the list. This takes the per-destination queue idea from an earlier private prototype.
 
 - A notification is written to the queue in the same transaction as the transition that caused it.
-- Delivery is at least once. Every message carries a delivery id made from the alarm, the occurrence and the transition, so a receiver can drop repeats.
+- Delivery is at least once. Every message carries a delivery id, so a receiver can drop repeats. Amended by the notifications note: the id is unique per recipient, step, repeat and channel, and random, so it cannot be guessed.
 - Retries back off from 10 seconds to 15 minutes. After 24 hours a message is marked undelivered.
 - A failing destination raises a Node alarm, shown in the workspace only, so a dead mail relay cannot cause a storm of mail about itself.
 - Each recipient has a rate limit, proposed at 10 messages in 10 minutes, then a digest.
@@ -465,20 +468,20 @@ To be cut when this note is accepted. Milestones are proposals against the first
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.2 Watch |
-| Alarm record and the five algorithms, with full test tables | Site services | v0.2 Watch |
-| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.2 Watch |
-| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.2 Watch |
-| Classes, acknowledgement, notes, and the alarm API | Site services | v0.2 Watch |
-| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.2 Watch |
-| Shelving, out of service and suppression by design | Site services | v0.3 Command |
-| Routes, queues, email, webhook and heartbeat | Site services | v0.3 Command |
-| Acknowledge on device as a device action through command authority | Points and commands | v0.3 Command |
-| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.3 Command |
-| Attention list across alarms and fault cases | API and agents | v0.4 Sequences |
-| Sequence alarm outputs from active deployments | Runtime and sequences | v0.4 Sequences |
-| Chatter, flood and stale handling; the monthly report | Site services | v0.4 Sequences |
-| Agent access: notes and proposals | API and agents | v0.5 Agents |
+| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.3 Watch |
+| Alarm record and the five algorithms, with full test tables | Site services | v0.3 Watch |
+| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.3 Watch |
+| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.2 Collect |
+| Classes, acknowledgement, notes, and the alarm API | Site services | v0.3 Watch |
+| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.3 Watch |
+| Shelving, out of service and suppression by design | Site services | v0.7 Notify |
+| Routes, queues, email, webhook and heartbeat | Site services | v0.7 Notify |
+| Acknowledge on device as a device action through command authority | Points and commands | v0.4 Command |
+| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.4 Command |
+| Attention list across alarms and fault cases | API and agents | v0.8 Sequences |
+| Sequence alarm outputs from active deployments | Runtime and sequences | v0.8 Sequences |
+| Chatter, flood and stale handling; the monthly report | Site services | v0.8 Sequences |
+| Agent access: notes and proposals | API and agents | v0.9 Agents |
 
 ## Amendments after the cross-feature reviews
 
