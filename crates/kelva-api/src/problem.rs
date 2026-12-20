@@ -300,7 +300,7 @@ pub(crate) enum AskAgainWith {
     /// The same request with the same key. Nothing is written twice, and the answer tells of the first request if
     /// the node has it. A release takes no key, and can be asked for as often as you like.
     SameKey,
-    /// A new key, once what `code` names has changed. The node keeps this answer for the old key.
+    /// A new key, once what `code` names has changed. The old one does not help.
     NewKey,
 }
 

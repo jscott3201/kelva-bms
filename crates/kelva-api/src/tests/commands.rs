@@ -122,12 +122,55 @@ async fn an_end_can_be_a_time_with_any_offset() {
         .await;
     let claim = claim.json();
     let length = claim["ends"]["after_ms"].as_u64().unwrap();
+    node.release(&claim).await;
     let expected = 2 * 60 * 60 * 1000 - 2_000;
     assert!(
         (expected - 200..=expected + 200).contains(&length),
         "{length}"
     );
-    for time in ["2027-01-15", "2027-01-15T11:00:00", "tomorrow", ""] {
+    for (number, time) in [
+        "2027-01-15T10:00:00Z",
+        "2027-01-15t10:00:00.25z",
+        "2027-01-15T09:30:00.000000001-00:30",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let body = with(turn(true), "/ends", json!({"at": time}));
+        let request = post(
+            &commands_of(point(FAN)),
+            Some(&format!("more-{number}")),
+            &body,
+        );
+        let answer = node.api.send(request).await;
+        assert_eq!(answer.status, 200, "{time}");
+        let ends_at = answer.json()["ends"]["at"].as_str().unwrap().to_owned();
+        assert!(ends_at.starts_with("2027-01-15T10:00:00"), "{ends_at}");
+        node.release(&answer.json()).await;
+    }
+    for time in [
+        "2027-01-15",
+        "2027-01-15T11:00:00",
+        "2027-01-15T11:00Z",
+        "2027-01-15 11:00:00Z",
+        "20270115T110000Z",
+        "2027-01-15T110000Z",
+        "2027-01-15T11:00:00.Z",
+        "2027-01-15T11:00:00,5Z",
+        "2027-01-15T11:00:00+01",
+        "2027-01-15T11:00:00+0100",
+        "2027-01-15T11:00:00+01:00:00",
+        "2027-01-15T11:00:00+24:00",
+        "2027-01-15T11:00:00+01:60",
+        "2027-01-15T11:00:00+01:00[Europe/Berlin]",
+        "2027-01-15T11:00:00Z[UTC]",
+        "2027-02-30T11:00:00Z",
+        "+002027-01-15T11:00:00Z",
+        " 2027-01-15T11:00:00Z",
+        "2027-01-15T11:00:0\u{e9}Z",
+        "tomorrow",
+        "",
+    ] {
         let body = with(turn(true), "/ends", json!({"at": time}));
         let answer = node.command(FAN, "b", &body).await;
         assert_eq!(answer.code(), "invalid_body", "{time}");

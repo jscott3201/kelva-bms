@@ -31,7 +31,7 @@
           },
           {
             "const": "new_key",
-            "description": "A new key, once what `code` names has changed. The node keeps this answer for the old key.",
+            "description": "A new key, once what `code` names has changed. The old one does not help.",
             "type": "string"
           }
         ]
@@ -41,7 +41,7 @@
         "oneOf": [
           {
             "additionalProperties": false,
-            "description": "After so many milliseconds.",
+            "description": "After so many milliseconds, in digits alone: `60000.0` is refused.",
             "properties": {
               "after_ms": {
                 "format": "uint64",
@@ -56,7 +56,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "At this time. The node makes a length of it at once, by its own clock.",
+            "description": "At this time, as RFC 3339 writes a `date-time`: with seconds, and with `Z` or an offset such as `+01:00`. The\nnode makes a length of it at once, by its own clock.",
             "properties": {
               "at": {
                 "format": "date-time",
@@ -145,7 +145,7 @@
                 "type": "string"
               },
               "state": {
-                "description": "The number of the state.",
+                "description": "The number of the state, in digits alone: `2.0` is refused.",
                 "format": "uint64",
                 "minimum": 0,
                 "type": "integer"
@@ -317,7 +317,7 @@
             "type": "string"
           },
           "is_recorded": {
-            "description": "Whether the disk has the claim as it is here. While the disk fails a claim ends all the same, and this is\nfalse until that is stored.",
+            "description": "Whether the disk has the claim as it is here. While the disk takes nothing a claim ends all the same, and this\nis false until that is stored. A restart before that can forget a release: read the claim after it, and\nrelease it again if it has not ended.",
             "type": "boolean"
           },
           "level": {

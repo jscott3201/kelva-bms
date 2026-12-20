@@ -104,8 +104,9 @@ pub(crate) struct ClaimAnswer {
     ending: Option<EndingAnswer>,
     /// When it was over: its slot was read without its value, and nothing that was sent for it can still land.
     over_at: Option<Utc>,
-    /// Whether the disk has the claim as it is here. While the disk fails a claim ends all the same, and this is
-    /// false until that is stored.
+    /// Whether the disk has the claim as it is here. While the disk takes nothing a claim ends all the same, and this
+    /// is false until that is stored. A restart before that can forget a release: read the claim after it, and
+    /// release it again if it has not ended.
     is_recorded: bool,
 }
 
@@ -289,7 +290,13 @@ impl From<&Outcome> for OutcomeAnswer {
             Outcome::Shadowed { by } => Self::Shadowed { by_priority: *by },
             Outcome::Refused(why) => Self::Refused {
                 rule: RuleName(why.rule),
-                detail: sentence(words(why)),
+                detail: match why.rule {
+                    // The ledger may name a wait here, which counts from the first answer. This is read at any time.
+                    Refusal::EarlierClaimOpen => {
+                        "An earlier claim on the point had not ended then.".to_owned()
+                    }
+                    _ => sentence(words(why)),
+                },
             },
             Outcome::Failed(why) => Self::Failed {
                 cause: CauseName(why.cause),

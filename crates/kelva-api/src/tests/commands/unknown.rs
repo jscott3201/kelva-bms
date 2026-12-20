@@ -157,6 +157,33 @@ async fn without_the_command_path_nobody_knows_and_nothing_is_a_success() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn without_the_command_path_only_a_claim_that_is_over_is_the_answer_to_its_release() {
+    let (building, mut node) = Building::with_node().await;
+    let over = node.command(FAN, "a", &turn(true)).await.json();
+    assert_eq!(node.release(&over).await.status, 200);
+    let ending = node.set("b", 21.0).await;
+    building.device.stop_answering();
+    let answer = node.release(&ending).await;
+    assert_eq!(answer.json()["state"]["is"], "ending");
+    node.end_the_path().await;
+    let answer = node.release(&over).await;
+    assert_eq!(answer.status, 200);
+    let released = json!({"is": "over", "cause": "released"});
+    assert_eq!(answer.json()["state"], released);
+
+    // Nothing goes on with the other one until the node starts again.
+    let ended = says("command_path_ended", "unknown", "same_key");
+    for claim in [&ending, &json!({"id": nobodys_claim()})] {
+        let answer = node.release(claim).await;
+        assert_eq!((answer.status, answer.problem()), (500, ended.clone()));
+    }
+    assert_eq!(node.look_up(&ending).await["state"]["is"], "ending");
+    // Nor does anybody know while the disk hangs.
+    let _hanging = node.api.app.changes.hang().await;
+    assert_eq!(node.release(&over).await.problem(), ended);
+}
+
 /// Nobody runs the command path of a site, so nothing is ever answered.
 #[tokio::test(start_paused = true)]
 async fn a_change_without_an_answer_is_cut_off_before_its_connection_is() {

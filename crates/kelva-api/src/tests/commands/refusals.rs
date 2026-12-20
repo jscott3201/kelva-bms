@@ -356,14 +356,26 @@ async fn a_write_that_may_still_land_keeps_the_next_one_waiting_for_a_number_of_
         "{detail}"
     );
     assert_eq!(answer.header("retry-after"), Some(&*wait.to_string()));
+    let claim = answer.json()["claim"].clone();
+    assert!(!claim.to_string().contains("try again"), "{claim}");
     sleep(u32::try_from(wait).unwrap() * SECOND).await;
     // The same key gives the old refusal, whose seconds are over. Another one is written.
     let again = node.command(SETPOINT, "b", &to(22.0)).await;
     check(&again, Refusal::EarlierClaimOpen);
     assert_eq!(again.json().get("retry_after_s"), None);
+    assert_eq!(again.header("retry-after"), None);
+    let first = "This is the answer to the first request with this key. An earlier claim on the point had not ended then. A new key asks again.";
+    assert_eq!(again.json()["detail"], first);
+    assert!(!again.json().to_string().contains("try again"));
     let claim = node.set("c", 22.0).await;
     assert_eq!(claim["outcome"]["is"], "applied");
     assert_eq!(building.degrees().await, Some(22.0));
+
+    node.crash().await;
+    let mut node = building.start(after_a_reboot()).await;
+    let again = node.command(SETPOINT, "b", &to(22.0)).await;
+    check(&again, Refusal::EarlierClaimOpen);
+    assert_eq!(again.json()["detail"], first);
 }
 
 #[tokio::test(start_paused = true)]

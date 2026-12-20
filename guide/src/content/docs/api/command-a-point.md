@@ -108,7 +108,9 @@ minute.
 When something is refused, `ask_again_with` says which key comes next:
 
 - `same_key`: the node keeps nothing that stands against this key. Send the same command again.
-- `new_key`: the node keeps this answer for the old key. Change what was wrong, and make a new key.
+- `new_key`: the old key does not help. The node keeps this answer for it, or it belongs to another request
+  (`key_of_another_request`) or to a claim that cannot be read (`earlier_claim_unreadable`). Change what was wrong,
+  and make a new key.
 
 When `retry_after_s` is there, wait for so many seconds first.
 
@@ -133,6 +135,9 @@ then what the equipment does, or the device's own default.
    | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself. |
 
    `ending` is a success that is not over yet. Read the claim until it is `over`.
+
+3. Look at `is_recorded` too. When it is `false`, the disk of the node takes nothing at the moment, and a restart can
+   forget the release. Read the claim after the restart, and release it again if it has not ended.
 
 When the status is 504, nobody knows how far the release got. Send it again. With 500 and `command_path_ended` the
 node releases nothing, and no claim ends, until the node starts again.

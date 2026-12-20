@@ -41,6 +41,9 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// before each call to a device.
 const ASK_AGAIN: Duration = Duration::from_millis(50);
 
+/// What a repeat is told of a write that an earlier claim was in the way of.
+const FIRST_ANSWER: &str = "this is the answer to the first request with this key. An earlier claim on the point had not ended then. A new key asks again";
+
 /// What every request that writes, releases or reads a claim goes through.
 #[derive(Debug)]
 pub(crate) struct Changes {
@@ -111,6 +114,7 @@ impl Changes {
         drop(place);
         // Others had their turn since.
         self.has_room(Count::take)?;
+        let asked = self.clock.now().monotonic();
         // It is taken here. From now on nothing that this caller does changes what becomes of it.
         let answer = self.commands.write(request);
         let last_word = self.last_word();
@@ -124,7 +128,7 @@ impl Changes {
             answer
         });
         match self.in_time(carried_out).await {
-            Some(Ok(Some(answer))) => self.tell(answer),
+            Some(Ok(Some(answer))) => self.tell(answer, asked),
             _ => Err(Problem::outcome_unknown(
                 "The node took the command, and did not hear in time what came of it. It may be in force, or come into force. Ask again with the same key: nothing is written twice.",
                 Sent::Unknown,
@@ -152,16 +156,21 @@ impl Changes {
         };
         let found = match self.in_time(released).await {
             Some(Ok(claim)) => return Ok(self.show(&claim)),
-            Some(Err(ReleaseRefused::Stopped)) => return Err(Problem::command_path_ended()),
+            // Nothing goes on with a claim that is ending, so only one that is over is an answer.
+            Some(Err(ReleaseRefused::Stopped)) => {
+                return match self.look_up_soon(id).await {
+                    Ok(Some(claim)) if matches!(claim.state, ClaimState::Over(_)) => {
+                        Ok(self.show(&claim))
+                    }
+                    _ => Err(Problem::command_path_ended()),
+                };
+            }
             // It may be over, unreadable or not there.
             Some(Err(ReleaseRefused::NotOpen(_) | ReleaseRefused::TooManyWaiting)) => {
                 Some(self.look_up(id).await?)
             }
-            // It may be decided all the same. A node that stops has no time to wait long for the disk.
-            None => {
-                let found = timeout(self.limits.stop_time / 4, self.look_up(id)).await;
-                found.ok().transpose()?
-            }
+            // It may be decided all the same.
+            None => self.look_up_soon(id).await?,
         };
         if let Some(claim) = found
             && (has_an_end(&claim) || claim.state == ClaimState::Refused)
@@ -183,6 +192,13 @@ impl Changes {
     pub(crate) async fn claim(&self, id: ClaimId) -> Result<ClaimAnswer, Problem> {
         let claim = self.look_up(id).await?;
         Ok(self.show(&claim))
+    }
+
+    /// Looks a claim up, if that does not take long: a node that stops has no time to wait for the disk. `None` when
+    /// it does.
+    async fn look_up_soon(&self, id: ClaimId) -> Result<Option<Claim>, Problem> {
+        let found = timeout(self.limits.stop_time / 4, self.look_up(id)).await;
+        found.ok().transpose()
     }
 
     async fn look_up(&self, id: ClaimId) -> Result<Claim, Problem> {
@@ -272,8 +288,8 @@ impl Changes {
         }
     }
 
-    /// What the command path says of a command.
-    fn tell(&self, answer: Answer) -> Result<ClaimAnswer, Problem> {
+    /// What the command path says of a command that it was given at `asked`.
+    fn tell(&self, answer: Answer, asked: MonotonicTime) -> Result<ClaimAnswer, Problem> {
         let Answer {
             outcome,
             sent,
@@ -282,7 +298,14 @@ impl Changes {
         let shown = claim.as_ref().map(|claim| self.show(claim));
         match (outcome, shown) {
             (Outcome::Applied | Outcome::Shadowed { .. }, Some(shown)) => Ok(shown),
-            (Outcome::Refused(why), shown) => {
+            (Outcome::Refused(mut why), shown) => {
+                let is_from_before = claim.as_ref().is_some_and(|claim| {
+                    claim.made.boot != self.boot || claim.made.on_boot_clock < asked
+                });
+                if why.rule == Refusal::EarlierClaimOpen && is_from_before {
+                    // The text may name a wait. Nobody knows how much of it is left.
+                    FIRST_ANSWER.clone_into(&mut why.text);
+                }
                 let key = match why.rule {
                     _ if claim.as_ref().is_some_and(|claim| claim.key.is_some()) => Key::Kept,
                     Refusal::KeyOfAnotherRequest | Refusal::EarlierClaimUnreadable => Key::Another,

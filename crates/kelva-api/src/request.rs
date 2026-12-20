@@ -55,7 +55,7 @@ enum AskedValue {
         boolean: bool,
     },
     Multistate {
-        /// The number of the state.
+        /// The number of the state, in digits alone: `2.0` is refused.
         state: u64,
     },
     Text {
@@ -78,24 +78,50 @@ struct AskedUnit {
 #[schemars(rename = "AskedEnd")]
 #[serde(rename_all = "snake_case")]
 enum AskedEndBody {
-    /// After so many milliseconds.
+    /// After so many milliseconds, in digits alone: `60000.0` is refused.
     AfterMs(u64),
-    /// At this time. The node makes a length of it at once, by its own clock.
+    /// At this time, as RFC 3339 writes a `date-time`: with seconds, and with `Z` or an offset such as `+01:00`. The
+    /// node makes a length of it at once, by its own clock.
     At(Time),
 }
 
-/// A time with its offset from UTC, as RFC 3339 writes it.
+/// A time with its offset from UTC, as RFC 3339 writes a `date-time`.
 #[derive(Debug)]
 struct Time(SystemTime);
 
 impl<'de> Deserialize<'de> for Time {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let time = String::deserialize(deserializer)?;
-        let time = time.parse().ok();
+        let time = Some(time).filter(|time| is_date_time(time));
+        let time = time.and_then(|time| time.parse().ok());
         let time = time.and_then(|time: Timestamp| SystemTime::try_from(time).ok());
         time.map(Self)
             .ok_or_else(|| D::Error::custom("no time in RFC 3339"))
     }
+}
+
+/// Whether a text has the form of a `date-time` in RFC 3339. The parser takes more, such as a time without seconds
+/// or with the name of a zone.
+fn is_date_time(text: &str) -> bool {
+    let has_form = |text: &str, form: &str| {
+        text.len() == form.len() && { text.bytes().zip(form.bytes()) }.all(|(is, wanted)| {
+            match wanted {
+                b'0' => is.is_ascii_digit(),
+                wanted => is.eq_ignore_ascii_case(&wanted),
+            }
+        })
+    };
+    let Some((time, rest)) = text.split_at_checked("0000-00-00T00:00:00".len()) else {
+        return false;
+    };
+    let digits = |is: char| is.is_ascii_digit();
+    let after_the_point = rest.strip_prefix('.');
+    let offset = after_the_point.map_or(rest, |part| part.trim_start_matches(digits));
+    let is_offset = match offset.strip_prefix(['+', '-']) {
+        Some(offset) => has_form(offset, "00:00") && offset < "24",
+        None => has_form(offset, "Z"),
+    };
+    is_offset && has_form(time, "0000-00-00T00:00:00")
 }
 
 impl JsonSchema for Time {
