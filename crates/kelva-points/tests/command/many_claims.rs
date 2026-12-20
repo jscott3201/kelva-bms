@@ -130,9 +130,7 @@ async fn what_is_to_end_comes_before_what_is_only_looked_at() {
     site.pass(2 * MINUTE).await;
     site.device.answer_after(SECOND / 2);
     let node = selectors.start_node().await;
-    while site.sent().1 == 0 {
-        site.pass(SECOND / 10).await;
-    }
+    site.pass_until(SECOND / 10, || site.sent().1 > 0).await;
     assert_eq!(unconfirmed(&node), 10);
     site.pass(20 * SECOND).await;
     assert_eq!(unconfirmed(&node), 0);

@@ -240,11 +240,12 @@ async fn what_waits_for_the_storage_is_bounded_and_then_nothing_new_is_taken() {
         ledger.record(vec![over(claim(number, 1))]).await;
     }
     assert!(!ledger.has_room());
-    // Without a try: the file is back, and what waits comes first.
+    // Without a try, also after the pause: the file is back, and what waits comes first.
     fs::rename(&away, folder.file()).unwrap();
+    folder.1.advance(FIRST_PAUSE);
+    assert!(ledger.may_ask());
     let refused = ledger.commit(vec![claim(100, 1)]).await;
     assert_eq!(refused, Err(ChangeError::NotStored(StoreError::Gone)));
-    folder.1.advance(FIRST_PAUSE);
     ledger.retry().await;
     assert!(ledger.has_room());
     assert_eq!(ledger.commit(vec![claim(100, 1)]).await, Ok(()));

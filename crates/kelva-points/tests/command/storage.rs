@@ -105,9 +105,7 @@ async fn an_outcome_that_cannot_be_stored_is_told_with_a_sign_and_stored_later()
     let (site, mut node) = Site::with_node().await;
     site.device.answer_after(SECOND / 2);
     let answer = tokio::spawn(node.commands.write(set("a", 21.0)));
-    while site.sent().0 == 0 {
-        site.pass(SECOND / 10).await;
-    }
+    site.pass_until(SECOND / 10, || site.sent().0 > 0).await;
     site.take_file_away();
     let answer = site.finish(answer).await.unwrap();
     assert_eq!(answer.outcome, Outcome::Applied);

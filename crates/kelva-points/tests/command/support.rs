@@ -344,15 +344,23 @@ impl Site {
         }
     }
 
+    /// Lets time pass, a `step` at a time, until `is_so`. Nothing here takes half an hour: a test fails then,
+    /// where it would go on for ever.
+    pub async fn pass_until(&self, step: Duration, is_so: impl Fn() -> bool) {
+        let longest = self.now().saturating_add(30 * MINUTE);
+        while !is_so() {
+            assert!(self.now() < longest, "it never comes");
+            self.pass(step).await;
+        }
+    }
+
     /// What `call` gives, while time passes.
     pub async fn finish<T: Send + 'static>(
         &self,
         call: impl Future<Output = T> + Send + 'static,
     ) -> T {
         let call = tokio::spawn(call);
-        while !call.is_finished() {
-            self.pass(STEP).await;
-        }
+        self.pass_until(STEP, || call.is_finished()).await;
         call.await.unwrap()
     }
 
@@ -424,9 +432,8 @@ impl Site {
         self.pass(3 * SECOND).await;
         let open = || node.map(|node| node.commands.open_claims());
         let fails = || node.is_some_and(|node| node.commands.storage_error().is_some());
-        while fails() || !open().iter().flatten().all(|claim| claim.is_recorded) {
-            self.pass(SECOND).await;
-        }
+        let is_stored = || !fails() && open().iter().flatten().all(|claim| claim.is_recorded);
+        self.pass_until(SECOND, is_stored).await;
         self.wire.storage_fails(false);
     }
 

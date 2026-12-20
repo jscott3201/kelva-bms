@@ -9,6 +9,9 @@ use tokio::time::sleep;
 
 use super::*;
 
+/// What works again does so within this time, also on a busy machine.
+const SOON: Duration = Duration::from_secs(20);
+
 /// A runtime that waits for no thread when it goes: one of them never ends.
 fn on_the_real_clock() -> Runtime {
     Builder::new_current_thread().enable_time().build().unwrap()
@@ -63,7 +66,9 @@ fn while_a_call_does_not_come_back_nothing_waits_for_it_and_no_claim_is_made() {
 
         // It comes back after all, and what was kept is stored.
         end.send(()).unwrap();
+        let back = Instant::now();
         while view.storage_error().is_some() || view.shown(claim(1, 1).id).is_some() {
+            assert!(back.elapsed() < SOON);
             sleep(Duration::from_millis(5)).await;
             ledger.retry().await;
         }
@@ -111,7 +116,9 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
         assert_eq!(ledger.view().open_claims().len(), 1);
         other.execute_batch("ROLLBACK").unwrap();
         // The change that was under way is done now.
+        let free = Instant::now();
         while !matches!(&ledger.disk, Disk::Out(call) if call.is_finished()) {
+            assert!(free.elapsed() < SOON);
             sleep(Duration::from_millis(5)).await;
         }
         let states = "SELECT state FROM points_claim ORDER BY sequence";

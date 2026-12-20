@@ -23,9 +23,8 @@ async fn written_and_not_answered(site: &Site, node: &Node, request: WriteReques
     site.device.answer_after(SECOND / 2);
     let before = site.sent().0;
     let answer = tokio::spawn(node.commands.write(request));
-    while site.sent().0 == before {
-        site.pass(SECOND / 10).await;
-    }
+    site.pass_until(SECOND / 10, || site.sent().0 > before)
+        .await;
     site.device.lose_answers();
     site.finish(answer).await.unwrap().claim.unwrap()
 }
@@ -144,9 +143,7 @@ async fn a_write_that_lands_after_a_crash_belongs_to_its_claim() {
     let (site, node) = Site::with_node().await;
     site.wire.writes_are(Fate::Late(LATE));
     let answer = tokio::spawn(node.commands.write(lasting(MINUTE, set("a", 21.0))));
-    while site.sent().0 == 0 {
-        site.pass(SECOND / 10).await;
-    }
+    site.pass_until(SECOND / 10, || site.sent().0 > 0).await;
     node.crash(&site).await;
     assert!(answer.is_finished());
     site.wire.writes_are(Fate::Arrives);
@@ -171,9 +168,7 @@ async fn a_release_whose_answer_is_lost_is_sent_once_and_one_that_is_lost_again_
     site.device.answer_after(SECOND / 2);
     let request = node.commands.release(crate::support::end_of(claim.id));
     let answer = tokio::spawn(request);
-    while site.sent().1 == 0 {
-        site.pass(SECOND / 10).await;
-    }
+    site.pass_until(SECOND / 10, || site.sent().1 > 0).await;
     site.device.lose_answers();
     let ending = site.finish(answer).await.unwrap().unwrap();
     assert_eq!(ending.state, ENDING);
