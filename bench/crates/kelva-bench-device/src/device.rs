@@ -204,7 +204,8 @@ impl SimulatedDevice {
     }
 
     /// Writes `value` into one slot of a point's priority array, as another system on the network
-    /// would, or empties the slot with [`PropertyValue::Null`].
+    /// would, or empties the slot with [`PropertyValue::Null`]. The point is one of the fan controller's or
+    /// one that was added.
     ///
     /// Every priority from 1 to 16 is open here, also the ones the node itself never writes: a
     /// life safety system at 1 is a case the node must meet.
@@ -220,12 +221,13 @@ impl SimulatedDevice {
     /// a value the point cannot hold. The array keeps what it had.
     pub async fn write_slot(
         &self,
-        point: Point,
+        object: impl Into<ObjectIdentifier>,
         priority: u8,
         value: PropertyValue,
     ) -> Result<(), DeviceError> {
+        let object = object.into();
         self.ask(|reply| Request::WriteSlot {
-            point,
+            object,
             priority,
             value,
             reply,
@@ -233,15 +235,17 @@ impl SimulatedDevice {
         .await
     }
 
-    /// Gives the device a mode selector with the states 1 to 4: a multi-state value, commandable, in state 1
-    /// until something writes it. It is no [`Point`], because the fan controller works without it. A write
-    /// of a state that it does not have is refused.
+    /// Gives the device a mode selector with the states 1 to 4: the multi-state value `instance`,
+    /// commandable, in state 1 until something writes it. It is no [`Point`], because the fan controller
+    /// works without it. A write of a state that it does not have is refused.
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Stopped`] when the device no longer runs.
-    pub async fn add_mode_selector(&self) -> Result<ObjectIdentifier, DeviceError> {
-        let selector = MultiStateValueObject::new(1, "Mode selector", 4)?;
+    /// [`DeviceError::Stopped`] when the device no longer runs, and [`DeviceError::Bacnet`] when it has one
+    /// with this instance.
+    pub async fn add_mode_selector(&self, instance: u32) -> Result<ObjectIdentifier, DeviceError> {
+        let name = format!("Mode selector {instance}");
+        let selector = MultiStateValueObject::new(instance, name, 4)?;
         let object = selector.object_identifier();
         let selector = Box::new(selector);
         self.ask(|reply| Request::Add {
@@ -258,9 +262,12 @@ impl SimulatedDevice {
     /// # Errors
     ///
     /// [`DeviceError::Bacnet`] for a point with no priority array.
-    pub async fn priority_array(&self, point: Point) -> Result<Vec<PropertyValue>, DeviceError> {
+    pub async fn priority_array(
+        &self,
+        object: impl Into<ObjectIdentifier>,
+    ) -> Result<Vec<PropertyValue>, DeviceError> {
         let property = PropertyIdentifier::PRIORITY_ARRAY;
-        match self.read(point, property).await? {
+        match self.read(object.into(), property).await? {
             PropertyValue::List(slots) => Ok(slots),
             _ => Err(Error::unsupported("the priority array is not a list").into()),
         }
@@ -272,7 +279,8 @@ impl SimulatedDevice {
     ///
     /// [`DeviceError::Stopped`] when the device no longer runs.
     pub async fn value(&self, point: Point) -> Result<PropertyValue, DeviceError> {
-        self.read(point, PropertyIdentifier::PRESENT_VALUE).await
+        self.read(point.object(), PropertyIdentifier::PRESENT_VALUE)
+            .await
     }
 
     /// Cuts the device off the network. No request reaches it and nothing it sends arrives, and it
@@ -384,11 +392,11 @@ impl SimulatedDevice {
 
     async fn read(
         &self,
-        point: Point,
+        object: ObjectIdentifier,
         property: PropertyIdentifier,
     ) -> Result<PropertyValue, DeviceError> {
         self.ask(|reply| Request::Read {
-            point,
+            object,
             property,
             reply,
         })

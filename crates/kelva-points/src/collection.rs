@@ -161,7 +161,8 @@ fn check_unit(
     };
     let reason = match given {
         Ok(None) => return Ok(()),
-        Ok(Some(given)) if is_same_unit(given, declared.unit) => return Ok(()),
+        // A unit that is not known here is another one.
+        Ok(Some(given)) if given == device_unit(declared.unit) => return Ok(()),
         Ok(Some(given)) => {
             format!("the device gives the value in {given}, which is not the point's unit")
         }
@@ -170,12 +171,10 @@ fn check_unit(
     Err(FieldText::new(&reason))
 }
 
-/// Whether a device means `unit` with the unit that it `given`. A unit that is not known here is
-/// another one.
-const fn is_same_unit(given: DeviceUnit, unit: Unit) -> bool {
-    match (given, unit) {
-        (DeviceUnit::Bacnet(number), Unit::DegreesCelsius) => number == 62,
-        _ => false,
+/// What a device calls `unit`.
+pub(crate) const fn device_unit(unit: Unit) -> DeviceUnit {
+    match unit {
+        Unit::DegreesCelsius => DeviceUnit::Bacnet(62),
     }
 }
 

@@ -1,0 +1,105 @@
+//! The thread on which the ledger uses the disk, and how long anybody waits for it.
+
+use std::collections::BTreeMap;
+use std::mem::replace;
+use std::time::Duration;
+
+use kelva_base::id::ClaimId;
+use kelva_base::store::{ChangeError, StoreError, Writer};
+use tokio::task::{JoinHandle, spawn_blocking};
+use tokio::time::timeout;
+
+use crate::command::claim::Claim;
+use crate::command::settings::LedgerError;
+
+/// How long anybody waits for one call. A change is on the disk within milliseconds, and the end of a write
+/// waits for it.
+const LONGEST_WAIT: Duration = Duration::from_secs(1);
+
+/// The one connection that changes the table. One call runs on it at a time, on a thread of its own.
+#[derive(Debug)]
+pub(super) enum Disk {
+    Free(Writer),
+    /// A call is running. It has the connection, and gives it back.
+    Out(JoinHandle<(Writer, Done)>),
+    /// The thread of a call failed, and the connection is gone with it.
+    Lost,
+}
+
+/// What came of a call.
+#[derive(Debug)]
+pub(super) enum Done {
+    /// The claims that are on the disk now, or why they are not.
+    Stored(Result<BTreeMap<ClaimId, Claim>, ChangeError<StoreError>>),
+    /// The claim that was looked for.
+    Found(Box<Result<Option<Claim>, LedgerError>>),
+    /// Whether the files are there.
+    Looked(bool),
+    /// The thread failed.
+    Failed,
+}
+
+impl Disk {
+    pub(super) const fn new(writer: Writer) -> Self {
+        Self::Free(writer)
+    }
+
+    /// Whether a call can be made now.
+    pub(super) const fn is_free(&self) -> bool {
+        matches!(self, Self::Free(_))
+    }
+
+    /// Runs `work` where it may block. `None` when it has not ended after a second: it goes on then, and
+    /// [`back`](Self::back) gives what came of it. Nothing runs when another call is out.
+    ///
+    /// Whoever drops this call loses nothing. It is one that is out then.
+    pub(super) async fn call(
+        &mut self,
+        work: impl FnOnce(&mut Writer) -> Done + Send + 'static,
+    ) -> Option<Done> {
+        let mut writer = match replace(self, Self::Lost) {
+            Self::Free(writer) => writer,
+            other => {
+                *self = other;
+                return None;
+            }
+        };
+        *self = Self::Out(spawn_blocking(move || {
+            let done = work(&mut writer);
+            (writer, done)
+        }));
+        self.wait().await
+    }
+
+    /// What came of the call that is out, if it has ended. It does not wait.
+    pub(super) async fn back(&mut self) -> Option<Done> {
+        if matches!(self, Self::Out(call) if call.is_finished()) {
+            self.wait().await
+        } else {
+            None
+        }
+    }
+
+    async fn wait(&mut self) -> Option<Done> {
+        let Self::Out(call) = self else {
+            return None;
+        };
+        let (next, done) = match timeout(LONGEST_WAIT, call).await {
+            Ok(Ok((writer, done))) => (Self::Free(writer), done),
+            Ok(Err(_)) => (Self::Lost, Done::Failed),
+            Err(_) => return None,
+        };
+        *self = next;
+        Some(done)
+    }
+}
+
+/// Why nothing is stored while a call is out.
+pub(super) fn no_answer() -> StoreError {
+    StoreError::Sqlite("the disk has not answered for a second".to_owned())
+}
+
+/// Why nothing is stored after the thread of a call failed.
+pub(super) fn failed() -> StoreError {
+    StoreError::Sqlite("the store's thread failed".to_owned())
+}

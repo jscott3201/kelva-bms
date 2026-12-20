@@ -33,6 +33,12 @@ pub enum Point {
     Freezestat,
 }
 
+impl From<Point> for ObjectIdentifier {
+    fn from(point: Point) -> Self {
+        point.object()
+    }
+}
+
 impl Point {
     /// Every point, in the order of the device's object list.
     pub const ALL: [Self; 5] = [

@@ -43,7 +43,7 @@ pub enum StartRefused {
     /// A point on the list is not one that can be written: it holds text, it is disabled, or its range is
     /// missing, empty or not finite.
     NotWritable(PointId),
-    /// The ledger could not be opened or read.
+    /// The ledger could not be opened or read as a whole. One claim that cannot be read is no reason.
     Ledger(LedgerError),
 }
 

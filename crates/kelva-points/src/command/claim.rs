@@ -53,7 +53,8 @@ pub struct Claim {
     pub state: ClaimState,
     /// What is known of the write.
     pub write: Attempt,
-    /// Why it ends, once that is decided.
+    /// Why it ends, once that is decided. A claim that is over because a later one took its place has this when
+    /// somebody has ended it since: it is released, and not in force again, if the later one never landed.
     pub ending: Option<Ending>,
     /// What is known of its release.
     pub release: Attempt,
@@ -74,15 +75,18 @@ impl Claim {
         self.state.is_open()
     }
 
-    /// How long it still lasts, by the time `now` of the clock that the node runs on. Zero once it is to
-    /// end, and `None` for one that was never in force.
+    /// How long it still lasts, at `now` of the boot clock in its run `boot`. Zero once it is to end.
+    ///
+    /// `None` for one that was never in force, and for one whose [end](Hold::ends) belongs to another run of
+    /// the boot clock: a time of one run says nothing in another.
     #[must_use]
-    pub fn time_left(&self, now: MonotonicTime) -> Option<Duration> {
+    pub fn time_left(&self, boot: &BootId, now: MonotonicTime) -> Option<Duration> {
         let hold = self.hold.as_ref()?;
         if !self.is_open() || self.ending.is_some() {
             return Some(Duration::ZERO);
         }
-        Some(hold.ends.checked_duration_since(now).unwrap_or_default())
+        let left = hold.ends.checked_duration_since(now).unwrap_or_default();
+        (hold.boot == *boot).then_some(left)
     }
 }
 
@@ -175,13 +179,17 @@ pub enum ClaimState {
         /// The strongest slot in use.
         by: u8,
     },
-    /// It is not known what its slot holds: the device did not answer after the write, it was lost or
-    /// replaced since, or the node started anew. The slot is read as soon as the device is back. The claim
-    /// counts as in force until then, and ends at its time.
+    /// It is not known what its slot holds: the device was lost or replaced, the node started anew, the device
+    /// did not answer to the write, or it accepted the write and the slot does not show it yet. The write may
+    /// still land, so a slot that does not hold the value is read a second time before the claim counts as
+    /// failed. The slot is read as soon as the device is there. The claim counts as in force until then, and
+    /// ends at its time.
     Unconfirmed,
-    /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet.
+    /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet, or a
+    /// request that was sent for it may still land.
     Ending {
-        /// Whether the node has tried for a day. A person should look at it. The node goes on trying.
+        /// Whether the node has tried for a day. A person should look at it. The node goes on trying. The day
+        /// begins again when the node starts anew.
         is_abandoned: bool,
     },
     /// It is over, and this is why.
@@ -191,6 +199,21 @@ pub enum ClaimState {
 }
 
 impl ClaimState {
+    /// Its one spelling in a record or an answer of the API. What else belongs to the state, such as the
+    /// stronger slot or the cause of the end, is not in it.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Applied => "applied",
+            Self::Shadowed { .. } => "shadowed",
+            Self::Unconfirmed => "unconfirmed",
+            Self::Ending { .. } => "ending",
+            Self::Over(_) => "over",
+            Self::Refused => "refused",
+        }
+    }
+
     /// Whether the node still has something to do for a claim in this state.
     #[must_use]
     pub const fn is_open(self) -> bool {
@@ -217,14 +240,24 @@ pub enum EndCause {
     /// A later claim took its place. Its slot was not released in between.
     Replaced,
     /// Its slot holds a value that is not the node's. Nothing was written over it.
+    ///
+    /// It may be the node's after all when the device made another number of the one that it was sent, and no
+    /// read told the node so in time:
+    ///
+    /// - the device was lost, or the node stopped, right after the write;
+    /// - the answer to the write was lost, so nobody knows whether the number has anything to do with it;
+    /// - the device said yes, and its slot still looked as before at the first read after that;
+    /// - every read failed for as long as the write may have been on its way.
+    ///
+    /// The slot is then [listed](Orphan) for a person.
     ReplacedByAnotherWriter,
     /// Its slot was found empty although nobody ended the claim: the device started anew, or somebody
     /// emptied it. The value is not written again.
     Lost,
-    /// The device refused the write, or took it and did not keep it.
+    /// The device refused the write, or it took it and the slot does not show it, also some time after the write.
     WriteFailed,
     /// Nothing says that the write ever reached the device, and its slot does not hold the value: it is
-    /// empty, or as it was before.
+    /// empty, or as it was before, also some time after the write.
     WriteNotConfirmed,
 }
 
@@ -282,8 +315,8 @@ pub struct Ending {
 /// It says no more than was read back from the device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// It is not known: the device was not asked yet, or it did not answer after the write. The claim is in
-    /// force until the slot was read.
+    /// It is not known: the device was not asked yet, it did not answer after the write, or the slot does not
+    /// show the write and it may still land. The claim is in force until the slot was read and says so.
     Unknown,
     /// The value was read in its slot, and no stronger slot was in use then.
     Applied,
@@ -324,7 +357,7 @@ pub struct Refused {
 /// The rule that refused a write. **Nothing was sent that writes.**
 ///
 /// A request is checked against the rules in the order of the list, and refused by the first that it
-/// breaks. The last three can come at any time. So can those that concern the device: it is asked again
+/// breaks. The last four can come at any time. So can those that concern the device: it is asked again
 /// until the write goes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Refusal {
@@ -348,35 +381,50 @@ pub enum Refusal {
     EndNotAfterNow,
     /// The end is more than 7 days away.
     EndTooFar,
-    /// No reason was given.
+    /// No reason was given, or nothing in it can be seen.
     NoReason,
     /// The reason is longer than 256 bytes.
     ReasonTooLong,
+    /// The reason has a character that cannot be shown, such as a line break or another control character.
+    ReasonNotPlain,
+    /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
+    /// the node left there is not known, and nobody ends it.
+    EarlierClaimUnreadable,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,
+    /// The point is at another place now than a moment ago. Or its earlier claim is at another place, or in
+    /// another slot than that of the level now, and has to be released there first.
+    PointMoved,
     /// The device cannot hold the value, such as the state 0.
     ValueNotHeld,
     /// Another device answers at the address of the point's device.
     AnotherDevice,
     /// The device cannot be asked now, or it did not answer when its slot was to be read.
     DeviceUnreachable,
-    /// An earlier claim on the point is still open, and it is not known what it left in its slot.
+    /// An earlier claim on the point is still open, and it is not known yet what it left in its slot. Or
+    /// something that was sent for it may still land and come over a new value. The text says for how long.
     EarlierClaimOpen,
     /// The device has the point in another unit than the node.
     DeviceUnitDiffers,
     /// The slot holds a value and the node has no claim there.
     HeldByAnotherSystem,
-    /// The time of the write was over before it could be sent.
+    /// The time of the write was over before it could be sent, or the network held it back for too long.
     TooLate,
-    /// The claim could not be stored, so it was not made.
+    /// The claim could not be stored, so it was not made. After a failure the disk is left alone for up to a
+    /// minute, and every write is refused until it works again. [`Commands::storage_error`] says when it does.
+    ///
+    /// [`Commands::storage_error`]: super::Commands::storage_error
     StorageFailed,
+    /// Nobody knows whether the claim is stored, so nothing was sent. This is no last word on the request: it
+    /// can be made again with the same key.
+    StorageNotKnown,
     /// Too many requests wait already. The ledger has no record of this one.
     TooManyWaiting,
 }
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 26] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
@@ -389,7 +437,10 @@ impl Refusal {
         Self::EndTooFar,
         Self::NoReason,
         Self::ReasonTooLong,
+        Self::ReasonNotPlain,
+        Self::EarlierClaimUnreadable,
         Self::NotCommandable,
+        Self::PointMoved,
         Self::ValueNotHeld,
         Self::AnotherDevice,
         Self::DeviceUnreachable,
@@ -398,6 +449,7 @@ impl Refusal {
         Self::HeldByAnotherSystem,
         Self::TooLate,
         Self::StorageFailed,
+        Self::StorageNotKnown,
         Self::TooManyWaiting,
     ];
 
@@ -417,15 +469,19 @@ impl Refusal {
             Self::EndTooFar => "end_too_far",
             Self::NoReason => "no_reason",
             Self::ReasonTooLong => "reason_too_long",
+            Self::ReasonNotPlain => "reason_not_plain",
+            Self::EarlierClaimUnreadable => "earlier_claim_unreadable",
             Self::AnotherDevice => "another_device",
             Self::DeviceUnreachable => "device_unreachable",
             Self::NotCommandable => "not_commandable",
+            Self::PointMoved => "point_moved",
             Self::ValueNotHeld => "value_not_held",
             Self::EarlierClaimOpen => "earlier_claim_open",
             Self::DeviceUnitDiffers => "device_unit_differs",
             Self::HeldByAnotherSystem => "held_by_another_system",
             Self::TooLate => "too_late",
             Self::StorageFailed => "storage_failed",
+            Self::StorageNotKnown => "storage_not_known",
             Self::TooManyWaiting => "too_many_waiting",
         }
     }
@@ -454,7 +510,8 @@ pub enum Sent {
     No,
     /// One went out. It never goes out a second time by itself.
     Yes,
-    /// It is not known: the node stopped, or could not say.
+    /// It is not known: the node stopped before it could record it, or its own link did not say that it took
+    /// the request.
     Unknown,
 }
 
@@ -551,6 +608,48 @@ pub struct Orphan {
     pub seen: SystemTime,
 }
 
+/// What the node knows of the slots of its own levels that hold a value without a claim.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Orphans {
+    /// Those that it has found, as they were read last.
+    pub found: Vec<Orphan>,
+    /// The points whose slots were not read since the start, among those that may be written or have a claim.
+    /// It is not known whether one of their slots belongs on the list. A point that cannot be read stays here.
+    pub not_read: Vec<PointId>,
+}
+
+/// A row of the ledger whose claim the node does not take up, although it is not over.
+///
+/// Something in the row is not what the node writes: the file was damaged, or somebody has changed it. The node
+/// does not release the slot of such a claim, because it cannot know that the value there is its own, and it
+/// never changes the row. It is listed for a person until the row is put right and the node started again.
+///
+/// In one case the node takes the claim up all the same, and ends it in time: its `replaces` names a claim that is
+/// not in the ledger any more. It is listed because nobody knows what that one left in the slot.
+///
+/// What is `None` cannot be read either.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadableClaim {
+    /// The number of the row: `sequence` in the table `points_claim`.
+    pub row: i64,
+    /// The first column that cannot be right. It is `point` as well when an earlier row has an open claim on
+    /// the same point: a point has one at most.
+    pub column: &'static str,
+    /// The claim.
+    pub claim: Option<ClaimId>,
+    /// The point. Nothing new is written to it, and to no point at all when this is `None`.
+    pub point: Option<PointId>,
+    /// The level.
+    pub level: Option<Level>,
+    /// The slot on the device.
+    pub slot: Option<u8>,
+    /// The place on the device, in the driver's words.
+    pub place: Option<FieldText>,
+    /// When the claim was to end, in UTC, by the clock of the machine when it was made. That clock may have been
+    /// wrong.
+    pub ends_at: Option<SystemTime>,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -572,6 +671,17 @@ mod tests {
         for sent in Sent::ALL {
             assert_eq!(Sent::from_code(sent.code()), Some(sent));
         }
+        let states = [
+            ClaimState::Pending,
+            ClaimState::Applied,
+            ClaimState::Shadowed { by: 5 },
+            ClaimState::Unconfirmed,
+            ClaimState::Ending { is_abandoned: true },
+            ClaimState::Over(EndCause::Lost),
+            ClaimState::Refused,
+        ];
+        let states = BTreeSet::from(states.map(ClaimState::code));
+        assert_eq!(states.len(), 7);
         assert_eq!(Refusal::from_code("other"), None);
         assert_eq!(EndCause::from_code("other"), None);
         assert_eq!(Sent::from_code("other"), None);

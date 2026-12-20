@@ -18,18 +18,82 @@
 //!
 //! Every request is kept, also one that was refused. No claim is ever deleted.
 //!
+//! # What must never happen, and what keeps it from happening
+//!
+//! **A write without a claim on the disk.** The [`CommandPath`] owns the only write half of the driver, and
+//! it makes an order to write in one place: behind the commit of the claim. When nobody knows whether the
+//! claim is stored, nothing is sent either.
+//!
+//! **A write that is sent twice.** An order is made from a request and never from the ledger. A claim that is
+//! found there, after a start or for the same key, is read or released and not written. The driver lets one
+//! request through for each order, and holds back what its stack would send again.
+//!
+//! **A write or a release to another device.** The driver asks for the name of the device together with the
+//! slot, right before it sends, and lets nothing through once another one was found. A claim whose device was
+//! lost counts as [unconfirmed](ClaimState::Unconfirmed) until its slot was read on the right one. A release
+//! goes to the [place](Hold::place) that the claim was written to, wherever its point is now.
+//!
+//! **A release that empties a slot with somebody else's value.** Each try reads the slot first, and is sent
+//! only when the slot holds exactly the value that was sent or what the device reported after it. Until the
+//! claim was seen in its slot, the values of the claim before are the node's as well. A slot without a claim is
+//! [listed](Commands::orphans) and left alone.
+//!
+//! **A value of the node that stays without a claim.** A request may be carried out late, for as long as the
+//! driver [says](kelva_drivers::contract::WriteHalf::in_flight). So a claim is over only once its slot was read
+//! without a value of the node at a time when neither its write nor a release of it can land any more. Until
+//! then nothing new is written to the slot. Whoever ends a claim in whose place a later one may be ends it for
+//! good: it does not come back when the later one never landed.
+//!
+//! **A claim in force that the node does not know of, or one that the ledger does not have, without a sign.**
+//! Every claim that is not over is taken up at the start. One that cannot be read is
+//! [listed](Commands::unreadable_claims) and left to a person, and nothing new is written to its point. A later
+//! claim takes the place of the one before in one transaction, and only in the same slot at the same place. A
+//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why.
+//!
+//! **An end that waits for the disk.** An end is stored before anything is sent for it, and waits a second for
+//! that at most. While the disk fails, is busy or never answers, claims end from memory and no claim is made.
+//!
+//! **An outcome that says more than was read back.** Applied and shadowed are said only when the value was
+//! read in the slot after the write. Without an answer, or when the slot does not show a write that the device
+//! accepted, the outcome stays unknown until the slot was read at a time when the write cannot land any more.
+//!
+//! # What nobody can rule out
+//!
+//! A device has no way to change a slot only if it still holds a certain value. So the node cannot see what
+//! somebody does between its last read and its request, which is a few seconds at most. It cannot tell its
+//! own value from the same value of somebody else either. A request that a network holds back for longer than
+//! the driver expects lands after its claim is over: a value is then listed as one without a claim, and an
+//! emptied slot shows as a claim that was lost.
+//!
+//! A device may store another number than it was sent. The first read after its answer tells which, if that
+//! read comes in time. The number may still be the one of another system that wrote in between, so it does
+//! not prove that the write has landed: the claim is in force at once, but for as long as the write may be on
+//! its way a new one is refused and a release stays [ending](ClaimState::Ending). That is 6 seconds by
+//! default, after each write on a device that rounds and after a start of the node. If no read tells the
+//! number in time, nobody can tell it from one of another system. The claim ends as [replaced by another
+//! writer](EndCause::ReplacedByAnotherWriter), which says when that can be, and the slot is listed as one
+//! without a claim.
+//!
 //! The design is the command authority note, `docs/design/command-authority.md` (AIO-15).
 
+mod check;
 mod claim;
+mod handle;
+mod held;
+mod ledger;
 mod level;
+mod path;
 mod request;
 mod settings;
+mod verdict;
 
 pub use claim::{
     Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, NotABootId,
-    Orphan, Outcome, Refusal, Refused, Sent, Slot,
+    Orphan, Orphans, Outcome, Refusal, Refused, Sent, Slot, UnreadableClaim,
 };
+pub use handle::{Answer, Commands, ReleaseRefused, Stopped};
 pub use level::{Confirmation, Level, LevelTable, TableRefused};
+pub use path::CommandPath;
 pub use request::{
     AskedEnd, DEFAULT_LEASE, LONGEST_LEASE, NotAKey, NotAName, PersonName, ReleaseRequest,
     RequestKey, WriteRequest, Writer,
