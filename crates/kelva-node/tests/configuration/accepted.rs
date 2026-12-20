@@ -8,7 +8,7 @@ use kelva_base::clock::Clock;
 use kelva_base::id::PointId;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{PointAddress, StationAddress};
-use kelva_node::configuration::{Confirmation, LevelTable};
+use kelva_node::configuration::{Confirmation, UncheckedLevelTable};
 use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
@@ -91,7 +91,7 @@ fn every_value_of_the_file_is_in_the_configuration() {
     assert_eq!(command.out_of_service, OutOfService::Hold);
     assert_eq!((&*status.input, status.point), (STATUS, point(2)));
 
-    let expected = LevelTable {
+    let expected = UncheckedLevelTable {
         priorities: vec![
             ("emergency", 7),
             ("operator", 8),

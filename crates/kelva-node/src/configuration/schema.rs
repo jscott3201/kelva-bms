@@ -14,7 +14,7 @@ use kelva_points::text::FieldText;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
 use super::finding::{Place, Problem, name_of};
-use super::level_table::{self, LevelTable};
+use super::level_table::{self, UncheckedLevelTable};
 use super::section::{Field, Found, Section, is_one_station};
 
 /// The last instance that a BACnet object, and so a device, can have. The driver has the same limit.
@@ -31,7 +31,7 @@ pub(super) struct File {
     pub(super) device: Option<Device>,
     pub(super) points: Option<Vec<PointRow>>,
     pub(super) rule: Option<Rule>,
-    pub(super) level_table: Option<LevelTable>,
+    pub(super) level_table: Option<UncheckedLevelTable>,
     /// The points that may be commanded. An entry that is no id is left out.
     pub(super) allow_list: Option<Vec<Found<PointId>>>,
     pub(super) store: Option<PathBuf>,
@@ -60,7 +60,6 @@ pub(super) struct PointRow {
     pub(super) device: Option<Found<DeviceId>>,
     pub(super) object: Option<Found<ObjectType>>,
     pub(super) instance: Option<Found<u32>>,
-    pub(super) is_present_value: bool,
     pub(super) accepts: Option<Accepts>,
     pub(super) stale_after: Option<Found<Duration>>,
 }
@@ -187,7 +186,7 @@ fn point(section: &Section<'_>) -> PointRow {
     let id = section.required("id").and_then(|field| field.id());
     let name = section.required("name").and_then(|field| field.words());
     let device = section.required("device").and_then(|field| field.id());
-    let object = section
+    let mut object = section
         .required("object_type")
         .and_then(|field| field.one_of(OBJECT_TYPES));
     let instance = section
@@ -195,15 +194,17 @@ fn point(section: &Section<'_>) -> PointRow {
         .and_then(|field| whole(&field, 0..=LAST_INSTANCE));
     // The driver reads the unit of a present value and of no other property, so nobody would notice a
     // number in the wrong unit there.
-    let property = section
-        .required("property")
-        .and_then(|field| field.one_of(&[("present-value", ())]));
+    if let Some(field) = section.required("property") {
+        field.one_of(&[("present-value", ())]);
+    }
     let kind_field = section.required("kind");
-    let kind = kind_field.as_ref().and_then(|field| field.one_of(KINDS));
-    if let (Some(field), Some(kind), Some(object)) = (&kind_field, &kind, &object)
-        && object.value.kind != kind.value
+    let mut kind = kind_field.as_ref().and_then(|field| field.one_of(KINDS));
+    if let (Some(field), Some(given), Some(of_object)) = (&kind_field, &kind, &object)
+        && of_object.value.kind != given.value
     {
-        field.refuse(Problem::KindOfObject(object.value.kind));
+        field.refuse(Problem::KindOfObject(of_object.value.kind));
+        // One of the two is wrong, and nobody knows which. So nothing is told that follows from either.
+        (kind, object) = (None, None);
     }
     let stale_after = section
         .required("stale_after_seconds")
@@ -214,7 +215,6 @@ fn point(section: &Section<'_>) -> PointRow {
         device,
         object,
         instance,
-        is_present_value: property.is_some(),
         accepts: accepts(section, kind.map(|found| found.value)),
         stale_after: stale_after.map(|Found { value, place }| Found {
             value: Duration::from_secs(value),

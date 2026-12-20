@@ -1,7 +1,7 @@
 //! The second pass: every reference leads to something, and every id is used once.
 //!
-//! A reference to a point whose id was refused cannot be told from one to nothing. So when an id could not
-//! be read, nothing is said of the references to such things until it is corrected.
+//! A reference to a point whose id was refused cannot be told from one to nothing. So while an id cannot be
+//! read or is there twice, nothing is said of such references, nor of what depends on the point they mean.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,7 +17,8 @@ use super::section::Found;
 #[derive(Debug)]
 pub(super) struct Points<'f> {
     rows: BTreeMap<PointId, &'f PointRow>,
-    /// Whether every point of the file is in `rows`.
+    /// Whether every point of the file is in `rows`. One with an id that cannot be read, or that is there
+    /// twice, is not.
     is_complete: bool,
 }
 
@@ -75,6 +76,8 @@ fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
         if let Some(id) = &row.id {
             if let Some(first) = lines.get(&id.value) {
                 findings.add(&id.place, Problem::Duplicate(*first));
+                rows.remove(&id.value);
+                is_complete = false;
             } else {
                 lines.insert(id.value, id.place.line);
                 rows.insert(id.value, row);

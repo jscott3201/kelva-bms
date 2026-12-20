@@ -7,7 +7,7 @@ use toml::de::DeTable;
 use toml_parser::Source;
 use toml_parser::lexer::TokenKind;
 
-use super::finding::{Findings, Place, Problem};
+use super::finding::{Findings, LONGEST_SHOWN, Place, Problem};
 
 /// The longest file that the node takes, in bytes. [`MAX_POINTS`](super::MAX_POINTS) with everything around
 /// them need about 80,000. It also bounds the memory of the check, which is about 350 times as much for the
@@ -33,6 +33,13 @@ impl Lines {
                 .chain(after_each.map(|(at, _)| at + 1))
                 .collect(),
         )
+    }
+
+    /// The text from the beginning of a line on. A search from the first line would take too long for a file
+    /// with a mistake in each.
+    fn begin<'t>(&self, text: &'t str, line: usize) -> &'t str {
+        let begin = self.0.get(line - 1).copied().unwrap_or(text.len());
+        &text[begin..]
     }
 
     /// The line, counted from 1, that holds the byte at this offset.
@@ -82,11 +89,34 @@ pub(super) fn read<'t>(file: &'t [u8], findings: &Findings) -> Option<(DeTable<'
         .collect();
     mistakes.sort_by_key(|&(offset, _)| offset);
     mistakes.dedup_by_key(|&mut (offset, _)| lines.at(offset));
+    let mut is_table_twice = false;
     for (offset, error) in mistakes {
+        let line = lines.at(offset);
+        if error.message() == "duplicate key" {
+            // Every key of a table that is there twice is one as well, and tells nothing new.
+            if is_table_twice {
+                continue;
+            }
+            if let Some(name) = table_in(lines.begin(text, line)) {
+                is_table_twice = true;
+                add(line, Problem::TableTwice(name.to_owned()));
+                continue;
+            }
+        }
         let message = FieldText::new(error.message()).as_str().to_owned();
-        add(lines.at(offset), Problem::NotToml(message));
+        add(line, Problem::NotToml(message));
     }
     None
+}
+
+/// The name in the first line of a text such as `[points]` or `[[points]]`. It is short and plain, so that
+/// it can be shown and no value in brackets is taken for one.
+fn table_in(text: &str) -> Option<&str> {
+    let header = text.lines().next()?.split('#').next()?.trim();
+    let name = header.strip_prefix('[')?.strip_suffix(']')?;
+    let name = name.trim_start_matches('[').trim_end_matches(']').trim();
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"_-.".contains(&byte);
+    (name.len() <= LONGEST_SHOWN && name.bytes().all(is_plain)).then_some(name)
 }
 
 /// Where the text goes deeper than [`DEEPEST`], if it does. It reads tokens and builds nothing, so it needs

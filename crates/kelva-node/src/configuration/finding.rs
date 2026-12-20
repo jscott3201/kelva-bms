@@ -73,7 +73,7 @@ impl fmt::Display for Refused {
         let noun = if count == 1 { "finding" } else { "findings" };
         write!(f, "{count} {noun}")?;
         if self.more > 0 {
-            write!(f, ", of which the first {} are shown", self.findings.len())?;
+            write!(f, ", of which {} are shown", self.findings.len())?;
         }
         Ok(())
     }
@@ -109,6 +109,8 @@ pub enum Problem {
     TooDeep,
     /// The text is not TOML, or it gives one key twice. The words are the parser's.
     NotToml(String),
+    /// A table with this name is there already. The entries of a list have two brackets on each side.
+    TableTwice(String),
 
     /// The node knows no such key here.
     UnknownKey,
@@ -173,10 +175,11 @@ pub enum Problem {
 
     /// Another point has the same address. The number is the line of the first one.
     DuplicateAddress(usize),
-    /// The address of the device is the node's own.
-    OwnAddress,
-    /// The address of the device is the broadcast address of the network.
-    AddressOfAll,
+    /// The node, the device and the broadcast of the network do not have an address each. The place is that
+    /// of the other one.
+    SameAddress(Place),
+    /// This address is on the loopback interface and the others are not, or the other way round.
+    OnlySomeLoopback,
     /// The point is on an input object, which takes no commands.
     TakesNoCommand,
     /// The stale-after is so short that one missed read would make the point stale. This is the shortest
@@ -211,6 +214,10 @@ impl fmt::Display for Problem {
             ),
             Self::TooDeep => write!(f, "the file nests lists, tables or keys too deep"),
             Self::NotToml(message) => write!(f, "not valid TOML: {message}"),
+            Self::TableTwice(name) => write!(
+                f,
+                "the table {name} is there already; if it is a list, begin every entry with [[{name}]]"
+            ),
             Self::UnknownKey => write!(f, "the node knows no such key here"),
             Self::Missing => write!(f, "it is missing, and it has no default"),
             Self::NeededBy(what) => write!(f, "it is missing, and {what} needs it"),
@@ -269,13 +276,11 @@ impl fmt::Display for Problem {
             Self::DuplicateAddress(line) => {
                 write!(f, "the point in line {line} has the same address")
             }
-            Self::OwnAddress => write!(f, "this is the node's own address on the network"),
-            Self::AddressOfAll => {
-                write!(
-                    f,
-                    "this is the broadcast address of the network and not one device"
-                )
-            }
+            Self::SameAddress(other) => write!(f, "{other} has the same address"),
+            Self::OnlySomeLoopback => write!(
+                f,
+                "the interface, the broadcast and the device are all loopback addresses, or none is"
+            ),
             Self::TakesNoCommand => write!(
                 f,
                 "the point is on an input object, which takes no commands"

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::Clock;
@@ -11,11 +12,12 @@ use kelva_points::point::{Accepts, Kind, Point};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
 use kelva_runtime::binding::{BindingCause, InputBinding};
-use kelva_runtime::rule::FaultRule;
+use kelva_runtime::rule::{FaultRule, Timer};
 
 use super::finding::{Findings, Place, Problem};
 use super::references::Points;
 use super::schema::{File, InputRow, PointRow};
+use super::section::Found;
 
 /// How many times the node reads an input within the shortest delay of its rule, at least (fault detection
 /// note, "How fresh an input must be").
@@ -29,7 +31,7 @@ pub(super) fn check(
     limits: &Limits,
     findings: &Findings,
 ) {
-    device_address(file, findings);
+    addresses(file, findings);
     point_addresses(file, findings);
     for entry in file.allow_list.iter().flatten() {
         let object = points.get(entry.value).and_then(|row| row.object.as_ref());
@@ -45,36 +47,56 @@ pub(super) fn check(
     }
     let inputs = file.rule.as_ref().and_then(|rule| rule.inputs.as_ref());
     if let (Some(rule), Some(inputs)) = (rule, inputs) {
-        for row in &inputs.value {
-            freshness(row, points, rule, limits, findings);
+        for (input, stale_after) in bindings(&inputs.value, &inputs.place, points, rule, findings) {
+            freshness(input, stale_after, rule, limits, findings);
         }
-        bindings(&inputs.value, &inputs.place, points, rule, findings);
     }
 }
 
-fn stale_afters(file: &File) -> impl Iterator<Item = &super::section::Found<Duration>> {
+fn stale_afters(file: &File) -> impl Iterator<Item = &Found<Duration>> {
     let rows = file.points.iter().flatten();
     rows.filter_map(|row| row.stale_after.as_ref())
 }
 
-/// The device is neither the node itself nor all stations at once.
-fn device_address(file: &File, findings: &Findings) {
-    let (Some(network), Some(device)) = (&file.network, &file.device) else {
-        return;
-    };
-    let Some(address) = &device.address else {
-        return;
-    };
-    let (ip, port) = (*address.value.ip(), address.value.port());
-    let is = |of_network: &Option<super::section::Found<_>>, ip| {
-        of_network.as_ref().is_some_and(|found| found.value == ip)
-    };
-    if is(&network.interface, ip) && network.port.as_ref().is_some_and(|own| own.value == port) {
-        findings.add(&address.place, Problem::OwnAddress);
+/// The node, the broadcast and the device have an address each, and all of them are on the loopback
+/// interface or none is. That interface needs no broadcast address, so only the port of the device has to
+/// differ from the node's there.
+fn addresses(file: &File, findings: &Findings) {
+    let network = file.network.as_ref();
+    let interface = network.and_then(|network| network.interface.as_ref());
+    let broadcast = network.and_then(|network| network.broadcast.as_ref());
+    let device = file.device.as_ref().and_then(|it| it.address.as_ref());
+    let given: Vec<(Ipv4Addr, &Place)> = [
+        interface.map(|found| (found.value, &found.place)),
+        broadcast.map(|found| (found.value, &found.place)),
+        device.map(|found| (*found.value.ip(), &found.place)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+
+    let loopback = given.iter().filter(|(ip, _)| ip.is_loopback()).count();
+    if loopback != 0 && loopback != given.len() {
+        // The one that differs from the others.
+        let mut places = given.iter();
+        if let Some((_, place)) = places.find(|(ip, _)| ip.is_loopback() == (loopback == 1)) {
+            findings.add(place, Problem::OnlySomeLoopback);
+        }
     }
-    // The loopback interface has no broadcast, and a test names any address of it.
-    if is(&network.broadcast, ip) && !ip.is_loopback() {
-        findings.add(&address.place, Problem::AddressOfAll);
+    for (at, (ip, place)) in given.iter().enumerate() {
+        let first = given[..at].iter().find(|(earlier, _)| earlier == ip);
+        if let Some((_, first)) = first
+            && !ip.is_loopback()
+        {
+            findings.add(place, Problem::SameAddress((*first).clone()));
+        }
+    }
+    let port = network.and_then(|network| network.port.as_ref());
+    if let (Some(interface), Some(port), Some(device)) = (interface, port, device)
+        && interface.value.is_loopback()
+        && device.value == SocketAddrV4::new(interface.value, port.value)
+    {
+        findings.add(&device.place, Problem::SameAddress(interface.place.clone()));
     }
 }
 
@@ -113,28 +135,16 @@ fn shortest_stale_after(limits: &Limits) -> Duration {
 /// The rule does not say which of its delays stand behind which input. The shortest of all is never
 /// longer than that of the input, so it refuses too much and never too little.
 fn freshness(
-    row: &InputRow,
-    points: &Points<'_>,
+    input: String,
+    stale_after: &Found<Duration>,
     rule: &FaultRule,
     limits: &Limits,
     findings: &Findings,
 ) {
-    let (Some(input), Some(point)) = (&row.input, &row.point) else {
-        return;
-    };
-    if !rule.inputs().any(|name| name == input.value) {
-        return;
-    }
-    let stale_after = points
-        .get(point.value)
-        .and_then(|row| row.stale_after.as_ref());
-    let Some(stale_after) = stale_after else {
-        return;
-    };
-    let delay = shortest_delay(rule);
+    let delay = shortest_delay(rule.timers());
     if !is_fresh_enough(delay, limits.poll_interval, stale_after.value) {
         let problem = Problem::RefreshedTooSlowly {
-            input: input.value.clone(),
+            input,
             delay,
             poll_interval: limits.poll_interval,
         };
@@ -142,10 +152,10 @@ fn freshness(
     }
 }
 
-/// The shortest delay of the rule. For a rule that names none it is zero, which no input is fresh enough
+/// The shortest delay of a rule. For a rule that names none it is zero, which no input is fresh enough
 /// for: nobody can say then what its fault would rest on.
-fn shortest_delay(rule: &FaultRule) -> Duration {
-    let lengths = rule.timers().iter().map(|timer| timer.length);
+fn shortest_delay(timers: &[Timer]) -> Duration {
+    let lengths = timers.iter().map(|timer| timer.length);
     lengths.min().unwrap_or_default()
 }
 
@@ -165,15 +175,17 @@ struct Slot {
 /// what does not fit.
 ///
 /// The runtime names the first input that does not fit. So that one is told, a point that fits stands in
-/// for it, and the runtime is asked again. An input that the passes before this one found something wrong
-/// with has a stand-in from the start.
-fn bindings(
+/// for it, and the runtime is asked again. An input without a point of a known kind has a stand-in from the
+/// start.
+///
+/// Gives each input whose point fits, with the stale-after of that point.
+fn bindings<'f>(
     rows: &[InputRow],
     section: &Place,
-    points: &Points<'_>,
+    points: &Points<'f>,
     rule: &FaultRule,
     findings: &Findings,
-) {
+) -> Vec<(String, &'f Found<Duration>)> {
     let stand_ins = || {
         (0..)
             .filter_map(|at| PointId::mint(UNIX_EPOCH + Duration::from_millis(at), [0; 10]).ok())
@@ -187,13 +199,7 @@ fn bindings(
                 let input = row.input.as_ref();
                 input.is_some_and(|input| input.value == name)
             });
-            let found = named.next().and_then(|row| {
-                Some(Slot {
-                    point: point(points.get(row.point.as_ref()?.value)?)?,
-                    binding: binding(row)?,
-                    place: Some(row.point.as_ref()?.place.clone()),
-                })
-            });
+            let found = named.next().and_then(|row| slot(row, points));
             found.unwrap_or_else(|| stand_in_for(name, stand_in, Kind::Boolean))
         })
         .collect();
@@ -206,11 +212,19 @@ fn bindings(
             .collect();
         let table = match Intake::new(table.into_values(), Clock::system(), 0) {
             Ok(intake) => intake.latest_values(),
-            Err(error) => return findings.add(section, Problem::UnusablePoint(error)),
+            Err(error) => {
+                findings.add(section, Problem::UnusablePoint(error));
+                return Vec::new();
+            }
         };
         let inputs = slots.iter().map(|slot| slot.binding.clone());
         let Err(error) = rule.bind(inputs, &table) else {
-            return;
+            let fitting = slots.into_iter().filter(|slot| slot.place.is_some());
+            let with_age = fitting.filter_map(|slot| {
+                let stale_after = points.get(slot.point.id)?.stale_after.as_ref()?;
+                Some((slot.binding.input, stale_after))
+            });
+            return with_age.collect();
         };
         let refused = slots
             .iter()
@@ -228,6 +242,21 @@ fn bindings(
         }
     }
     findings.add(section, Problem::Unfinished);
+    Vec::new()
+}
+
+/// The point that the file names for an input, when its kind is known. What else is wrong with the two has
+/// been told, and a value that is sure to fit is in its place.
+fn slot(row: &InputRow, points: &Points<'_>) -> Option<Slot> {
+    let (input, named) = (row.input.as_ref()?, row.point.as_ref()?);
+    let found = points.get(named.value)?;
+    let mut fitting = stand_in_for(&input.value, named.value, Kind::Boolean);
+    fitting.point.accepts = found.accepts.clone()?;
+    Some(Slot {
+        point: point(found).unwrap_or(fitting.point),
+        binding: binding(row).unwrap_or(fitting.binding),
+        place: Some(named.place.clone()),
+    })
 }
 
 fn unused(slots: &[Slot], mut ids: impl Iterator<Item = PointId>) -> Option<PointId> {
@@ -310,6 +339,21 @@ mod tests {
                 "{delay:?} {poll_interval:?} {stale_after:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_shortest_delay_of_a_rule_decides_in_whatever_order_it_names_them() {
+        let timers = |lengths: &[u64]| -> Vec<Timer> {
+            let timer = |&length| Timer {
+                name: format!("{length} seconds"),
+                length: s(length),
+            };
+            lengths.iter().map(timer).collect()
+        };
+        assert_eq!(shortest_delay(&timers(&[15, 60])), s(15));
+        assert_eq!(shortest_delay(&timers(&[60, 15])), s(15));
+        // Nothing is fresh enough for a rule that names none.
+        assert_eq!(shortest_delay(&timers(&[])), s(0));
     }
 
     #[test]

@@ -32,19 +32,67 @@ fn two_points_cannot_be_the_same_object() {
 }
 
 #[test]
-fn the_address_of_the_device_is_neither_that_of_the_node_nor_that_of_all() {
-    let line = "address = \"192.0.2.10:47808\"";
-    let text = set("[device]", "address", line);
-    assert_found(&text, &[(line, "device.address", "OwnAddress")]);
-    // Another program on the same machine has another port.
-    accepted(&set(
-        "[device]",
-        "address",
-        "address = \"192.0.2.10:47809\"",
-    ));
-    let line = "address = \"192.0.2.255:47808\"";
-    let text = set("[device]", "address", line);
-    assert_found(&text, &[(line, "device.address", "AddressOfAll")]);
+fn the_node_the_device_and_the_broadcast_have_an_address_each() {
+    for (table, path, line) in [
+        (
+            "[network]",
+            "network.broadcast",
+            "broadcast = \"192.0.2.10\"",
+        ),
+        // On another port as well.
+        (
+            "[device]",
+            "device.address",
+            "address = \"192.0.2.10:47809\"",
+        ),
+        (
+            "[device]",
+            "device.address",
+            "address = \"192.0.2.255:47808\"",
+        ),
+    ] {
+        let key = line.split(" = ").next().unwrap();
+        assert_found(&set(table, key, line), &[(line, path, "SameAddress")]);
+    }
+    // The other way round, the finding is still at the later one, and it names the first.
+    let text = set("[network]", "interface", "interface = \"192.0.2.255\"");
+    assert_found(
+        &text,
+        &[("broadcast = ", "network.broadcast", "SameAddress")],
+    );
+    let first = format!(
+        "line {}, network.interface has",
+        line_of(&text, "interface")
+    );
+    assert!(refused(&text).to_string().contains(&first));
+}
+
+/// Loopback addresses are for a device that is simulated on the same machine.
+#[test]
+fn the_addresses_are_all_on_the_loopback_interface_or_none_is() {
+    let keys = ["network.interface", "network.broadcast", "device.address"];
+    let real = ["192.0.2.10", "192.0.2.255", "192.0.2.20:47808"];
+    let loopback = ["127.0.0.1", "127.0.0.1", "127.0.0.1:47809"];
+    for (odd, key) in keys.iter().enumerate() {
+        for (most, other) in [(real, loopback), (loopback, real)] {
+            let mut text = good();
+            for (at, old) in real.iter().enumerate() {
+                let new = if at == odd { other[at] } else { most[at] };
+                text = edit(&text, &format!("{old:?}"), &format!("{new:?} # {at}"));
+            }
+            assert_found(&text, &[(&format!("# {odd}"), key, "OnlySomeLoopback")]);
+        }
+    }
+    let on_loopback = |device: &str| {
+        good()
+            .replace("192.0.2.10", "127.0.0.1")
+            .replace("192.0.2.255", "127.0.0.1")
+            .replace("192.0.2.20:47808", device)
+    };
+    accepted(&on_loopback("127.0.0.1:47809"));
+    accepted(&on_loopback("127.0.0.2:47808"));
+    let text = on_loopback("127.0.0.1:47808");
+    assert_found(&text, &[("address = ", "device.address", "SameAddress")]);
 }
 
 #[test]
@@ -98,26 +146,33 @@ fn an_input_whose_value_lasts_as_long_as_the_delay_of_the_rule_cannot_be_bound()
     }
 }
 
+/// Each of them may grow older than the rule allows, and that is no mistake: the point is the wrong one.
 #[test]
 fn a_point_of_another_kind_cannot_feed_an_input() {
-    for (number, stale) in [
-        (3, "# temperature"),
-        (4, "# damper"),
-        (5, "# mode"),
-        (6, "# note"),
-    ] {
+    for number in [3, 4, 5, 6] {
         let line = format!("point = \"{}\"", id::<Point>(number));
         let text = set("# of status", "point", &line);
-        // Fresh enough, so that only its kind is wrong.
-        let text = set_in(
-            &text,
-            stale,
-            "stale_after_seconds",
-            "stale_after_seconds = 14",
-        );
         assert_found(&text, &[(&line, "rule.inputs[1].point", "NotBindable")]);
         assert!(refused(&text).to_string().contains(STATUS));
     }
+}
+
+/// Only what follows from another mistake is left out.
+#[test]
+fn a_slow_input_is_told_beside_other_mistakes_in_its_point_and_in_the_other_input() {
+    let text = set("# command", "name", "name = 7 # 1");
+    let slow = "stale_after_seconds = 15 # 2";
+    let text = set_in(&text, "# command", "stale_after_seconds", slow);
+    let line = format!("point = \"{}\" # 3", id::<Point>(5));
+    let text = set_in(&text, "# of status", "point", &line);
+    assert_found(
+        &text,
+        &[
+            ("# 1", "points[0].name", "WrongType"),
+            ("# 2", "points[0].stale_after_seconds", "RefreshedTooSlowly"),
+            ("# 3", "rule.inputs[1].point", "NotBindable"),
+        ],
+    );
 }
 
 /// The runtime goes by the order of the inputs in the rule, so it may be the first one in the file.
@@ -143,18 +198,6 @@ fn both_inputs_are_told_when_neither_fits() {
     );
     let line = format!("point = \"{}\" # b", id::<Point>(6));
     let text = set_in(&text, "# of status", "point", &line);
-    let text = set_in(
-        &text,
-        "# mode",
-        "stale_after_seconds",
-        "stale_after_seconds = 14",
-    );
-    let text = set_in(
-        &text,
-        "# note",
-        "stale_after_seconds",
-        "stale_after_seconds = 14",
-    );
     assert_found(
         &text,
         &[

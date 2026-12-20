@@ -167,9 +167,9 @@ A file has at most 128 KiB, and a list at most 256 entries. Names and other text
 | Field | Meaning | Limits |
 | --- | --- | --- |
 | `id` | The id of the network. | Prefix `nw` |
-| `interface` | The IPv4 address of this machine on the network. | One address, and not `0.0.0.0` |
+| `interface` | The IPv4 address of this machine on the network. | 1.0.0.0 to 223.255.255.255 |
 | `port` | The UDP port of the node. BACnet/IP uses 47808. | 1 to 65535 |
-| `broadcast` | The IPv4 broadcast address of the network. | `255.255.255.255`, or one from 1.0.0.0 to 223.255.255.255 |
+| `broadcast` | The IPv4 broadcast address of the network. | 1.0.0.0 to 223.255.255.255, or `255.255.255.255` |
 
 ### `[device]`
 
@@ -177,7 +177,11 @@ A file has at most 128 KiB, and a list at most 256 entries. Names and other text
 | --- | --- | --- |
 | `id` | The id of the device. | Prefix `dv` |
 | `instance` | The instance of its BACnet Device object. | 0 to 4194302 |
-| `address` | Its IPv4 address and UDP port. | Not the node's own address, nor the broadcast address |
+| `address` | Its IPv4 address and UDP port. | 1.0.0.0 to 223.255.255.255, with a port from 1 to 65535 |
+
+The interface, the broadcast and the device need three different addresses. For a simulated device on the
+same machine, all three can be loopback addresses, such as `127.0.0.1`. The device then needs another port
+than the node, or another address. Loopback addresses and others do not go together.
 
 ### `[[points]]`
 

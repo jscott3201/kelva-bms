@@ -107,9 +107,8 @@ fn text_that_is_not_toml_is_refused_with_a_line_for_each_mistake() {
         ("confirmed = true", "confirmed = yes", "confirmed = yes"),
         ("2026-12-19T14:30:00Z", "2026-02-30T14:30:00Z", "2026-02-30"),
         ("2026-12-19T14:30:00Z", "2026-12-19T25:30:00Z", "T25:30"),
-        // A key that is there twice, and a table.
+        // A key that is there twice.
         ("port = 47808", "port = 47808\nport = 47809", "port = 47809"),
-        ("[api]", "[store]\n[api]", "[store]\n[api]"),
     ] {
         let text = edit(&good(), old, new);
         let refused = refused(&text);
@@ -134,6 +133,29 @@ fn text_that_is_not_toml_is_refused_with_a_line_for_each_mistake() {
     );
 }
 
+/// A person who forgets the second bracket has made one mistake, however many keys are there twice.
+#[test]
+fn a_list_written_as_one_table_several_times_is_one_finding_that_says_how_to_write_it() {
+    let all = good().replace("[[points]]", "[points]");
+    let first = edit(&good(), "[[points]] # command", "[points] # command");
+    let inputs = good().replace("[[rule.inputs]]", "[rule.inputs]");
+    let store = edit(&good(), "[api]", "[store] # again\n[api]");
+    for (text, at, name) in [
+        (store, "# again", "[[store]]"),
+        (all, "[points] # status", "[[points]]"),
+        (first, "[[points]] # status", "[[points]]"),
+        (inputs, "[rule.inputs] # of status", "[[rule.inputs]]"),
+    ] {
+        assert_found(&text, &[(at, "", "TableTwice")]);
+        assert!(refused(&text).to_string().contains(name));
+    }
+    // A value in brackets is not the name of a table.
+    let text = good() + "list = [\n[{ a = 1, a = \"horse\" }]\n]\n";
+    let refused = refused(&text);
+    assert_eq!(name_of(&refused.findings[0].problem), "NotToml");
+    assert!(!refused.to_string().contains("horse"), "{refused}");
+}
+
 #[test]
 fn the_findings_have_a_limit_and_the_others_are_counted() {
     let mut text = String::new();
@@ -144,7 +166,7 @@ fn the_findings_have_a_limit_and_the_others_are_counted() {
     assert_eq!(refused.findings.len(), MAX_FINDINGS);
     // The eight sections are missing as well.
     assert_eq!(refused.findings.len() + refused.more, 5_008);
-    let last = "5008 findings, of which the first 100 are shown";
+    let last = "5008 findings, of which 100 are shown";
     assert!(refused.to_string().ends_with(last), "{refused}");
 
     let refused = refused_bytes("=\n".repeat(MAX_BYTES / 2).as_bytes());

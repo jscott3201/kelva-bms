@@ -3,8 +3,8 @@
 use kelva_base::id::kind::{Device, Point};
 
 use crate::fixture::{
-    COMMAND, RULE, STATUS, assert_found, assert_found_at, edit, good, id, line_of, refused, set,
-    set_in,
+    COMMAND, RULE, STATUS, assert_found, assert_found_at, edit, found, good, id, line_of, refused,
+    set, set_in,
 };
 
 #[test]
@@ -16,6 +16,25 @@ fn two_points_cannot_have_one_id() {
     let problem = refused(&text).findings[0].problem.to_string();
     let first = line_of(&text, &line);
     assert_eq!(problem, format!("line {first} has the same one already"));
+}
+
+/// The fan status has the id of another point by a slip, so nothing has the id that the rule names. And the
+/// other way round: the command is on the point that has the slip. The one finding is the second id.
+#[test]
+fn a_duplicate_id_is_the_one_finding_whatever_refers_to_the_two_points() {
+    for (slip, of, second) in [
+        ("# status", 1, "points[1].id"),
+        ("# damper", 5, "points[4].id"),
+        ("# command", 3, "points[2].id"),
+        ("# temperature", 1, "points[2].id"),
+    ] {
+        let text = set(slip, "id", &format!("id = \"{}\"", id::<Point>(of)));
+        let found = found(&text);
+        let [(_, key, name)] = found.as_slice() else {
+            panic!("{slip}: {found:?}");
+        };
+        assert_eq!((key.as_str(), name.as_str()), (second, "Duplicate"));
+    }
 }
 
 #[test]

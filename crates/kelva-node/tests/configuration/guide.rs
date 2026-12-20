@@ -4,7 +4,9 @@
 
 use std::path::Path;
 
-use crate::fixture::{accepted, good};
+use kelva_node::configuration::{MAX_BYTES, MAX_POINTS, check};
+
+use crate::fixture::{accepted, good, set};
 
 const PAGE: &str = "../../guide/src/content/docs/configure/write-the-configuration-file.md";
 
@@ -35,6 +37,30 @@ fn the_sample_in_the_guide_is_accepted_and_lets_the_node_write_nothing() {
     assert_eq!(configuration.allow_list().len(), 1);
     // The two defaults of both inputs, so that a person who tries the sample sees them.
     assert_eq!(configuration.defaults().len(), 4);
+}
+
+/// The limits on the page are those of the code.
+#[test]
+fn the_limits_on_the_page_are_those_of_the_check() {
+    let taken = |table: &str| {
+        let takes = |seconds: &u64| {
+            let line = format!("stale_after_seconds = {seconds}");
+            check(set(table, "stale_after_seconds", &line).as_bytes()).is_ok()
+        };
+        let all: Vec<u64> = (1..=20).chain(890..=910).filter(takes).collect();
+        (all[0], all[all.len() - 1])
+    };
+    let (least, most) = taken("# mode");
+    let (least_of_rule, most_of_rule) = taken("# status");
+    let page = page();
+    for words in [
+        format!("before the node stops trusting it. | {least} to {most} |"),
+        format!("`stale_after_seconds` of {least_of_rule} or {most_of_rule}."),
+        format!("A file has at most {} KiB", MAX_BYTES / 1024),
+        format!("and a list at most {MAX_POINTS} entries"),
+    ] {
+        assert!(page.contains(&words), "the page does not say: {words}");
+    }
 }
 
 /// A file with a field that the page does not have would be a riddle to whoever reads it.

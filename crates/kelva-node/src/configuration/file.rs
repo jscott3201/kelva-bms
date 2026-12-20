@@ -1,4 +1,4 @@
-//! Reads the file from the disk, without waiting for it and without taking more than it may hold.
+//! Reads the file from the disk: a regular file only, and no more of it than it may hold.
 
 use std::error::Error;
 use std::fmt;
@@ -18,7 +18,7 @@ use super::document::MAX_BYTES;
 /// [`Unreadable`] when there is no file of a size that the node takes, or it may not be read.
 pub fn read_file(path: &Path) -> Result<Vec<u8>, Unreadable> {
     // Ask before opening: to open a pipe waits until somebody writes to it, and to open a device can do
-    // something to it.
+    // something to it. A pipe that takes the place of the file between the two calls still makes it wait.
     refuse_other_than_file(fs::metadata(path)?.file_type())?;
     let file = File::open(path)?;
     // Another one may have been put there meanwhile.

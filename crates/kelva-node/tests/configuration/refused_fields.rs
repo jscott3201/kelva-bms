@@ -151,6 +151,36 @@ fn no_finding_repeats_the_value_of_a_key_that_the_node_does_not_know() {
         let shown = format!("{refused} {refused:?}");
         assert!(!shown.contains("horse"), "{shown}");
     }
+    // The parser's own error shows the line with the mistake.
+    for line in [
+        "password = correct_horse_battery",
+        "password = \"correct horse battery",
+    ] {
+        let text = edit(&good(), "[network]\n", &format!("[network]\n{line}\n"));
+        let of_parser = toml::de::DeTable::parse(&text).unwrap_err().to_string();
+        assert!(of_parser.contains("horse"), "{of_parser}");
+        let refused = refused(&text);
+        let shown = format!("{refused} {refused:?}").replace(['\n', '\r'], "");
+        assert!(!shown.contains("horse"), "{shown}");
+    }
+}
+
+/// The file with one entry of each list that is a number and no table. Nothing follows from what the entry
+/// may have been.
+#[test]
+fn an_entry_that_is_no_table_is_one_finding() {
+    let text = good();
+    let (begin, end) = (
+        text.find("[[points]]").unwrap(),
+        text.find("[rule]").unwrap(),
+    );
+    let text = format!("points = [1]\n{}{}", &text[..begin], &text[end..]);
+    assert_found(&text, &[("points = [1]", "points[0]", "WrongType")]);
+    let text = good();
+    let begin = text.find("[[rule.inputs]]").unwrap();
+    let end = text.find("[level_table]").unwrap();
+    let text = format!("{}inputs = [1]\n{}", &text[..begin], &text[end..]);
+    assert_found(&text, &[("inputs = [1]", "rule.inputs[0]", "WrongType")]);
 }
 
 #[test]
@@ -398,6 +428,35 @@ fn a_kind_fits_the_type_of_its_object() {
     assert_found(
         &text,
         &[("kind = \"text\"", "points[5].kind", "KindOfObject")],
+    );
+}
+
+/// The kind or the type of the object is wrong, and nobody knows which. So nothing is told of the unit and the
+/// range that the kind would need, nor of the input, the object or the command.
+#[test]
+fn a_kind_that_does_not_fit_its_object_is_the_one_finding() {
+    for (table, path, line) in [
+        ("# status", "points[1].kind", "kind = \"number\" # wrong"),
+        ("# status", "points[1].kind", "kind = \"text\" # wrong"),
+        ("# mode", "points[4].kind", "kind = \"number\" # wrong"),
+        (
+            "# temperature",
+            "points[2].kind",
+            "kind = \"boolean\" # wrong",
+        ),
+    ] {
+        let key = "kind";
+        assert_found(&set(table, key, line), &[("# wrong", path, "KindOfObject")]);
+    }
+    // The damper may be commanded, and an input may not.
+    let text = set("# damper", "object_type", "object_type = \"binary-input\"");
+    assert_found(
+        &text,
+        &[(
+            "kind = \"number\"\nunit = \"none\"",
+            "points[3].kind",
+            "KindOfObject",
+        )],
     );
 }
 

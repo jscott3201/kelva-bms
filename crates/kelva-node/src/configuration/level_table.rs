@@ -29,7 +29,7 @@ const LEVELS: [&str; 7] = [
 /// The numbers are from 1 to 16 and nothing more is known of them: the rules of the table have not been
 /// checked. Write nothing with it before they are.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LevelTable {
+pub struct UncheckedLevelTable {
     /// Each of the seven levels with its priority, strongest level first.
     pub priorities: Vec<(&'static str, u8)>,
     /// Who confirmed the table, or `None` when nobody has. Then every write is refused.
@@ -46,12 +46,12 @@ pub struct Confirmation {
 }
 
 /// Reads the section.
-pub(super) fn read(section: &Section<'_>) -> Option<LevelTable> {
+pub(super) fn read(section: &Section<'_>) -> Option<UncheckedLevelTable> {
     let priorities = section
         .required("priorities")
         .and_then(|field| field.table(priorities));
     let confirmation = confirmation(section);
-    Some(LevelTable {
+    Some(UncheckedLevelTable {
         priorities: priorities??,
         confirmation: confirmation?,
     })

@@ -57,14 +57,15 @@ pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;
 pub use self::finding::{Finding, MAX_FINDINGS, Place, Problem, Refused};
-pub use self::level_table::{Confirmation, LevelTable};
+pub use self::level_table::{Confirmation, UncheckedLevelTable};
 use self::section::Context;
 
 /// The most points that a file may have, and the most entries of every other list in it. It bounds the work
 /// of the check, and is no promise that a device can be read for so many within the poll interval.
 pub const MAX_POINTS: usize = 256;
 
-/// A configuration that is complete and consistent. Only [`check`] makes one.
+/// A configuration that is complete and consistent, but for the rules of the level table: those are not
+/// checked, see [`UncheckedLevelTable`]. Only [`check`] makes one.
 ///
 /// Every id in it is of its kind, every reference in it leads to a point or the device of it, and every
 /// input of the rule has one point that fits. Nothing in it changes while the node runs.
@@ -76,7 +77,7 @@ pub struct Configuration {
     rule: Arc<FaultRule>,
     equipment: EquipmentId,
     inputs: Vec<InputBinding>,
-    level_table: LevelTable,
+    level_table: UncheckedLevelTable,
     allow_list: Vec<PointId>,
     store: PathBuf,
     api: SocketAddr,
@@ -139,9 +140,9 @@ impl Configuration {
         &self.inputs
     }
 
-    /// The level table, whose rules have not been checked: see [`LevelTable`].
+    /// The level table, whose rules have not been checked: see [`UncheckedLevelTable`].
     #[must_use]
-    pub const fn level_table(&self) -> &LevelTable {
+    pub const fn level_table(&self) -> &UncheckedLevelTable {
         &self.level_table
     }
 
@@ -271,6 +272,5 @@ fn configured(row: &schema::PointRow) -> Option<ConfiguredPoint> {
         device: row.device.as_ref()?.value,
         address: PointAddress::present_value(object.number, row.instance.as_ref()?.value),
     };
-    row.is_present_value
-        .then_some(ConfiguredPoint { point, source })
+    Some(ConfiguredPoint { point, source })
 }

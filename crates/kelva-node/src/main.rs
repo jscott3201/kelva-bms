@@ -94,8 +94,8 @@ fn summary(configuration: &Configuration) -> String {
     let limits = configuration.network().limits;
     let _ = write!(
         text,
-        "\nFixed in this build: every point is read each {} s, an answer may take {} s, and the rule runs \
-         each {} s.",
+        "\nFixed in this build: the node asks for every point each {} s, an answer may take {} s, and the \
+         rule runs each {} s.",
         limits.poll_interval.as_secs_f64(),
         limits.request_timeout.as_secs_f64(),
         configuration.rule().period().seconds(),
