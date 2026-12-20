@@ -38,6 +38,7 @@ workspace manifests. Configuration and identity, under Start here, is this layer
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | The node as one Linux service with one HTTPS listener and the BACnet port; only builds the project signed install, each proven on the box beside the running build before it takes over and stepped back on its own only inside a short health window; backup, restore and hardening |
+| [The node updater](node-updater.md) | AIO-546 | The one root helper outside the node process: it alone installs builds, switches, returns from a failed health window and swaps a store, acting only on its own copies and records, crash-safe at every step |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
 
 Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site

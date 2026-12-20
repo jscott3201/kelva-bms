@@ -82,6 +82,15 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
 - Releases are signed keylessly in CI (no TUF in v1).
+- Only the node updater (`kelva-updater`, package-owned, its own oneshot unit, root with no capabilities, no
+  listener, no keys; [`node-updater.md`](../../docs/design/node-updater.md)) writes installed builds under
+  `/var/lib/kelva/builds/`, moves the build links and writes the node unit's settings drop-in. Every step on node
+  data runs as `kelva`. The node asks through `/var/lib/kelva/updates/request`, whose grammar names no path, and
+  reads the result as untrusted text. Stops, one row per reason: `node.restart` and a console stop for an update keep claims;
+  a console stop for a return releases those placed since that start; one for a restore or a rollback releases all;
+  a stop signal is always a planned shutdown that releases. `/var/lib/kelva` is root-owned; the updater's limits act
+  (v0.3) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
+  addresses, time servers and SSH stay with the host.
 
 ## Repository tooling
 
