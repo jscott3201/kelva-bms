@@ -4,6 +4,10 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothing here is built or measured. All eight owner decisions at the end were answered on 2026-12-19. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An agent's grant carries the remote flag like a person's. Agents are never local, whatever road their requests take.
+
+**Since acceptance.** The [agent experience note](agent-experience.md) (AIO-569, accepted 2026-12-20) corrected four statements in “What the Rust SDK gives us” that the 2026-07-28 protocol revision and the SDK's defaults overtook: watching is the `kelva_watch` tool, not subscriptions; sampling is deprecated and elicitation travels inside multi round-trip requests, and none is used; serving every revision statelessly needs the SDK's legacy session mode off; and `/mcp` publishes OAuth protected resource metadata. In review it also changed four rows here: a person may make their own Observe agent under the Connect own agent right; the credential is exchanged with the client credentials grant and lasts 15 minutes on a remote road; `kelva_watch` has no subscription form; and `kelva_stop_agents` is removed, because the rights register says an agent never trips a stop switch. That note also settles how agent hosts sign in, self-serve sponsored agents, how the workspace reaches the assistant, the stdio bridge in the `kelva` tool and agents on a remote road; where the two disagree, it wins.
+
 ## Summary and recommendation
 
 The node has one API: HTTP with JSON, described by an OpenAPI document, with one event stream beside it. Every operation is defined once in a typed catalog. The HTTP routes, the agent tools, the description of what a caller may do and the generated clients all come from that catalog. An operation therefore has one schema, one permission check and one audit record, whichever door the call came through.
@@ -186,7 +190,7 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 | Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. | Any holder of Invoke on that action. |
 | Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts and publishes. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
-| Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. |
+| Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. One exception for people: a person holding Connect own agent makes one sponsored agent for themselves at Observe ([agent-experience.md](agent-experience.md)). |
 
 ### Plan and commit
 
@@ -239,7 +243,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | Scope | Equipment classes and point roles from the site model, as in the command authority grant. |
 | Autonomy | A level from 0 to 4 per kind of action, set by an administrator. See the table below. |
 | Budgets | A request rate, and the device write budgets command authority enforces. `describe.me` shows what is left. |
-| Credential | An access token that lasts at most an hour, renewed with a secret held by the agent’s host. The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
+| Credential | An access token that lasts at most an hour (15 minutes on a remote road), renewed with a secret held by the agent’s host through the OAuth client credentials grant ([agent-experience.md](agent-experience.md)). The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
 | Off switches | Three: the sponsor (if there is one) or an administrator disables the one agent; anyone with the operator right trips Stop agents for the site; an administrator turns AI off for the site. |
 | Misbehaviour | Repeated refusals in a short window suspend the agent to observe only. A person restores it. |
 | Never | Create an agent, a grant or a token. Raise its own level. Approve its own proposal. Use the Emergency level. Be treated as on site. |
@@ -264,12 +268,12 @@ The official Rust SDK, `rmcp`, was read at release 3.16.0 (2026-12-17). It fits 
 | Fact read in the SDK | Consequence for the node |
 | --- | --- |
 | Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second listener. |
-| It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. A fresh handler is built per request. | The MCP door holds no state of its own. All state is in the node’s services, which is what the catalog already assumes. |
+| It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. Older revisions keep per-session state unless `legacy_session_mode` is turned off. | The node turns legacy session mode off, so the MCP door holds no state of its own for any revision. All state is in the node’s services, which is what the catalog already assumes. |
 | A tool can be registered at run time from a schema and a closure (`ToolRoute::new_dyn`), not only by macro. | Tools are built from the catalog at start-up, so the HTTP route and the tool share one schema by construction. |
 | The HTTP request’s parts, including what the node’s own middleware attached, reach the tool handler. | The principal is resolved once, by the same middleware as for HTTP, and handed to the tool call. |
 | Host checking is on by default and allows localhost only. Origin checking is off by default and must be switched on. | The node sets both explicitly and tests them. |
-| Its OAuth support is for the client role. The server examples do bearer checks in their own middleware. | The node checks its own agent tokens. Nothing is needed from the SDK for that. |
-| It supports subscriptions, multi round-trip requests, tasks, elicitation and sampling. | Subscriptions are used for watching points. Sampling is never used. The others are not needed for the first agent milestone. |
+| Its OAuth support is for the client role. The server examples do bearer checks in their own middleware. | The node checks its own agent tokens, and serves OAuth protected resource metadata for `/mcp` so an agent host can discover how to sign in ([agent experience](agent-experience.md)). |
+| It supports `subscriptions/listen`, multi round-trip requests (which carry elicitation), the tasks extension and sampling, which the revision deprecates. | None is used in the first agent milestone. Watching points is the `kelva_watch` tool with a cursor, because few hosts open a subscription stream. Sampling is never used. |
 | It follows semantic versioning with a stated policy, needs Rust 1.88 or later, and passes the conformance suites for 2025-11-25 and 2026-07-28. | It can be pinned exactly, as rusty-bacnet does, and it builds on the node’s toolchain (1.99.1). |
 
 rusty-bacnet pins `rmcp` to an exact version and takes a release only after it has aged two weeks, because the SDK had three major versions and two server-side advisories in 2026. The node should adopt the same rule and keep `rmcp` inside `kelva-api`.
@@ -300,15 +304,14 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_alarms` | Alarms and events | 1 |
 | `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
-| `kelva_watch` | Changes to a set of points since a cursor, or a subscription where the host supports one | 1 |
+| `kelva_watch` | Changes to a set of points since a cursor, at most 500 points and a 30-second wait ([agent-experience.md](agent-experience.md)) | 1 |
 | `kelva_plan` | Dry run of a command or an action | 2 |
 | `kelva_propose` | Hand a plan to a person | 2 |
 | `kelva_commit` | Carry out a plan | 3 |
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings in a draft | 4 |
-| `kelva_stop_agents` | Trip the Stop agents switch. It cannot reset it. | 1 |
 
-Never offered as a tool: promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, resetting a stop switch, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
+Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
 
 ### The existing MCP servers
 

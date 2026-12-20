@@ -6,6 +6,7 @@ paths:
 # kelva-api: the one API
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
+[`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
 [`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
@@ -33,5 +34,29 @@ decision, the note wins: tell the lead so this file is corrected.
   Cedar action from the rights register.
 - The MCP route lives in the node on rmcp and is not mounted with AI off. There is no model client in
   the node; the assistant is a separate optional process.
+- `rmcp`: exact pin aged two weeks, `default-features = false`, server role, Streamable HTTP,
+  `legacy_session_mode` off (stateless for every revision), Host and Origin checks set, body capped.
+  It appears only in `kelva-api` and, for the stdio bridge, `kelva-cli`.
+- `/mcp` accepts agent principals only, by a bearer access token of at most an hour (15 minutes on a
+  remote road), got with the client credentials grant from a renewal secret the host holds; it serves
+  OAuth protected resource metadata and answers 401 with `WWW-Authenticate`. A token the node did not
+  issue is never accepted, and a node token is never passed on.
+- A person holding Connect own agent may make one sponsored agent at Observe; anything higher, and
+  the remote flag, needs an administrator. The remote flag on an agent grant is set only with a
+  second factor in the last 5 minutes; an agent never counts as a fresh second factor and is never
+  local.
+- No tool trips or resets a stop switch (`kelva_stop_agents` is gone). `/mcp` sheds with the last
+  group under load (`503`, `Retry-After`), except `kelva_release`.
+- Tool lists in catalog order with cache hints; strict input schemas; a `cost` block and page caps on
+  every result; a call that needs a person returns the proposal it made, never an `input_required`
+  round trip. Tool names and descriptions come from the catalog's authors, never from site data.
+  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points and a
+  30-second wait, counted against the open-stream cap.
+- Assistant conversations are node records; the node never connects to the assistant. The assistant's
+  own standalone agent reads only the turn queue and writes its heartbeat; it answers each person with
+  a token for that person's Front desk agent, bound to one conversation, handed over only in the
+  queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
+  refuses a turn written with it to any other.
+- AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

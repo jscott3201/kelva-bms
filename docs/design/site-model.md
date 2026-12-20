@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”).
 
 ## Summary and recommendation
 
@@ -244,7 +244,7 @@ The engine’s own rule points the same way. Its binder documentation says a hos
 
 ### The graph
 
-On every publish a generator walks the accepted rows and writes RDF triples for the new revision. They are loaded into Oxigraph beside the vocabulary, and the node switches readers to the new graph in one step. The graph holds nothing the tables do not, so it is rebuilt from the tables at start-up and never backed up.
+On every publish a generator walks the accepted rows and writes RDF triples for the new revision. They are loaded into Oxigraph beside the vocabulary, and the node switches readers to the new graph in one step. The graph holds nothing the tables do not, so it is rebuilt from the tables at start-up and never backed up. Oxigraph runs as an in-memory store, and the generated graph is checked with SHACL before readers switch to it (amendment of 2026-12-20).
 
 | In the graph | Not in the graph |
 | --- | --- |
@@ -490,6 +490,17 @@ Made on 2026-12-19 from the engine, library and ontology status of 17:45 UTC, ch
 ### Amendment after the engine lead’s closing hand-off
 
 Made on 2026-12-20, read against ontology `a5b766d4`. Ontology #34 is done on its development branch: each module publishes a migration record, which the node applies release by release, oldest first, when it moves a site to a new vocabulary pack. The same change adds `dist/open-control.nt`, every module in one file, for readers; the node keeps pinning each module’s own file. Neither is in a release yet. Ontology #35 (missing members in the derivation functions) is still open and ships in a later core release with scheduled occupancy and time to next occupancy (#45); until then the node binds those two inputs by hand.
+
+### Amendment: graph store and SHACL validation
+
+Made on 2026-12-20 by owner decision, from a comparison of RDF stores and SHACL validators read against Oxigraph 0.5.14, Shifty 0.7.0, ontology `7916fa7` and library `31d4abe`. No earlier decision changes.
+
+- **In-memory store** (owner, 2026-12-20). The node builds Oxigraph with its default features off: the in-memory store, with no RocksDB. The graph is rebuilt from the tables at start-up and never backed up, so a disk store would add a C++ build and writes to flash and give nothing back. Each publish loads a new store and swaps readers to it in one step.
+- **Shifty validates at publish and on import** (owner, 2026-12-20). The node links [Shifty](https://github.com/gtfierro/shifty), a SHACL validator and SHACL rule engine built on Oxigraph's crates (BSD-3-Clause, already allowed by `deny.toml`). It runs off the frame thread, bounded in time and triples like the SPARQL path, and never on a control path.
+  - At publish, the generated graph is checked against Brick's shapes and the ontology's checking shapes from the vocabulary pack. A violation is a generator defect: the publish of the tables still goes through, the graph path keeps serving the previous revision and reports itself stale, and the defect is journalled. The binder never reads the graph, so this cannot change a binding.
+  - On import, a Brick or 223P model a person brings is validated, and may be run through Brick's SHACL rules to fill in implied classes. The result only ever becomes proposed facts in a draft, with the violations shown at review. The node still runs no reasoner on its own graph.
+- **Version rule.** Shifty 0.7.0 pins `oxrdf`, `spareval` and `spargebra` exactly at Oxigraph 0.5.11's versions (Oxigraph 0.5.14 is current). The node's Oxigraph version is the one its Shifty release names, and the two advance together under one issue. A problem in Shifty goes upstream as an ask, not a workaround here (owner, 2026-12-20).
+- **Measurement.** The Oxigraph measurement on target hardware (AIO-205) also times Shifty: one validation of a 5,000 point graph against the pack's shapes, and the in-memory store's memory at that size.
 
 ## Sources, and what was not checked
 
