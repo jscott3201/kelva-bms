@@ -1,7 +1,7 @@
 # Design note: logging across the node (AIO-796)
 
 Status: accepted by the owner on 2026-12-20, with all six owner questions answered as recommended.
-Corrected after the build lead's first review the same day. Push destinations are a scoped exception
+Corrected after the build lead's first and second reviews the same day. Push destinations are a scoped exception
 to the site link's pull rule (C1), which the owner confirmed as industry practice. Personal fields and
 `auth` records sit behind Read audit (C2). The review also brought: the settings declared with an
 order; triggers inside the personal-data rule; a reserved lane and flood limits; pausing a security
@@ -108,8 +108,10 @@ values most likely to carry a secret have types whose written form is already sa
 | Destination answer | Status code and a closed error kind, never the body |
 
 Never logged in any form: an OpenID Connect `code` or token, a session cookie, a custom header value, the
-first-boot setup code. The setup code goes to the console only; the lifecycle note's journal line is
-amended to match.
+first-boot setup code. The setup code is still printed on the console and in the system journal, where
+only someone at the box or with operating-system rights over SSH can read it, as the lifecycle and
+configuration notes say; it is written straight to those two places and never through the log, so it
+never reaches the log store, a destination or the journal copy.
 
 Protocol stacks stay out by default, as v0.1 decided. A driver may forward a stack's events for one
 network at debug, during a raise, through a bridge that rate-limits them, strips password parameters and
@@ -127,26 +129,28 @@ also go to the system journal.
 | Aspect | Rule |
 | --- | --- |
 | Place | `/var/lib/kelva/logs/`, owner `kelva`, group `kelva`, mode `0750`, outside the node store. It opens before the node store |
-| Format | Segment files of zstd frames holding JSON lines, one record a line, with zstd content checksums. A header per segment names the epoch and the format revision. Beside each segment an index: time range, sequence range, counts per severity and category, a filter of subject ids. Revision 1, changed in place |
+| Format | Segment files of zstd frames holding JSON lines, one record a line, with zstd content checksums. A header per segment names the epoch, the format revision and the node version that wrote it. Beside each segment an index: time range, sequence range, counts per severity and category, a filter of subject ids. Revision 1, changed in place |
 | Segments | A segment closes at 1 hour or 64 MB uncompressed, whichever is first |
-| Writes | Batched and flushed every 5 s, at once for error and fatal; synced at segment close and every 30 s. Readers and destinations see only synced records, so nothing sent off the box can be lost by a power cut and reissued under the same number |
-| Cursors | Each destination's cursor is kept in the log store directory, synced with the segments, never in the node store, so a node store restore or rollback does not rewind it. A cursor ahead of the synced head resets to the head with a gap record |
+| Writes | Batched and flushed every 5 s; synced at segment close, every 30 s and at once for error and fatal, so live tail and destinations do not lag an error. Readers and destinations see only synced records, so nothing sent off the box can be lost by a power cut and reissued under the same number |
+| Cursors | Each destination's cursor, and the journal copy's cursor with the last exported entry's hash, is kept in the log store directory, synced with the segments, never in the node store, so a node store restore or rollback does not rewind it. A cursor ahead of the synced head resets to the head with a gap record |
 | Daily share | Counted in uncompressed bytes handed to the writer, per UTC day: 100 MB on the edge class, 1 GB on the industrial PC, 5 GB on a server |
 | Limits, oldest segments first | Age (default 30 days), applied only while the clock is trusted and not within 24 hours after a step of more than an hour; total size (default 1 GB on the edge class, 5 GB on the industrial PC, 20 GB on a server). The store deletes its own oldest segments: command authority sets no order for logs |
 | Free-space floor | The store stops writing when free space on its file system falls under 5 % or 512 MB, whichever is larger, before history and the journal stop; it first deletes its oldest segments down to its own size limit |
 | System journal | Warn and worse (a setting, default warn), rate-limited to 100 lines in 10 s with a count of what was held back; everything before the log store opens; anything the store refused |
 | Reading | Every segment and index is hostile input: opened without following links; a line is at most 64 KiB, a frame decompresses to at most 8 MiB with a window of at most 8 MiB, an index is at most 1 MiB and is checked against its segment's ranges; a torn tail or bad checksum is skipped with a gap record, never a panic |
-| Another format revision | A segment of a revision the reader does not know is skipped with a gap record. The log store is outside rule 10's store conversions: logs are not carried across a format change |
+| A format change | The format stays at revision 1 and changes in place, so a segment written by another node version is read as hostile input: every bound and check above holds, and a segment that fails them is skipped with a gap record. The log store is outside rule 10's store conversions: logs are not carried across a format change |
 
 ### The queue and floods
 
 The node never waits on the log. In front of the store:
 
-- **Two lanes.** The bounded, lossy queue v0.1 built keeps 1,024 entries for trace to info. A reserved
-  lane of 256 entries carries warn and worse, so a flood of debug lines cannot push an error out. Each
-  lane counts what it drops.
-- **Per event and subject.** One event for one subject is written at most 10 times a minute; past that,
-  one "repeated N times" record a minute summarises it, with the first and last time.
+- **Per event and subject, where it is emitted.** One event for one subject passes at most 10 times a
+  minute; past that, one "repeated N times" record a minute summarises it, with the first and last time.
+  The limit runs in the emitting thread, before any lane, so one device's flood never takes a lane's
+  room.
+- **Three lanes.** The bounded, lossy queue v0.1 built keeps 1,024 entries for trace to info. A reserved
+  lane of 256 entries carries warn, and a separate lane of 64 entries carries error and fatal, so a warn
+  flood across many devices cannot push out a command-path error. Each lane counts what it drops.
 - **Over the daily share** the store drops debug, then info. Warn and worse go on until 150 % of the
   share, a hard ceiling; past it warn is dropped too, error and fatal stay under the per-event limit,
   every drop is counted, and a Medium node alarm is raised. Under the share, an hour of dropping raises a
@@ -182,6 +186,10 @@ Decided (owner, 2026-12-20, question 2): scoped levels, timed raises and flight-
   fields, any level from debug to error is neutral (the Diagnostics group right); trace is looser. For
   `auth`, `api` and every category with personal fields, anything more detailed than info is looser:
   Administrator, a fresh sign-in and a reason, whether set as a level, a raise or a trigger.
+- **A floor for security feeds.** `auth` and `api` have a fixed floor of warn: they cannot be set to
+  error. For any other category, setting a level above warn while a destination carries that category
+  at warn or below is a looser change, so lowering a level cannot quietly blind a security feed that an
+  Engineer could not pause.
 - An Administrator may set a range and a lock on a level key.
 
 ### Destinations
@@ -218,10 +226,10 @@ Diagnostics unless named.
 
 | Key | Default | Bounds | Safer direction | Scope | Home |
 | --- | --- | --- | --- | --- | --- |
-| `log.level.<category>` | Register default (info for most) | trace to error | Less detail; neutral from debug, looser below info for personal categories | Site, network or device, equipment | Operated site setting |
-| `log.store.max_age` | 30 days | 1 to 365 days | Neither | Box | Box setting (Supervision and resources) |
-| `log.store.max_size` | 1 GB edge, 5 GB industrial PC, 20 GB server | 256 MB to the class's disk row | Neither | Box | Box setting (Supervision and resources) |
-| `log.store.daily_share` | 100 MB edge, 1 GB industrial PC, 5 GB server | 10 MB to the class's daily write budget | Lower | Box | Box setting (Supervision and resources) |
+| `log.level.<category>` | Register default (info for most) | trace to error; trace to warn for `auth` and `api` | Less detail; neutral from debug, looser below info for personal categories and above warn for a category a destination carries | Site, network or device, equipment | Operated site setting |
+| `log.store.max_age` | 30 days | 1 to 365 days | Higher: a shorter age deletes evidence sooner | Box | Box setting (Supervision and resources) |
+| `log.store.max_size` | 1 GB edge, 5 GB industrial PC, 20 GB server | 256 MB to 4 times the default, always under the free-space floor | Higher: a smaller store deletes evidence sooner | Box | Box setting (Supervision and resources) |
+| `log.store.daily_share` | 100 MB edge, 1 GB industrial PC, 5 GB server | 10 MB to twice the default; above the default it spends the class's write reserve, and the budget view shows it | Lower | Box | Box setting (Supervision and resources) |
 | `log.journal.threshold` | warn | info to error | Higher | Box | Box setting (Supervision and resources) |
 | `log.recorder.size` | 8 MB edge, 16 MB industrial PC, 64 MB server | 0 to 4 times the default | Lower | Box | Box setting (Supervision and resources) |
 | `log.raise.max_duration` | 7 days | 15 minutes to 7 days | Shorter | Site | Operated site setting |
@@ -269,7 +277,11 @@ the pure Rust `ruzstd` is AIO-799's choice, recorded with `cargo deny`.
   connection errors, honouring `Retry-After` and otherwise with doubling back-off from 1 s to 5 minutes; an
   OTLP partial success is counted and not retried, as the OTLP specification requires; any other refusal
   marks the destination failing. Syslog over TCP has no acknowledgement: the cursor advances when the
-  batch is written to the socket and the next write succeeds, so a reset resends the last batch.
+  batch is written to the socket and the next write succeeds, so a reset resends the last batch. A
+  syslog message over TLS is capped at 64 KiB, and a write that stalls for 30 s drops the connection and
+  marks the destination failing.
+- **The journal copy and its stubs** ride the warn cursor: counted in the destination's bytes, never
+  held back by its budget.
 - **Bounds.** Connect 10 s, TLS handshake 10 s, a whole request 30 s; an OTLP response body past 64 KiB
   is refused; `Retry-After` is clamped to between 1 s and 300 s, and its HTTP-date form is used only with a
   trusted clock, otherwise read as 60 s. A collector that trickles fails the whole-request bound and the
@@ -296,8 +308,9 @@ and sessions, grants and roles, settings changes, commands and releases, stop sw
 
 - **By its own cursor**, the journal's sequence number, never changing or delaying the journal.
 - **Stubs for the rest.** For every entry of a kind not chosen it sends a stub: sequence, kind and chain
-  hash, nothing else. Every 5 minutes it sends the chain head. The receiver can verify the chain and tell
-  a filtered entry from a missing one.
+  hash, nothing else. Every 5 minutes it sends the chain head. The receiver can verify the chain's links
+  and tell a filtered entry from a missing one; under a redaction profile the entries' own hashes cannot
+  be recomputed from what was sent, so it verifies links, not content.
 - **Fork markers.** A return, a restore or a rollback reuses sequence numbers with new hashes, so the
   copy first sends a fork marker naming the last entry it exported, that entry's hash, and the new chain's
   start.
@@ -324,12 +337,18 @@ security feed (threat model H8).
   from the configured networks and refused the same way.
 - Two key register purposes join the certificates note: **log destination**, the trust anchors and pins
   for destination servers, and **log client**, the client key for mutual TLS. A server chain must reach an
-  anchor trusted for log destination; adding an anchor or a pin is local only (settings case 66), so a
-  remote Administrator can add a destination only against trust already on the box. The client
-  certificate is issued by the site authority like the listener's, with client-authentication usage, a
-  one-year life, renewal at the register's lead time and the usual expiry alarm.
+  anchor trusted for log destination, or match a pin: a pin is a key register row of purpose log
+  destination holding the server key's SHA-256 digest, as the hub's `pe_` rows hold a peer's. Adding an
+  anchor or a pin is local only (settings case 66), so a remote Administrator can add a destination only
+  against trust already on the box. The operating system's public roots count as trusted for log
+  destination by default only for a destination at a public address, which is how hosted collectors are
+  reached; a site may turn that off, and turning it on again is local only. A private address always
+  needs a site anchor or a pin.
+- The log client certificate has one source: the site authority issues it, with client-authentication
+  usage, a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
+  and no imported reply serves this purpose.
 - Destinations offer `prefer-hybrid`. X25519MLKEM768 is TLS 1.3 only, so a receiver on TLS 1.2 gets
-  classical key exchange, and such receivers are listed on the security posture view. A receiver that
+  classical key exchange, and such receivers are listed on the security posture view. RFC 9662 updated RFC 5425's mandatory suite; the node's floor is stricter than both. A receiver that
   offers only suites below the node's floor (AEAD with ECDHE) is refused at the handshake, with that
   reason on the destination; the floor is not lowered for it.
 
@@ -358,8 +377,9 @@ returns a partial result with a cursor; one search runs at a time per principal 
 
 ## Ids
 
-Three prefixes join the `kelva-base` register: `lo_` a log destination, `lr_` a timed raise, `lt_` a
-trigger.
+Three prefixes join the `kelva-base` register and the prefix register in
+[configuration-identity.md](configuration-identity.md): `lo_` a log destination, `lr_` a timed raise,
+`lt_` a trigger.
 
 ## Screens
 
@@ -448,4 +468,4 @@ The kelva repository's `docs/design/` at `development` after the certificate too
 notes landed, and `crates/kelva-node/src/log.rs`; the OpenTelemetry Rust status page (logs stable); the
 OTLP specification in the `opentelemetry-proto` repository (retryable 429, 502, 503 and 504; `Retry-After`
 as seconds or an HTTP date; no retry on a populated partial success; port 4318; `/v1/logs`); RFC 5424,
-RFC 5425, RFC 5426 and RFC 6587.
+RFC 5425, RFC 5426, RFC 6587 and RFC 9662.
