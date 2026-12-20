@@ -1,6 +1,6 @@
 # Design note: the site link
 
-Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Question 8, raised in the build lead's review, is open. Design only: nothing here is built or
+Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Question 8, raised in the build lead's review, was decided the same day. Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
 
 The site link lets people, agents and services off site reach a node without a VPN and without an
@@ -84,8 +84,8 @@ Transparency only finds it afterwards.
   self-hosted relay, the site owner. The workspace, once loaded, can check the key for its API
   calls, but it cannot protect its own first load or the sign-in page.
 
-Whether the owner accepts that remaining exposure, or requires a site's own name for browser access,
-is owner question 8, open.
+The owner accepted that remaining exposure on 2026-12-20 (owner question 8): our own clients pin
+the node's key, and a site's own name stays an option, not a requirement.
 
 ## Transports
 
@@ -259,7 +259,7 @@ A node behind a proxy reaches the authority and the monitor through that proxy. 
 | # | Met by |
 | --- | --- |
 | L1 | One outbound connection from the link task; no listener faces the internet |
-| L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; browsers on a relay-domain name per owner question 8 |
+| L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; browsers on a relay-domain name trust the relay's operator, accepted by owner question 8 |
 | L3 | The site-link listener, origin remote, road `site-link` |
 | L4 | A second factor on every remote sign-in, already required |
 | L5 | Unpaired by default; the remote flag and access windows of `remote-administration.md` |
@@ -284,7 +284,7 @@ when the link is scheduled: the link task and pairing, the site-link listener an
 | 5 | How strict is post-quantum key exchange? | Outer tunnel prefers hybrid; inner sessions between our own ends require it | Decided 2026-12-20, as recommended |
 | 6 | When is the link built? | After the first release; the spike runs during v0.5 Commission | Decided 2026-12-20, as recommended |
 | 7 | Where does the relay's code live? | In this repository, as the open `kelva-relay` binary | Decided 2026-12-20, as recommended |
-| 8 | Is the relay operator's reach over browser sessions on a relay-domain name accepted? | Raised by the build lead's review on 2026-12-20 | Open |
+| 8 | Is the relay operator's reach over browser sessions on a relay-domain name accepted? | Accept it: our own clients pin the node's key; a site's own name is optional | Decided 2026-12-20, as recommended |
 
 ## Sources
 
