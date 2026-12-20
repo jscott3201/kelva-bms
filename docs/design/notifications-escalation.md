@@ -102,7 +102,7 @@ A class’s route is the chain. Each step has a delay from the occurrence start,
 | Rule changed | If the change ends the occurrence, as above. If the occurrence stays active, its chain keeps its start time and follows the class’s route as it now stands; steps already run are not repeated |
 | Shelved or suppressed | Pending steps and reminders are cancelled; nothing more is sent until the alarm returns, and a new occurrence starts its route from step one. Suppression by commissioning is the exception: it reroutes to the job’s team |
 | Everyone skipped | If every recipient of a step is in quiet hours, muted or not on call, the step counts as run with nobody told, and the next step runs at once. A step that reaches nobody never holds the chain |
-| Last resort | For High and Critical only, every route ends in a role of last resort, Administrator unless the site sets another. If the last step reaches nobody, not even by a digest, that role is told regardless of quiet hours and mutes. A Medium or Low alarm held for a digest has reached someone, and wakes nobody; if that too reaches nobody, the node raises a High Node alarm “alarm reached nobody” in the workspace and on any console session |
+| Last resort | For High and Critical only, every route ends in a role of last resort, Administrator unless the site sets another. If the last step reaches nobody, not even by a digest, that role is told regardless of quiet hours and mutes; if that too reaches nobody, the node raises a High Node alarm “alarm reached nobody” in the workspace and on any console session. A Medium or Low alarm held for a digest has reached someone, and wakes nobody |
 
 *Diagram: Escalation runs until a person acknowledges (escalation chain · one loop per step)*
 
