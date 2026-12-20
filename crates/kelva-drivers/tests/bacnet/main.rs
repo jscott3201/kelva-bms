@@ -7,6 +7,7 @@ mod diagnostics;
 mod discovery;
 mod exchanged_in_flight;
 mod failure;
+mod flood;
 mod hostile;
 mod in_line;
 mod loopback_udp;

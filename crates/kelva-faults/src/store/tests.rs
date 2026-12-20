@@ -47,14 +47,20 @@ fn event(answer: Answer) -> AnswerEvent {
     }
 }
 
+/// Stores the events as the node does, and gives a connection to do what the node never does.
+fn by_hand(folder: &Folder, events: &[AnswerEvent]) -> Connection {
+    let mut writer = open_to_record(&folder.store()).unwrap();
+    for event in events {
+        let stored = writer.change(|transaction| insert(transaction, event));
+        assert_eq!(stored, Ok(()));
+    }
+    Connection::open(folder.file()).unwrap()
+}
+
 /// The events as they are in a file that was closed and opened again.
 fn there_and_back(events: &[AnswerEvent]) -> Vec<AnswerEvent> {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap().0;
-    for event in events {
-        insert(&connection, event).unwrap();
-    }
-    drop(connection);
+    drop(by_hand(&folder, events));
     let read = read_all(&folder.file()).unwrap();
     let numbers = read.iter().map(|stored| stored.sequence);
     assert!(numbers.eq(1..=events.len() as u64));
@@ -272,8 +278,7 @@ proptest! {
 /// the node's back.
 fn tampered(change: &str) -> Result<Vec<StoredEvent>, StoreError> {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap().0;
-    insert(&connection, &event(held("x", HoldCause::Stale))).unwrap();
+    let connection = by_hand(&folder, &[event(held("x", HoldCause::Stale))]);
     connection
         .execute_batch("PRAGMA ignore_check_constraints = ON")
         .unwrap();
@@ -357,10 +362,8 @@ fn a_row_that_says_two_things_or_nothing_is_an_error_and_never_an_answer() {
 #[test]
 fn an_event_that_cannot_be_read_hides_none_of_the_others() {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap().0;
-    for _ in 0..3 {
-        insert(&connection, &event(Answer::Clear)).unwrap();
-    }
+    let clear = || event(Answer::Clear);
+    let connection = by_hand(&folder, &[clear(), clear(), clear()]);
     connection
         .execute("UPDATE faults_event SET inputs = '' WHERE sequence = 2", [])
         .unwrap();
@@ -388,8 +391,7 @@ fn an_event_that_cannot_be_read_hides_none_of_the_others() {
 #[test]
 fn the_table_itself_takes_no_row_without_an_answer_or_a_reason() {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap().0;
-    insert(&connection, &event(held("x", HoldCause::Stale))).unwrap();
+    let connection = by_hand(&folder, &[event(held("x", HoldCause::Stale))]);
     for change in [
         "answer = 'clear'",
         "answer = 'unknown'",
@@ -410,19 +412,17 @@ fn the_table_itself_takes_no_row_without_an_answer_or_a_reason() {
 #[test]
 fn two_rules_on_one_piece_of_equipment_have_a_latest_event_each() {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap().0;
     let by = |rule: &str, answer| {
         let mut event = event(answer);
         event.subject.rule = rule.to_owned();
         event
     };
-    for event in [
+    let events = [
         by("B", Answer::Fault),
         by("A", Answer::Fault),
         by("A", Answer::Clear),
-    ] {
-        insert(&connection, &event).unwrap();
-    }
+    ];
+    drop(by_hand(&folder, &events));
     let reader = EventReader::open(&folder.file()).unwrap();
     let latest = reader.latest().unwrap().into_iter();
     let latest: Vec<_> = latest
@@ -454,9 +454,10 @@ fn a_table_of_events_or_an_index_of_another_shape_is_refused() {
         ),
     ] {
         let folder = Folder::new();
+        let store = folder.store();
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch(&shape).unwrap();
-        assert_eq!(open_to_record(&folder.file()).map(drop), expected);
+        assert_eq!(open_to_record(&store).map(drop), expected);
         assert_eq!(open_to_read(&folder.file()).map(drop), expected);
     }
 }
@@ -464,13 +465,10 @@ fn a_table_of_events_or_an_index_of_another_shape_is_refused() {
 #[test]
 fn a_reader_changes_nothing_and_finds_no_table_where_nobody_recorded() {
     let folder = Folder::new();
-    drop(Connection::open(folder.file()).unwrap());
+    let store = folder.store();
     let missing = open_to_read(&folder.file()).map(drop);
-    assert!(
-        matches!(missing, Err(StoreError::NoTable | StoreError::Sqlite(_))),
-        "{missing:?}"
-    );
-    drop(open_to_record(&folder.file()).unwrap());
+    assert_eq!(missing, Err(StoreError::NoTable));
+    drop(open_to_record(&store).unwrap());
     let reader = open_to_read(&folder.file()).unwrap();
     let refused = insert(&reader, &event(Answer::Clear));
     assert_eq!(refused, Err(StoreError::ReadOnly));
@@ -479,12 +477,13 @@ fn a_reader_changes_nothing_and_finds_no_table_where_nobody_recorded() {
 #[test]
 fn the_tables_of_the_other_crates_are_left_alone() {
     let folder = Folder::new();
+    let store = folder.store();
     let other = Connection::open(folder.file()).unwrap();
     other
         .execute_batch("CREATE TABLE points_claim (x); INSERT INTO points_claim VALUES (1)")
         .unwrap();
-    drop(open_to_record(&folder.file()).unwrap());
-    drop(open_to_record(&folder.file()).unwrap());
+    drop(open_to_record(&store).unwrap());
+    drop(open_to_record(&store).unwrap());
     let rows: i64 = other
         .query_row("SELECT count(*) FROM points_claim", [], |row| row.get(0))
         .unwrap();
@@ -498,6 +497,7 @@ fn an_error_says_what_is_wrong_in_words() {
         StoreError::Full,
         StoreError::ReadOnly,
         StoreError::Gone,
+        StoreError::OtherProgram,
         StoreError::OtherShape,
         StoreError::NoTable,
         StoreError::Setting("synchronous"),

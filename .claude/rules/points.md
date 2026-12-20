@@ -37,7 +37,9 @@ wins: tell the lead so this file is corrected.
   slot survey shows it unused; 16 is avoided. The order rule is checked on every edit.
 - Each level is mirrored to its own BACnet slot.
 - Closed by default: a per-point allow list and grants, with Read, Write and Invoke as separate
-  rights.
+  rights. The permission check (Cedar) answers who, where, at which level and under which switch;
+  a bound that depends on a live value is checked here after it allows, and the refusal states the
+  allowed range.
 
 ## Ending a write
 

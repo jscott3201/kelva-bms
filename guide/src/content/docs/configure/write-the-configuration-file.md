@@ -1,0 +1,254 @@
+---
+title: Write the configuration file
+description: Describe the network, the points, the fault rule and the command levels of one node, and check the file.
+---
+
+One file tells a node which device it reads, what it watches, and what it may command. It is a
+[TOML](https://toml.io) file. Check it with `kelva-node --check` before you use it.
+
+This version of the node checks the file and cannot run from it yet. It takes one BACnet/IP device
+and one fault rule.
+
+## Write and check a file
+
+1. Copy the [sample](#sample) to a file on the node, such as `node.toml`.
+2. Replace every id with one of your own. [Create an id](/configure/create-an-id/) says how. Two
+   sites must never share an id.
+3. Change the addresses, the points and the store to those of your site. [Every field](#every-field)
+   lists what each one takes.
+4. Build the node from the repository root. You need the toolchain from
+   [Build from source](/develop/build-from-source/).
+
+   ```bash
+   cargo build -p kelva-node
+   ```
+
+5. Check the file:
+
+   ```bash
+   target/debug/kelva-node --check node.toml
+   ```
+
+The check reads the file and nothing else. It opens no network, sends nothing to a device and makes no
+store, so you can run it on a site that is working. It cannot see whether a device or a point is really
+there.
+
+| Exit code | Meaning | Printed on |
+| --- | --- | --- |
+| 0 | The file is accepted. The output shows each default that was applied. | Standard output |
+| 1 | The file is refused. Each line names one mistake, with its line and its key. | Standard error |
+| 2 | There was no file to check, or the command was wrong. | Standard error |
+
+A refused file prints lines such as these:
+
+```text
+line 6, network.port: expected a whole number from 1 to 65535
+line 9, device.instance: it is missing, and it has no default
+```
+
+The number is the line of the mistake. For something that is missing, it is the line of its table.
+Entries of a list count from 0, so `points[2]` is the third point. Correct everything that is listed
+and check again, because some checks wait for others to pass.
+
+## Confirm the command levels
+
+The level table says at which BACnet priority the node writes for each kind of command. The numbers in
+the sample are a starting point. Another system on your site may already use one of them.
+
+While `confirmed` is `false`, the node refuses every write, and the check says so. To confirm the table:
+
+1. Compare the seven numbers with the priorities that other systems on the site write at.
+2. Set `confirmed` to `true`.
+3. Add `confirmed_by` with your name, and `confirmed_at` with the date and time, such as
+   `2026-12-19T14:30:00Z`.
+
+From then on the node may command the points in `allow_list`, and no others. To stop all writes again,
+set `confirmed` to `false` and remove the other two lines. The check does not judge the numbers yet, so
+compare them with care.
+
+## Sample
+
+```toml
+# One supply fan on one BACnet/IP device. Replace every id and every address.
+
+[network]
+id = "nw_01ma8k2s96c396yncwwgem1j27"
+interface = "192.0.2.10"
+port = 47808
+broadcast = "192.0.2.255"
+
+[device]
+id = "dv_01ma8k2sbx85rw88ns21hhyvf4"
+instance = 1001
+address = "192.0.2.20:47808"
+
+[[points]]
+id = "pt_01ma8k2secgb1pka4hg3d217c2"
+name = "Supply fan command"
+device = "dv_01ma8k2sbx85rw88ns21hhyvf4"
+object_type = "binary-output"
+object_instance = 1
+property = "present-value"
+kind = "boolean"
+stale_after_seconds = 14
+
+[[points]]
+id = "pt_01ma8k2sgt5wakeqxw01c4ttxy"
+name = "Supply fan status"
+device = "dv_01ma8k2sbx85rw88ns21hhyvf4"
+object_type = "binary-input"
+object_instance = 1
+property = "present-value"
+kind = "boolean"
+stale_after_seconds = 14
+
+[[points]]
+id = "pt_01ma8k2skb8q2sn5z69kv1zdh7"
+name = "Supply air temperature setpoint"
+device = "dv_01ma8k2sbx85rw88ns21hhyvf4"
+object_type = "analog-value"
+object_instance = 1
+property = "present-value"
+kind = "number"
+unit = "DEG_C"
+scale = "absolute"
+range = [10.0, 35.0]
+stale_after_seconds = 60
+
+# The fan is commanded on and does not run, or runs without a command.
+[rule]
+library_id = "AHU-0039"
+program_key = "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+equipment = "eq_01ma8k2src4dh1x3kv20nc5hm0"
+
+[[rule.inputs]]
+input = "Start_Stop_Command__Supply_Fan"
+point = "pt_01ma8k2secgb1pka4hg3d217c2"
+
+[[rule.inputs]]
+input = "Fan_On_Off_Status__Supply_Fan"
+point = "pt_01ma8k2sgt5wakeqxw01c4ttxy"
+
+# The node writes nothing until a person has confirmed this table.
+[level_table]
+confirmed = false
+
+[level_table.priorities]
+emergency = 7
+operator = 8
+demand = 10
+agent = 12
+request = 13
+sequence = 14
+schedule = 15
+
+# The points that may be commanded.
+[allow_list]
+points = ["pt_01ma8k2skb8q2sn5z69kv1zdh7"]
+
+[store]
+path = "/var/lib/kelva/node.db"
+
+[api]
+address = "127.0.0.1:8080"
+```
+
+## Every field
+
+A field has a default only where the table names one. Leave out any other and the file is refused. So is
+a key that is not in these tables, which also catches a slip in a name. Put no password or other secret
+in the file.
+
+A file has at most 128 KiB, and a list at most 256 entries. Names and other texts for people have at most
+256 bytes, with at least one letter or digit.
+
+### `[network]`
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `id` | The id of the network. | Prefix `nw` |
+| `interface` | The IPv4 address of this machine on the network. | 1.0.0.0 to 223.255.255.255 |
+| `port` | The UDP port of the node. BACnet/IP uses 47808. | 1 to 65535 |
+| `broadcast` | The IPv4 broadcast address of the network. | 1.0.0.0 to 223.255.255.255, or `255.255.255.255` |
+
+### `[device]`
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `id` | The id of the device. | Prefix `dv` |
+| `instance` | The instance of its BACnet Device object. | 0 to 4194302 |
+| `address` | Its IPv4 address and UDP port. | 1.0.0.0 to 223.255.255.255, with a port from 1 to 65535 |
+
+The interface, the broadcast and the device need three different addresses. For a simulated device on the
+same machine, all three can be loopback addresses, such as `127.0.0.1`. The device then needs another port
+than the node, or another address. Loopback addresses and others do not go together.
+
+### `[[points]]`
+
+One table for each point. No two points may have the same id, or the same object.
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `id` | The id of the point. | Prefix `pt` |
+| `name` | The name that people see. | A text |
+| `device` | The id of the device that has it. | The id in `[device]` |
+| `object_type` | The type of the BACnet object. | One from the list below |
+| `object_instance` | The instance of the object. | 0 to 4194302 |
+| `property` | The property that is read. | `present-value` |
+| `kind` | What its values are. | The kind that fits the object type |
+| `unit` | The unit of a number. | `DEG_C` (degrees Celsius), or `none`. Only for `number` |
+| `scale` | Whether a temperature is a reading or a difference of two. | `absolute` or `difference`. Only with a unit other than `none` |
+| `range` | The lowest and the highest value that can be true. Anything outside counts as bad. | Two rising numbers. For `multistate`, states from 1 to 4294967295. Only for `number` and `multistate` |
+| `stale_after_seconds` | How old a value may get, in seconds, before the node stops trusting it. | 13 to 900 |
+
+These object types go with each kind:
+
+| `kind` | `object_type` |
+| --- | --- |
+| `number` | `analog-input`, `analog-output`, `analog-value` |
+| `boolean` | `binary-input`, `binary-output`, `binary-value` |
+| `multistate` | `multi-state-input`, `multi-state-output`, `multi-state-value` |
+| `text` | `characterstring-value` |
+
+The node reads every point each 5 seconds and waits up to 3 seconds for an answer. Below 13 seconds, one
+missed read would make a point stale.
+
+### `[rule]`
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `library_id` | The fault rule that runs. | `AHU-0039` |
+| `program_key` | The exact program of that rule. If yours is another one, the check prints the right key. | 64 characters |
+| `equipment` | The id of the equipment that the rule watches. | Prefix `eq` |
+
+### `[[rule.inputs]]`
+
+One table for each input of the rule. Each input has one point of its own.
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `input` | The name of the input. | `Start_Stop_Command__Supply_Fan` and `Fan_On_Off_Status__Supply_Fan`, each once |
+| `point` | The id of the point that feeds it. | A point of the kind `boolean` |
+| `device_fault` | What the rule does while the device reports a fault for the point. `hold` waits, and `pass` uses the value. | `hold` or `pass`. Default: `hold` |
+| `device_fault_reason` | Why the value can be used all the same. | A text. Only with `pass`, which needs it |
+| `out_of_service` | What the rule does while the object is out of service. `pass` uses the value, and `hold` waits. | `pass` or `hold`. Default: `pass` |
+
+The points of this rule need a `stale_after_seconds` of 13 or 14. The rule reports a fault after 15
+seconds. If a value could last as long as that, a fault could rest on one old reading.
+
+### `[level_table]` and `[level_table.priorities]`
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `confirmed` | Whether a person has confirmed the priorities for this site. | `true` or `false` |
+| `confirmed_by` | Who did. | A text. Only with `confirmed = true`, which needs it |
+| `confirmed_at` | When. | A date and time with its offset from UTC, without quotation marks. Only with `confirmed = true`, which needs it |
+| `emergency`, `operator`, `demand`, `agent`, `request`, `sequence`, `schedule` | The BACnet priority that each level writes at. | 1 to 16, where 1 is the strongest |
+
+### `[allow_list]`, `[store]` and `[api]`
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `points` | The ids of the points that may be commanded. | Each point once, and none on an input object. It may be empty |
+| `path` | The file in which the node keeps its data. | An absolute path |
+| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 1 to 65535 |
