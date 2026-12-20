@@ -230,10 +230,10 @@ A new listener certificate is a reachability change: it reverts unless confirmed
 
 Of rusty-bacnet, in one public-safe note:
 
-1. Accept revocation lists (from the issuing CA and from the root) in the node and hub TLS configurations, through rustls-webpki's own CRL support, with the host choosing whole-chain checking, whether an unknown status is allowed, and that an expired list stays in use; a typed refusal for a revoked peer.
-2. Keep #3148 (the connection doctor in `bacnet-ops`) on its list; no reorder asked.
-3. With #2862, a small public reader and writer for the CA interchange archive, so `kelva authority` and the stack share one.
-4. Read addendum 135-2024de's public review draft and say what it changes in the required profile, the PICS and the certificate rows.
+1. Accept revocation lists (from the issuing CA and from the root) in the node and hub TLS configurations, through rustls-webpki's own CRL support, with the host choosing whole-chain checking, whether an unknown status is allowed, and that an expired list stays in use; a typed refusal for a revoked peer. Filed as rusty-bacnet #3167; the host's three policies are the table under Revocation.
+2. Keep #3148 (the connection doctor in `bacnet-ops`) on its list; no reorder asked. Kept, with the revocation verdict added.
+3. With #2862, a small public reader and writer for the CA interchange archive, so `kelva authority` and the stack share one. Recorded on #2862.
+4. Read addendum 135-2024de's public review draft and say what it changes in the required profile, the PICS and the certificate rows. Filed as #3168; it starts once the public review draft is in hand.
 
 Nothing is asked of the engine, library or ontology.
 
