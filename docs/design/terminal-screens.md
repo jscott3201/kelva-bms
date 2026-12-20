@@ -55,7 +55,7 @@ The troubleshooting toolbox note already decided that `bacnet tui` stays a lapto
 
 Proposed as design-lead calls and accepted with the note.
 
-1. **No writes to equipment from a terminal screen.** The console origin may use the Emergency level, so a screen that offers a write would be a new command surface with weaker review. Writes stay in the workspace and in deliberate `kelva` commands. The setup screen writes node settings only.
+1. **No writes to equipment from a terminal screen.** The console origin may use the Emergency level, so a screen that offers a write would be a new command surface with weaker review. Writes stay in the workspace and in deliberate `kelva` commands. The setup screen writes node settings only. *Amended by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20):* the setup screen's Version step may also start a switch to a newer release, and only while the store holds no published configuration, so no equipment is bound and no claim exists; no other screen starts an update act. The certificate tooling note (pull request 95) adds its own exception for the certificates step; whichever of the two merges second names both here.
 2. **Every screen has a plain twin.** Each screen is a view of catalog operations that also exist as plain commands with JSON output, so a screen reader user, a script or an agent gets the same facts. The screen opens only when stdout is a terminal and the person asked for it; `--plain` and a non-terminal stdout give the command’s usual output: its JSON document on stdout and its text on stderr. Terminal UIs read badly with screen readers (a grid, not a stream; redraws re-announce text), so the plain twin is the accessible path, not a fallback.
 3. **Field text is hostile.** The node already cleans field text at intake (`FieldText` in `kelva-points`: capped at 256 bytes, control characters, separators, bidi marks, zero-width characters and tags replaced). The screen cleans every string again before it is drawn, because text from peers, the API and the socket reaches it too, and it uses the same rule set: the character classes move to `kelva-base`, which both `kelva-points` and `kelva-cli` already depend on, so there is one list. On a screen a cleaned string is capped at 256 bytes and cut with a marker to fit its cell. Untrusted text is shown as data, in its own field or after a label, never inside a sentence the node writes.
 4. **It works on a serial console.** 80 by 24, no mouse, ASCII borders available, colour off under `NO_COLOR` or a dumb terminal, and the terminal restored on any exit, panic included.
@@ -90,9 +90,10 @@ Added by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-
 are in `certificate-tooling.md`; this section holds only the release parts.
 
 - **`kelva setup` steps:** interface roles, then **Version**, then certificates, then the address, setup code,
-  fingerprint and QR code. The Version step shows only when the box can reach the release index and a newer release
-  of the site's channel than the seed exists. It is the one terminal screen that may start a switch, and only while
-  the store holds no published configuration, so no equipment is bound and no claim exists.
+  fingerprint and QR code. The Version step first asks "check for a newer release now?" and contacts nothing before
+  the answer (lifecycle note, question 8); on no or an unreachable index it shows the installed version and moves on.
+  It is the one terminal screen that may start a switch (rule 1 as amended), and only while the store holds no
+  published configuration, so no equipment is bound and no claim exists.
 - **`kelva console` Updates pane**, beside the Certificates pane: the running build and channel, the waiting
   release, the six update stages (Find, Get, Verify, Preflight, Apply, Watch), the health window checklist and the
   updater's last result. Read only: update acts stay plain commands (`kelva update …`), which are its plain twin.

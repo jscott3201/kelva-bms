@@ -112,12 +112,18 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   addresses, time servers and SSH stay with the host.
 - Releases ([`releases-and-channels.md`](../../docs/design/releases-and-channels.md)): one verifier, `kelva-base`
   feature `release-verify`, used by the updater, the node and the `kelva` tool; it requires the identity
-  `release.yml@refs/tags/v<manifest version>`, the source digest equal to the manifest's commit and a GitHub-hosted
-  runner, and has no network client. The index is signed with an expiry and only says what exists; never trust a
-  build because the index lists it. Channels `stable` and `candidate`. Until 1.0 every build carries every store
-  conversion since v0.12. Automatic apply goes no further than security patch releases of the running minor
-  version, in the update window. Terminal screens never start a switch, except the setup Version step while no
-  configuration is published.
+  `release.yml@refs/tags/v<manifest version>` (source ref checked too), the source digest equal to the manifest's
+  commit, the numeric repository and owner identifiers, a GitHub-hosted runner and a timestamp authority's
+  timestamp, and has no network client. A release file is read by fixed members in a fixed order within bounds
+  before anything is parsed, and every listed file must be present exactly once. Each manifest names its `product`,
+  checked against the inbox name. The index is signed with `issued` tied to its timestamp and an expiry of at most
+  14 days, and only says what exists: channel and automatic apply read the verified manifest, never the index. The
+  Sigstore TUF snapshot is walked by the TUF client rules (root N+1, threshold of old and new keys; targets version
+  floor; trusted root replaced only from a higher targets version); expiry is ignored, the floors are not. Until 1.0
+  every build carries every store conversion since the first site layout; a layout changes only at a minor version.
+  Automatic apply goes no further than security patch releases of the running minor version on the node's channel,
+  in the update window. Terminal screens never start a switch, except the setup Version step, which asks before it
+  contacts anything, while no configuration is published.
 
 ## Supervising the parts
 
