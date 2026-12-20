@@ -61,7 +61,7 @@ Every driver implements one trait with two halves. The read half is held by the 
 | `health()` | read | The network’s and each device’s current status and counters |
 | `apply(claim)` | write | Carries out one approved write and reads it back. Called only by command authority |
 | `release(claim)` | write | Ends one write by the protocol’s checked procedure. Called only by command authority |
-| `inspect(point)` | write | Reads who holds the point now: the BACnet priority slots, the Haystack write levels, or the Modbus register |
+| `inspect(point)` | write | Reads who holds the point now: the BACnet priority slots with Relinquish\_Default and, where the device reports them, each slot’s writer; the Haystack write levels with their writer; or the Modbus register. Command authority turns the answer into the point’s priority array (AIO-780) |
 
 A driver never decides whether a write is allowed, never retries a write that timed out, and never keeps a value it could not read. Those rules come from command authority and are repeated here because the driver is where they are enforced last.
 
@@ -402,7 +402,7 @@ The driver writes only when the value differs from what it last confirmed at tha
 | --- | --- | --- | --- |
 | BACnet | WriteProperty at the claim’s priority, through `Device::write` | Read the slot; write NULL only if it still holds the node’s value; read back | `Device::priority_array`: sixteen slots, the slot in control, relinquish default, present value |
 | Haystack | `pointWrite` at the mapped level with the node’s name as `who` | `pointWrite` of null at the same level, after reading the write array | The point’s write array |
-| Modbus | Write the register or coil | Restore the recorded prior value only if the register still holds the node’s value | Read the register |
+| Modbus, and every other virtual array (a BACnet property with no priority array, OPC UA, readable KNX, MQTT with a state topic, echoed Sparkplug) | Write the value the virtual array resolved to, only if the device holds one of the node’s values; a mask write for packed bits | The same write of the new resolved value: the next slot or the relinquish default; nothing when the point has no relinquish default | Read the value; command authority adds its virtual array |
 
 `bacnet-ops` refuses priorities 1, 2, 5 and 6 by default through its write policy. The node keeps 1, 2 and 6 refused. It keeps 5 refused too, except on a single device where the slot survey shows slot 5 unused and the site maps Emergency to it; the shipped default for Emergency is 7 (decided 2026-12-19, command authority). Its `relinquish` writes NULL without reading first, so the read before release is composed in the driver. Telling the node’s own command from another writer’s at the same priority needs the value source properties (RB-3123).
 
@@ -508,7 +508,7 @@ Modbus describes nothing, so every Modbus point comes from a register map in a d
 - **Addresses are written one way.** The profile uses zero-based protocol addresses with the table named, and the workspace shows the conventional numbered form beside it. The off-by-one mistake is caught at the keyboard, not on site.
 - **Decoding is checked.** A profile entry without a plausible range is flagged. A value outside its range has the quality bad.
 - **Gateways and serial lines.** A TCP gateway or a serial line is one network with one request at a time and a pause between requests set on the network row. Unit ids behind it are devices.
-- **Writes.** Command authority’s Modbus rules apply: record the prior value, restore only if the register still holds the node’s value, never replay after a timeout. A register with no read function cannot be made commandable.
+- **Writes.** Command authority’s rules for a virtual array apply: write the resolved value only if the register holds one of the node’s values, fall to the next slot or the relinquish default on release, never replay after a timeout. A register with no read function cannot be made commandable.
 - **Discovery** is limited to probing a stated range of unit ids with one harmless read each. There is no point discovery.
 
 ## Options rejected

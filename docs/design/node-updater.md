@@ -6,6 +6,22 @@ The build is AIO-571 (units, request channel and the limits act, v0.4 Serve) and
 return, restore and rollback, v0.12); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
 updater, this note wins.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Each release has a second
+signed release file, `kelva-assistant-<version>`, with its own manifest and the same Sigstore identity, at the inbox's
+fixed name `assistant-release`. The node fetches it only when the root-owned marker `/usr/lib/kelva/assistant.enabled`
+exists, which the `kelva-assistant` package installs; an offline update file for such a box carries both. With the
+marker, `stage` unpacks it into `builds/<version>/assistant/`, and a new act, `stage-assistant`, stages the assistant
+release whose version equals the running build's into `builds/<current>/assistant/` (the first install; equality, not
+newer). Preflight runs the assistant's check mode as `kelva-assistant` with its sandbox, no credentials and no network.
+A missing or failed assistant build never blocks a switch: the node switches and the assistant stays stopped, parked
+with reason `version`. Return and rollback move and restart both. Without the marker an assistant release is refused,
+and once the marker goes the updater deletes `assistant/` from every kept build. The `limits` act also writes the
+assistant unit's drop-in (its memory figures, its interface allow-list, its address deny list and the resolvers and
+proxy allowed through it, in the request fields `assistant_memory_high_mib`, `assistant_memory_max_mib`,
+`assistant_interfaces`, `assistant_deny` and `assistant_allow`, whose grammar and bounds that note gives), so the updater's
+write access widens to that unit's drop-in directory. The assistant's state never enters `health.json`, the health
+window, the return decision or restricted start.
+
 ## Summary
 
 The node cannot install, switch to or return from its own builds: a build that crashed or hung cannot roll itself
@@ -100,7 +116,7 @@ The node writes `request` with a write to a temporary name and a rename. It is o
 | Field | Values |
 | --- | --- |
 | `id` | A ULID made by the node, used once |
-| `act` | `stage`, `preflight`, `switch`, `restore`, `rollback`, `cancel`, `limits` |
+| `act` | `stage`, `stage-assistant`, `preflight`, `switch`, `restore`, `rollback`, `cancel`, `limits` |
 | `version` | Required for `preflight` and `switch`: a version matching `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[a-z0-9.]{1,32})?$` |
 | `accept_changed` | `switch` only: true when a person read a preflight that was not all "same" and chose to continue |
 | `retry_failed` | `stage` only: true when a person chose to install a version that failed before |

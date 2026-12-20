@@ -427,7 +427,8 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | Milestone | Screens | Issues |
 | --- | --- | --- |
 | v0.3 Collect to v0.5 Watch | Shell, place rail and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; import (scan, review, enable); phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
-| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; schedule editor, 14 day preview and the timeline tab; floor plans; owner site summary; audit reader | W10 to W13, N4, AIO-107 |
+| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; floor plans; owner site summary; audit reader | W10 to W13, N4 |
+| v0.8 Operate | Schedule editor with following schedules, 14 day preview and the timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20) | AIO-107, AIO-522 |
 | v0.10 Sequences | Attention list with cases joined; logic tab and live logic view; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | W18 |

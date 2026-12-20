@@ -10,6 +10,8 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant reaches the node on a second local socket, the agent socket `/run/kelva-agent/agent.sock`, in its own directory (`tmpfiles.d`, owner `kelva`, group `kelva-agent`, mode `0750`), made by the socket unit `kelva-node-agent.socket` with `PartOf=kelva-node.service` and `RemoveOnStop=yes`, so a connection never starts a stopped node. It accepts only the `kelva-assistant` user by its peer credentials, with origin site network and road `local-agent`, and serves the token endpoint, `/mcp`, the event stream and the assistant's two queue operations. Its row joins the listener table and the exposure statement. The node package ships the `kelva-agent` group, the socket unit and the directory entry; the `kelva-assistant` package, its user and the root-owned marker `/usr/lib/kelva/assistant.enabled` join the file layout. The model provider row lists each role's endpoint host, which the assistant's heartbeat carries. With AI off: a box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked and makes no model call. The assistant runs on the node box only, and no QUIC or HTTP/3 listener is opened for it.
+
 ## Summary and recommendation
 
 The node is one Linux service that opens one HTTPS listener and the BACnet port, sends nothing anywhere unless a person sets it up, and only ever installs a build signed by the project. Every update is proven on the box beside the running build before it takes over, and it steps back on its own only inside a short health window. This note covers the parts of FS-24 (platform security) and FS-28 (node lifecycle) that the configuration note (AIO-17) left open.
@@ -92,6 +94,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/run/kelva/health.json` | The node's readiness for the updater's windows, rewritten every 10 s | No |
 | `/var/lib/kelva/lifecycle/starts.log` | The start log: one line per start and end, read by the node for restricted start and by the updater for the health window (supervision note) | No |
 | `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
+| `/var/lib/kelva/cache/graph/` | The Brick view's Turtle files (AIO-531): the current revision's and the last that passed its check, at most 256 MiB each; owner `kelva`, mode `0750`; safe to delete, since the current one is rewritten on request | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
 | `/run/kelva/`, a file system in memory | Made at boot by `tmpfiles.d`; owner `kelva`, group `kelva-admin`, mode `0750`. The memory tier of the instance snapshots (AIO-196) is a subdirectory with mode `0700` | No |
 
@@ -118,12 +121,12 @@ Roles also fix origin. A request on a management listener has origin “site net
 
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
-| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always, once a box with more than one interface has its roles |
+| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on; the read-only Haystack view at `/haystack/` only while its setting is on (AIO-531) | Always, once a box with more than one interface has its roles |
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
 
-Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, and any Haystack or Modbus server. SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
+Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, a Haystack server on a port of its own, a Haystack or BACnet server that accepts writes (apart from the Load Control object a person enables, AIO-58), and any Modbus server. The read-only Haystack and Brick view is not a listener: it is a set of read routes on the HTTPS listener, for application principals only, behind the same permission check; on a remote road only an application token whose grant carries the remote flag reaches it (owner, 2026-12-20, AIO-531; [api-agent-interface.md](api-agent-interface.md), “Haystack as an external interface”). SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 
 TLS on the HTTPS listener is version 1.3 only by default, with hybrid post-quantum key exchange first; TLS 1.2, with AEAD suites only, is a setting that is off (amended 2026-12-20; [certificates-and-keys.md](certificates-and-keys.md), "One crypto policy"). Request limits and lockouts belong to the API security pass (AIO-155).
 
@@ -140,7 +143,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 
 | Direction | What | Port | Only when |
 | --- | --- | --- | --- |
-| In | HTTPS from people, apps and agents | TCP 443 | Always, management side |
+| In | HTTPS from people, apps and agents; the row says when the read-only Haystack view is on | TCP 443 | Always, management side |
 | In | BACnet/IP from field devices | UDP 47808 | A BACnet/IP network is configured, field side |
 | Out | BACnet/IP to field devices and routers | UDP 47808 | As above |
 | Out | BACnet/SC hub, primary and failover | TCP, the hub’s port, usually 443 | An SC network is configured |
@@ -383,7 +386,7 @@ Nothing in this note needs an agent, and agents gain no path a person lacks.
 
 | Task | AI off | AI on |
 | --- | --- | --- |
-| Exposure | No MCP route, no model provider in the statement, no assistant package installed | `/mcp` on the HTTPS listener; the model provider appears in the statement |
+| Exposure | No MCP route, no model provider in the statement; no assistant package unless the box opted in, and then the assistant is parked and makes no model call | `/mcp` on the HTTPS listener; the model provider appears in the statement |
 | Updates | A person reads the preflight and continues | Agent claims drain for at most 60 minutes first. Agents cannot start, approve or cancel an update |
 | Certificates and keys | People with Administer access | Agents cannot read, make or change certificates, keys or secrets |
 | Health | Points, node alarms, posture view | An agent may read and summarise them and propose a fix as a draft |

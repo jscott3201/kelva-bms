@@ -103,7 +103,7 @@ schedule crates; the demand and energy crates join it when they exist.
 | [Alarm handling and its workflows](alarm-handling.md) | AIO-438 | The daily work on alarms: acknowledging, owning and passing on, shelving and suppression, shift handover, alarm metrics, field alarm sources and agent triage within bounds |
 | [Notifications and escalation](notifications-escalation.md) | AIO-426 | Who is told, on which channel and when: routes, escalation, quiet hours and digests, delivery and receipts, and the role of last resort, all on one node with no cloud |
 | [Histories and trends](histories.md) | AIO-55, AIO-62 | Series, samples and gaps; collection, the hot store and sealed files, reads, export, backfill, retention, and history as replay frames |
-| [Schedules and calendars](schedules-calendars.md) | AIO-56 | The schedule model and its time rules, what a schedule produces, assignment by site model query, and BACnet Schedule and Calendar objects |
+| [Schedules and calendars](schedules-calendars.md) | AIO-56 | The schedule model and its time rules, BACnet's date and schedule types at full fidelity, following schedules (site, building, zone), the three time shapes across the node (state schedule, window, job), what a schedule produces, assignment by site model query, and BACnet Schedule and Calendar objects |
 | [Demand response and the demand state](demand-response.md) | AIO-58 | One demand state per demand group from every demand signal, turned into setpoint shifts by verified library sequences; the `kelva-demand` crate, OpenADR 3 and the event report |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | Energy as a ledger: trusted meter intervals, energy by meter, building and use, and emissions from published factor sets stamped with their edition |
 
@@ -115,6 +115,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 | --- | --- | --- |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
 | [Agent experience and the MCP surface](agent-experience.md) | AIO-569 | The four doors (HTTP, MCP, the `kelva` tool, the assistant), how agent hosts sign in and reach `/mcp`, tool rules 11 to 18, the specialist roles and the checks that keep AI-off parity |
+| [How the assistant runs beside the node](assistant-process.md) | AIO-779 | The assistant on the node box only, reaching the node on the agent socket with road-bound tokens, its unit and secrets, how it parks when AI is off, and how the updater installs its build at the node's version; no QUIC between the two |
 
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
 
