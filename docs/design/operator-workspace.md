@@ -55,12 +55,14 @@ Every page sits in one frame with four fixed parts.
 
 | Part | What it holds |
 | --- | --- |
-| Header | Site name and node state; the search box; the attention counter by priority; the two stop switches; site time with zone; the person, their role and sign-out. A red band below the header on every page while a stop switch is tripped, or while the page is not live |
+| Header | Site name and node state; the search box; the attention counter by priority; the two stop switches; site time with zone; the workspace switch; the person, their role and sign-out. A red band below the header on every page while a stop switch is tripped, or while the page is not live |
 | Place rail (left) | The place tree: site, buildings, floors and spaces, equipment. A toggle swaps it for the systems view: equipment groups and what feeds what. Collapsible; on a phone it becomes a drawer |
 | Main area | The current page |
 | Side panel (right) | The “why is this value” panel, an alarm or case detail, or the assistant. Closed by default; one at a time; never covers a control or the attention list |
 
 The top level of the main area has a short, fixed set of sections, each a list scoped to the place selected in the rail: Now, Attention, Cases, Overrides, Schedules, Trends, Reports. Proposals and Agents appear at v0.11, only on a site with AI on. Engineering sections (import, binding, deployments, model drafts) and node administration are added by AIO-176 and AIO-177 in the same shell.
+
+**Workspaces.** People move between workspaces with a switch in the header, beside the person menu (owner decision of 2026-12-20, AIO-773). Operations holds the sections above; Engineering holds the engineering sections; Administration holds settings, people and roles, the node page, the audit reader and the other administration pages; the owner's Site summary is a fourth. Each workspace has its own short, fixed set of section tabs. The header's safety parts (attention counter, both stop switches, the status band), the place rail and the side panel are the same in every workspace, and the place selected in the rail is kept across a switch. A person lands in the workspace their role names and sees only the workspaces their role can use; with one workspace the switch is not shown. Adding engineering and administration sections to the operator tab bar, and opening them from the person menu, were rejected: the first grows past fifteen tabs for an integrator, the second leaves the engineer without a home page.
 
 ### Addresses
 
@@ -87,7 +89,7 @@ Every page is built from the published site model revision, never drawn. A page 
 | Site and building | Site and building rows | Attention counts, open overrides, equipment by kind with a status dot each, the floors, node and network health |
 | Floor or space | Space rows, equipment located there, points about the space | The space’s own values (temperature, setpoint, occupancy, CO2 where present), the equipment serving it, the floor plan where one exists |
 | System | Equipment groups (loops, systems) and the feeds relation | Members in flow order, one summary value each, served equipment rolled up (for example 42 VAV boxes: 3 in alarm, 5 overridden, 2 not live) |
-| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal |
+| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal |
 | Point | Point row and meaning, binding, device object | The point display at full size, the “why” panel open by default, trend, alarm rules, history status, source device and object, and the override action where the person may write |
 
 ### Templates by class
@@ -203,7 +205,9 @@ The first release has these reports, all on this one view: the monthly alarm rep
 
 ### Now: the home page
 
-The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, the attention list, “since you were last here”, overrides expiring or past review, and node conditions (an update waiting, a failed backup, disk). It is the same page on a phone, stacked.
+The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, one “needs you” list, then “since you were last here”. It is the same page on a phone, stacked.
+
+**One list, ordered by urgency** (owner decision 2026-12-20, AIO-231). The “needs you” list merges the attention list (alarms and fault cases, in its own order) with every other item that asks a person to act by a time: overrides ending soon or past review, maintenance and out-of-use marks ending, comfort call follow-ups due, one-off schedule changes today, rounds overdue, and node conditions (an update waiting, a failed backup, disk). Rows are grouped by urgency: alarms by priority first, then items due within the hour, then items due today. Each row says what it is, where, and when it is due, and carries its one action (acknowledge, extend, release, log the follow-up). Filter chips narrow it by kind and priority; the place comes from the rail, as on every list. The attention list keeps its own page under Attention; the Now list only reads the same records, so nothing is acknowledged or changed twice. The place rail and section tabs stay as the shell defines them; an activity-first shell without the rail and a picture-first home were drawn and set aside.
 
 ### “Since you were last here”, the AI-off twin of the morning brief
 
