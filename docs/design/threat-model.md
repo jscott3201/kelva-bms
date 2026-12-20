@@ -133,7 +133,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | A2 | A stolen session cookie or token | A2, A7 | `__Host-` cookie, `HttpOnly`, `SameSite=Strict`; opaque tokens stored hashed, looked up per call, revocable at once (AIO-17, AIO-18) | Tokens bound to nothing but possession: record and show the client address per token |
 | A3 | Access to another scope’s objects by guessing ids | A3 | One decision function per operation; ids are targets, names never (AIO-18) | Test S1 (every operation × out-of-scope target) |
 | A4 | Replay or theft of a plan token, cursor or idempotency key | A2, A3 | Plan token sealed, single use, bound to the caller, a life of about 2 minutes (a candidate in the API note); cursors signed and bound; key reuse with a different body refused (AIO-18) | Idempotency key must also be scoped to the principal; test S2 |
-| A5 | Resource exhaustion: streams, filters, pages, large bodies | A2 | Rate, stream and page caps per caller; slow readers cut off (AIO-18) | Figures are guesses (AIO-155); filter cost bound; fuzz S2 |
+| A5 | Resource exhaustion: streams, filters, pages, large bodies | A2 | Rate, stream and page caps per caller; slow readers cut off (AIO-18); the API and services run on their own runtime, shed reads with `503` past an overload limit and never refuse a release or a stop switch ([`supervision-recovery.md`](supervision-recovery.md), AIO-543) | Figures are guesses (AIO-155); filter cost bound; fuzz S2 |
 | A6 | A fake identity provider, or a code-injection on the OpenID Connect flow | A8 | Node is a client only; account linked by issuer and subject, never email (AIO-17) | State, nonce and PKCE required; test against a hostile provider S2 |
 | A7 | Webhook used to probe or attack the inside network | A3 | Admin only; private ranges refused unless allowed; no redirects; response size cap (AIO-10, AIO-18) | F6: check the address at connect time, not at save (DNS rebinding); test S6 |
 | A8 | Header or content injection into alarm email | A4 | Device text marked untrusted (AIO-18) | Strip line breaks from every header field; test S6 |
@@ -161,7 +161,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | G4 | A standalone agent outlives the person who made it | A3 | Records the creating administrator, expiry, listed on the admin page (AIO-18) | Alarm 14 days before a standalone agent expires, and when its creator is disabled |
 | G5 | Site data carried off through the model provider or the agent host’s other tools | A4, A6 | Model runs outside; AI off removes the route; provider shown in the exposure statement (AIO-18, AIO-177) | Not controllable by the node. State it in the guide; per-role data classes (history, occupant references) never sent to roles that do not need them |
 | G6 | DNS rebinding or a stray browser tab reaching `/mcp` | A2 | rmcp host and origin checks set explicitly and tested (AIO-18) | Test S5 |
-| G7 | An agent floods the node or the field | A4 | Request rate, device write budgets, diagnose share capped, surveys and captures need a person (AIO-18, toolbox) | Test S10 under load |
+| G7 | An agent floods the node or the field | A4 | Request rate, device write budgets, diagnose share capped, surveys and captures need a person (AIO-18, toolbox); agent calls are in the first group shed under overload, and an agent cannot restart, park or tune a part ([`supervision-recovery.md`](supervision-recovery.md)) | Test S10 under load |
 
 ### 5. The field side: BACnet and Modbus
 
