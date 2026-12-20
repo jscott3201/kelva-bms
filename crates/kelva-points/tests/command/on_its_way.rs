@@ -56,6 +56,20 @@ async fn after_the_time_that_a_refusal_names_the_same_request_goes_through() {
     };
     assert_eq!((later.rule, &later.text), (why.rule, &why.text));
     assert_eq!(later.try_again_in, None);
+    // Also not while the disk does not take it.
+    site.take_file_away();
+    let refused = site.write(&node, set("kept", 24.0)).await;
+    let Outcome::Refused(why) = &refused.outcome else {
+        panic!("{refused:?}");
+    };
+    assert!(why.try_again_in.is_some(), "{why:?}");
+    let kept = site.look_up(&node, refused.claim.unwrap().id).await;
+    assert!(!kept.is_recorded);
+    assert!(
+        matches!(&kept.outcome, Outcome::Refused(why) if why.try_again_in.is_none()),
+        "{kept:?}"
+    );
+    site.bring_file_back(Some(&node)).await;
 
     site.pass(wait).await;
     let next = site.claim(&node, set("c", 24.0)).await;
