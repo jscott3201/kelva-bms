@@ -396,13 +396,12 @@ impl Site {
 
     /// Somebody else writes to a slot of the device.
     pub async fn foreign_write(&self, point: Simulated, slot: u8, value: PropertyValue) {
-        self.device
-            .write_slot(point, slot, value.clone())
-            .await
-            .unwrap();
+        // The link hears of it first: a request of the node may leave while the device carries this out.
         if slot == 8 {
-            self.wire.written_by_another(point.object(), value);
+            let object = point.object();
+            self.wire.written_by_another(object, value.clone());
         }
+        self.device.write_slot(point, slot, value).await.unwrap();
     }
 
     /// Puts another device in the place of the one there, and gives the old one.

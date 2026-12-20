@@ -324,6 +324,10 @@ async fn another_device_at_the_address_gets_no_write_and_no_release() {
     site.pass(10 * MINUTE).await;
     assert_eq!(site.sent(), (1, 0));
     assert_eq!(site.slots(SETPOINT).await, [(8, same.clone())]);
+    // It is not even tried as long as the driver knows that another one is there.
+    let waiting = site.look_up(&node, claim.id).await;
+    assert_eq!(waiting.state, ENDING);
+    assert_eq!(waiting.release_tries, ending.release_tries);
 
     // The right one is back with what it held.
     site.exchange(INSTANCE).await;

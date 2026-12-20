@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::SimulatedDevice;
-use kelva_points::command::{Answer, Claim, ClaimState, Outcome, Sent};
+use kelva_points::command::{Answer, Answered, Claim, ClaimState, Outcome, Sent};
 use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
@@ -262,6 +262,7 @@ impl World {
     /// they are not.
     async fn check(&mut self) {
         self.site.wire.check();
+        let (open, on_disk) = self.open().await;
         let mut answers = Vec::new();
         let mut waiting = Vec::new();
         for answer in self.answers.drain(..) {
@@ -272,8 +273,6 @@ impl World {
             }
         }
         self.answers = waiting;
-        let open = self.node().commands.open_claims();
-        assert!(open.len() <= 1, "{open:?}");
         let told = answers.into_iter().filter_map(|answer| {
             let claim = answer.claim?;
             assert_eq!(answer.outcome, claim.outcome);
@@ -284,17 +283,6 @@ impl World {
             self.take(claim);
         }
 
-        let rows = self.site.rows();
-        let on_disk: BTreeSet<_> = rows
-            .iter()
-            .filter(|[_, state, _, _]| !["over", "refused"].contains(&&**state))
-            .map(|[claim, _, _, _]| claim.clone())
-            .collect();
-        assert!(on_disk.len() <= 1, "{rows:?}");
-        for claim in &open {
-            let is_there = on_disk.contains(&claim.id.to_string());
-            assert!(is_there || !claim.is_recorded, "{claim:?}");
-        }
         let is_open = |id: &str| open.iter().any(|claim| claim.id.to_string() == id);
         for id in on_disk.iter().filter(|id| !is_open(id)) {
             // It is being stored for somebody who still waits, or the node knows that it is over.
@@ -303,6 +291,31 @@ impl World {
                 let known = self.site.look_up(self.node(), id.parse().unwrap()).await;
                 assert!(!known.is_open(), "{known:?}");
             }
+        }
+    }
+
+    /// The claim that is open as the node says, and the one that is open on its disk. They are the same,
+    /// unless the node says that it is not recorded.
+    async fn open(&self) -> (Vec<Claim>, BTreeSet<String>) {
+        let mut tries = 0;
+        loop {
+            let open = self.node().commands.open_claims();
+            assert!(open.len() <= 1, "{open:?}");
+            let rows = self.site.rows().into_iter();
+            let on_disk = rows.filter(|[_, state, _, _]| !["over", "refused"].contains(&&**state));
+            let on_disk: BTreeSet<_> = on_disk.map(|[claim, _, _, _]| claim).collect();
+            assert!(on_disk.len() <= 1, "{on_disk:?}");
+            let is_there = |claim: &Claim| on_disk.contains(&claim.id.to_string());
+            if open
+                .iter()
+                .all(|claim| !claim.is_recorded || is_there(claim))
+            {
+                return (open, on_disk);
+            }
+            // A change is on the disk a moment before the node hears that it is.
+            tries += 1;
+            assert!(tries < 3, "{open:?} {on_disk:?}");
+            self.site.pass(SECOND / 20).await;
         }
     }
 
@@ -359,8 +372,12 @@ impl World {
         }
         let open = self.node().commands.open_claims();
         let held = self.site.held().await;
+        let is_tried_later = open.iter().any(has_lost_its_release);
         for claim in &open {
             assert!(claim.is_recorded, "{claim:?}");
+            if is_tried_later {
+                continue;
+            }
             assert!(is_seen(claim), "{claim:?}");
             // Its end may have come within the last second.
             let ends = claim.hold.as_ref().unwrap().ends;
@@ -369,10 +386,15 @@ impl World {
                 "{claim:?}"
             );
         }
-        self.agree(&open, held).await;
+        if !is_tried_later {
+            self.agree(&open, held).await;
+        }
 
-        // The longest write has two minutes.
+        // The longest write has two minutes, and a release is tried every five minutes at least.
         self.site.pass(2 * MINUTE).await;
+        if is_tried_later {
+            self.site.pass_quickly(4 * MINUTE).await;
+        }
         self.check().await;
         assert_eq!(self.node().commands.open_claims(), []);
         assert_eq!(self.node().commands.storage_error(), None);
@@ -412,6 +434,13 @@ const fn is_seen(claim: &Claim) -> bool {
         claim.state,
         ClaimState::Applied | ClaimState::Shadowed { .. }
     )
+}
+
+/// Whether the claim is to end, and the last request to empty its slot got lost. While the device answers to
+/// everything else, nothing tells the node that the next one would arrive.
+fn has_lost_its_release(claim: &Claim) -> bool {
+    matches!(claim.state, ClaimState::Ending { .. })
+        && claim.release.answer == Some(Answered::Nothing)
 }
 
 proptest! {
