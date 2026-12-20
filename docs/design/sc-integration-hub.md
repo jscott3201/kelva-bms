@@ -1,6 +1,6 @@
 # Design note: the BACnet/SC integration hub
 
-Status: draft, owner questions open (2026-12-20). Design only: nothing here is built, and every count
+Status: all five owner questions answered on 2026-12-20, each as recommended; awaiting the owner's acceptance. Design only: nothing here is built, and every count
 and timing is a starting value for the bench to confirm. It changes nothing in the first release.
 
 A BACnet/SC network in the node either **joins** a hub the site already runs (AIO-277, the first
@@ -148,13 +148,13 @@ rate and the absent-peer alarm delay sit with the BACnet network settings.
 
 ## Owner questions
 
-| # | Question | Recommended |
+| # | Question | Answer |
 | --- | --- | --- |
 | 1 | An integration hub for enrolled peers, or the site's SC hub for field controllers? | Decided 2026-12-20 (owner): the integration hub first; a site hub is designed later with the standby pair |
 | 2 | When? | Decided 2026-12-20 (owner): after the first release, beside the site link; a stack hub joins the bench earlier for AIO-277 |
 | 3 | Default certificate path? | Decided 2026-12-20 (owner): A, the BMS's own authority signs the node's request; B stays an option |
 | 4 | May a peer write to the node's served objects? | Decided 2026-12-20 (owner): read-only until Ask 2 lands, then per-enrolment write rights |
-| 5 | Do enrolled peers relay to each other? | Yes, as any hub does, within enrolment and the cap |
+| 5 | Do enrolled peers relay to each other? | Decided 2026-12-20 (owner): yes, as any hub does, within enrolment and the cap |
 
 ## Open for the bench
 

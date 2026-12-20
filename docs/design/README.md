@@ -44,7 +44,7 @@ workspace manifests. Configuration and identity, under Start here, is this layer
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
 | [Supervision, restart and recovery](supervision-recovery.md) | AIO-537 | Every running part is a supervised child of class core, service or job: a service restarts in place and is parked past its limit while the core runs on, a core fault restarts the process with its claims kept, and a crash loop ends in a restricted start that stops automation and releases first |
 | [The site link](site-link.md) | AIO-51 | One outbound connection to a paired relay that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, control enters through command authority; after the first release |
-| [The BACnet/SC integration hub](sc-integration-hub.md) | AIO-786 | After the first release, an SC network may host a small hub on the field interface that admits only enrolled peers, such as a BMS, pinned by UUID, VMACs and leaf digests; the site's SC hub for field controllers waits for the standby pair; draft, owner questions open |
+| [The BACnet/SC integration hub](sc-integration-hub.md) | AIO-786 | After the first release, an SC network may host a small hub on the field interface that admits only enrolled peers, such as a BMS, pinned by UUID, VMACs and leaf digests; the site's SC hub for field controllers waits for the standby pair |
 
 Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
 commands, and the [troubleshooting toolbox](troubleshooting-toolbox.md) for its diagnose commands.
