@@ -16,7 +16,8 @@ paths:
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
-`AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
+the budgets per hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md)
+(AIO-393), `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
 
 ## The bottom crate
@@ -60,9 +61,12 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
 - Releases are signed keylessly in CI (no TUF in v1).
-- Only the node updater (`kelva-updater`, its own oneshot unit, no listener, no keys) writes installed
-  builds under `/var/lib/kelva/builds/` and swaps a store under a stopped node; the node asks it through
-  `/var/lib/kelva/updates/request`. No host administration listener or second set of accounts; IP
+- Only the node updater (`kelva-updater`, package-owned, its own oneshot unit, root with no capabilities, no
+  listener, no keys; [`node-updater.md`](../../docs/design/node-updater.md)) writes installed builds under
+  `/var/lib/kelva/builds/`, moves the build links and writes the node unit's settings drop-in. Every step on node
+  data runs as `kelva`. The node asks through `/var/lib/kelva/updates/request`, whose grammar names no path, and
+  reads the result as untrusted text. A stop for update, return or restore is a console-socket request; `SIGTERM`
+  is a planned shutdown and releases claims. No host administration listener or second set of accounts; IP
   addresses, time servers and SSH stay with the host.
 
 ## Repository tooling
