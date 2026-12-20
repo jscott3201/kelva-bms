@@ -2,7 +2,7 @@
 
 Status: accepted by the owner on 2026-12-20, with all eight owner questions answered as recommended (see Owner decisions). Design only: nothing here is built or measured. Tracked on AIO-576. It extends the node lifecycle and platform security note (AIO-177) and changes three of its decisions: the HTTPS listener is TLS 1.3 only by default, the node signing key becomes a pair, and the offline authority command gets a defined hierarchy. It also names the recipient type of the backup bundle that the configuration note (AIO-17) left open. The build lead's first review (2026-12-20) added the revocation failure policy, the trust rule for a remote batch import, the input bounds and the recovery path for an expired listener certificate; none changed an owner decision.
 
-**Tooling proposed 2026-12-20 in [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner questions open): a certificate source per purpose, an ACME client for the listener, crypto profiles, the `kelva authority` console and renewal rounds. It changes no decision here.
+**Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, accepted): a certificate source per purpose, an ACME client for the listener, crypto profiles, the `kelva authority` console and renewal rounds. It changes no decision here.
 
 ## Summary
 

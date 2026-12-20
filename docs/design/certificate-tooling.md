@@ -1,6 +1,6 @@
 # Design note: certificate setup and renewal tooling (AIO-785)
 
-Status: proposed on 2026-12-20; all five owner questions were answered that day, each as recommended (see Owner decisions); awaiting the owner's acceptance of the note. Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. It builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and changes none of its decisions: the offline site authority, the separate BACnet/SC issuing CA, 90-day lives, revocation lists, the key register and the origin rules stand. It adds the tooling that carries them, and it shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`, designed beside it.
+Status: accepted by the owner on 2026-12-20, with all five owner questions answered as recommended (see Owner decisions). Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. It builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and changes none of its decisions: the offline site authority, the separate BACnet/SC issuing CA, 90-day lives, revocation lists, the key register and the origin rules stand. It adds the tooling that carries them, and it shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`, designed beside it.
 
 ## Summary
 
@@ -121,9 +121,9 @@ Nothing new beyond the source and the ACME server. Manage certificates covers ad
 | Milestone | Work | Lands on |
 | --- | --- | --- |
 | v0.4 Serve | Key register gains `source` and the `acme account` purpose | AIO-578 |
-| v0.7 Commission | `kelva certs doctor` beside the `diag` group | New |
-| v0.12 First release | ACME client for the listener | New |
-| v0.12 First release | Crypto profiles, drift and the what-stops-strict list | New; amends AIO-549, AIO-278 |
+| v0.7 Commission | `kelva certs doctor` beside the `diag` group | AIO-791 |
+| v0.12 First release | ACME client for the listener | AIO-789 |
+| v0.12 First release | Crypto profiles, drift and the what-stops-strict list | AIO-790; amends AIO-549, AIO-278 |
 | v0.12 First release | `kelva authority` console, rounds and the hand-renewed choice | Amends AIO-579 |
 | v0.12 First release | Certificates step, Certificates pane, trust kit | Amends AIO-390, AIO-391, AIO-580 |
 | After the first release | BACME client, `kelva authority serve` as a BACME server for the CA | Not cut |

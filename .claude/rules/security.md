@@ -121,7 +121,7 @@ corrected.
   follows the note's failure policy: whole chain; for site authority chains, unknown status allowed only
   until an issuer's first list; outside chains (identity provider, webhooks, Haystack, update
   checks) are not checked for revocation; an expired list stays in use with an alarm.
-- Certificate tooling ([`certificate-tooling.md`](../../docs/design/certificate-tooling.md), proposed):
+- Certificate tooling ([`certificate-tooling.md`](../../docs/design/certificate-tooling.md)):
   adding an ACME server adds trust and is local only; the ACME client answers `tls-alpn-01` only
   for `acme-tls/1` while an order is open, bounds every answer (64 KiB, 30 s) and never falls
   back to another source; a crypto profile is only settings values, never a floor.
