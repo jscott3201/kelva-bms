@@ -11,7 +11,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, mode};
-use crate::node::{ClaimsLeft, NotStarted, StartFailed, Stopped};
+use crate::node::{ClaimsLeft, NotStarted, StartFailed, StepEnd, Stopped};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -65,6 +65,17 @@ impl Running {
             .open_claims();
         assert_eq!(open.len(), usize::try_from(count).unwrap());
     }
+}
+
+/// Every part ended in order, and the store knows of every claim that it is over. It says nothing of the fault events:
+/// the threads of the rule go on in real time, so nobody can tell which of them come while the store is away.
+fn assert_nothing_is_left_of_the_claims(stopped: &Stopped) {
+    assert_eq!(stopped.claims, Some(ClaimsLeft::default()));
+    let mut steps = stopped.steps.iter();
+    assert!(
+        steps.all(|(_, end)| *end == StepEnd::InOrder),
+        "{stopped:?}"
+    );
 }
 
 /// Told to stop while the driver is started, so the ledger was never opened. That nothing is known of is not the same
@@ -159,8 +170,7 @@ async fn a_stop_waits_until_the_store_has_the_end_of_a_claim() {
     assert!(!stop.is_finished());
     building.bring_store_back();
     let stopped = stop.await.unwrap();
-    assert!(stopped.is_in_order(), "{stopped:?}");
-    assert_eq!(left(&stopped), []);
+    assert_nothing_is_left_of_the_claims(&stopped);
     drop(stopped);
     let released = ["over released kelva-node released"];
     assert_eq!(building.ledger(), released);
@@ -226,8 +236,7 @@ async fn a_refused_command_that_the_store_does_not_have_neither_holds_the_stop_n
     let stopped = node.node.stop().await;
     let took = began.elapsed();
     assert!(took < 5 * SECOND, "{took:?}");
-    assert_eq!(stopped.claims, Some(ClaimsLeft::default()));
-    assert!(stopped.is_in_order(), "{stopped:?}");
+    assert_nothing_is_left_of_the_claims(&stopped);
     assert!(log.with("a claim").is_empty(), "{:?}", log.with("a claim"));
     assert_eq!(building.slot(FAN).await, None);
 }

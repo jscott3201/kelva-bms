@@ -7,7 +7,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -277,15 +277,25 @@ impl Node {
 
     /// Waits for a line with these words, and gives it.
     pub fn until_line(&mut self, words: &str) -> String {
+        let line = self.until_line_or_end(words);
+        line.unwrap_or_else(|| panic!("it ended without {words:?}: {:#?}", self.log))
+    }
+
+    /// Waits for a line with these words, and gives it. `None` when the node has ended without one.
+    pub fn until_line_or_end(&mut self, words: &str) -> Option<String> {
         let end = Instant::now() + LONG;
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            let Ok(line) = self.lines.recv_timeout(left) else {
-                panic!("there is no {words:?} in {:#?}", self.log);
-            };
-            self.log.push(line.clone());
-            if line.contains(words) {
-                return line;
+            match self.lines.recv_timeout(left) {
+                Ok(line) => self.log.push(line),
+                Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) => {
+                    panic!("there is no {words:?} in {:#?}", self.log)
+                }
+            }
+            let line = self.log.last().filter(|line| line.contains(words));
+            if line.is_some() {
+                return line.cloned();
             }
         }
     }

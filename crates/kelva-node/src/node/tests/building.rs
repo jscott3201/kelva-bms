@@ -509,3 +509,26 @@ impl Log {
         lines.map(|line| line.trim().to_owned()).collect()
     }
 }
+
+/// Calls `act` with each line that the node logs on this thread, at the moment when it does, until what this gives is
+/// dropped.
+pub fn on_each_line(act: impl Fn(&str) + Send + Sync + 'static) -> DefaultGuard {
+    struct Line<F>(Arc<F>);
+
+    impl<F: Fn(&str)> io::Write for Line<F> {
+        fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+            (self.0)(&String::from_utf8_lossy(line));
+            Ok(line.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let act = Arc::new(act);
+    let log = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || Line(Arc::clone(&act)));
+    tracing::subscriber::set_default(log.finish())
+}

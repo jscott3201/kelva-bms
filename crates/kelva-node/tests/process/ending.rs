@@ -16,7 +16,6 @@ async fn two_signals_within_a_second_are_one() {
     // So that the node is still at the release when the second one comes.
     site.device.answer_after(Duration::from_millis(300));
     node.signal(Signal::INT);
-    node.until_line("told to stop");
     node.signal(Signal::TERM);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert_eq!(
@@ -57,18 +56,25 @@ async fn a_second_signal_ends_the_node_at_once() {
     assert!(!site.fan_is_held().await);
 }
 
-/// Somebody killed the node before, and its value is on the fan. The store is busy while the next node starts, so the
-/// signal comes before that one has read its ledger. It must not say that nothing is left.
+/// Somebody killed the node before, and its value is on the fan. Another program keeps the store to itself while the next
+/// node starts, so the signal comes before that one has read its ledger. It must not say that nothing is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_that_is_stopped_before_it_read_its_ledger_does_not_end_with_0() {
     let site = Site::after_a_kill().await;
     let other = rusqlite::Connection::open(site.store()).unwrap();
-    other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    // Without the first one other programs could still read the store, and the node would open it.
+    let to_itself = "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE";
+    other.execute_batch(to_itself).unwrap();
     let mut node = site.launch();
     node.until_line("the node starts");
     node.signal(Signal::TERM);
     node.until_line("told to stop");
-    other.execute_batch("ROLLBACK").unwrap();
+    // The start has not been told yet when that line is there. It has been when the node gets to the next signal, and
+    // when it has ended, which it does at once if it did not get as far as the store.
+    node.signal(Signal::HUP);
+    node.until_line_or_end("told to stop again");
+    assert!(node.lines_with("started part=").is_empty());
+    drop(other);
     assert_eq!(node.end_within(LONG), Some(1), "{:#?}", node.log);
     let last = node.log.last().unwrap();
     let words = "ERROR the node has stopped before it read its ledger was_asked=true parts_in_order=true \
@@ -124,9 +130,9 @@ async fn a_terminal_that_closes_during_the_stop_does_not_cut_it_short() {
     node.turn_on_the_fan();
     // One release takes several requests, and each of them this long.
     site.device.answer_after(Duration::from_secs(1));
+    let began = Instant::now();
     node.signal(Signal::INT);
     node.until_line("told to stop");
-    let began = Instant::now();
     // Past the second in which any signal would belong to the first.
     while node
         .lines_with("told to stop again, and the stop goes on")
@@ -137,7 +143,7 @@ async fn a_terminal_that_closes_during_the_stop_does_not_cut_it_short() {
         node.until_line("told to stop again");
         thread::sleep(PAUSE);
     }
-    assert!(began.elapsed() >= Duration::from_millis(900));
+    assert!(began.elapsed() >= Duration::from_secs(1));
     site.device.answer_after(Duration::ZERO);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert!(node.lines_with("a second time").is_empty());

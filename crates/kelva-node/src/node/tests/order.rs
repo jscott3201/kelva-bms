@@ -1,8 +1,6 @@
 //! The order in which the parts start and stop.
 
-use std::io;
 use std::net::TcpStream;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
@@ -10,7 +8,7 @@ use kelva_bench_device::{Instead, Point as Simulated};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
-use super::building::{Building, Log, ON, SECOND, left, until};
+use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
 use crate::node::{Part, StartFailed, StepEnd};
 
 /// The order of a stop.
@@ -57,44 +55,22 @@ async fn every_part_is_started_in_order_and_stopped_in_the_reverse_order() {
     assert!(building.store().exists() && !wal.exists());
 }
 
-/// Whether the store's log was still there when the node said that this was stopped. Only the last one to close the
-/// store removes it.
-#[derive(Clone)]
-struct LogOfTheStore {
-    file: PathBuf,
-    seen: Arc<Mutex<Vec<(&'static str, bool)>>>,
-}
-
-impl io::Write for LogOfTheStore {
-    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
-        let text = String::from_utf8_lossy(line);
-        for part in ["collection", "store"] {
-            if text.contains(&format!(" stopped part={part}")) {
-                self.seen.lock().unwrap().push((part, self.file.exists()));
-            }
-        }
-        Ok(line.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// A close that hangs is only told when it is inside the step that has a limit.
 #[tokio::test(start_paused = true)]
 async fn the_store_is_closed_for_good_when_its_step_is_over() {
     let (building, node) = Building::with_node().await;
     node.turn_on_the_fan().await;
-    let seen = Arc::default();
-    let log = LogOfTheStore {
-        file: building.store().with_file_name("node.db-wal"),
-        seen: Arc::clone(&seen),
-    };
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(move || log.clone());
-    let guard = tracing::subscriber::set_default(subscriber.finish());
+    // Only the last one to close the store removes its log.
+    let log_of_the_store = building.store().with_file_name("node.db-wal");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sees = Arc::clone(&seen);
+    let guard = on_each_line(move |line| {
+        for part in ["collection", "store"] {
+            if line.contains(&format!(" stopped part={part}")) {
+                sees.lock().unwrap().push((part, log_of_the_store.exists()));
+            }
+        }
+    });
     let _ = node.node.stop().await;
     drop(guard);
     assert_eq!(
@@ -191,8 +167,8 @@ async fn a_stop_during_the_start_stops_what_was_started() {
     assert!(building.link.sent_by_node().is_empty());
 }
 
-/// The driver opens its link while the ledger is opened. From then on the command path takes up what the ledger
-/// holds, so a stop right after that has to go through the release of the claims.
+/// Told to stop when the node has just read its ledger, the start goes on until the command path runs. So the stop goes
+/// through the release of the claims.
 #[tokio::test(start_paused = true)]
 async fn a_stop_during_the_start_releases_the_claims_that_the_ledger_had_from_before() {
     let (building, node) = Building::with_node().await;
@@ -201,13 +177,13 @@ async fn a_stop_during_the_start_releases_the_claims_that_the_ledger_had_from_be
     assert_eq!(building.slot(Simulated::SupplyFanCommand).await, Some(ON));
 
     let (ask, asked) = watch::channel(false);
-    let (link, teller) = (building.link.clone(), ask.clone());
-    let connect = move |settings, clock| {
-        kelva_drivers::bacnet::start_on(settings, clock, move || {
+    let teller = ask.clone();
+    let _guard = on_each_line(move |line| {
+        if line.contains("the ledger has a claim from before this start") {
             teller.send_replace(true);
-            Ok(link.node_port())
-        })
-    };
+        }
+    });
+    let connect = building.connect();
     // In the same run of the boot clock, so that nothing but the stop ends the claim.
     let node = building.start_with("first", connect, ask, asked);
     let not_started = node.await.err().unwrap();
