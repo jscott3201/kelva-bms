@@ -196,7 +196,7 @@ authority is to restart the node. **Agents** read part state and may recommend a
 The standby pair stays after the first release, for the fencing reason in the lifecycle note. The failover of a Kelva
 site is the field controller: when the node goes, its leases lapse and each controller runs its own logic.
 
-- **A node heartbeat object** on the node's minimal BACnet device (AIO-191, v0.4), a value the node changes every few
+- **A node heartbeat object** on the node's minimal BACnet device (AIO-191; built under AIO-547, v0.4), a value the node changes every few
   seconds, lets a controller program or a BMS see within seconds that the node is gone, without waiting on a lease
   (question 5, decided 2026-12-20: yes).
 - The bench measures the time from a core fault to the first accepted frame after the restart, beside the cold-spare
