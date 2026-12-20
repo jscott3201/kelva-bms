@@ -12,10 +12,11 @@ the site. The controllers keep running their own loops.
 [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!IMPORTANT]
-> **Kelva is not ready for a building.** There is no release yet. Today the node only reports its
-> version, and the `kelva` tool only prints new ids. The rest of this page describes what is being
-> built, with the version each part is planned for. Its first run in a real building is planned for
-> v0.6. Nothing is stable before 1.0.
+> **Kelva is not ready for a building.** There is no release yet. Today the node reads one BACnet/IP
+> device, runs one fault rule and takes commands from programs on its own machine, without sign-in. The
+> `kelva` tool only prints new ids. The rest of this page describes what is being built, with the version
+> each part is planned for. Its first run in a real building is planned for v0.6. Nothing is stable before
+> 1.0.
 
 ## What it is for
 
@@ -72,12 +73,12 @@ building.
 ```bash
 git clone https://github.com/jscott3201/kelva.git
 cd kelva
-cargo run -p kelva-node -- --version     # the node reports its version
+cargo run -p kelva-node -- --help        # what the node takes: a file to check, or to run from
 cargo run -p kelva-cli -- id new eq      # a new id for a piece of equipment
 cargo test -p kelva-bench-device         # a simulated BACnet fan controller, and its tests
 ```
 
-The node will be tested against that simulated controller. It speaks real BACnet, has the sixteen
+The node is tested against that simulated controller. It speaks real BACnet, has the sixteen
 priorities of a real one, and a test can make it stop answering or lose its replies.
 
 ## Roadmap

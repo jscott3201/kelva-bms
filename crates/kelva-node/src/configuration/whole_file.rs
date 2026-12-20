@@ -34,9 +34,14 @@ pub(super) fn check(
     addresses(file, findings);
     point_addresses(file, findings);
     for entry in file.allow_list.iter().flatten() {
-        let object = points.get(entry.value).and_then(|row| row.object.as_ref());
-        if object.is_some_and(|object| !object.value.takes_commands) {
+        // A start refuses each of these too, and nothing that the node wrote before ends while it does not
+        // start. Every other point can be written: its range is finite, and no point of the file is disabled.
+        let row = points.get(entry.value);
+        let object = row.and_then(|row| Some(row.object.as_ref()?.value));
+        if object.is_some_and(|object| !object.takes_commands) {
             findings.add(&entry.place, Problem::TakesNoCommand);
+        } else if object.is_some_and(|object| object.kind == Kind::Text) {
+            findings.add(&entry.place, Problem::TextTakesNoCommand);
         }
     }
     let least = shortest_stale_after(limits);

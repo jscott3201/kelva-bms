@@ -9,11 +9,11 @@ and tells you what came of it. The value goes away by itself after 4 hours, or w
 :::caution[For the simulator only]
 There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
 one. Any program on the same machine can command a point. You give a name with each command, and
-**nobody checks it**. The `kelva-node` program does not start the API yet.
+**nobody checks it**.
 :::
 
-The steps use [curl](https://curl.se) and the address `http://127.0.0.1:8470`. Put the address and
-port of your node in its place.
+[Run the node](/configure/run-and-stop-the-node/) first. The steps use [curl](https://curl.se) and the address
+`http://127.0.0.1:8470`. Put the address and port of your node in its place.
 
 ## Send a command
 

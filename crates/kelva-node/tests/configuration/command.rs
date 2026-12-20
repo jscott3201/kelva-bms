@@ -35,7 +35,6 @@ fn a_good_file_ends_with_0_and_shows_each_default_and_what_is_fixed() {
     let expected = format!(
         "\"node.toml\" is accepted.\n\
          The level table is confirmed by \"A. Person\".\n\
-         Not checked yet: the rules of the level table, such as the order of its priorities.\n\
          Defaults applied, because the file does not set them:\n  \
          line {line}, rule.inputs[1].device_fault = \"hold\"\n  \
          line {line}, rule.inputs[1].out_of_service = \"pass\"\n\
@@ -77,25 +76,28 @@ fn a_file_that_cannot_be_read_ends_with_2() {
         let args = ["--check".as_ref(), OsStr::from_bytes(path)];
         let (code, output, errors) = node(&Folder::new(), &args);
         assert_eq!((code, &*output), (2, ""));
-        assert!(errors.starts_with("kelva-node: cannot check "), "{errors}");
+        assert!(errors.starts_with("kelva-node: cannot read "), "{errors}");
         assert_eq!(errors.lines().count(), 1, "{errors}");
     }
 }
 
 #[test]
-fn the_node_says_that_it_cannot_run_yet_and_refuses_what_it_does_not_know() {
+fn arguments_that_name_nothing_to_do_end_with_2_and_say_what_is_wrong() {
     let folder = Folder::new();
     fs::write(folder.at("node.toml"), good()).unwrap();
     for (args, expected) in [
-        (
-            &[][..],
-            "cannot run a node yet; `kelva-node --check <file>`",
-        ),
+        (&[][..], "`kelva-node --config <file>` runs a node"),
         (&["--check"], "`--check` needs the path"),
         (
             &["--check", "node.toml", "node.toml"],
             "`--check` takes one file",
         ),
+        (&["--config"], "`--config` needs the path"),
+        (
+            &["--config", "node.toml", "node.toml"],
+            "`--config` takes one file",
+        ),
+        (&["--config", "none.toml"], "cannot read \"none.toml\""),
         (&["node.toml"], "unknown arguments"),
         (&["--check=node.toml"], "unknown arguments"),
         (&["--version", "node.toml"], "unknown arguments"),
@@ -123,6 +125,7 @@ fn help_and_version_print_on_stdout() {
         let (code, output, _) = node(&Folder::new(), &[arg.as_ref()]);
         assert_eq!(code, 0);
         assert!(output.contains("kelva-node --check <file>"), "{output}");
+        assert!(output.contains("kelva-node --config <file>"), "{output}");
     }
 }
 

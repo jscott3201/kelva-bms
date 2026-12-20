@@ -6,6 +6,7 @@ use std::fmt;
 use std::time::Duration;
 
 use kelva_base::id::{DeviceId, ParseIdError, PointId};
+use kelva_points::command::TableRefused;
 use kelva_points::point::Kind;
 use kelva_points::table::InvalidPoint;
 use kelva_points::text::FieldText;
@@ -182,6 +183,10 @@ pub enum Problem {
     OnlySomeLoopback,
     /// The point is on an input object, which takes no commands.
     TakesNoCommand,
+    /// The point holds text, and the node writes none.
+    TextTakesNoCommand,
+    /// The priorities break a rule of the level table. It is the first one that they break.
+    LevelTable(TableRefused),
     /// The stale-after is so short that one missed read would make the point stale. This is the shortest
     /// that is not.
     NoRoomForAMissedRead(Duration),
@@ -284,6 +289,14 @@ impl fmt::Display for Problem {
             Self::TakesNoCommand => write!(
                 f,
                 "the point is on an input object, which takes no commands"
+            ),
+            Self::TextTakesNoCommand => {
+                write!(f, "the point holds text, and the node cannot command text")
+            }
+            Self::LevelTable(refused) => write!(
+                f,
+                "{refused}; the priorities rise from emergency to schedule, each one is 3, 4 or from 7 to \
+                 15, and no two are the same"
             ),
             Self::NoRoomForAMissedRead(least) => write!(
                 f,

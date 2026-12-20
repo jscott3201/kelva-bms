@@ -158,6 +158,7 @@ path = "/var/lib/kelva/node.db"
 
 [api]
 address = "127.0.0.1:8080"
+commands_per_minute = 45
 "#
     )
 }

@@ -1,7 +1,12 @@
 //! The Kelva site node binary.
 //!
-//! Today it checks a configuration file and reports its version. It cannot run a node yet: starting the
-//! parts of one comes next (AIO-451).
+//! It runs the node that a configuration file describes, or checks the file. It is a thin shell around
+//! [`kelva_node::node`]: the [signals](run), the [log] and the name of the machine's [boot](boot) are here, and the
+//! parts of the node and their order are there.
+
+mod boot;
+mod log;
+mod run;
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -12,15 +17,31 @@ use std::process::ExitCode;
 use kelva_node::configuration::{self, Configuration};
 
 const USAGE: &str = "Usage:
+  kelva-node --config <file>  Run the node that a configuration file describes
   kelva-node --check <file>   Check a configuration file and say everything that is wrong with it
   kelva-node --help
   kelva-node --version
+
+--config runs until SIGTERM, SIGINT or SIGHUP. The node then releases every value that it holds on a
+device. That takes half a second for each value when the device answers, and 4 minutes at most. A
+second SIGTERM or SIGINT, more than a second after the first signal, ends the node at once. The log
+goes to stderr. The node ends with 0 when you stopped it and no value is left on the equipment, with 2
+when there was no file to read, and with 1 in every other case. Do not run it as root.
 
 --check opens no store and no network. It ends with 0 when the file is accepted, with 1 when it is
 refused, and with 2 when there was no file to check.";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if let [name, file] = args.as_slice()
+        && name == "--config"
+    {
+        return match start(Path::new(file)) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(refusal) => refuse(refusal),
+        };
+    }
     let (code, message) = match run(&args) {
         Ok(output) => match writeln!(io::stdout(), "{output}") {
             Ok(()) => return ExitCode::SUCCESS,
@@ -28,6 +49,11 @@ fn main() -> ExitCode {
         },
         Err(refusal) => refusal,
     };
+    refuse((code, message))
+}
+
+/// Says why there is nothing to do.
+fn refuse((code, message): (u8, String)) -> ExitCode {
     // With stderr gone too, the exit code is all that is left to say it with.
     let _ = writeln!(io::stderr(), "kelva-node: {message}");
     ExitCode::from(code)
@@ -44,34 +70,50 @@ fn run(args: &[OsString]) -> Result<String, (u8, String)> {
         ["--check", _] => return check(Path::new(&args[1])),
         ["--check"] => "`--check` needs the path of a configuration file".to_owned(),
         ["--check", ..] => "`--check` takes one file".to_owned(),
-        [] => "this build cannot run a node yet; `kelva-node --check <file>` checks its \
-               configuration file"
-            .to_owned(),
+        ["--config"] => "`--config` needs the path of a configuration file".to_owned(),
+        ["--config", ..] => "`--config` takes one file".to_owned(),
+        [] => "what should it do? `kelva-node --config <file>` runs a node; try --help".to_owned(),
         // Debug form, here and for the path below: either may hold terminal control characters.
         _ => format!("unknown arguments {args:?}; try --help"),
     };
     Err((2, error))
 }
 
-/// Checks the file at `path`. It is a shell around [`configuration::check`], which the start of the node
-/// calls as well, and it opens nothing but the file.
+/// Runs the node of the file at `path`. Gives whether somebody stopped it, and it left nothing behind.
+fn start(path: &Path) -> Result<bool, (u8, String)> {
+    // It listens to a whole building and needs nothing that only root may do.
+    if rustix::process::geteuid().is_root() {
+        let error = "it does not run as root; start it as a user of its own";
+        return Err((1, error.to_owned()));
+    }
+    let configuration = read(path)?;
+    run::run(path, configuration).map_err(|error| (1, error))
+}
+
+/// Checks the file at `path`, and opens nothing but the file.
 fn check(path: &Path) -> Result<String, (u8, String)> {
-    let file = configuration::read_file(path)
-        .map_err(|error| (2, format!("cannot check {path:?}: {error}")))?;
-    let configuration = configuration::check(&file).map_err(|refused| {
-        let again =
-            "A check that needs a refused value has not run. Correct these and check again.";
-        (1, format!("{path:?} is refused.\n{refused}\n{again}"))
-    })?;
+    let configuration = read(path)?;
     Ok(format!(
         "{path:?} is accepted.\n{}",
         summary(&configuration)
     ))
 }
 
+/// Reads and checks the file at `path`. There is one check, so a node never starts from a file that `--check`
+/// refuses.
+fn read(path: &Path) -> Result<Configuration, (u8, String)> {
+    let file = configuration::read_file(path)
+        .map_err(|error| (2, format!("cannot read {path:?}: {error}")))?;
+    configuration::check(&file).map_err(|refused| {
+        let again =
+            "A check that needs a refused value has not run. Correct these and check again.";
+        (1, format!("{path:?} is refused.\n{refused}\n{again}"))
+    })
+}
+
 /// What a person has to know of a file that is accepted.
 fn summary(configuration: &Configuration) -> String {
-    let mut text = match &configuration.level_table().confirmation {
+    let mut text = match configuration.level_table().confirmation() {
         Some(confirmation) => {
             let by = confirmation.by.as_str();
             format!("The level table is confirmed by {by:?}.")
@@ -80,13 +122,10 @@ fn summary(configuration: &Configuration) -> String {
                  refused."
             .to_owned(),
     };
-    text.push_str(
-        "\nNot checked yet: the rules of the level table, such as the order of its priorities.\
-         \nDefaults applied, because the file does not set them:",
-    );
+    text.push_str("\nDefaults applied, because the file does not set them:");
     for default in configuration.defaults() {
         // Writing to a string cannot fail.
-        let _ = write!(text, "\n  {} = {:?}", default.place, default.value);
+        let _ = write!(text, "\n  {} = {}", default.place, default.value);
     }
     if configuration.defaults().is_empty() {
         text.push_str(" none");

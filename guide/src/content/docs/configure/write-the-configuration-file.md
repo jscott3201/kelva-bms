@@ -6,8 +6,8 @@ description: Describe the network, the points, the fault rule and the command le
 One file tells a node which device it reads, what it watches, and what it may command. It is a
 [TOML](https://toml.io) file. Check it with `kelva-node --check` before you use it.
 
-This version of the node checks the file and cannot run from it yet. It takes one BACnet/IP device
-and one fault rule.
+The file takes one BACnet/IP device and one fault rule. When the check accepts it,
+[run the node](/configure/run-and-stop-the-node/) with it.
 
 ## Write and check a file
 
@@ -63,8 +63,9 @@ While `confirmed` is `false`, the node refuses every write, and the check says s
    `2026-12-19T14:30:00Z`.
 
 From then on the node may command the points in `allow_list`, and no others. To stop all writes again,
-set `confirmed` to `false` and remove the other two lines. The check does not judge the numbers yet, so
-compare them with care.
+set `confirmed` to `false` and remove the other two lines. The check refuses numbers that the node never
+writes at, and an order that is wrong. It cannot know the other systems of your site, so compare the
+numbers with care.
 
 ## Sample
 
@@ -151,6 +152,7 @@ path = "/var/lib/kelva/node.db"
 
 [api]
 address = "127.0.0.1:8080"
+commands_per_minute = 30
 ```
 
 ## Every field
@@ -243,12 +245,16 @@ seconds. If a value could last as long as that, a fault could rest on one old re
 | `confirmed` | Whether a person has confirmed the priorities for this site. | `true` or `false` |
 | `confirmed_by` | Who did. | A text. Only with `confirmed = true`, which needs it |
 | `confirmed_at` | When. | A date and time with its offset from UTC, without quotation marks. Only with `confirmed = true`, which needs it |
-| `emergency`, `operator`, `demand`, `agent`, `request`, `sequence`, `schedule` | The BACnet priority that each level writes at. | 1 to 16, where 1 is the strongest |
+| `emergency`, `operator`, `demand`, `agent`, `request`, `sequence`, `schedule` | The BACnet priority that each level writes at. A lower number is stronger. | 3, 4, or 7 to 15. Each is higher than the one before it |
+
+The node leaves the other priorities alone. 1 and 2 are for life safety, and 5 is for the protection of
+equipment. A device uses 6 itself, and a write that names no priority lands at 16.
 
 ### `[allow_list]`, `[store]` and `[api]`
 
 | Field | Meaning | Limits |
 | --- | --- | --- |
-| `points` | The ids of the points that may be commanded. | Each point once, and none on an input object. It may be empty |
+| `points` | The ids of the points that may be commanded. | Each point once, and none on an input object or with the kind `text`. It may be empty |
 | `path` | The file in which the node keeps its data. | An absolute path |
 | `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 1 to 65535 |
+| `commands_per_minute` | How many commands the API takes in a minute, from all callers together. A release never counts. | 1 to 600. Default: 30 |

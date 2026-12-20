@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 
 use kelva_base::clock::Clock;
 use kelva_node::configuration::{Configuration, check};
+use kelva_points::command::Level;
+use kelva_points::point::Accepts;
 use kelva_points::table::Intake;
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -29,11 +31,17 @@ fn assert_sound(configuration: &Configuration) {
             points.contains(point),
             "a command to a point that is not there"
         );
+        let mut points = configuration.points().iter();
+        let it = points.find(|it| it.point.id == *point).unwrap();
+        let is_text = matches!(it.point.accepts, Accepts::Text);
+        assert!(!is_text, "a text is on the allow list");
         assert!(allowed.insert(point), "a point is twice on the allow list");
     }
     assert!(configuration.api().ip().is_loopback());
     assert!(configuration.store().is_absolute());
-    assert_eq!(configuration.level_table().priorities.len(), 7);
+    let slots = Level::ALL.map(|level| configuration.level_table().slot(level));
+    assert!(slots.is_sorted_by(|strong, weak| strong < weak));
+    assert!((1..=600).contains(&configuration.commands_per_minute().get()));
 
     let records = configuration.points().iter().map(|it| it.point.clone());
     let table = Intake::new(records, Clock::system(), 1)

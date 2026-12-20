@@ -4,17 +4,20 @@
 //! look at the fields that are there, so one mistake hides no other.
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::num::NonZeroU32;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use kelva_api::COMMANDS_PER_MINUTE;
 use kelva_base::id::{DeviceId, EquipmentId, NetworkId, PointId};
+use kelva_points::command::LevelTable;
 use kelva_points::point::{Accepts, Kind, PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
 use super::finding::{Place, Problem, name_of};
-use super::level_table::{self, UncheckedLevelTable};
+use super::level_table;
 use super::section::{Field, Found, Section, is_one_station};
 
 /// The last instance that a BACnet object, and so a device, can have. The driver has the same limit.
@@ -24,6 +27,10 @@ const LAST_INSTANCE: i64 = 4_194_302;
 /// driver binding note proposes, which is 5 minutes.
 const LONGEST_STALE_AFTER: i64 = 15 * 60;
 
+/// The most commands in a minute that a file can ask for. The ledger keeps about a kilobyte of each for good, so
+/// a program that asks without end makes most of a gigabyte a day with this many.
+const MOST_COMMANDS_PER_MINUTE: i64 = 600;
+
 /// All sections of the file. `None` is one that is missing or is no table.
 #[derive(Debug)]
 pub(super) struct File {
@@ -31,11 +38,11 @@ pub(super) struct File {
     pub(super) device: Option<Device>,
     pub(super) points: Option<Vec<PointRow>>,
     pub(super) rule: Option<Rule>,
-    pub(super) level_table: Option<UncheckedLevelTable>,
+    pub(super) level_table: Option<LevelTable>,
     /// The points that may be commanded. An entry that is no id is left out.
     pub(super) allow_list: Option<Vec<Found<PointId>>>,
     pub(super) store: Option<PathBuf>,
-    pub(super) api: Option<SocketAddr>,
+    pub(super) api: Option<Api>,
 }
 
 #[derive(Debug)]
@@ -78,6 +85,12 @@ pub(super) struct InputRow {
     pub(super) point: Option<Found<PointId>>,
     pub(super) device_fault: Option<DeviceFault>,
     pub(super) out_of_service: Option<OutOfService>,
+}
+
+#[derive(Debug)]
+pub(super) struct Api {
+    pub(super) address: SocketAddr,
+    pub(super) commands_per_minute: NonZeroU32,
 }
 
 /// A type of BACnet object whose present value can be a point.
@@ -372,7 +385,7 @@ fn device_fault(section: &Section<'_>) -> Option<DeviceFault> {
                 DeviceFault::Hold => "hold",
                 DeviceFault::Pass { .. } => "pass",
             };
-            section.apply_default(KEY, name);
+            section.apply_default(KEY, format!("{name:?}"));
             return Some(default);
         }
     };
@@ -405,7 +418,7 @@ fn out_of_service(section: &Section<'_>) -> Option<OutOfService> {
         OutOfService::Pass => "pass",
         OutOfService::Hold => "hold",
     };
-    section.apply_default(KEY, name);
+    section.apply_default(KEY, format!("{name:?}"));
     Some(default)
 }
 
@@ -429,9 +442,17 @@ fn store(section: &Section<'_>) -> Option<PathBuf> {
     Some(path.value)
 }
 
-fn api(section: &Section<'_>) -> Option<SocketAddr> {
+fn api(section: &Section<'_>) -> Option<Api> {
+    let address = section.required("address").and_then(|it| loopback(&it));
+    let commands_per_minute = commands_per_minute(section);
+    Some(Api {
+        address: address?,
+        commands_per_minute: commands_per_minute?,
+    })
+}
+
+fn loopback(field: &Field<'_>) -> Option<SocketAddr> {
     const ADDRESS: &str = "an IP address and a TCP port, such as 127.0.0.1:8080";
-    let field = section.required("address")?;
     let address: SocketAddr = field
         .parsed(ADDRESS, |address: &SocketAddr| address.port() != 0)?
         .value;
@@ -440,6 +461,15 @@ fn api(section: &Section<'_>) -> Option<SocketAddr> {
         return None;
     }
     Some(address)
+}
+
+fn commands_per_minute(section: &Section<'_>) -> Option<NonZeroU32> {
+    const KEY: &str = "commands_per_minute";
+    if let Some(field) = section.optional(KEY) {
+        return NonZeroU32::new(whole(&field, 1..=MOST_COMMANDS_PER_MINUTE)?.value);
+    }
+    section.apply_default(KEY, COMMANDS_PER_MINUTE.to_string());
+    Some(COMMANDS_PER_MINUTE)
 }
 
 /// A whole number in `range`, in the type that holds every number of the range.

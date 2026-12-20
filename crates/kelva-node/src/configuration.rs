@@ -9,10 +9,11 @@
 //! - **A key that the node does not know is refused**, and its value is never shown. A slip of the pen does
 //!   not pass for a setting, and no secret can hide in the file.
 //! - **Nothing is guessed.** A field that is missing is a finding. The only defaults are the two that the
-//!   runtime host note names, for what the flags of a device do to an input, and
-//!   [`Configuration::defaults`] lists each one that was applied.
+//!   runtime host note names, for what the flags of a device do to an input, and how many commands the API
+//!   takes in a minute. [`Configuration::defaults`] lists each one that was applied.
 //! - **The crates that take the values have the last word.** The points go through the table of
-//!   `kelva-points`, and the bindings through [`FaultRule::bind`](kelva_runtime::rule::FaultRule::bind).
+//!   `kelva-points`, the priorities through its [`LevelTable`], and the bindings through
+//!   [`FaultRule::bind`](kelva_runtime::rule::FaultRule::bind).
 //!
 //! # Three passes
 //!
@@ -43,12 +44,14 @@ mod whole_file;
 
 use std::cell::RefCell;
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
 use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
+use kelva_points::command::LevelTable;
 use kelva_points::point::Point;
 use kelva_runtime::binding::InputBinding;
 use kelva_runtime::rule::FaultRule;
@@ -57,18 +60,17 @@ pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;
 pub use self::finding::{Finding, MAX_FINDINGS, Place, Problem, Refused};
-pub use self::level_table::{Confirmation, UncheckedLevelTable};
 use self::section::Context;
 
 /// The most points that a file may have, and the most entries of every other list in it. It bounds the work
 /// of the check, and is no promise that a device can be read for so many within the poll interval.
 pub const MAX_POINTS: usize = 256;
 
-/// A configuration that is complete and consistent, but for the rules of the level table: those are not
-/// checked, see [`UncheckedLevelTable`]. Only [`check`] makes one.
+/// A configuration that is complete and consistent. Only [`check`] makes one.
 ///
-/// Every id in it is of its kind, every reference in it leads to a point or the device of it, and every
-/// input of the rule has one point that fits. Nothing in it changes while the node runs.
+/// Every id in it is of its kind, every reference in it leads to a point or the device of it, every input of
+/// the rule has one point that fits, and every point of the allow list can be written. Nothing in it changes
+/// while the node runs.
 #[derive(Debug)]
 pub struct Configuration {
     port: IpPort,
@@ -77,10 +79,10 @@ pub struct Configuration {
     rule: Arc<FaultRule>,
     equipment: EquipmentId,
     inputs: Vec<InputBinding>,
-    level_table: UncheckedLevelTable,
+    level_table: LevelTable,
     allow_list: Vec<PointId>,
     store: PathBuf,
-    api: SocketAddr,
+    api: schema::Api,
     defaults: Vec<AppliedDefault>,
 }
 
@@ -93,13 +95,13 @@ pub struct ConfiguredPoint {
     pub source: PointSource,
 }
 
-/// A field that the file does not set, with the default that a design note names for it.
+/// A field that the file does not set, with its default.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppliedDefault {
     /// Where the field would be. The line is that of its table.
     pub place: Place,
-    /// What the file is taken to say.
-    pub value: &'static str,
+    /// What the file is taken to say, as it would be written there.
+    pub value: String,
 }
 
 impl Configuration {
@@ -140,9 +142,9 @@ impl Configuration {
         &self.inputs
     }
 
-    /// The level table, whose rules have not been checked: see [`UncheckedLevelTable`].
+    /// The level table, with who confirmed it if somebody has. Without that every write is refused.
     #[must_use]
-    pub const fn level_table(&self) -> &UncheckedLevelTable {
+    pub const fn level_table(&self) -> &LevelTable {
         &self.level_table
     }
 
@@ -161,7 +163,13 @@ impl Configuration {
     /// The loopback address that the API listens on, with a port that is not 0.
     #[must_use]
     pub const fn api(&self) -> SocketAddr {
-        self.api
+        self.api.address
+    }
+
+    /// How many commands the API takes in a minute, from all callers together. A release counts for none.
+    #[must_use]
+    pub const fn commands_per_minute(&self) -> NonZeroU32 {
+        self.api.commands_per_minute
     }
 
     /// Every field that the file does not set and that has a default, in the order of the file.
