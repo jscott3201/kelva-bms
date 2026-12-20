@@ -307,7 +307,7 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 Each destination has its own durable queue in the node’s database, so one slow mail relay never delays a webhook or the list. This takes the per-destination queue idea from an earlier private prototype.
 
 - A notification is written to the queue in the same transaction as the transition that caused it.
-- Delivery is at least once. Every message carries a delivery id made from the alarm, the occurrence and the transition, so a receiver can drop repeats.
+- Delivery is at least once. Every message carries a delivery id, so a receiver can drop repeats. Amended by the notifications note: the id is unique per recipient, step, repeat and channel, and random, so it cannot be guessed.
 - Retries back off from 10 seconds to 15 minutes. After 24 hours a message is marked undelivered.
 - A failing destination raises a Node alarm, shown in the workspace only, so a dead mail relay cannot cause a storm of mail about itself.
 - Each recipient has a rate limit, proposed at 10 messages in 10 minutes, then a digest.

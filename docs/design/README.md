@@ -34,4 +34,4 @@ text of its issue, not in a comment.
 | [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | driver diagnose half, `web/`, the `kelva` tool |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | energy services (`kelva-services`) |
 | [Simulation bench](simulation-bench.md) | AIO-212 | the bench (`kelva-field`, `kelva-control`) |
-| [Notifications and escalation](notifications-escalation.md) | AIO-426 | notification service (`kelva-services`), web push in `web/`, the outbox |
+| [Notifications and escalation](notifications-escalation.md) | AIO-426 | the notification module in `kelva-alarms`, web push in `web/`, the outbox |
