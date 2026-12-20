@@ -1,0 +1,566 @@
+//! What a fault rule said, and what it says now.
+
+use kelva_base::id::EquipmentId;
+use kelva_faults::event::{AnswerEvent, Evaluated, StoredEvent};
+use kelva_faults::recorder::{Now, Status, Unknown};
+use kelva_points::sample::Value;
+use kelva_runtime::continuity::{Break, Reason};
+use kelva_runtime::frame::{
+    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
+};
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use super::point::{FlagsAnswer, QualityAnswer};
+use super::recording::{EventLog, RecordingAnswer};
+use super::{UntrustedText, Utc};
+use crate::event_id::EventId;
+
+/// Some events that follow one another, oldest first, and what the rules say now.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub(crate) struct EventPage {
+    /// What the rules said *then*. For what holds now see `rules`: the node may have been down since.
+    pub(crate) events: Vec<FaultEvent>,
+    /// The number of the newest event that there is, and 0 when there is none.
+    pub(crate) newest: u64,
+    /// Whether there are more events after these. Ask again at once, with the `id` of the last one as `after`.
+    pub(crate) more: bool,
+    /// Whether the page ends here because the next event cannot be read. When you ask for it, the refusal has
+    /// its number. Ask for those after that number to go on.
+    pub(crate) ends_before_unreadable: bool,
+    /// Whether the events got into the store. Look at it, and at `ends_before_unreadable`, before taking a list
+    /// without a fault for good news.
+    pub(crate) event_log: EventLog,
+    /// What each rule says now, and whether its events reach the disk.
+    pub(crate) rules: Vec<RuleAnswer>,
+}
+
+/// An event: a fault rule said something else than before, or began again, or something is missing before it.
+/// It says what was then, and not what is now.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub(crate) struct FaultEvent {
+    /// Names this event and no other, also after the store was replaced by an older copy, which gives
+    /// numbers a second time. Give it as `after`, or as `Last-Event-ID` to a stream.
+    pub(crate) id: String,
+    /// The place of the event among all of them. The order of the events is this number and never a time.
+    pub(crate) sequence: u64,
+    /// Which start of the recording it was. The node was down between two sessions.
+    session: u64,
+    /// The id of the rule in the library, such as `AHU-0039`.
+    rule: String,
+    /// The id of the equipment that the rule watches.
+    equipment: String,
+    answer: RuleSays,
+    /// What is missing between the event of this rule and equipment before this one, and this one. When it is
+    /// not `nothing`, a fault may have come and gone there, also when both events say `clear`.
+    missing_before: MissingBefore,
+    /// When the inputs were read. It is a label: the clock can be set, so it can be earlier than in the event
+    /// before.
+    read_at: Utc,
+    /// The last time known at which the rule said `fault` or `clear`, with this event counted. Null when none
+    /// is known. After a restart it can be older than the truth.
+    last_evaluated_at: Option<Utc>,
+    /// Since when it has not. Null when that is not known, which does not say that it gives answers.
+    not_evaluated_since: Option<Utc>,
+    /// Every input as the rule saw it.
+    inputs: Vec<InputAnswer>,
+    /// Every output of the rule. Empty when its program did not run.
+    outputs: Vec<OutputAnswer>,
+    run: RunAnswer,
+    program: ProgramAnswer,
+    /// How many times the engine refused to run the program since the event before. It is 0 unless something
+    /// is wrong with the node.
+    frames_refused: u64,
+}
+
+/// What a fault rule says. There are three answers. `not_evaluated` is not `clear`: nobody knows whether there
+/// is a fault.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "says", rename_all = "snake_case")]
+pub(crate) enum RuleSays {
+    /// The rule finds the fault.
+    Fault {
+        /// Whether this rests on a value that the device says is out of service, and that may have been set
+        /// by hand.
+        out_of_service_input: bool,
+    },
+    /// The rule looked and finds no fault.
+    Clear {
+        /// Whether this rests on a value that the device says is out of service, and that may have been set
+        /// by hand. Such a `clear` was not measured: show it with the mark.
+        out_of_service_input: bool,
+    },
+    /// The rule could not judge.
+    NotEvaluated {
+        reason: NotEvaluatedReason,
+        /// Whether the rule ran on a value that the device says is out of service.
+        out_of_service_input: bool,
+    },
+}
+
+/// Why a rule could not judge.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub(crate) enum NotEvaluatedReason {
+    /// The engine could not be built. The node tries again.
+    Loading { engine_message: UntrustedText },
+    /// An input has not had a usable value since the rule started.
+    Warming { waiting_for: HeldAnswer },
+    /// The same for five minutes or more. The node keeps trying.
+    UnableToStart { waiting_for: HeldAnswer },
+    /// An input has no usable value any more.
+    InputHeld { held: HeldAnswer },
+    /// The rule began again and has not run for long enough. It may hold back a fault that is there.
+    Restarted,
+    /// The engine refused to run the program.
+    EngineRefused { engine_message: UntrustedText },
+}
+
+/// An input that a rule cannot use.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "HeldInput")]
+pub(crate) struct HeldAnswer {
+    /// The name of the input in the rule.
+    input: String,
+    cause: HoldAnswer,
+}
+
+/// Why an input cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "HoldCause")]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HoldAnswer {
+    NoSuchPoint,
+    Disabled,
+    Down,
+    NeverRead,
+    Stale,
+    Bad,
+    /// The value is ok for the point, and older than the rule allows.
+    TooOld,
+    /// The device reports a fault of the point.
+    DeviceFault,
+    OutOfService,
+    WrongKind,
+    WrongUnit,
+    NotFinite,
+    OutOfRange,
+}
+
+/// What is missing before an event.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub(crate) enum MissingBefore {
+    /// Nothing. The rule went on saying what the event before says until this one.
+    Nothing,
+    /// At least this much.
+    Counted {
+        /// How many times the rule was run, or was to run, without a record of what it said.
+        frames: u64,
+        /// How many events could not be stored.
+        events: u64,
+    },
+    /// Nobody knows. The node was down before this event: it is the first of its session, or it may be.
+    NotKnown,
+}
+
+/// The run of the program that the event is from. A run begins with nothing remembered.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "Run")]
+pub(crate) struct RunAnswer {
+    /// The first run of a session is 1.
+    number: u64,
+    began_because: RunCause,
+    /// The place in its run of the frame that the event is. The first is 0.
+    frame: u64,
+    /// Whether the program ran and nothing was lost since the frame before it in the same run.
+    continuous: bool,
+}
+
+/// Why a run began.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RunCause {
+    Load,
+    InputsBack,
+    FrameMissed,
+    FrameLate,
+    ClockStep,
+    NotContinuous,
+}
+
+/// The program that ran.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "Program")]
+pub(crate) struct ProgramAnswer {
+    /// The SHA-256 of its source, as 64 hexadecimal digits.
+    key: String,
+    /// What the engine calls it.
+    content_id: String,
+    engine_version: String,
+}
+
+/// An input as a rule saw it.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "Input")]
+pub(crate) struct InputAnswer {
+    /// The name of the input in the rule.
+    name: String,
+    /// The quality of its point. Null when the node has no such point.
+    quality: Option<QualityAnswer>,
+    /// The value. Null when the quality was not `ok`: no older value stands in its place.
+    value: Option<RecordedValue>,
+    /// What the device said about the value. Null when it did not say, which does not mean that nothing is
+    /// wrong.
+    flags: Option<FlagsAnswer>,
+}
+
+/// An output of a rule.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "Output")]
+pub(crate) struct OutputAnswer {
+    /// The name of the output in the rule.
+    name: String,
+    value: RecordedValue,
+}
+
+/// A value as an event holds it.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum RecordedValue {
+    Number {
+        number: f64,
+        unit: RecordedUnit,
+    },
+    /// Infinite, or not a number. JSON cannot write such a number.
+    NotFinite {
+        /// `NaN`, `inf` or `-inf`.
+        number: String,
+    },
+    Boolean {
+        boolean: bool,
+    },
+    Multistate {
+        /// The number of the state.
+        state: u64,
+    },
+    Text {
+        text: UntrustedText,
+    },
+}
+
+/// The unit of a number in an event.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RecordedUnit {
+    /// The event does not hold it. The point has one, or the rule's card says it.
+    NotRecorded,
+}
+
+/// What a fault rule says now, and how its recording goes.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "Rule")]
+pub(crate) struct RuleAnswer {
+    /// The id of the rule in the library, such as `AHU-0039`.
+    rule: String,
+    /// The id of the equipment that the rule watches.
+    equipment: String,
+    /// Which start of the recording runs. An event of another session says nothing about now.
+    session: u64,
+    now: NowAnswer,
+    /// The last time known at which the rule said `fault` or `clear`. Null when none is known.
+    last_evaluated_at: Option<Utc>,
+    /// Since when it has not. Null when that is not known.
+    not_evaluated_since: Option<Utc>,
+    recording: RecordingAnswer,
+}
+
+/// What a rule says now.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "Now")]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub(crate) enum NowAnswer {
+    /// The rule runs, and this is what it said last.
+    Known {
+        answer: RuleSays,
+        /// When it read its inputs for that.
+        read_at: Utc,
+    },
+    /// Nobody knows what the rule would say. It is never `clear`, whatever the last event says.
+    Unknown { because: UnknownAnswer },
+}
+
+/// Why nobody knows what a rule says.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "UnknownBecause")]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub(crate) enum UnknownAnswer {
+    /// The rule has not run since the node started.
+    NoFrameYet,
+    /// The rule does not run any more, though it should.
+    Silent {
+        /// When it last ran.
+        since: Utc,
+    },
+    /// The rule or its recording ended.
+    Ended,
+    /// The node does not have this rule on this equipment any more, only its events.
+    NoSuchRule,
+}
+
+impl FaultEvent {
+    pub(crate) fn new(stored: &StoredEvent) -> Self {
+        let StoredEvent { sequence, event } = stored;
+        let AnswerEvent {
+            subject,
+            session,
+            answer,
+            run,
+            frame,
+            read_at,
+            continuous,
+            out_of_service_input,
+            inputs,
+            outputs,
+            evaluated,
+            refused,
+            ..
+        } = event;
+        Self {
+            id: EventId::of(stored).to_string(),
+            sequence: *sequence,
+            session: *session,
+            rule: subject.rule.clone(),
+            equipment: subject.equipment.to_string(),
+            answer: RuleSays::new(answer, *out_of_service_input),
+            missing_before: MissingBefore::new(event),
+            read_at: Utc(*read_at),
+            last_evaluated_at: evaluated.last.map(Utc),
+            not_evaluated_since: evaluated.not_since.map(Utc),
+            inputs: inputs.iter().map(InputAnswer::from).collect(),
+            outputs: outputs.iter().map(OutputAnswer::from).collect(),
+            run: RunAnswer {
+                number: run.number,
+                began_because: run.cause.into(),
+                frame: *frame,
+                continuous: *continuous,
+            },
+            program: ProgramAnswer {
+                key: subject.program.key.to_string(),
+                content_id: subject.program.content_id.clone(),
+                engine_version: subject.program.engine_version.clone(),
+            },
+            frames_refused: *refused,
+        }
+    }
+}
+
+impl MissingBefore {
+    /// The recorder counts nothing as lost before the first event of a session, because it cannot know. Only
+    /// the event itself says that it is the first: a session counts its time from the first run that it saw,
+    /// so the first frame of that run is due at 0.
+    ///
+    /// When the first instants were missed and an input was held, the first event is a later frame of that
+    /// first run, in which the program has not run yet. Another event of the first run can look the same, so
+    /// both count as not known.
+    fn new(event: &AnswerEvent) -> Self {
+        let AnswerEvent {
+            run,
+            due,
+            continuous,
+            lost,
+            ..
+        } = event;
+        let may_be_the_first = run.origin.is_zero() && !continuous;
+        if due.is_zero() || (may_be_the_first && lost.frames == 0 && lost.events == 0) {
+            Self::NotKnown
+        } else if lost.frames > 0 || lost.events > 0 {
+            Self::Counted {
+                frames: lost.frames,
+                events: lost.events,
+            }
+        } else {
+            Self::Nothing
+        }
+    }
+}
+
+impl RuleSays {
+    fn new(answer: &Answer, out_of_service_input: bool) -> Self {
+        match answer {
+            Answer::Fault => Self::Fault {
+                out_of_service_input,
+            },
+            Answer::Clear => Self::Clear {
+                out_of_service_input,
+            },
+            Answer::NotEvaluated(reason) => Self::NotEvaluated {
+                reason: reason.into(),
+                out_of_service_input,
+            },
+        }
+    }
+}
+
+impl From<&NotEvaluated> for NotEvaluatedReason {
+    fn from(reason: &NotEvaluated) -> Self {
+        match reason {
+            NotEvaluated::NotRunning(NotRunning::Loading(message)) => Self::Loading {
+                engine_message: UntrustedText::recorded(message),
+            },
+            NotEvaluated::NotRunning(NotRunning::Warming {
+                waiting_for,
+                overdue: false,
+            }) => Self::Warming {
+                waiting_for: waiting_for.into(),
+            },
+            NotEvaluated::NotRunning(NotRunning::Warming {
+                waiting_for,
+                overdue: true,
+            }) => Self::UnableToStart {
+                waiting_for: waiting_for.into(),
+            },
+            NotEvaluated::InputHeld(held) => Self::InputHeld { held: held.into() },
+            NotEvaluated::Restarted => Self::Restarted,
+            NotEvaluated::EngineRefused(message) => Self::EngineRefused {
+                engine_message: UntrustedText::recorded(message),
+            },
+        }
+    }
+}
+
+impl From<&HeldInput> for HeldAnswer {
+    fn from(held: &HeldInput) -> Self {
+        Self {
+            input: held.input.to_string(),
+            cause: match held.cause {
+                HoldCause::NoSuchPoint => HoldAnswer::NoSuchPoint,
+                HoldCause::Disabled => HoldAnswer::Disabled,
+                HoldCause::Down => HoldAnswer::Down,
+                HoldCause::NeverRead => HoldAnswer::NeverRead,
+                HoldCause::Stale => HoldAnswer::Stale,
+                HoldCause::Bad => HoldAnswer::Bad,
+                HoldCause::TooOld => HoldAnswer::TooOld,
+                HoldCause::DeviceFault => HoldAnswer::DeviceFault,
+                HoldCause::OutOfService => HoldAnswer::OutOfService,
+                HoldCause::WrongKind => HoldAnswer::WrongKind,
+                HoldCause::WrongUnit => HoldAnswer::WrongUnit,
+                HoldCause::NotFinite => HoldAnswer::NotFinite,
+                HoldCause::OutOfRange => HoldAnswer::OutOfRange,
+            },
+        }
+    }
+}
+
+impl From<RunStart> for RunCause {
+    fn from(cause: RunStart) -> Self {
+        match cause {
+            RunStart::Load => Self::Load,
+            RunStart::InputsBack => Self::InputsBack,
+            RunStart::NotContinuous(Reason::Missed) => Self::FrameMissed,
+            RunStart::NotContinuous(Reason::Unplaced) => Self::FrameLate,
+            RunStart::NotContinuous(Reason::Pending(Break::ClockStep)) => Self::ClockStep,
+            RunStart::NotContinuous(Reason::Continuous) => Self::NotContinuous,
+        }
+    }
+}
+
+impl From<&InputRecord> for InputAnswer {
+    fn from(input: &InputRecord) -> Self {
+        Self {
+            name: input.name.to_string(),
+            quality: input.quality.map(QualityAnswer::from),
+            value: input.value.as_ref().map(RecordedValue::from),
+            flags: input.flags.map(FlagsAnswer::from),
+        }
+    }
+}
+
+impl From<&Output> for OutputAnswer {
+    fn from(output: &Output) -> Self {
+        Self {
+            name: output.name.to_string(),
+            value: (&output.value).into(),
+        }
+    }
+}
+
+impl From<&Value> for RecordedValue {
+    fn from(value: &Value) -> Self {
+        match value {
+            Value::Number(number) if number.is_finite() => Self::Number {
+                number: *number,
+                unit: RecordedUnit::NotRecorded,
+            },
+            Value::Number(number) => Self::NotFinite {
+                number: number.to_string(),
+            },
+            Value::Boolean(boolean) => Self::Boolean { boolean: *boolean },
+            Value::Multistate(state) => Self::Multistate { state: *state },
+            Value::Text(text) => Self::Text {
+                text: UntrustedText::recorded(text.as_str()),
+            },
+        }
+    }
+}
+
+impl RuleAnswer {
+    pub(crate) fn new(rule: &str, equipment: EquipmentId, status: &Status) -> Self {
+        let Evaluated { last, not_since } = status.evaluated;
+        Self {
+            rule: rule.to_owned(),
+            equipment: equipment.to_string(),
+            session: status.session,
+            now: match &status.now {
+                Now::Says {
+                    answer,
+                    out_of_service_input,
+                    read_at,
+                } => NowAnswer::Known {
+                    answer: RuleSays::new(answer, *out_of_service_input),
+                    read_at: Utc(*read_at),
+                },
+                Now::Unknown(because) => NowAnswer::Unknown {
+                    because: match *because {
+                        Unknown::NoFrameYet => UnknownAnswer::NoFrameYet,
+                        Unknown::Silent { since } => UnknownAnswer::Silent { since: Utc(since) },
+                        Unknown::Ended => UnknownAnswer::Ended,
+                    },
+                },
+            },
+            last_evaluated_at: last.map(Utc),
+            not_evaluated_since: not_since.map(Utc),
+            recording: status.into(),
+        }
+    }
+
+    /// What the rule of an event says now, whatever the event says.
+    pub(crate) fn now_of(event: &FaultEvent, rules: &[Self]) -> NowAnswer {
+        let of_the_event =
+            |rule: &&Self| rule.rule == event.rule && rule.equipment == event.equipment;
+        let found = rules.iter().find(of_the_event);
+        found.map_or(
+            NowAnswer::Unknown {
+                because: UnknownAnswer::NoSuchRule,
+            },
+            |rule| rule.now.clone(),
+        )
+    }
+
+    pub(super) const fn recording(&self) -> RecordingAnswer {
+        self.recording
+    }
+
+    /// Whether the two say the same but for the times at which the rule ran, which move with every frame.
+    pub(crate) fn says_the_same_as(&self, other: &Self) -> bool {
+        let without_times = |rule: &Self| {
+            let mut rule = rule.clone();
+            rule.last_evaluated_at = None;
+            if let NowAnswer::Known { read_at, .. } = &mut rule.now {
+                *read_at = Utc(std::time::UNIX_EPOCH);
+            }
+            rule
+        };
+        without_times(self) == without_times(other)
+    }
+}

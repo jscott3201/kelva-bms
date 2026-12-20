@@ -55,7 +55,7 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | Its audit class | recorded always, recorded on refusal, or counted |
 | Whether it is idempotent, and whether it takes an idempotency key | key required |
 | Its agent exposure | none, or the tool it belongs to and the lowest autonomy level |
-| Its error codes | `out-of-bounds`, `not-qualified`, `state-moved` |
+| Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
 From the catalog the build produces:
 
@@ -100,16 +100,16 @@ The conventions below apply to every operation. The notes for alarms, histories,
 
 ### Errors an agent or a script can recover from
 
-An error is a problem document (RFC 9457) with a stable code beside the sentence. Codes are part of the surface: the gate lists them and a code is never reused for another meaning.
+An error is a problem document (RFC 9457) with a stable code beside the sentence. Codes are part of the surface and use underscores: the gate lists them and a code is never reused for another meaning.
 
 ```json
 {
-  "type": "https://kelva.example/errors/out-of-bounds",
-  "code": "out-of-bounds",
+  "type": "https://kelva.example/errors/out_of_bounds",
+  "code": "out_of_bounds",
   "status": 422,
   "detail": "62.0 degF is outside the range this grant allows.",
   "field": "value",
-  "rule": "grant-value-limits",
+  "rule": "grant_value_limits",
   "allowed": { "min": 52.0, "max": 60.0, "unit": "degF" },
   "sent_to_device": false,
   "next": ["commands.plan"]
@@ -193,7 +193,7 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 A plan runs the same decision function as the real change and returns what would happen: applied, shadowed by a named level, or refused with a code, with every limit that applied. It also returns a plan token.
 
 - The token is sealed by the node, bound to the caller, usable once, and short-lived (candidate: two minutes).
-- A commit that presents the token is refused with `state-moved` if the claims, the site revision or the device’s state changed since the plan.
+- A commit that presents the token is refused with `state_moved` if the claims, the site revision or the device’s state changed since the plan.
 - An agent cannot commit without a token. A person’s client may commit directly; the node runs the same decision either way. The workspace always plans first, because the plan is what it shows as the preview.
 - The result is one of four outcomes: applied, shadowed, refused or failed.
 
