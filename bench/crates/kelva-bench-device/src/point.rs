@@ -61,28 +61,34 @@ impl Point {
         ObjectIdentifier::new(object_type, instance).expect("1 and 2 are valid object instances")
     }
 
+    /// The name the device gives the point's object: its Object_Name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::SupplyFanCommand => "Supply fan command",
+            Self::SupplyFanStatus => "Supply fan status",
+            Self::SupplyAirTemperature => "Supply air temperature",
+            Self::SupplyAirTemperatureSetpoint => "Supply air temperature setpoint",
+            Self::Freezestat => "Freezestat",
+        }
+    }
+
     /// The point's object as the device holds it at start.
     pub(crate) fn initial_object(self) -> Result<Box<dyn BACnetObject>, Error> {
-        let instance = self.object().instance_number();
+        let (instance, name) = (self.object().instance_number(), self.name());
         let celsius = EngineeringUnits::DEGREES_CELSIUS;
         Ok(match self {
-            Self::SupplyFanCommand => {
-                Box::new(BinaryOutputObject::new(instance, "Supply fan command")?)
-            }
-            Self::SupplyFanStatus => open_contact(instance, "Supply fan status")?,
+            Self::SupplyFanCommand => Box::new(BinaryOutputObject::new(instance, name)?),
+            Self::SupplyFanStatus | Self::Freezestat => open_contact(instance, name)?,
             Self::SupplyAirTemperature => {
-                let mut input =
-                    AnalogInputObject::new(instance, "Supply air temperature", celsius)?;
+                let mut input = AnalogInputObject::new(instance, name, celsius)?;
                 input.set_present_value(SUPPLY_AIR_CELSIUS);
                 Box::new(input)
             }
             Self::SupplyAirTemperatureSetpoint => {
-                let mut setpoint =
-                    AnalogValueObject::new(instance, "Supply air temperature setpoint", celsius)?;
+                let mut setpoint = AnalogValueObject::new(instance, name, celsius)?;
                 setpoint.set_relinquish_default(SUPPLY_AIR_CELSIUS)?;
                 Box::new(setpoint)
             }
-            Self::Freezestat => open_contact(instance, "Freezestat")?,
         })
     }
 }
