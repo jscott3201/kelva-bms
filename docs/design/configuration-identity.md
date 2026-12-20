@@ -301,6 +301,14 @@ A bundle is one archive, encrypted as a whole with the age format to one or more
 
 The store is copied through SQLite’s own online backup, so a bundle is a consistent point in time and taking one does not stop the node. The store is the node store: one SQLite file holding every crate’s configured and operated tables, the claim ledger and the journal. kelva-node opens it and hands each crate a transaction. History samples keep their own hot store and sealed files (AIO-55).
 
+Rules of the node store, from the review of the claim ledger (2026-12-20, built in v0.1 under AIO-71):
+
+- **One store per file and process.** Whoever starts the node opens it once and gives each crate a writer. A crate changes its own tables only through that writer.
+- **A change has three outcomes:** stored, not stored, and not known. Not known means the commit failed, or a file of the store was gone after it. Nothing is sent to equipment on a change whose outcome is not known, and whoever tries again first checks, inside a new change, whether the old one is there.
+- **A start is refused** when the file is a database of another program (the store carries an application id and a number of its own in its header), when its log may not be written, when a file was replaced while it was being opened, or when another process still holds a deleted log of it open. So every process lets go of the old files before a restored node starts.
+- **A backup copies the database, never its SQL text.** A copy made as SQL text loses the store's own number and is refused at start. The online backup above keeps it.
+- **A start counter** of the node is kept in the store and stamped on journal entries, so a reader can tell the first entry of each start (AIO-457).
+
 ### Who can open a bundle
 
 At first setup the node makes a **site recovery key** and shows it once, as a printable recovery sheet. The node keeps only the public half. Every bundle is encrypted to it.
