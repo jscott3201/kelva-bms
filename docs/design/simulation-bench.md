@@ -16,7 +16,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | Two plants behind one adapter: a Rust gate plant on every pull request, and a Modelica Buildings FMU as the fidelity plant, nightly and by hand. | AIO-213, AIO-222, AIO-221 |
 | The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
-| v0.2 claims a pipeline proof on physical signals: the first set of nine fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
+| v0.2 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
 The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.5.
@@ -93,7 +93,7 @@ plants and faults inside equipment are left out.
 
 ## Fault injection in v0.2
 
-AIO-214 proves the first set of nine rules. Each run names its day type and fault start time,
+AIO-214 proves the first set of eight rules. Each run names its day type and fault start time,
 because the rule a fault trips depends on the operating point. An expected-results file, reviewed
 like code, lists every case a run must open and every expected engine refusal, and for each rule
 that must stay quiet the least share of its frames it must have evaluated with its gate open. A
@@ -114,21 +114,27 @@ The replay that checks the plant against the rules uses the engine's `oce-replay
 | AHU-0016 | Heating valve output held at 15 or 30%, summer | Held at 5% |
 | AHU-0030 | Outdoor air damper stuck at 40 or 60%, winter | Stuck at 25% |
 | VAV-0003 | One zone's reheat output held at 40%, shoulder and winter | Held at 10% |
-| AHU-0022 | None on the plant: proven quiet only | |
 
 AHU-0028 opens beside AHU-0002 and AHU-0003, and AHU-0025 beside AHU-0016, until cases are grouped
 (AIO-211, v0.4). The statistical rules VAV-0007 and VAV-0008 are not deployed in a run that must
-open cases. Other rules stay for v0.3 with their own runs. So that "quiet only" speaks of the plant
-and not of the wiring, one test without the plant feeds a made-up hunting supply air temperature
-through the node's binding for AHU-0022 and shows that it opens the case.
+open cases. Other rules stay for v0.3 with their own runs.
+
+AHU-0022 left the first set (owner, 2026-12-20): nothing on the plant tripped it, and the library
+lead traced that to the rule (library #327). It reports only the onset of hunting after at least two
+calm hours, from about 40 to 58 minutes after the onset, and then reads no fault while the hunting
+goes on. When the fixed rule is in the pinned library, its run is: two calm hours after the rule
+starts, then a step in the supply air loop gain that swings the supply air temperature by 2 K or
+more, with the case expected from 40 to 60 minutes after the onset, and a second run with hunting
+from the start, which the fixed rule must report after its warm-up span.
 
 - **Trial.** A per-pull-request run cannot wait the default trial, so the bench site sets a short
   one (for example two simulated days and 100 evaluated frames); a nightly run keeps the default.
 - **Gates.** VAV-0003 is gated on its zone heating loop output being zero as well as on the serving
   fan: on the fan alone it opens a case in every morning warm-up (AIO-77).
 - **Refusals.** In checked mode, rules that divide by outdoor minus return air temperature refuse a
-  frame when the two read equal, and VAV-0004 refuses frames with a zero flow setpoint. A fix is
-  asked of the library; until it is pinned, those refusals are listed as expected.
+  frame when the two read equal, and VAV-0004 refuses frames with a zero flow setpoint. The library
+  guards them (library #322, library 0.4.0); until that is in the pinned library, those refusals
+  are listed as expected.
 
 ## Time
 
