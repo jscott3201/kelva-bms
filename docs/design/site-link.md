@@ -4,6 +4,8 @@ Status: all seven owner questions answered on 2026-12-20, each as recommended; t
 
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Question 1's pull rule has one scoped exception: log destinations and the journal copy may push, over OpenTelemetry or syslog, from the log store or the journal by the node's own cursor, through the egress guard. Every other copy off site still pulls. The owner confirmed the exception as the industry's practice for logs.
 
+**Amended by the alignment review (AIO-135, owner, 2026-12-20).** A second scoped exception: the node copies sealed history files to the site's own archive target (a mounted path or an S3-compatible bucket, [histories.md](histories.md), "Archive targets and hosted retention"), verified by digest and through the egress guard. Every other copy off site still pulls, and a hosted retention service still reads by cursor.
+
 Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
 
@@ -182,7 +184,7 @@ and never relies on a library default.
 ## Data out
 
 Anything off site that holds a copy of a node's data is a reader with a cursor, not a destination
-the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The one exception is log destinations and the journal copy, which push ([logging.md](logging.md)).
+the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The two exceptions are log destinations and the journal copy ([logging.md](logging.md)) and the copy of sealed history files to the site's own archive target ([histories.md](histories.md)), which push.
 
 | Data | Read through the link as | Resumes by |
 | --- | --- | --- |

@@ -6,6 +6,8 @@ Accepted 2026-12-19. Design only: nothing here is built or measured, and every s
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy held off the node through the site link reads the manifest by cursor and states its cursor on each read; the node reports how far each paired off-site reader lags and raises a Node alarm when that lag nears the hot store's retention, so nothing is pruned before the copy has it.
 
+**Amended by the alignment review (AIO-135, owner, 2026-12-20).** The copy to a site-owned archive target is a push the node makes, and [site-link.md](site-link.md) names it as the second scoped exception to its pull rule, beside log destinations. It goes through the egress guard. A hosted retention service still pulls through the two read calls.
+
 ## At a glance
 
 The node records every enabled point by default, keeps recent samples in SQLite, seals each day into immutable Parquet files with digests, and never deletes history unless a person writes a rule. Gaps are written down, so no reader has to guess whether a flat line was a steady value or a dead link.
