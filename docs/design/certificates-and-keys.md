@@ -113,7 +113,7 @@ The verifier is configured to match: whole chain, unknown status allowed only wh
 
 **Clock.** Every certificate check waits for a trusted clock (AIO-83). A node whose clock is not trusted dials no SC hub and renews nothing; it keeps serving its current listener certificate.
 
-**An expired listener certificate.** A node that was off past its renewal point at a site with no time source would serve an expired certificate, and browsers refuse it outright because HSTS is sent on every response. Two things prevent a lockout. The console shows the listener certificate's end date and offers `kelva certs listener reissue`, which issues a fresh node-issued certificate once the person at the console confirms the current time, recorded as a manual clock confirmation under AIO-83. And the `kelva` tool on the site network accepts the node authority by fingerprint, so an Administrator can sign in to fix the clock without a browser.
+**An expired listener certificate.** A node that was off past its renewal point at a site with no time source would serve an expired certificate, and browsers refuse it outright because HSTS is sent on every response. Two things prevent a lockout. The console shows the listener certificate's end date and offers `kelva certs listener reissue`, where the person at the console types the current date and time and the node issues a fresh node-issued certificate whose validity starts a day before that time and runs 90 days from it. Browsers judge the certificate against their own clocks, so it works however wrong the box's clock is. The node does not set the system clock: the operating system keeps it ([node-lifecycle-security.md](node-lifecycle-security.md), "Time"), and the typed time is used only for this certificate and journaled with who typed it. The clock stays untrusted until the host's time source is fixed. Meanwhile the `kelva` tool on the site network accepts the node authority by fingerprint, so an Administrator can still sign in to read the clock state and health without a browser.
 
 ## Signatures that must last
 
@@ -157,7 +157,7 @@ TPM-held keys and the post-quantum algorithms of TPM library version 185 wait fo
 | `kelva certs trust add`, `remove` | A trust anchor for a purpose | Remove remote; add local only |
 | `kelva crypto report` | Register, negotiated sessions by kind, quantum status per surface, the bill of materials | Anywhere |
 | `kelva node-authority rotate`, `kelva signing-key rotate`, `kelva recovery rotate`, `kelva keys rotate` | The four rotations | Console only |
-| `kelva certs listener reissue` | A fresh node-issued listener certificate after the person confirms the current time, for a node whose certificate ended while its clock was untrusted | Console only |
+| `kelva certs listener reissue` | A fresh node-issued listener certificate dated from a time the person types at the console (the system clock is not set), for a node whose certificate ended while its clock was untrusted | Console only |
 
 **The offline authority,** `kelva authority`, is built with the `kelva` tool and shipped both in the node package and as its own archive for a laptop. It refuses to run on a box that holds a node store:
 
