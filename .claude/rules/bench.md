@@ -38,10 +38,13 @@ wins: tell the lead so this file is corrected.
 ## The Haystack lane
 
 - Haxall is a test tool, never a dependency: not in `Cargo.toml`, `deny.toml`, the node binary or
-  the guide's install steps. Its image is built only from the release ZIP named in `HAXALL_PIN`,
+  the guide's install steps. Kelva does not publish a Haxall image, and the seed data is Kelva's
+  own, generated in `bench/crates` from the bench fixture. Its image is built only from the release ZIP named in `HAXALL_PIN`,
   checked by SHA-256, on a JRE pinned by digest; never from Haxall's own Dockerfile. A hash that
   differs from the pin fails the run closed.
 - Every run makes a fresh database with generated credentials and signs in with SCRAM; no
   `-noAuth`. Loopback or a job-local network only.
 - Haxall runs on wall time, so it is the nightly oracle, not the per-pull-request double; the Rust
-  replay double in `bench/crates` serves the pull requests.
+  replay double in `bench/crates` serves the pull requests, with the fault logic in process on the
+  injected clock. Recordings are redacted by construction (a test holds that none contains a
+  credential or token) and compared on shape after normalising times, watch ids and tokens.

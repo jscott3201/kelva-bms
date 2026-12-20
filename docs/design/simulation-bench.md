@@ -1,13 +1,14 @@
 # Simulation bench
 
 Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
-gate plant's physics and the v0.2 fault set (AIO-213, AIO-214). The full recommendation, with the
+gate plant's physics and the v0.2 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
+Haystack lane ([haxall-bench.md](haxall-bench.md)). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
 The node goes into a pilot building only for the v0.6 run, so v0.1 to v0.5 are proven on this
-bench. No real controller and no building management system (BMS) are used: the bench is simulation only.
+bench. No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
 
 ## Decisions
 
@@ -63,8 +64,11 @@ definitions are reused.
   (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
 - Haystack has its own lane ([haxall-bench.md](haxall-bench.md)): a pinned Haxall release runs
   nightly as the interop target and conformance oracle, in real time, and a Rust replay double in
-  `bench/crates` stands in for it on every pull request. The lane lands at v0.5 (AIO-422 to
-  AIO-425), before the Haystack driver.
+  `bench/crates` stands in for it on every pull request. AIO-422 to AIO-424 land at v0.5, before
+  the Haystack driver, and the scenarios (AIO-425) at v0.6. Haxall is a test server, not a BMS
+  stand-in: it runs on wall time and never sits on this segment. The recorded grid above (AIO-497)
+  serves a BMS's model for import tests; the replay double (AIO-424) serves Haxall's replies for the
+  driver kit.
 
 ## The gate plant's physics
 
