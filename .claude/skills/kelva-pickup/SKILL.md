@@ -29,8 +29,8 @@ denied is also a reason to stop: do not get the same thing done another way.
   - its entry points are outside your agent's paths and the brief does not allow them (say which
     lane they belong to);
   - something the brief states as fact turns out to be false;
-  - it is too thin to build: say what is missing. The lead may ask you for a one-page design
-    note in `docs/design/<topic>.md`, opened as a draft pull request.
+  - it is too thin to build: say what is missing. The lead has the issue or the design note
+    completed first.
 
 ## 2. Branch
 
@@ -46,7 +46,8 @@ number or milestone. The brief may name the branch.
 ## 3. Build
 
 - Read the path rules that load for your crate and the design note in `docs/design/` the brief or
-  your agent names. Where the brief, a rule and the note disagree, stop and report it.
+  your agent names. Where the brief, the issue, a rule and the note disagree, stop
+  work on that part and report it.
 - Write the tests with the code, against `kelva-safety-tests`. While working, build and test only
   your crate (`cargo nextest run -p <crate>`; `npm test` in `web/`).
 - Every public item has rustdoc: what it is, units, invariants, when it fails. No `unsafe`, no

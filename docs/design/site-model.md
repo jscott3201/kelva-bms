@@ -438,7 +438,7 @@ The owner approved filing these on 2026-12-19. `OCE` and `OCL` issues are public
 | --- | --- | --- | --- |
 | Engine | Ship the pinned equipment index bytes with `oce-bind`, or name who produces them | The crate exports the digest (`INDEX_SHA256`), but the bytes are a test fixture. A host must copy or regenerate them | A comment on [engine #1145](https://github.com/jscott3201/open-control-engine/issues/1145), which already proposes making the index an input |
 | Engine | A supported way for a host to write an `oce/bind/v1` request: public types, or the JSON shape stated as the contract with fixtures | The node builds every request, and the request types are in a private module | [Engine #1245](https://github.com/jscott3201/open-control-engine/issues/1245) |
-| Ontology | A migration record with each extension release: classes renamed, replaced or retired since the last one | Moving a site to a new vocabulary pack needs it | [ontology #34](https://github.com/jscott3201/open-control-ontology/issues/34) |
+| Ontology | A migration record with each extension release: classes renamed, replaced or retired since the last one | Moving a site to a new vocabulary pack needs it | [ontology #34](https://github.com/jscott3201/open-control-ontology/issues/34), done on ontology development (#55): `dist/<module>.migration.json` lists renamed, replaced, moved and retired terms, applied release by release, oldest first. Not in a release yet (latest v0.1.0) |
 | Ontology | For the derivation functions, a firm rule for eligible and missing members, and test vectors for the seven aggregate functions | Two hosts should compute `Max_Zone_Damper_Position` the same way. The README example and the function’s definition read differently on a missing member | [ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35) |
 
 A fifth ask in the first draft, a gate check that every `oco:` class declares its associated tags, was dropped: the ontology’s checking shapes already require it.
@@ -486,6 +486,10 @@ Made on 2026-12-19 from the engine, library and ontology status of 17:45 UTC, ch
 - **Binder reasons shown.** The applicability table and the coverage report show the binder’s reason for each refused input: not found, `wrong-class`, `missing-ownership`, `wrong-equipment`, or ambiguous until a person proposes one (AIO-204, AIO-208).
 - **Bind request contract.** The request is drafted against the `oce/bind/v1` JSON Schema and fixtures in engine pull request #1265. One proposal per input. An input selected by role always carries a `role` constraint and a matching pairing, even when it is the only input. A source is a digest and a path; the request carries no commit. The program revision record keeps the library commit for the node’s own use (AIO-204).
 - **Ontology pin.** The node keeps the ontology `core` digest it pins today until the next `core` release, which follows the operations terms for fault case and command claim (AIO-285).
+
+### Amendment after the engine lead’s closing hand-off
+
+Made on 2026-12-20, read against ontology `a5b766d4`. Ontology #34 is done on its development branch: each module publishes a migration record, which the node applies release by release, oldest first, when it moves a site to a new vocabulary pack. The same change adds `dist/open-control.nt`, every module in one file, for readers; the node keeps pinning each module’s own file. Neither is in a release yet. Ontology #35 (missing members in the derivation functions) is still open and ships in a later core release with scheduled occupancy and time to next occupancy (#45); until then the node binds those two inputs by hand.
 
 ## Sources, and what was not checked
 

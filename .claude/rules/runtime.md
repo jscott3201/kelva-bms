@@ -30,11 +30,13 @@ later decision, the note wins: tell the lead so this file is corrected.
   required input has been good once.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
   and 300 s, and a rule runs only at the period its vectors were verified at.
-- Each instance has its own engine time: zero at a cold load or fresh start, the snapshot's last frame
-  time plus one period after a restore, counted in whole periods on the boot clock and never moved
-  while it runs. A frame within a quarter period of its instant carries the planned time; a later one
-  runs at its measured time and is not continuous. Wall time is recorded beside engine time, never
-  turned into it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
+- Each instance has its own engine time: zero at a cold load or fresh start, the snapshot's last
+  frame time plus one period after a restore, counted in whole periods on the boot clock and never
+  moved while it runs. A frame within a quarter period of its instant carries the planned time; a
+  later one runs at its measured time and is not continuous, and the next one on time is continuous
+  again (owner, 2026-12-20). The run of a fault rule that counts begins at that next frame on a
+  fresh engine, never in the late one. Wall time is recorded beside engine time, never turned into
+  it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
 - Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
   Replay needs them, and they cannot be added later.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
@@ -56,16 +58,22 @@ later decision, the note wins: tell the lead so this file is corrected.
   (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
   restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
   an hour. After a reboot the loader waits for a trusted clock as long as command authority does.
-- A fault rule continues after a restart only from an orderly stop and within a period and a quarter.
-  While it runs, a frame that is not continuous starts it fresh, at the first frame in which every
-  input is current. The two daily rules run every slot instead, and the close of a day that did not run
-  from local midnight, or lost over an hour of readings, is hidden. The eight counter rules never
-  continue. Admission refuses a rule without a restart class. A second panic within an hour parks.
-- A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the longest sum of
-  delays, windows and unit-delay periods along one path to the fault output, from the bound
-  parameters. Clear also needs every ready output of the rule to be true. The rule's vectors check the
-  sum in tests; admission refuses nothing for a difference. It refuses a rule with a block whose
-  hold-back depends on state, such as a comparison with a hysteresis.
+- A fault rule continues after a restart only from an orderly stop and within a period and a
+  quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
+  which every input is current; so does the next frame on time after a late one, although it reads
+  continuous. The two daily rules run every slot instead, and the close of a day that did not run
+  from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
+  keeps the day under the four conditions in the note. The eight counter rules never continue.
+  Admission refuses a rule without a restart class. A second panic within an hour parks.
+- A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
+  which a condition present from the start can reach the fault output, from the bound parameters.
+  Carry it along each path as an arrival time, by the list of blocks in the note, and never as a
+  plain sum: a sampler or a unit delay behind a delay waits for its own next instant. Round it up to
+  a whole frame after each block. Clear also needs every ready output of the rule to be true. The
+  rule's vectors check the span in tests; admission refuses nothing for a difference. It refuses a
+  rule with a block on that path that has no such time (a hysteresis, a counter, a latch, a loop),
+  unless the rule is on the note's named list of 13. Three rules with a `Change` on that path are
+  open in the note and refused until settled.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
