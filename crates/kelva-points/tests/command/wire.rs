@@ -445,7 +445,7 @@ impl Landing {
 }
 
 /// A value as the ledger has it.
-pub fn as_stored(value: &PropertyValue) -> String {
+fn as_stored(value: &PropertyValue) -> String {
     match value {
         PropertyValue::Real(number) => format!("number:{:?}", f64::from(*number)),
         PropertyValue::Enumerated(state) => format!("boolean:{}", *state == 1),

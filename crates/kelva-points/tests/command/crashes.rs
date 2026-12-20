@@ -11,6 +11,7 @@ use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, fan, lasting, set, setpoint,
     settings, turn,
 };
+use crate::wire::IN_FLIGHT;
 
 /// Asks for `request`, and takes the power from the node at `halt`. Gives the claim that is in the ledger.
 async fn crashed_at(
@@ -118,6 +119,11 @@ async fn a_crash_in_the_middle_of_a_release_leaves_one_that_is_finished_after_th
 
         // Another run of the boot clock changes nothing about an end that was decided.
         let node = site.start_node(boot("second", false)).await;
+        assert_eq!(site.held().await, None);
+        // Nobody knows whether the one that the node may have sent before it stopped is still on its way.
+        let ending = site.look_up(&node, claim.id).await;
+        assert!(matches!(ending.state, ClaimState::Ending { .. }));
+        site.pass(IN_FLIGHT).await;
         let over = site.look_up(&node, claim.id).await;
         assert_eq!(over.state, ClaimState::Over(EndCause::Released));
         assert_eq!(over.ending.as_ref().unwrap().by, Some(claim.writer.clone()));

@@ -15,7 +15,7 @@ use kelva_drivers::contract::{Levels, NotSent, ReleaseOrder, WriteBlocked, Write
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
-use super::claim::{Claim, ClaimState, EndCause, Hold, Orphan, Sent};
+use super::claim::{Claim, EndCause, Hold, Orphan, Outcome, Sent};
 use super::handle::{Commands, Order, ReleaseRefused};
 use super::held::{Held, Step};
 use super::ledger::{Ledger, to_the_microsecond};
@@ -298,7 +298,7 @@ impl CommandPath {
             }
             if let Some(held) = &mut spot.held
                 && spot.is_unread
-                && held.doubt()
+                && held.lost()
             {
                 changed.push(held.claim.clone());
             }
@@ -420,7 +420,7 @@ impl CommandPath {
             Err(why) => why.levels(),
         };
         let levels = levels.cloned();
-        let step = held.released(result, was, now);
+        let step = held.released(result, was, self.in_flight, now);
         let claim = step.1.iter().find(|claim| claim.id == id).cloned();
         self.take(point, step, levels.as_ref(), now).await;
         claim.map(|claim| self.shown(claim))
@@ -435,17 +435,19 @@ impl CommandPath {
     async fn take(&mut self, point: PointId, step: Step, levels: Option<&Levels>, now: Moment) {
         let (held, changed) = step;
         let orphans = levels.map(|levels| self.orphans(point, levels, held.as_ref(), now));
-        // A write that nobody saw may still be on its way. It would show as a slot without a claim.
+        // A write that nobody saw may still be on its way, for longer than the driver says, also when its claim
+        // ended for another reason. It would show as a slot without a claim.
         let may_land = changed
             .iter()
-            .any(|claim| claim.state == ClaimState::Over(EndCause::WriteNotConfirmed));
+            .any(|claim| !claim.is_open() && matches!(claim.outcome, Outcome::Failed(_)));
         if let Some(spot) = self.spots.get_mut(&point) {
             spot.is_unread &= levels.is_none();
             let is_settled = held.as_ref().is_none_or(Held::is_in_force);
             let has_orphans = orphans.as_ref().is_some_and(|found| !found.is_empty());
-            let may_land_until = held.as_ref().and_then(Held::may_land_until);
-            if let (Some(until), Some(_)) = (may_land_until, levels) {
-                // What was read says nothing yet. It does from then on.
+            let waits_until = held.as_ref().zip(levels);
+            let waits_until = waits_until.and_then(|(held, levels)| held.waits_until(levels));
+            if let Some(until) = waits_until {
+                // What was read says nothing yet, or not everything. It does from then on.
                 spot.due = Some(until.max(now.monotonic()));
                 spot.wait = FIRST_WAIT;
             } else if !is_settled || levels.is_none() {
@@ -502,23 +504,35 @@ impl CommandPath {
         }
     }
 
+    /// Ends a claim that is open, or one that comes back if the later one in its place never landed.
     async fn end_by_a_person(&mut self, request: ReleaseRequest) -> Result<Claim, ReleaseRefused> {
         let now = self.clock.now();
-        let mut open = self.spots.iter_mut().filter_map(|(point, spot)| {
-            let held = spot.held.as_mut()?;
-            (held.claim.id == request.claim).then_some((*point, held))
-        });
-        let Some((point, held)) = open.next() else {
-            let claim = self.ledger.by_id(request.claim).await;
-            let claim = claim.map_err(ReleaseRefused::Ledger)?;
-            return claim.ok_or(ReleaseRefused::UnknownClaim(request.claim));
-        };
-        let is_new = held.end(EndCause::Released, Some(request.by), request.reason, now);
-        let claim = held.claim.clone();
-        if is_new {
-            self.record(vec![claim.clone()], now).await;
+        let ReleaseRequest { claim, by, reason } = request;
+        for (point, spot) in &mut self.spots {
+            let Some(held) = &mut spot.held else {
+                continue;
+            };
+            if held.claim.id == claim {
+                let point = *point;
+                let is_new = held.end(EndCause::Released, Some(by), reason, now);
+                let claim = held.claim.clone();
+                if is_new {
+                    self.record(vec![claim.clone()], now).await;
+                }
+                return Ok(self.release(point).await.unwrap_or(claim));
+            }
+            if let Some((earlier, row)) = held.end_earlier(claim, by.clone(), reason.clone(), now) {
+                self.record(vec![row], now).await;
+                let is_recorded = self.ledger.view().shown(claim).is_none();
+                return Ok(Claim {
+                    is_recorded,
+                    ..earlier
+                });
+            }
         }
-        Ok(self.release(point).await.unwrap_or(claim))
+        let found = self.ledger.by_id(claim).await;
+        let found = found.map_err(ReleaseRefused::Ledger)?;
+        found.ok_or(ReleaseRefused::UnknownClaim(claim))
     }
 
     async fn shorten(&mut self, length: Duration) {

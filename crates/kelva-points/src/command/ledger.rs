@@ -62,7 +62,7 @@ pub(super) type Opened = (Claim, Option<Claim>);
 
 impl Ledger {
     /// Takes the ledger in `store`, and reads the claims that are not over. Each comes with the claim that it
-    /// took the place of, if it is not known yet whether its own write came about. The table is made when it
+    /// took the place of, unless its own value was seen in the slot. The table is made when it
     /// is not there. It blocks for as long as the disk takes, and up to five seconds for another connection.
     ///
     /// # Errors
@@ -249,7 +249,8 @@ fn open_claims(moment: &Transaction<'_>) -> Result<Vec<Opened>, LedgerError> {
     let mut open = Vec::new();
     while let Some(row) = rows.next().map_err(failed)? {
         let claim = row::read(row)?;
-        let is_settled = claim.outcome != Outcome::Unknown;
+        // Until then the value of the earlier one may still be in the slot, and it is the node's.
+        let is_settled = matches!(claim.outcome, Outcome::Applied | Outcome::Shadowed { .. });
         let earlier = match claim.replaces.filter(|_| !is_settled) {
             None => None,
             Some(id) => {

@@ -3,7 +3,7 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::Moment;
-use kelva_base::id::ClaimId;
+use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::ChangeError;
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
 
@@ -122,9 +122,10 @@ impl CommandPath {
             self.visit(point).await;
         }
         if self.is_unsettled(request) {
-            let text = "an earlier claim on the point has not ended, and it is not known yet what it \
-                        left in its slot";
-            return Err(refused(Refusal::EarlierClaimOpen, text));
+            return Err(refused(
+                Refusal::EarlierClaimOpen,
+                self.why_unsettled(point),
+            ));
         }
         // To take its place here would leave its value there, with nobody to release it.
         if let Some(hold) = self.hold(point)
@@ -139,11 +140,36 @@ impl CommandPath {
         Ok(Target { place, slot, value })
     }
 
-    /// Whether the point has a claim whose slot is in doubt, or not released yet.
+    /// Whether the point has a claim whose slot is in doubt or not released yet, or one of which something may
+    /// still land. It would come over what is written now.
     fn is_unsettled(&self, request: &WriteRequest) -> bool {
         let spot = self.spots.get(&request.point);
         let held = spot.and_then(|spot| spot.held.as_ref());
-        held.is_some_and(|held| !held.is_in_force())
+        held.is_some_and(|held| !held.is_in_force() || held.may_change_until().is_some())
+    }
+
+    fn why_unsettled(&self, point: PointId) -> String {
+        let spot = self.spots.get(&point);
+        let held = spot.and_then(|spot| spot.held.as_ref());
+        let now = self.clock.now().monotonic();
+        let wait = held
+            .and_then(Held::may_change_until)
+            .and_then(|until| until.checked_duration_since(now));
+        match wait {
+            Some(wait) => {
+                // A part of a second counts as one.
+                let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+                format!(
+                    "what was sent last for an earlier claim on the point may still be on its way to the \
+                     device: try again in {seconds} s"
+                )
+            }
+            None => {
+                "an earlier claim on the point has not ended, and it is not known yet what it left \
+                     in its slot"
+                    .to_owned()
+            }
+        }
     }
 
     /// Reads the slot of every claim that was not read since the start or since the device was lost, before

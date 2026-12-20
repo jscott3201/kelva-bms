@@ -19,14 +19,22 @@
 //! Every edge follows from one thing: an answer of the device, the clock, a person, or a start. Nothing
 //! here asks the device or the disk, so each is tested as a plain function.
 //!
-//! **A write without an answer may still land.** It may wait in a router or in the device for as long as the
-//! driver says. So a slot without the value means nothing until that time is over: the claim stays
-//! unconfirmed, or ending if it is to end, and the slot is read once more after it. Only then the write has
-//! failed, or the claim is over.
+//! **A request without an answer may still land.** It may wait in a router or in the device for as long as the
+//! driver says. A device may also say yes, and show it only later. So until that time is over:
+//!
+//! - A slot that does not show the write means nothing: the claim stays unconfirmed, or ending if it is to
+//!   end, and the slot is read once more after it. Only then the write has failed. A slot that holds the
+//!   value says that the write has landed, unless it held the same right before. Then it is in force if the
+//!   device said yes, and it may be written once more all the same.
+//! - An empty slot means nothing after a release that nobody answered, or that the slot did not show: it may
+//!   land on what is written next. The claim stays ending, and the slot is read once more.
+//!
+//! The claim of which something may still land is open, and nothing new is written to its slot.
 
 use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_base::id::ClaimId;
 use kelva_drivers::contract::{self, Levels, NotSent, Report, WriteAnswer};
 
 use super::claim::{
@@ -35,7 +43,7 @@ use super::claim::{
 use super::ledger::{normal_text, to_the_microsecond};
 use super::request::Writer;
 use super::settings::Boot;
-use super::verdict::{Known, Verdict, is_same, slot_of, to_device};
+use super::verdict::{Known, Verdict, slot_of, to_device};
 use crate::sample::Value;
 use crate::text::FieldText;
 
@@ -48,9 +56,15 @@ pub(super) struct Held {
     pub(super) earlier: Option<Claim>,
     /// Since when its end is decided, or since the start of the node if that is later.
     ending_since: Option<MonotonicTime>,
-    /// Until when the write may still land, if nobody answered it and its value was not seen in the slot. A
-    /// slot that was asked for before says nothing against the claim.
+    /// Until when the write may still land, if the slot did not prove that it has. A slot that was asked for
+    /// before says nothing against the claim.
     may_land_until: Option<MonotonicTime>,
+    /// Until when the first read that succeeds is the read-back of the write: the device took it, and the read
+    /// right after it did not succeed.
+    read_back_until: Option<MonotonicTime>,
+    /// Until when a release may still empty the slot, if nobody saw that it has. An empty slot that was asked
+    /// for before does not end the claim.
+    may_empty_until: Option<MonotonicTime>,
 }
 
 /// What became of a claim: the one that is not over now, and the claims that the ledger has to record.
@@ -63,6 +77,8 @@ impl Held {
             earlier,
             ending_since: None,
             may_land_until: None,
+            read_back_until: None,
+            may_empty_until: None,
         }
     }
 
@@ -72,8 +88,8 @@ impl Held {
     /// the civil end decides if the claim has one and the clock can be trusted now. It gives the claim no
     /// more time than it had at the beginning. If neither can tell, it ends now.
     ///
-    /// The node may have stopped right after it had sent the write, so that may land for as long as
-    /// `in_flight` from now.
+    /// The node may have stopped right after it had sent the write or a release, so that may land for as long
+    /// as `in_flight` from now.
     pub(super) fn resumed(
         claim: Claim,
         earlier: Option<Claim>,
@@ -82,10 +98,15 @@ impl Held {
         now: Moment,
     ) -> Self {
         let mut held = Self::new(claim, earlier);
-        let is_answered = !matches!(held.claim.write.answer, None | Some(Answered::Nothing));
-        if held.claim.outcome == Outcome::Unknown && !is_answered {
-            held.may_land_until = Some(now.monotonic().saturating_add(in_flight));
-        }
+        let until = now.monotonic().saturating_add(in_flight);
+        let has_landed = held.known().is_none_or(|known| {
+            let sent = Slot::Holds(known.sent.clone());
+            let was_seen = known.found.is_some() && !known.was_there(&sent);
+            was_seen || matches!(known.answer, Some(Answered::Refused(_)))
+        });
+        let is_settled = matches!(held.claim.outcome, Outcome::Failed(_));
+        held.may_land_until = (!has_landed && !is_settled).then_some(until);
+        held.may_empty_until = (held.claim.release.sent != Sent::No).then_some(until);
         resume(&mut held.claim, boot, now);
         if let Some(earlier) = &mut held.earlier {
             earlier.over_at = None;
@@ -110,12 +131,23 @@ impl Held {
 
     fn known(&self) -> Option<Known<'_>> {
         let claim = &self.claim;
+        let earlier = self.earlier.as_ref();
         Some(Known {
             sent: &claim.hold.as_ref()?.sent,
             found: found(claim),
-            earlier: self.earlier.as_ref().and_then(found),
+            earlier: [
+                earlier.and_then(found),
+                earlier.and_then(|earlier| Some(&earlier.hold.as_ref()?.sent)),
+            ],
+            before: claim.write.before.as_ref(),
             answer: claim.write.answer.as_ref(),
         })
+    }
+
+    /// Whether the slot holds a value of the node, as it was read last.
+    fn holds_ours(&self, levels: &Levels) -> bool {
+        let slot = slot_of(levels, self.slot());
+        self.known().is_some_and(|known| known.is_ours(&slot))
     }
 
     /// Whether the slot was read with the claim's value since it was last in doubt.
@@ -130,20 +162,42 @@ impl Held {
         self.claim.ending.is_some()
     }
 
-    /// When the slot is read next, if what was read in it says nothing yet.
-    pub(super) const fn may_land_until(&self) -> Option<MonotonicTime> {
-        self.may_land_until
+    /// Until when something that was sent for the claim may still land. Nothing new is written to its slot
+    /// before, and the slot is read again then.
+    pub(super) fn may_change_until(&self) -> Option<MonotonicTime> {
+        self.may_land_until.max(self.may_empty_until)
     }
 
-    /// Whether `slot` says nothing against the claim, because the write may have landed after it was asked
-    /// for.
-    fn is_too_early(&self, slot: &Slot, levels: &Levels) -> bool {
-        let holds_the_sent = match (slot, &self.claim.hold) {
-            (Slot::Holds(value), Some(hold)) => is_same(value, &hold.sent),
-            _ => false,
+    /// When the slot is read next, if nothing is to be done before: what was read now, in `levels`, says
+    /// nothing yet.
+    pub(super) fn waits_until(&self, levels: &Levels) -> Option<MonotonicTime> {
+        let is_to_release = self.is_ending() && self.holds_ours(levels);
+        self.may_change_until().filter(|_| !is_to_release)
+    }
+
+    /// What `slot` says of the claim. `None` when it says nothing yet, because the write may have landed after
+    /// it was asked for.
+    fn meaning(&mut self, slot: &Slot, levels: &Levels) -> Option<Verdict> {
+        let read = levels.read.monotonic();
+        let is_read_back = self.read_back_until.take();
+        let is_read_back = is_read_back.is_some_and(|until| read < until);
+        let known = self.known()?;
+        let verdict = if is_read_back {
+            known.right_after_the_write(slot)
+        } else {
+            known.later(slot)
         };
-        let until = self.may_land_until.filter(|_| !holds_the_sent);
-        until.is_some_and(|until| levels.read.monotonic() < until)
+        if self.may_land_until.is_none_or(|until| until <= read) {
+            self.may_land_until = None;
+            return Some(verdict);
+        }
+        let is_there = matches!(verdict, Verdict::InForce(_));
+        if is_there && !known.was_there(slot) {
+            self.may_land_until = None;
+            return Some(verdict);
+        }
+        let is_taken = known.answer == Some(&Answered::Accepted);
+        (is_there && is_taken).then_some(verdict)
     }
 
     /// Decides the end, unless it is decided already. It is recorded before anything goes to the device.
@@ -161,6 +215,22 @@ impl Held {
         end(&mut self.claim, cause, by, reason, now);
         self.ending_since = Some(now.monotonic());
         true
+    }
+
+    /// Decides the end of the claim that this one took the place of, if it is `id` and may still come back.
+    /// Gives it as it stands now, and as the ledger has it until then.
+    pub(super) fn end_earlier(
+        &mut self,
+        id: ClaimId,
+        by: Writer,
+        reason: Option<FieldText>,
+        now: Moment,
+    ) -> Option<(Claim, Claim)> {
+        let earlier = self.earlier.as_mut().filter(|earlier| earlier.id == id)?;
+        if earlier.ending.is_none() {
+            end(earlier, EndCause::Released, Some(by), reason, now);
+        }
+        Some((earlier.clone(), replaced(earlier, &self.claim)))
     }
 
     /// Ends the claim when its time is over. Gives whether anything changed.
@@ -203,6 +273,13 @@ impl Held {
         std::iter::once(self.claim.clone()).chain(earlier).collect()
     }
 
+    /// Notes that the device was lost. What its slot holds from now on need not come from the write.
+    /// Gives whether anything changed.
+    pub(super) fn lost(&mut self) -> bool {
+        self.read_back_until = None;
+        self.doubt()
+    }
+
     /// Notes that it is not known any more what the slot holds. Gives whether anything changed.
     pub(super) fn doubt(&mut self) -> bool {
         let is_new = self.is_in_force() || self.claim.state == ClaimState::Pending;
@@ -213,29 +290,27 @@ impl Held {
     }
 
     /// Takes what was read in the slot at any time but right after the write.
-    pub(super) fn looked(self, levels: &Levels, now: Moment) -> Step {
+    pub(super) fn looked(mut self, levels: &Levels, now: Moment) -> Step {
         let slot = slot_of(levels, self.slot());
-        let Some(verdict) = self.known().map(|known| known.later(&slot)) else {
-            return (Some(self), Vec::new());
-        };
+        let verdict = self.meaning(&slot, levels);
         self.settle(verdict, &slot, levels, now)
     }
 
-    /// Takes what came of the write. Nothing is known of the slot if it could not be read after. A write
-    /// without an answer may land for as long as `in_flight` from now.
+    /// Takes what came of the write. Nothing is known of the slot if it could not be read after. The write may
+    /// land for as long as `in_flight` from now, unless the device refused it or the slot shows it.
     pub(super) fn written(mut self, report: &Report, in_flight: Duration, now: Moment) -> Step {
         self.claim.write = attempt(report, self.slot());
-        let is_unanswered = report.answer == WriteAnswer::Nothing;
         let until = now.monotonic().saturating_add(in_flight);
-        self.may_land_until = is_unanswered.then_some(until);
+        let is_refused = matches!(report.answer, WriteAnswer::Refused(_));
+        self.may_land_until = (!is_refused).then_some(until);
+        self.read_back_until = (report.answer == WriteAnswer::Accepted).then_some(until);
         let Ok(levels) = &report.after else {
             self.doubt();
             let changed = vec![self.claim.clone()];
             return (Some(self), changed);
         };
         let slot = slot_of(levels, self.slot());
-        let verdict = self.known().map(|known| known.right_after_the_write(&slot));
-        let verdict = verdict.unwrap_or(Verdict::Gone(EndCause::WriteFailed));
+        let verdict = self.meaning(&slot, levels);
         self.settle(verdict, &slot, levels, now)
     }
 
@@ -275,20 +350,33 @@ impl Held {
     }
 
     /// Takes what came of a try to release the slot. The claim is over once the slot was read without a
-    /// value of the node.
+    /// value of the node, and nothing that was sent for it can land any more.
     pub(super) fn released(
         mut self,
         result: Result<Report, NotSent>,
         was: Sent,
+        in_flight: Duration,
         now: Moment,
     ) -> Step {
         let slot = self.slot();
+        let until = now.monotonic().saturating_add(in_flight);
         let levels = match result {
             Ok(report) => {
                 let seen = slot_of(&report.before, slot);
                 self.note_outcome(&report.before, &seen);
                 self.claim.release = attempt(&report, slot);
-                report.after.ok()
+                let after = report.after.ok();
+                let is_done = match report.answer {
+                    WriteAnswer::Accepted => {
+                        after.as_ref().is_some_and(|after| !self.holds_ours(after))
+                    }
+                    WriteAnswer::Refused(_) => true,
+                    WriteAnswer::Nothing => false,
+                };
+                if !is_done {
+                    self.may_empty_until = Some(until);
+                }
+                after
             }
             Err(why) => {
                 self.claim.release.sent = was;
@@ -313,8 +401,9 @@ impl Held {
         }
         // What was read before may have been too early to say anything, and this is not.
         self.note_outcome(&levels, &seen);
-        let is_ours = self.known().is_some_and(|known| known.is_ours(&seen));
-        if is_ours || self.is_too_early(&seen, &levels) {
+        let read = levels.read.monotonic();
+        self.may_empty_until = self.may_empty_until.filter(|until| read < *until);
+        if self.holds_ours(&levels) || self.may_change_until().is_some() {
             let changed = vec![self.claim.clone()];
             return (Some(self), changed);
         }
@@ -331,19 +420,22 @@ impl Held {
     fn revived(claim: Claim, now: Moment) -> Self {
         let ending_since = claim.ending.is_some().then(|| now.monotonic());
         Self {
-            claim,
-            earlier: None,
             ending_since,
-            may_land_until: None,
+            ..Self::new(claim, None)
         }
     }
 
-    fn settle(mut self, verdict: Verdict, slot: &Slot, levels: &Levels, now: Moment) -> Step {
-        if self.is_too_early(slot, levels) {
+    fn settle(
+        mut self,
+        verdict: Option<Verdict>,
+        slot: &Slot,
+        levels: &Levels,
+        now: Moment,
+    ) -> Step {
+        let Some(verdict) = verdict else {
             let changed = self.doubt().then(|| self.claim.clone());
             return (Some(self), changed.into_iter().collect());
-        }
-        self.may_land_until = None;
+        };
         let was = (self.claim.state, self.claim.outcome.clone());
         self.note_outcome_of(&verdict, slot, levels);
         match verdict {
@@ -388,12 +480,7 @@ impl Held {
 
     /// Says what came of the write, if that is not known yet, by what was read in the slot.
     fn note_outcome(&mut self, levels: &Levels, slot: &Slot) {
-        if self.is_too_early(slot, levels) {
-            return;
-        }
-        self.may_land_until = None;
-        let verdict = self.known().map(|known| known.later(slot));
-        if let Some(verdict) = verdict {
+        if let Some(verdict) = self.meaning(slot, levels) {
             self.note_outcome_of(&verdict, slot, levels);
         }
     }
@@ -483,6 +570,11 @@ fn end(
 
 fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
     if claim.ending.is_some() {
+        if !matches!(claim.state, ClaimState::Ending { .. }) {
+            claim.state = ClaimState::Ending {
+                is_abandoned: false,
+            };
+        }
         return;
     }
     claim.state = ClaimState::Unconfirmed;

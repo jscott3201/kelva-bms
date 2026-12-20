@@ -1,13 +1,15 @@
 //! What changes a claim, without a device and without a disk.
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod any_order;
+mod on_its_way;
+
 use std::slice::from_ref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::id::{ClaimId, PointId};
 use kelva_drivers::contract::{CallError, ProtocolError, ReadProblem, WriteBlocked};
-use proptest::prelude::*;
 
 use super::*;
 use crate::command::claim::{BootId, Hold, Made, Refusal};
@@ -116,7 +118,8 @@ fn report(answer: WriteAnswer, after: Result<Levels, CallError>) -> Report {
 
 /// A claim that was read in its slot with `held`.
 fn in_force(number: u8, held: f64) -> Held {
-    let seen = report(WriteAnswer::Accepted, Ok(levels(&[(SLOT, Some(held))])));
+    let seen = levels_at(10 * MINUTE, &[(SLOT, Some(held))]);
+    let seen = report(WriteAnswer::Accepted, Ok(seen));
     let (held, changed) =
         Held::new(claim(number), None).written(&seen, IN_FLIGHT, after(10 * MINUTE));
     let held = held.unwrap();
@@ -254,167 +257,6 @@ fn an_end_that_cannot_be_brought_about_is_marked_after_a_day_and_once() {
 }
 
 #[test]
-fn a_write_without_a_read_after_it_is_in_doubt_until_its_slot_is_read() {
-    let now = after(11 * MINUTE);
-    let silent = report(WriteAnswer::Nothing, Err(CallError::NoAnswer));
-    let (held, changed) = Held::new(claim(1), None).written(&silent, IN_FLIGHT, now);
-    let held = held.unwrap();
-    assert_eq!(held.claim.state, ClaimState::Unconfirmed);
-    assert_eq!(held.claim.outcome, Outcome::Unknown);
-    assert_eq!(held.claim.write.sent, Sent::Yes);
-    assert_eq!(changed, from_ref(&held.claim));
-
-    let (seen, _) = held
-        .clone()
-        .looked(&levels(&[(3, Some(1.0)), (SLOT, Some(21.0))]), now);
-    let seen = seen.unwrap().claim;
-    assert_eq!(seen.outcome, Outcome::Shadowed { by: 3 });
-    assert_eq!(seen.state, ClaimState::Shadowed { by: 3 });
-    assert_eq!(seen.write.after, Some(Slot::Holds(Value::Number(21.0))));
-    assert_eq!(seen.write.in_control, Some(3));
-
-    let (gone, changed) = held.looked(&levels(&[]), now);
-    assert!(gone.is_none());
-    let Outcome::Failed(failed) = &changed[0].outcome else {
-        panic!("{changed:?}");
-    };
-    assert_eq!(failed.cause, EndCause::WriteNotConfirmed);
-    assert_eq!(
-        failed.text,
-        "the device did not answer, and slot 8 is empty"
-    );
-    let over = ClaimState::Over(EndCause::WriteNotConfirmed);
-    assert_eq!(changed[0].state, over);
-    assert_eq!(changed[0].over_at, Some(now.civil()));
-}
-
-#[test]
-fn a_write_without_an_answer_has_failed_only_once_it_cannot_land_any_more() {
-    let sent_at = 11 * MINUTE;
-    let until = sent_at + IN_FLIGHT;
-    let just_before = until.checked_sub(Duration::from_nanos(1)).unwrap();
-    let as_before = levels_at(sent_at, &[]);
-    let silent = report(WriteAnswer::Nothing, Ok(as_before));
-    let (held, changed) = Held::new(claim(1), None).written(&silent, IN_FLIGHT, after(sent_at));
-    let held = held.unwrap();
-    assert_eq!(held.claim.state, ClaimState::Unconfirmed);
-    assert_eq!(held.claim.outcome, Outcome::Unknown);
-    assert_eq!(changed, from_ref(&held.claim));
-    assert_eq!(held.may_land_until(), Some(after(until).monotonic()));
-
-    // It was asked for too early, however late the answer came, and whatever is in the slot.
-    for slots in [vec![], vec![(SLOT, Some(55.0))], vec![(SLOT, None)]] {
-        let early = levels_at(just_before, &slots);
-        let (still, changed) = held.clone().looked(&early, after(20 * MINUTE));
-        let still = still.unwrap();
-        assert_eq!((&still.claim, changed), (&held.claim, vec![]));
-        assert_eq!(still.may_land_until(), held.may_land_until());
-    }
-    // The value itself counts at any time.
-    let landed = levels_at(sent_at, &[(SLOT, Some(21.0))]);
-    let (seen, _) = held.clone().looked(&landed, after(sent_at));
-    let seen = seen.unwrap();
-    assert!(seen.is_in_force());
-    assert_eq!(seen.claim.outcome, Outcome::Applied);
-    assert_eq!(seen.may_land_until(), None);
-    // From then on an empty slot means that it is gone.
-    let (gone, changed) = seen.looked(&levels_at(sent_at, &[]), after(sent_at));
-    assert!(gone.is_none());
-    assert_eq!(changed[0].state, ClaimState::Over(EndCause::Lost));
-
-    let (gone, changed) = held.looked(&levels_at(until, &[]), after(until));
-    assert!(gone.is_none());
-    let never = ClaimState::Over(EndCause::WriteNotConfirmed);
-    assert_eq!(changed[0].state, never);
-}
-
-#[test]
-fn a_claim_that_is_to_end_stays_open_until_its_write_cannot_land_any_more() {
-    let sent_at = 11 * MINUTE;
-    let until = sent_at + IN_FLIGHT;
-    let silent = report(WriteAnswer::Nothing, Err(CallError::NoAnswer));
-    let earlier = in_force(2, 18.0).claim;
-    let write = Held::new(claim(1), Some(earlier)).written(&silent, IN_FLIGHT, after(sent_at));
-    let mut held = write.0.unwrap();
-    held.end(EndCause::Released, None, None, after(sent_at));
-    let ending = held.claim.state;
-
-    // The slot still holds the value of the earlier claim. That is released.
-    let emptied = Report {
-        before: levels_at(sent_at, &[(SLOT, Some(18.0))]),
-        taken: true,
-        answer: WriteAnswer::Accepted,
-        after: Ok(levels_at(sent_at, &[])),
-    };
-    let (held, _) = held.released(Ok(emptied), Sent::No, after(sent_at));
-    let held = held.unwrap();
-    assert_eq!(held.claim.state, ending);
-    assert_eq!(held.claim.outcome, Outcome::Unknown);
-
-    // Now the write lands, and it is the node's to release.
-    let landed = Report {
-        before: levels_at(sent_at + MINUTE / 60, &[(SLOT, Some(21.0))]),
-        taken: true,
-        answer: WriteAnswer::Accepted,
-        after: Ok(levels_at(sent_at + MINUTE / 60, &[])),
-    };
-    assert!(numbers(&held.ours()).contains(&21.0));
-    let empty = NotSent::SlotEmpty(levels_at(sent_at + MINUTE / 60, &[]));
-    let (kept, _) = held.clone().released(Err(empty), Sent::Yes, after(until));
-    assert_eq!(kept.unwrap().claim.state, ending);
-    let (gone, changed) = held.clone().released(Ok(landed), Sent::Yes, after(until));
-    assert!(gone.is_none());
-    assert_eq!(changed[0].state, ClaimState::Over(EndCause::Released));
-    assert_eq!(changed[0].outcome, Outcome::Applied);
-
-    // Or it never does. The time for it can be over between the two looks of one release.
-    let empty = NotSent::SlotEmpty(levels_at(until, &[]));
-    let emptied = Report {
-        before: levels_at(sent_at, &[(SLOT, Some(18.0))]),
-        taken: true,
-        answer: WriteAnswer::Accepted,
-        after: Ok(levels_at(until, &[])),
-    };
-    for result in [Err(empty), Ok(emptied)] {
-        let (gone, changed) = held.clone().released(result, Sent::Yes, after(until));
-        assert!(gone.is_none());
-        assert_eq!(changed[0].state, ClaimState::Over(EndCause::Released));
-        let Outcome::Failed(failed) = &changed[0].outcome else {
-            panic!("{changed:?}");
-        };
-        assert_eq!(failed.cause, EndCause::WriteNotConfirmed);
-    }
-}
-
-#[test]
-fn a_node_that_starts_after_it_may_have_sent_a_write_gives_that_the_time_to_land() {
-    let start = after(11 * MINUTE);
-    let until = 11 * MINUTE + IN_FLIGHT;
-    let resumed = |answer| {
-        let mut claim = claim(1);
-        claim.write.answer = answer;
-        Held::resumed(claim, None, &boot("first", true), IN_FLIGHT, start)
-    };
-    for answer in [None, Some(Answered::Nothing)] {
-        let held = resumed(answer);
-        let early = levels_at(11 * MINUTE, &[]);
-        let (held, changed) = held.looked(&early, start);
-        let held = held.unwrap();
-        assert_eq!(held.claim.state, ClaimState::Unconfirmed);
-        assert_eq!(changed, []);
-        let (gone, _) = held.looked(&levels_at(until, &[]), after(until));
-        assert!(gone.is_none());
-    }
-    // The device had taken it, so it is there or somebody took it away.
-    let held = resumed(Some(Answered::Accepted));
-    assert_eq!(held.may_land_until(), None);
-    // What was seen in its slot once needs no time either.
-    let seen = in_force(1, 21.0).claim;
-    let held = Held::resumed(seen, None, &boot("first", true), IN_FLIGHT, start);
-    assert_eq!(held.may_land_until(), None);
-}
-
-#[test]
 fn a_request_that_the_link_did_not_say_it_took_is_not_called_sent() {
     let now = after(11 * MINUTE);
     let not_taken = Report {
@@ -425,7 +267,7 @@ fn a_request_that_the_link_did_not_say_it_took_is_not_called_sent() {
     assert_eq!(held.unwrap().claim.write.sent, Sent::Unknown);
     let mut held = in_force(1, 21.0);
     held.end(EndCause::Released, None, None, now);
-    let (held, _) = held.released(Ok(not_taken), Sent::No, now);
+    let (held, _) = held.released(Ok(not_taken), Sent::No, IN_FLIGHT, now);
     assert_eq!(held.unwrap().claim.release.sent, Sent::Unknown);
 }
 
@@ -447,13 +289,17 @@ fn a_claim_follows_what_is_in_control_and_its_outcome_stays_what_it_was() {
 }
 
 #[test]
-fn a_number_that_the_device_rounded_is_the_nodes_own_and_the_one_sent_is_not() {
+fn a_number_that_the_device_rounded_is_the_nodes_own_and_so_is_the_one_that_was_sent() {
     let held = in_force(1, 20.5);
-    assert_eq!(numbers(&held.ours()), [20.5]);
+    assert_eq!(numbers(&held.ours()), [20.5, 21.0]);
     let now = after(12 * MINUTE);
-    let (same, _) = held.clone().looked(&levels(&[(SLOT, Some(20.5))]), now);
-    assert!(same.unwrap().is_in_force());
-    let (gone, changed) = held.looked(&levels(&[(SLOT, Some(21.0))]), now);
+    for own in [20.5, 21.0] {
+        let (same, changed) = held.clone().looked(&levels(&[(SLOT, Some(own))]), now);
+        assert!(same.unwrap().is_in_force());
+        // What the device reported stays what it was.
+        assert_eq!(changed, []);
+    }
+    let (gone, changed) = held.looked(&levels(&[(SLOT, Some(20.0))]), now);
     assert!(gone.is_none());
     let replaced = ClaimState::Over(EndCause::ReplacedByAnotherWriter);
     assert_eq!(changed[0].state, replaced);
@@ -540,10 +386,10 @@ fn a_release_is_over_only_once_the_slot_was_read_without_the_nodes_value() {
         let report = Report {
             before: ours(),
             taken: true,
-            answer: WriteAnswer::Nothing,
+            answer: WriteAnswer::Accepted,
             after,
         };
-        ending().released(Ok(report), Sent::No, now)
+        ending().released(Ok(report), Sent::No, IN_FLIGHT, now)
     };
     let over = |claims: &[Claim]| match claims {
         [claim] => claim.state,
@@ -577,7 +423,7 @@ fn a_release_is_over_only_once_the_slot_was_read_without_the_nodes_value() {
     assert_eq!(over(&changed), replaced);
 
     // Nothing was sent.
-    let not_sent = |why, was| ending().released(Err(why), was, now);
+    let not_sent = |why, was| ending().released(Err(why), was, IN_FLIGHT, now);
     for why in [
         NotSent::Blocked(WriteBlocked::NotRunning),
         NotSent::TooLate,
@@ -601,150 +447,4 @@ fn a_release_is_over_only_once_the_slot_was_read_without_the_nodes_value() {
     assert_eq!(over(&changed), ClaimState::Over(EndCause::Released));
     assert_eq!(changed[0].release.sent, Sent::Yes);
     assert_eq!(changed[0].release.after, Some(Slot::Empty));
-}
-
-/// What every slot in use holds.
-type Slots = Vec<(u8, Option<f64>)>;
-
-/// What can happen to a claim.
-#[derive(Clone, Debug)]
-enum Event {
-    Look(Slots),
-    Release(Slots, Option<Slots>),
-    Doubt,
-    End,
-    Shorten(u64),
-}
-
-/// The slots of a device. A few values only, so that those of the claims come up often.
-fn any_slots() -> impl Strategy<Value = Slots> {
-    let held =
-        proptest::option::weighted(0.9, proptest::sample::select(vec![18.0, 20.5, 21.0, 55.0]));
-    let stronger = proptest::option::of(held.clone());
-    let own = proptest::option::weighted(0.8, held);
-    (stronger, own).prop_map(|(stronger, own)| {
-        let stronger = stronger.map(|held| (3, held));
-        stronger
-            .into_iter()
-            .chain(own.map(|held| (SLOT, held)))
-            .collect()
-    })
-}
-
-fn any_event() -> impl Strategy<Value = Event> {
-    prop_oneof![
-        4 => any_slots().prop_map(Event::Look),
-        2 => (any_slots(), proptest::option::of(any_slots()))
-            .prop_map(|(before, after)| Event::Release(before, after)),
-        1 => Just(Event::Doubt),
-        1 => Just(Event::End),
-        1 => (0..100_u64).prop_map(Event::Shorten),
-    ]
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
-
-    /// Whatever is read in whatever order: a claim is in force only with its value in the slot at the last
-    /// read, it ends only when the slot does not hold what the node calls its own and its write cannot land
-    /// any more, its outcome never changes once it is known, and its time never grows.
-    #[test]
-    fn no_order_of_events_breaks_what_a_claim_says(
-        has_earlier in any::<bool>(),
-        is_unanswered in any::<bool>(),
-        events in proptest::collection::vec((any_event(), any::<bool>()), 1..12),
-    ) {
-        let now = after(20 * MINUTE);
-        let earlier = has_earlier.then(|| in_force(1, 18.0).claim);
-        let mut held = Held::new(claim(2), earlier);
-        if is_unanswered {
-            let silent = report(WriteAnswer::Nothing, Err(CallError::NoAnswer));
-            held = held.written(&silent, IN_FLIGHT, after(11 * MINUTE)).0.unwrap();
-        }
-        for (event, is_early) in events {
-            let asked = if is_early { 11 * MINUTE } else { 20 * MINUTE };
-            let levels = |slots: &[(u8, Option<f64>)]| levels_at(asked, slots);
-            let may_land = is_early && held.may_land_until().is_some();
-            let before = held.clone();
-            let mut ours = numbers(&held.ours());
-            let (next, changed, read) = match event {
-                Event::Look(slots) => {
-                    let (next, changed) = held.looked(&levels(&slots), now);
-                    (next, changed, Some(slots))
-                }
-                Event::Release(slots, last) => {
-                    // The driver sends nothing unless the slot is the node's.
-                    held.end(EndCause::Released, None, None, now);
-                    // Once its own value was seen there, the earlier claim's is somebody else's.
-                    if ours.contains(&21.0) && slots.contains(&(SLOT, Some(21.0))) {
-                        ours = vec![21.0];
-                    }
-                    let seen = levels(&slots);
-                    let own = slots.iter().find(|(slot, _)| *slot == SLOT);
-                    let (result, read) = match own {
-                        None => (Err(NotSent::SlotEmpty(seen)), Some(slots)),
-                        Some((_, Some(value))) if ours.contains(value) => {
-                            let report = Report {
-                                before: seen,
-                                taken: true,
-                                answer: WriteAnswer::Accepted,
-                                after: last.as_deref().map(levels).ok_or(CallError::NoAnswer),
-                            };
-                            (Ok(report), last)
-                        }
-                        Some(_) => (Err(NotSent::SlotTaken(seen)), Some(slots)),
-                    };
-                    let was = held.claim.release.sent;
-                    let (next, changed) = held.released(result, was, now);
-                    (next, changed, read)
-                }
-                Event::Doubt => {
-                    held.doubt();
-                    (Some(held), Vec::new(), None)
-                }
-                Event::End => {
-                    held.end(EndCause::Expired, None, None, now);
-                    (Some(held), Vec::new(), None)
-                }
-                Event::Shorten(seconds) => {
-                    let changed = held.shorten(Duration::from_secs(seconds), now.monotonic());
-                    (Some(held), changed, None)
-                }
-            };
-            let own = read.as_ref().map(|slots| {
-                let own = slots.iter().find(|(slot, _)| *slot == SLOT);
-                own.map(|(_, held)| *held)
-            });
-            for claim in &changed {
-                if let ClaimState::Over(cause) = claim.state && claim.id == before.claim.id {
-                    // Either the slot holds nothing of the node, or the earlier claim has it again.
-                    let is_ours = matches!(own, Some(Some(Some(held))) if ours.contains(&held));
-                    let is_earlier = next.as_ref().is_some_and(|next| next.claim.id != claim.id);
-                    prop_assert!(!is_ours || is_earlier, "{cause:?}");
-                    // It was seen in the slot before, or it is too late for it to come.
-                    let was_seen =
-                        matches!(claim.outcome, Outcome::Applied | Outcome::Shadowed { .. });
-                    prop_assert!(!may_land || was_seen);
-                }
-            }
-            let Some(next) = next else {
-                prop_assert!(changed.iter().any(|claim| claim.id == before.claim.id && !claim.is_open()));
-                break;
-            };
-            if next.is_in_force() && next.claim.state != before.claim.state {
-                let own = own.unwrap().unwrap().unwrap();
-                prop_assert_eq!(numbers(&next.ours()), [own]);
-            }
-            if next.claim.id == before.claim.id {
-                if before.claim.outcome != Outcome::Unknown {
-                    prop_assert_eq!(&next.claim.outcome, &before.claim.outcome);
-                    prop_assert_eq!(&next.claim.write, &before.claim.write);
-                }
-                let left = |held: &Held| held.claim.hold.as_ref().unwrap().ends;
-                prop_assert!(left(&next) <= left(&before));
-                prop_assert!(before.claim.ending.is_none() || next.claim.ending == before.claim.ending);
-            }
-            held = next;
-        }
-    }
 }

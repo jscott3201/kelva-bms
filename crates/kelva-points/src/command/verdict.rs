@@ -3,16 +3,23 @@
 //! These are the only places where the node decides whose value a slot holds. They ask nobody and change
 //! nothing.
 //!
-//! **A value is the node's when it is exactly the one that the node knows of:** the one that the device
-//! reported right after it had taken the write, or, when it did not report, the one that was sent. Any
-//! other value is somebody else's, and so is one that cannot be read. A device may even report that a number
-//! is none. That is the node's too when it is the same to the last bit, or else nobody could end it.
+//! **A value is the node's when it is exactly one that the node knows of:** the one that was sent, and beside
+//! it the one that the device reported after it had taken the write, if that is another. A device may report
+//! one number and hold the other, and to leave the node's own value on the equipment is worse than to release
+//! the same value of somebody else. Any other value is somebody else's, and so is one that cannot be read. A
+//! device may even report that a number is none. That is the node's too when it is the same to the last bit,
+//! or else nobody could end it.
 //!
-//! Two cases cannot be told apart by anybody, because a slot does not say who wrote to it:
+//! A number that the slot held right before the write is never taken for what the device made of the one that
+//! was sent. It says only that the slot is as it was.
+//!
+//! Some cases cannot be told apart by anybody, because a slot does not say who wrote to it:
 //!
 //! - another system that writes the same value to the same slot;
-//! - another system that writes a number in the moment between the device's answer to the write and the read
-//!   that follows it. It looks like a device that rounded the number.
+//! - another system that writes a number between the device's answer to the write and the first read that
+//!   follows it. It looks like a device that rounded the number;
+//! - a device that rounded the number when no read of that time succeeded: it may as well be the number of
+//!   another system. It is left alone.
 
 use kelva_drivers::contract::{self, Levels};
 
@@ -40,8 +47,10 @@ pub(super) struct Known<'a> {
     /// The value that was found in the slot when the claim was seen there for the first time. `None` when it
     /// never was.
     pub(super) found: Option<&'a Value>,
-    /// The value of the claim whose place it takes, until it was seen in the slot itself.
-    pub(super) earlier: Option<&'a Value>,
+    /// The values of the claim whose place it takes, until it was seen in the slot itself.
+    pub(super) earlier: [Option<&'a Value>; 2],
+    /// What the slot held right before the write. `None` when the node stopped before it could record it.
+    pub(super) before: Option<&'a Slot>,
     /// What the device said to the write.
     pub(super) answer: Option<&'a Answered>,
 }
@@ -49,24 +58,50 @@ pub(super) struct Known<'a> {
 impl Known<'_> {
     /// The values in the slot that are the node's.
     pub(super) fn ours(&self) -> Vec<Value> {
-        let own = self.found.unwrap_or(self.sent);
-        let earlier = self.earlier.filter(|_| self.found.is_none());
-        std::iter::once(own).chain(earlier).cloned().collect()
+        let own = self.found.into_iter().chain([self.sent]);
+        let mut ours: Vec<Value> = Vec::new();
+        for value in own.chain(self.unsettled()) {
+            if !ours.iter().any(|known| is_same(known, value)) {
+                ours.push(value.clone());
+            }
+        }
+        ours
+    }
+
+    /// The values of the claim before, while this one was not seen in the slot.
+    fn unsettled(&self) -> impl Iterator<Item = &Value> {
+        let earlier = self.earlier.into_iter().flatten();
+        earlier.filter(|_| self.found.is_none())
     }
 
     /// Whether `slot` holds a value of the node.
     pub(super) fn is_ours(&self, slot: &Slot) -> bool {
-        match slot {
-            Slot::Holds(held) => self.ours().iter().any(|ours| is_same(ours, held)),
-            Slot::Empty | Slot::Unreadable => false,
+        self.ours().iter().any(|ours| holds(slot, ours))
+    }
+
+    /// Whether the slot held the same as `slot` right before the write. It proves nothing for the write then.
+    pub(super) fn was_there(&self, slot: &Slot) -> bool {
+        match (self.before, slot) {
+            (Some(Slot::Holds(before)), _) => holds(slot, before),
+            (Some(before), _) => before == slot,
+            // The driver writes only over what it was told is the node's, or into an empty slot.
+            (None, Slot::Empty) => true,
+            (None, _) => self
+                .earlier
+                .into_iter()
+                .flatten()
+                .any(|one| holds(slot, one)),
         }
     }
 
-    /// What `slot` means, when it was read right after the device had answered the write or not.
+    /// What `slot` means, when that is the first that was read after the device had taken the write, and not
+    /// long after.
     pub(super) fn right_after_the_write(&self, slot: &Slot) -> Verdict {
         match slot {
             // The device took the write, and this is what it made of the number.
-            Slot::Holds(value @ Value::Number(_)) if self.answer == Some(&Answered::Accepted) => {
+            Slot::Holds(value @ Value::Number(_))
+                if self.answer == Some(&Answered::Accepted) && !self.was_there(slot) =>
+            {
                 Verdict::InForce(value.clone())
             }
             _ => self.later(slot),
@@ -75,17 +110,8 @@ impl Known<'_> {
 
     /// What `slot` means, when it was read at any later time.
     pub(super) fn later(&self, slot: &Slot) -> Verdict {
-        let holds = |value: Option<&Value>| match (slot, value) {
-            (Slot::Holds(held), Some(value)) => is_same(held, value),
-            _ => false,
-        };
-        if self.found.is_some() {
-            return match slot {
-                Slot::Holds(value) if holds(self.found) => Verdict::InForce(value.clone()),
-                Slot::Empty => Verdict::Gone(EndCause::Lost),
-                _ => Verdict::Gone(EndCause::ReplacedByAnotherWriter),
-            };
-        }
+        let is_own = holds(slot, self.sent) || self.found.is_some_and(|found| holds(slot, found));
+        let is_earlier = self.unsettled().any(|earlier| holds(slot, earlier));
         let not_there = match self.answer {
             Some(Answered::Accepted | Answered::Refused(_)) => EndCause::WriteFailed,
             Some(Answered::Nothing) | None => EndCause::WriteNotConfirmed,
@@ -93,17 +119,23 @@ impl Known<'_> {
         let is_refused = matches!(self.answer, Some(Answered::Refused(_)));
         match slot {
             // A device that refused has not changed the slot.
-            _ if is_refused && holds(self.earlier) => Verdict::EarlierInForce(not_there),
-            Slot::Holds(value) if is_same(value, self.sent) => Verdict::InForce(value.clone()),
-            _ if holds(self.earlier) => Verdict::EarlierInForce(not_there),
+            _ if is_refused && is_earlier => Verdict::EarlierInForce(not_there),
+            Slot::Holds(value) if is_own => Verdict::InForce(value.clone()),
+            _ if is_earlier => Verdict::EarlierInForce(not_there),
+            Slot::Empty if self.found.is_some() => Verdict::Gone(EndCause::Lost),
             Slot::Empty => Verdict::Gone(not_there),
             _ => Verdict::Gone(EndCause::ReplacedByAnotherWriter),
         }
     }
 }
 
+/// Whether `slot` holds `value`.
+fn holds(slot: &Slot, value: &Value) -> bool {
+    matches!(slot, Slot::Holds(held) if is_same(held, value))
+}
+
 /// Whether two values are the same. What is not a number is equal to nothing, and the same when its bits are.
-pub(super) fn is_same(one: &Value, other: &Value) -> bool {
+fn is_same(one: &Value, other: &Value) -> bool {
     match (one, other) {
         (Value::Number(one), Value::Number(other)) if one.is_nan() => {
             one.to_bits() == other.to_bits()
@@ -158,11 +190,15 @@ mod tests {
     const EARLIER: Value = Value::Number(18.0);
     const ROUNDED: Value = Value::Number(20.5);
 
+    const EMPTY: Slot = Slot::Empty;
+
+    /// A write into an empty slot, or over the value of an earlier claim.
     fn unseen<'a>(answer: Option<&'a Answered>, earlier: Option<&'a Value>) -> Known<'a> {
         Known {
             sent: &SENT,
             found: None,
-            earlier,
+            earlier: [earlier, None],
+            before: earlier.is_none().then_some(&EMPTY),
             answer,
         }
     }
@@ -181,6 +217,15 @@ mod tests {
         for (answer, earlier, slot, expected) in [
             (accepted, None, holds(&SENT), InForce(SENT)),
             (accepted, None, holds(&ROUNDED), InForce(ROUNDED)),
+            (accepted, Some(&EARLIER), holds(&ROUNDED), InForce(ROUNDED)),
+            // What was there before is not what the device made of the number.
+            (
+                accepted,
+                Some(&EARLIER),
+                holds(&EARLIER),
+                EarlierInForce(WriteFailed),
+            ),
+            (accepted, Some(&SENT), holds(&SENT), InForce(SENT)),
             (accepted, None, Slot::Empty, Gone(WriteFailed)),
             (
                 accepted,
@@ -265,9 +310,7 @@ mod tests {
         let on = Value::Boolean(true);
         let known = Known {
             sent: &on,
-            found: None,
-            earlier: None,
-            answer: Some(&Answered::Accepted),
+            ..unseen(Some(&Answered::Accepted), None)
         };
         let off = Slot::Holds(Value::Boolean(false));
         let replaced = Verdict::Gone(EndCause::ReplacedByAnotherWriter);
@@ -308,14 +351,16 @@ mod tests {
         fn what_is_in_force_is_in_the_slot_and_the_nodes_own(
             sent in any_value(),
             found in proptest::option::of(any_value()),
-            earlier in proptest::option::of(any_value()),
+            earlier in [proptest::option::of(any_value()), proptest::option::of(any_value())],
+            before in proptest::option::of(any_slot()),
             answer in any_answer(),
             slot in any_slot(),
         ) {
             let known = Known {
                 sent: &sent,
                 found: found.as_ref(),
-                earlier: earlier.as_ref(),
+                earlier: earlier.each_ref().map(Option::as_ref),
+                before: before.as_ref(),
                 answer: answer.as_ref(),
             };
             match known.later(&slot) {
@@ -325,11 +370,20 @@ mod tests {
                 }
                 Verdict::EarlierInForce(_) => {
                     prop_assert!(found.is_none());
-                    prop_assert_eq!(Some(slot), earlier.map(Slot::Holds));
+                    let mut earlier = earlier.iter().flatten();
+                    prop_assert!(earlier.any(|one| holds(&slot, one)));
                 }
                 Verdict::Gone(_) => {
                     prop_assert!(!known.is_ours(&slot));
                 }
+            }
+            // Right after the write one more value can be the node's: a number that was not there before.
+            let verdict = known.right_after_the_write(&slot);
+            if verdict != known.later(&slot) {
+                prop_assert!(!known.was_there(&slot));
+                prop_assert_eq!(answer, Some(Answered::Accepted));
+                let is_number = matches!(slot, Slot::Holds(Value::Number(_)));
+                prop_assert!(is_number);
             }
         }
     }

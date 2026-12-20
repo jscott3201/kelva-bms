@@ -18,8 +18,10 @@ use std::time::Duration;
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::{Point as Simulated, SimulatedDevice};
 use kelva_points::command::{
-    Answer, Claim, ClaimState, Outcome, ReleaseRefused, RequestKey, Sent, WriteRequest,
+    Answer, Claim, ClaimState, EndCause, Outcome, ReleaseRefused, RequestKey, Sent, Slot,
+    WriteRequest,
 };
+use kelva_points::sample::Value;
 use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
@@ -27,7 +29,7 @@ use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, fan, lasting, set, setpoint,
     turn,
 };
-use crate::wire::{Fate, IN_FLIGHT, INSTANCE, Writers, as_stored};
+use crate::wire::{Fate, IN_FLIGHT, INSTANCE, Writers};
 
 /// The degrees that the node is asked for.
 const DEGREES: [u8; 3] = [18, 21, 24];
@@ -433,7 +435,7 @@ impl World {
             && let Some((held, claim)) = self.held(point).await
             && let Some(claim) = claim
             && self.claim_on(point).is_none()
-            && !self.nobody_could_tell(&claim, &held)
+            && !self.nobody_could_tell(&claim, &held).await
         {
             // The claim may have come or gone between the two questions.
             tries += 1;
@@ -465,18 +467,17 @@ impl World {
     /// Whether `claim` wrote a number that the device changed to `held`, and no read told the node so in time.
     /// It is the one case in which the node leaves a value of its own: nobody can tell it from the number of
     /// somebody else.
-    fn nobody_could_tell(&self, claim: &str, held: &PropertyValue) -> bool {
-        let row = "SELECT sent_value, outcome IN ('applied', 'shadowed') AND write_after IS ?2,
-            over_cause IS 'replaced_by_another_writer' FROM points_claim WHERE claim = ?1";
-        let held = as_stored(held);
-        let (sent, was_seen, is_replaced): (String, bool, bool) =
-            self.site.wire.in_ledger(|ledger| {
-                let row = ledger.query_row(row, [claim, &held], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                });
-                row.unwrap()
-            });
-        sent != held && !was_seen && is_replaced
+    async fn nobody_could_tell(&self, claim: &str, held: &PropertyValue) -> bool {
+        let claim = self.site.look_up(self.node(), claim.parse().unwrap()).await;
+        let sent = &claim.hold.as_ref().unwrap().sent;
+        let was_seen = matches!(claim.outcome, Outcome::Applied | Outcome::Shadowed { .. });
+        let held = Value::Number(match held {
+            PropertyValue::Real(number) => (*number).into(),
+            _ => return false,
+        });
+        *sent != held
+            && claim.state == ClaimState::Over(EndCause::ReplacedByAnotherWriter)
+            && !(was_seen && claim.write.after == Some(Slot::Holds(held)))
     }
 
     /// The claims that are open as the node says, and those that are open on its disk. They are the same, unless the node says that it is not recorded.
