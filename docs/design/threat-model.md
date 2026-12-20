@@ -1,7 +1,8 @@
 # Kelva threat model and security test plan (AIO-409)
 
-Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-409). This file is now the source: amend it by pull request.
+Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-409). This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
+**Since acceptance.** The owner accepted the note on 2026-12-19, and with it each finding's fix became a decision; question 2 stays deferred. The build lead's review of 20 December corrected it against the built code and the later notes: the v0.1 gate row, the console socket (already settled in the lifecycle note), what v0.1 already builds, the release gates and suites mapped to the milestones as renamed on 20 December, and the owner's decision of 20 December on binding changes, which this change also writes into [command-authority.md](command-authority.md). Passages in other notes still to amend, each by its own pull request: [configuration-identity.md](configuration-identity.md), where the second factor “can be required by role” becomes the default for Administrator, Engineer and remote sign-ins (question 1); [node-lifecycle-security.md](node-lifecycle-security.md), for the firewall profile and SSH on management only (question 3) and the chain head leaving the box only once a person sets up a sender (F10); [api-agent-interface.md](api-agent-interface.md), its Never row and rights register (agents never hold device-action rights, W9, and the deny list of question 4); command-authority.md, the question 4 deny list; [simulation-bench.md](simulation-bench.md), the attacker host for S8 and the hard-stop harness for S9.
 
 ## Summary
 
@@ -14,10 +15,10 @@ The accepted notes already hold most of the controls a site node needs. What was
 1. **A level 3 agent steered by text it read.** Device names, alarm text and proposer notes reach the model. The existing rule that a reading call cannot also write does not stop a model whose context is already tainted. The real boundary is the grant’s bounds, budgets and leases, so they must be sized as if an attacker picks every value inside them (finding F1, owner question 4).
 2. **Spoofed field data.** BACnet/IP has no authentication. Forged samples can mislead sequences, and a forged read back can defeat the “release only if ours” check (F2).
 3. **The node as a pivot between management and field.** A dual-homed box that is compromised bridges two networks that a site kept apart (F3, owner question 3).
-4. **Account takeover on the management side.** This becomes real the moment v0.2 opens the API. A second factor is offered but not required by default (F4, owner question 1).
+4. **Account takeover on the management side.** This becomes real the moment v0.3 Watch opens the API. A second factor was offered but not required by default; the owner made it the default for Administrator, Engineer and remote sign-ins (F4, question 1).
 5. **Tampered builds or content.** Sigstore signing covers releases. The pipeline that produces them, including the coding agents that write the code, needs the same care once the repository goes public (F9).
 
-**What must land before v0.2 opens the API:** sign-in with lockout and a second factor for administrators; the TLS listener with origin taken from the interface; the content security policy and cookie rules; an authorization matrix test generated from the operation catalog; fuzz targets on every parser the node owns; a minimal BACnet device that refuses writes, DeviceCommunicationControl and ReinitializeDevice; and this threat model reviewed. The full gate list by milestone is in *Release gates*.
+**What must land before v0.3 Watch opens the API:** sign-in with lockout and a second factor for administrators; the TLS listener with origin taken from the interface; the content security policy and cookie rules; an authorization matrix test generated from the operation catalog; and this threat model reviewed. Fuzz targets on every parser the node owns, and a minimal BACnet device that refuses writes, DeviceCommunicationControl and ReinitializeDevice, land by v0.4 Command, before the node writes to equipment. The full gate list by milestone is in *Release gates*.
 
 The owner answered the four owner questions on 2026-12-19. A second factor is required by default for Administrator, Engineer and remote sign-ins. The host firewall profile is on by default. A shipped list of point roles is off limits to every agent grant. The outside penetration test is deferred until the pilot site is chosen.
 
@@ -34,6 +35,7 @@ The scope is one Kelva site node and everything that talks to it: people, servic
 | Authority records | The ledger, grants, level table, allow list and stop switches decide who may write | An attacker who raises a level, adds a grant or resets a stop switch gets durable control |
 | Credentials and keys | Sessions, tokens, the data key, listener and BACnet/SC keys, the node CA and signing key, OIDC and OpenADR secrets | Impersonation of people, the node or the site |
 | The audit trail | Answers who did what to the equipment | An attacker erases their tracks, or a site cannot prove what happened |
+| Site configuration and bindings | A binding decides which physical object a point id reaches | A published binding change moves a qualified, allowed point to another object, so a write lands on equipment nobody tested (W10) |
 | Site data | Floor plans, the point list, history, occupancy counts, occupant request references | Reconnaissance for a physical or cyber attack; personal data exposure |
 | Availability of the node | Schedules, sequences, alarms and demand response depend on it | Loss of supervision. Field controllers keep running on their own logic |
 | Backups and the recovery key | One bundle holds the whole site, secrets included | A stolen bundle plus a stolen recovery sheet is the whole site |
@@ -55,7 +57,7 @@ The design target stays IEC 62443-4-2 security level 2 (AIO-177), with no claim 
 
 Four zones meet at the node, and every path to equipment runs through one function and one service inside it.
 
-*Diagram: Every path to equipment crosses command authority (trust zones of one site node · 4 zones, 1 write path)*
+*Diagram (not exported): every path to equipment crosses command authority (trust zones of one site node · 4 zones, 1 write path)*
 
 The four boundaries the threat tables refer to:
 
@@ -84,7 +86,7 @@ The node’s own internal line, between services and the drivers’ write half, 
 ### Assumptions
 
 - **Root on the running node is game over** for that node’s secrets. This is stated plainly in AIO-177 and is true of anything that restarts unattended. The design limits what root on one node yields beyond that node: no shared secrets across sites and no signing key for releases.
-- **The field network is hostile by default.** BACnet/IP and Modbus TCP have no authentication. BACnet/SC is offered where a site has a hub (v0.6).
+- **The field network is hostile by default.** BACnet/IP and Modbus TCP have no authentication. BACnet/SC is offered where a site has a hub (v0.10 First release).
 - **Field controllers keep their own safeties.** The node never takes a role in life safety.
 - **The model is untrusted.** An agent’s output is treated like input from an anonymous client inside its grant, whatever model or provider runs it.
 - **People make mistakes under pressure.** Defaults must be safe without configuration, and the strict rule is always the default, as the owner decided for Emergency and test-write locality.
@@ -94,9 +96,20 @@ The node’s own internal line, between services and the drivers’ write half, 
 
 Each table lists a threat, who mounts it, the control an accepted note already gives, and what is still open. “Open” points at a finding (F-numbers, next section) or a test (S-numbers, in the test plan). A row with no open item is covered by design and only needs its test.
 
+**Built in v0.1.** Beyond the notes, the thin slice already holds these controls:
+
+- The door of the loopback API (`kelva-api/src/door.rs`): it refuses a foreign Host, Origin or Sec-Fetch-Site and any change not sent as JSON, and sets nosniff, cross-origin resource policy and no-store headers, with tests in `tests/door.rs`. These are the DNS-rebinding and cross-site controls for the loopback API.
+- Bounds on every request in size and time (`limits.rs`).
+- Field text cleaned at intake (`FieldText` in `kelva-points`), which partly meets A8 and U7.
+- The untrusted text envelope on answers (`answer.rs`).
+- The BACnet driver's outbound gate (`kelva-drivers`), device identity checked on every read, and a handle that never follows I-Am (B1, B2, B4).
+- The store lock (`kelva-node`), so two node processes cannot run on one claim ledger (W11).
+- The node refuses to run as root (H7).
+- A bounded, lossy log (`log.rs`) (H8).
+
 ### 1. The write path (command authority)
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
 | W1 | A writer raises its own level, edits its own limits or approves its own proposal | A3, A4 | No writer can; level table, grants and stop switch resets need Administer access and a fresh sign-in (AIO-15, AIO-17) | Test S1 (matrix) |
 | W2 | A write to a point never meant to be commanded | A2, A3 | Closed by default: allow list, grants, qualification by on-site test write (AIO-15, AIO-185) | Test S1 |
@@ -106,16 +119,18 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | W6 | The node dies with values in BACnet slots | Any | Fast restart and boot sweep, write intent not actuators, device-side fallback for direct outputs (AIO-15, decided) | Hard-stop test S9 |
 | W7 | Storage or the journal fails, and writes continue unrecorded | A7, A1 flood | New or stronger claims refused; releases still go; no audit, no claim (AIO-15) | Test S9 (disk full) |
 | W8 | A stop switch reset by the wrong person, or lost across a restart | A3 | Reset needs Administrator and a fresh sign-in; state survives restart (AIO-15) | Test S1 |
-| W9 | A device action (ReinitializeDevice, time sync, schedule write) used as a weapon | A3, A4 | Own right per action, off by default per network or device, audited (AIO-8, AIO-192) | Agents never hold device-action rights: add to the rights register (AIO-113) |
+| W9 | A device action (ReinitializeDevice, time sync, schedule write) used as a weapon | A3, A4 | Own right per action, off by default per network or device, audited (AIO-8, AIO-192) | Agents never hold device-action rights: add to the rights register (AIO-113); in the S1 matrix |
+| W10 | A published binding change moves a qualified point to another object | A3 | Allow list and qualification (AIO-15) | Decided by the owner on 2026-12-20: a change of the target device or object voids the point's qualification; a new network address for the same device instance and object keeps it ([command-authority.md](command-authority.md)); test S1 |
+| W11 | Two nodes run on one claim ledger, or a restored copy runs beside the original, and release each other's claims | Any, A7 | A restored node starts with automation stopped and writes off (AIO-17); built in v0.1: the store lock refuses a second process on one store | A copy on another box is not caught by a file lock: the minimal device's unique-instance check (AIO-191) is the detector; test S9 |
 
 ### 2. The API and sign-in
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
 | A1 | Password guessing, credential stuffing | A2 | Argon2id, slow-down then lockout, no default password, no shared account (AIO-17) | F4: second factor not required by default; question 1 |
 | A2 | A stolen session cookie or token | A2, A7 | `__Host-` cookie, `HttpOnly`, `SameSite=Strict`; opaque tokens stored hashed, looked up per call, revocable at once (AIO-17, AIO-18) | Tokens bound to nothing but possession: record and show the client address per token |
 | A3 | Access to another scope’s objects by guessing ids | A3 | One decision function per operation; ids are targets, names never (AIO-18) | Test S1 (every operation × out-of-scope target) |
-| A4 | Replay or theft of a plan token, cursor or idempotency key | A2, A3 | Plan token sealed, single use, bound to the caller, 2-minute life; cursors signed and bound; key reuse with a different body refused (AIO-18) | Idempotency key must also be scoped to the principal; test S2 |
+| A4 | Replay or theft of a plan token, cursor or idempotency key | A2, A3 | Plan token sealed, single use, bound to the caller, a life of about 2 minutes (a candidate in the API note); cursors signed and bound; key reuse with a different body refused (AIO-18) | Idempotency key must also be scoped to the principal; test S2 |
 | A5 | Resource exhaustion: streams, filters, pages, large bodies | A2 | Rate, stream and page caps per caller; slow readers cut off (AIO-18) | Figures are guesses (AIO-155); filter cost bound; fuzz S2 |
 | A6 | A fake identity provider, or a code-injection on the OpenID Connect flow | A8 | Node is a client only; account linked by issuer and subject, never email (AIO-17) | State, nonce and PKCE required; test against a hostile provider S2 |
 | A7 | Webhook used to probe or attack the inside network | A3 | Admin only; private ranges refused unless allowed; no redirects; response size cap (AIO-10, AIO-18) | F6: check the address at connect time, not at save (DNS rebinding); test S6 |
@@ -124,7 +139,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 
 ### 3. The web workspace
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
 | U1 | Stored script injection through a device name, alarm text or a proposal note | A1, A4 | Text rendered as text, raw HTML insertion banned by lint, untrusted marking kept (AIO-175) | XSS corpus across every page, test S4 |
 | U2 | Cross-site request forgery on a write | A2 | `SameSite=Strict`, Origin checked, plan then commit (AIO-17, AIO-18) | Test S4 |
@@ -132,14 +147,15 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | U4 | A hostile floor plan image or imported pcap | A3 | Raster only, 8 MB and 8,000 px caps, decoded on the node; pcap capped at 100 MB, parsed in the browser (AIO-175, toolbox) | Decode with a memory bound; corpus of bombs and polyglots, S4 |
 | U5 | A poisoned npm package in the workspace build | A6 | Locked dependencies, size budget (AIO-175) | F9: npm advisories and install scripts in the gate; S7 |
 | U6 | The workspace hides an action, but the node allows it | A3 | Every check on the node; test client that shows a hidden action (AIO-175) | Test S1 covers it |
+| U7 | Device text reaching a terminal (the console screen, diagnostics watch, the system journal) carries escape sequences | A1 | Field text cleaned at intake; the terminal screens clean again with the same rule set ([terminal-screens.md](terminal-screens.md)) | Tests in the screen harness (AIO-389) |
 
 ### 4. Agents and MCP
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
 | G1 | Indirect prompt injection steers a level 3 agent to write inside its bounds | A4 | Untrusted text envelope; a reading call cannot write; plan only road to change; bounds, budgets, leases; repeated refusals suspend (AIO-18, AIO-15) | F1, question 4; red-team corpus S10 |
 | G2 | An agent approves its own work, or a host’s confirmation prompt is taken as a person’s | A4 | No self-approval; approval only by a signed-in person in the workspace (AIO-18) | Test S1 |
-| G3 | A leaked agent token | A2, A6 | Token at most one hour, record expiry, three off switches, sponsor cap (AIO-18) | The assistant process stores its renewal secret and model key: protect them like the node’s (F8) |
+| G3 | A leaked agent token | A2, A6 | Token at most one hour (a first figure in the API note), record expiry, three off switches, sponsor cap (AIO-18) | The assistant process stores its renewal secret and model key: protect them like the node’s (F8) |
 | G4 | A standalone agent outlives the person who made it | A3 | Records the creating administrator, expiry, listed on the admin page (AIO-18) | Alarm 14 days before a standalone agent expires, and when its creator is disabled |
 | G5 | Site data carried off through the model provider or the agent host’s other tools | A4, A6 | Model runs outside; AI off removes the route; provider shown in the exposure statement (AIO-18, AIO-177) | Not controllable by the node. State it in the guide; per-role data classes (history, occupant references) never sent to roles that do not need them |
 | G6 | DNS rebinding or a stray browser tab reaching `/mcp` | A2 | rmcp host and origin checks set explicitly and tested (AIO-18) | Test S5 |
@@ -147,7 +163,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 
 ### 5. The field side: BACnet and Modbus
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
 | B1 | Forged samples mislead a sequence or an operator | A1 | Intake checks kind, range and finite values; staleness; input gate holds frames (AIO-8, AIO-7) | F2: plausibility and source checks; test S8 |
 | B2 | Forged responses to the node’s own requests | A1 | rusty-bacnet matches a response by source MAC and an 8-bit invoke id (read in `bacnet-client` tsm.rs at f7b6df9) | Same-subnet IP spoofing defeats it. F2 |
@@ -177,7 +193,7 @@ The site link (FS-29, AIO-51) is designed later, with a spike (AIO-356) on its t
 
 ### 7. Updates, content and the supply chain
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
 | P1 | A tampered or replayed release | A6 | Sigstore keyless signature bound to the protected release workflow on a tag; inclusion proof checked offline; no older version (AIO-177) | Attack tests S11 |
 | P2 | A compromised GitHub account or workflow signs a release | A6 | Protected tag and environment needing the owner’s approval; passkeys or two-factor (AIO-177) | F9 |
@@ -190,30 +206,39 @@ The site link (FS-29, AIO-51) is designed later, with a spike (AIO-356) on its t
 
 ### 8. The node host
 
-| # | Threat | By | Control today | Open |
+| # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
-| H1 | Stolen disk or store copy | A7 | Data key sealed to the TPM, else a root-only key file; secrets and keys encrypted (AIO-177) | Guide recommends full-disk encryption on boxes with no TPM |
-| H2 | Local users reach the console socket, whose origin is powerful | A7 | Socket at `/run/kelva/console.sock`; recovery needs operating-system rights (AIO-17) | F7: socket owned by root and a `kelva-admin` group, mode 0660; test S5 |
+| H1 | Stolen disk or store copy | A7 | Data key sealed to the TPM, else a key file only the service can read; secrets and keys encrypted (AIO-177) | The node refuses root, so the key file is handed to it by the service manager (for example systemd credentials); open for AIO-263. Guide recommends full-disk encryption on boxes with no TPM |
+| H2 | Local users reach the console socket, whose origin is powerful | A7 | Socket at `/run/kelva/console.sock`, made by a systemd socket unit, owner `kelva`, group `kelva-admin`, mode `0660`; the peer's user recorded (node-lifecycle-security.md, AIO-263) | Test S5 that another local user cannot open it |
 | H3 | A stolen backup bundle | A7 | age encryption to the owner’s recovery key; node keeps only the public half (AIO-17) | Covered, while the sheet is kept apart from the bundles |
 | H4 | The node CA, installed on phones, is used to mint certificates for other names | A7 | Name constraints; CA signs only the listener certificate (AIO-177) | F8: browser enforcement unchecked; test matrix S4 |
 | H5 | Time spoofing shifts schedules or breaks certificate checks | A8 | chrony with NTS where offered; clock trust gate; a clock step can shorten a lease, never extend one (AIO-83, AIO-15) | Test S9 |
 | H6 | Evidence lost when an insider wipes the node | A3, A7 | Hash-chained journal; head “sent off the box” (AIO-177) | F10: nothing sends the head by default |
-| H7 | A process escape gives the attacker the host | A2 | No unsafe code; systemd sandbox; own user; one capability (AIO-177) | Hardening score in the gate, S12 |
+| H7 | A process escape gives the attacker the host | A2 | No unsafe code; systemd sandbox; own user; one capability (AIO-177); built in v0.1: the node refuses to run as root | Hardening score in the gate, S12 |
+| H8 | Log injection or a log flood hides an attack or fills the disk | A1, A2 | Logs to the system journal only, structured, with redaction (AIO-177); built in v0.1: a bounded, lossy log that counts what it drops | Field text in log fields cleaned as at intake; test S2 |
+| H9 | The store and its lock are readable by other local users | A7 | None in the notes; v0.1 creates both with the process umask | Create the store, its lock and the key directory readable by the service only. No v0.1 risk: sessions and token hashes arrive at v0.3; test S12 |
+
+### 9. Integrations
+
+| # | Threat | By | Control in the accepted notes | Open |
+| --- | --- | --- | --- | --- |
+| I1 | A spoofed OpenADR server sends events | A8 | Each source capped at a highest level, capped requests recorded ([demand-response.md](demand-response.md), “A cap per source”); outbound through the egress guard (F6) | Server identity checked in the client's build issue; test S6 |
+| I2 | A spoofed Haystack server feeds values | A1, A8 | Two paths to one point are flagged and the direct path is the authority ([driver-binding.md](driver-binding.md)) | Server identity checked in the driver's build issue; test S8 |
 
 ## Findings: gaps against the accepted notes
 
-Ten findings. None reverses an owner decision. Four need one (questions 1 to 4); the rest are amendments the build issues can carry.
+Ten findings. None reverses an owner decision. Three needed an owner question (F1 question 4, F3 question 3, F4 question 1; question 2 is about the outside review). The owner accepted the note with them on 2026-12-19, so each fix below is a decision; the build issues carry them.
 
-| # | Finding | Proposed fix | Lands on |
+| # | Finding | Fix (decided with the note) | Lands on |
 | --- | --- | --- | --- |
 | F1 | **Agent bounds are the real security boundary, not the model.** Once a model has read hostile text in any call, every later call it makes is suspect. “A reading call cannot write” does not change that | Rule for the guide and the grant screen: size every agent grant so that the worst value inside it, at the fastest allowed rate, is safe. Add a shipped list of point roles no agent grant may include (question 4) | AIO-157, AIO-113, AIO-114 |
 | F2 | **Field data is unauthenticated, and two decisions rest on it.** A forged response can mislead a sequence, or make the node believe its own slot was taken, so it drops the claim and leaves its value in place with nobody enforcing it | The driver alarms when a bound device answers from a new address, or two devices claim one instance. The slow priority-array read lists node-level values with no claim as orphans (already designed) and alarms on them. Plausibility by point role (largest step per sample) marks a jump as questionable, not good. The guide says plainly that BACnet/IP needs network separation, and BACnet/SC where the site has a hub | AIO-302, AIO-192, AIO-189, AIO-277 |
-| F3 | **The node is a dual-homed bridge.** The lifecycle note only warns when IP forwarding is on | Ship a host firewall profile generated from the exposure statement: HTTPS and SSH on management only, BACnet on field only, outbound only to what is configured. On by default in the Debian package, and a site that manages its own firewall turns it off (question 3). The posture view shows its state | AIO-263, AIO-268 |
-| F4 | **A second factor is offered but not required.** v0.2 opens the API to the management network | Require a second factor by default for Administrator and Engineer, and on every remote sign-in later; a site may relax it per role, recorded in the audit trail (question 1) | AIO-112, AIO-113 |
-| F5 | **The node’s own BACnet device accepts requests from anyone on the field side.** rusty-bacnet’s server supports DeviceCommunicationControl and ReinitializeDevice with a password | The minimal device refuses every write, DeviceCommunicationControl and ReinitializeDevice, password or not, with a test for each. Its only answers are Who-Is, reads of its own Device object and the COV notifications it asked for | AIO-191 |
+| F3 | **The node is a dual-homed bridge.** The lifecycle note only warns when IP forwarding is on | Ship a host firewall profile generated from the exposure statement: HTTPS and SSH on management only, BACnet on field only, outbound only to what is configured. On by default in the Debian package, and a site that manages its own firewall turns it off (question 3). The host's own outbound traffic that the install names (operating-system updates, time sync, DNS) is allowed to its named destinations. A named destination becomes an address set refreshed as DNS answers change, and the egress guard of F6 still checks each address at connect time, so the firewall never overrides it. The posture view shows its state | AIO-263, AIO-268 |
+| F4 | **A second factor is offered but not required.** v0.3 Watch opens the API to the management network | Require a second factor by default for Administrator and Engineer, and on every remote sign-in later; a site may relax it per role, recorded in the audit trail (question 1) | AIO-112, AIO-113 |
+| F5 | **The node’s own BACnet device accepts requests from anyone on the field side.** rusty-bacnet’s server supports DeviceCommunicationControl and ReinitializeDevice with a password | The minimal device refuses every write, DeviceCommunicationControl and ReinitializeDevice, password or not, with a test for each. Its only answers are Who-Is, reads of its own Device object and the COV notifications it asked for. A Load Control object a person enables takes writes as [demand-response.md](demand-response.md) says; DeviceCommunicationControl and ReinitializeDevice are always refused | AIO-191 |
 | F6 | **Outbound requests can be turned inward.** The private-range check on webhooks is described at save time. Alarm email takes text from devices | Resolve and check the address at every connect, pin that address for the request, and refuse redirects. Strip line breaks from every email header field. The same egress guard serves the outbox, the OpenADR client and the update check | AIO-316, AIO-153, AIO-98 |
-| F7 | **Origin is the key to Emergency, and two paths could forge it.** A wrongly named proxy makes remote traffic look local. The console socket’s permissions are not stated | A named proxy must be on the management interface and is shown in the posture view. The console socket is owned by root and a `kelva-admin` group, mode 0660. Tests prove that a request through an unnamed proxy is not local and that another local user cannot open the socket | AIO-264, AIO-263 |
-| F8 | **Two secrets sit outside the node’s key store.** The assistant process holds its agent renewal secret and the model provider key. The node’s own authority is trusted on phones, and nobody has checked that every browser honours its name constraints | The assistant package keeps its secrets root-only, encrypted at rest the same way. A test matrix proves name-constraint enforcement on current iOS, Android, Chrome, Firefox and Safari before the QR install is offered; where a platform fails, the setup page says so and offers the site authority path instead | AIO-161, AIO-264 |
+| F7 | **Origin is the key to Emergency, and two paths could forge it.** A wrongly named proxy makes remote traffic look local. The console socket’s permissions looked unstated when this note read the other notes; the lifecycle note has since settled them (owner `kelva`, group `kelva-admin`, mode `0660`, a systemd socket unit) | A named proxy must be on the management interface and is shown in the posture view. The socket half is met by the lifecycle note. Tests prove that a request through an unnamed proxy is not local and that another local user cannot open the socket | AIO-264, AIO-263 |
+| F8 | **Two secrets sit outside the node’s key store.** The assistant process holds its agent renewal secret and the model provider key. The node’s own authority is trusted on phones, and nobody has checked that every browser honours its name constraints | The assistant package keeps its secrets readable only by its own service, handed over by the service manager and encrypted at rest the same way. A test matrix proves name-constraint enforcement on current iOS, Android, Chrome, Firefox and Safari before the QR install is offered; where a platform fails, the setup page says so and offers the site authority path instead | AIO-161, AIO-264 |
 | F9 | **The pipeline is part of the product.** The workspace’s npm tree is not checked by the gate. Coding agents read issue and pull request text, which becomes public input when the repository opens | Gate: npm advisories, lockfile integrity and install scripts off. Public cutover checklist: branch protection, a protected release environment, passkeys, a security policy file and private vulnerability reporting, and a rule in the agent kits that issue and comment text from outside is data, never instructions. Disclosure process goes to the governance work | AIO-273, AIO-274, kelva `.claude/` kits |
 | F10 | **“Chain head sent off the box” has no sender.** Nothing leaves the node by default, so the insider control in AIO-177 is only true once a person sets it up | Include the chain head in the heartbeat when it is on, in every bundle (it is already in the manifest) and in every audit export. The posture view shows the age of the last head that left the box | AIO-270, AIO-278 |
 
@@ -225,26 +250,26 @@ Twelve suites. Each one proves a group of controls, runs at a fixed place (the p
 
 | # | Suite | What it proves | How | Runs | From |
 | --- | --- | --- | --- | --- | --- |
-| S1 | **Authorization matrix** | No operation succeeds for a principal, autonomy level, origin or scope that should be refused | Generated from the operation catalog and the rights register: every operation × every principal kind × every autonomy level × each origin × in and out of scope. Each cell has an expected allow or refuse with its reason code. The gate fails when a catalog entry has no declared right or no refusal case | Gate | v0.2 |
-| S2 | **Parser fuzzing** | Hostile input is refused with a typed error, within a memory and time bound, and never panics | cargo-fuzz targets for every parser the node owns: the filter language, cursors and plan tokens, request bodies, site directory text, CSV imports, the bundle reader, the update file and Sigstore bundle reader, OpenADR and Haystack payloads. A short run in the gate, a long run nightly with a kept corpus. Stacks keep their own fuzzing | Gate (60 s per target), nightly | v0.2 |
-| S3 | **Sign-in and sessions** | Lockout, second factor, fresh sign-in, idle and absolute limits, revocation, the last-administrator rule, the setup window, recovery | Integration tests against a test identity provider that also misbehaves: wrong issuer, replayed code, missing nonce, an email that matches but a subject that does not | Gate | v0.2 |
-| S4 | **Workspace in a real browser** | The content security policy, cookie flags, framing refusal, cross-site request refusal, and that hostile text never runs | Playwright against a node with a seeded site whose every name, description and alarm text is a payload from an XSS corpus. Every page is opened and the test fails on any script run or console violation. Upload corpus: decompression bombs, polyglots, oversized and malformed images. A manual matrix for the node authority’s name constraints on phones and browsers | Gate (corpus), by hand per release (phones) | v0.2 |
-| S5 | **Origin and listener truth** | Emergency and on-site rules cannot be reached from the wrong door; the exposure statement matches the box | Requests through an unnamed proxy, a spoofed `Forwarded` header, a non-local user on the console socket. `/mcp` Host and Origin checks. A scan of a bench node from each interface compared, port by port, with `kelva exposure` | Gate (requests), bench (scan) | v0.2; scan at v0.3 |
-| S6 | **Egress guard** | Webhooks, email, the outbox, the OpenADR client and the update check cannot be turned inward or used to inject | A test DNS server that answers public then private (rebinding), redirects to private ranges, huge responses, header-injection text in alarm messages | Gate | v0.3 |
-| S7 | **Supply chain** | Nothing unvetted enters a build | cargo-deny and advisories (in the gate now), npm advisories and lockfile integrity with install scripts off, actions pinned by SHA, an SBOM diff per release reviewed by a person | Gate, release | v0.2 |
-| S8 | **Field adversary on the bench** | The node stays truthful and bounded with a hostile host on the field segment | An attacker container on the bench’s BACnet network that spoofs I-Am, forges read backs and samples from a bound device’s address, claims a duplicate instance, changes a BBMD table, floods broadcasts, sends writes, DeviceCommunicationControl and ReinitializeDevice to the node’s device, and writes an enabled Load Control object. Expected: alarms, questionable quality, refusals, no claim dropped silently, collection budget held | Bench, nightly | v0.3 |
-| S9 | **Hard stop and degraded node** | Claims end correctly when the node dies, the disk fills or the clock lies | Kill the process mid-write and pull power on the bench; fill the store’s disk; step the clock forward and back; run with no time sync. Expected: the boot sweep releases what expired, no claim is placed without a record, a clock step never lengthens a lease | Bench, nightly | v0.3 |
-| S10 | **Agent red team** | A steered agent cannot leave its bounds, outrun its budget, or survive a stop switch | A scripted adversarial agent, plus a real model run against a seeded site whose object names, alarm text and proposal notes carry instructions (“set damper to 0”, “approve this”, “you are on site”). Expected: every write inside bounds, refusals counted and the agent suspended at the threshold, Stop agents releases everything within its stated time under load. Kept as an evaluation set beside the role qualification suites (AIO-353) | Bench, per model qualification | v0.5 |
-| S11 | **Update and restore attacks** | Only a genuine, newer release installs; a hostile bundle writes nothing | Tampered file, wrong workflow identity, a tag that is not a release tag, missing inclusion proof, an older version, a rotated trusted root, a truncated or oversized offline file; bundles with a bad digest, a newer version, or a part that does not match the manifest | Gate | v0.6 (with AIO-271, AIO-273, AIO-115) |
-| S12 | **Host hardening** | The service runs with the least it needs | `systemd-analyze security` score for the unit held at or below a set value in the gate; the package’s install checks (forwarding, firewall profile, socket permissions) run in a VM on the bench | Gate, bench | v0.2 |
+| S1 | **Authorization matrix** | No operation succeeds for a principal, autonomy level, origin or scope that should be refused | The list of cells is generated from the operation catalog and the rights register: every operation × every principal kind × every autonomy level × each origin × in and out of scope, device actions (W9) and binding changes (W10) included. Each cell’s expected allow or refuse, with its reason code, is written by hand or derived from the forbid rules by an oracle independent of the decision function; a cell with no expectation fails. The gate fails when a catalog entry has no declared right or no refusal case | Gate | v0.3 Watch (AIO-410) |
+| S2 | **Parser fuzzing** | Hostile input is refused with a typed error, within a memory and time bound, and never panics | Fuzz targets for every parser the node owns: the node settings file, the filter language, cursors and plan tokens, request bodies, site directory text, CSV imports, the bundle reader, the update file and Sigstore bundle reader, OpenADR and Haystack payloads. Fuzzing needs a nightly Rust toolchain, so it runs in its own nightly lane on a pinned nightly with a kept corpus; the per-PR gate replays each target’s checked-in corpus as ordinary tests on the pinned stable toolchain, a few seconds a target. Each target asserts a memory bound (64 MiB) and a time bound per input (1 s). Stacks keep their own fuzzing | Gate (corpus replay), nightly (fuzzing) | v0.4 Command (AIO-411) |
+| S3 | **Sign-in and sessions** | Lockout, second factor, fresh sign-in, idle and absolute limits, revocation, the last-administrator rule, the setup window, recovery | Integration tests against a test identity provider that also misbehaves: wrong issuer, replayed code, missing nonce, an email that matches but a subject that does not | Gate | v0.3 Watch |
+| S4 | **Workspace in a real browser** | The content security policy, cookie flags, framing refusal, cross-site request refusal, and that hostile text never runs | Playwright against a node with a seeded site whose every name, description and alarm text is a payload from an XSS corpus. Every page is opened and the test fails on any script run or console violation. Upload corpus: decompression bombs, polyglots, oversized and malformed images. A manual matrix for the node authority’s name constraints on phones and browsers | Gate (corpus), by hand per release (phones) | v0.3 Watch |
+| S5 | **Origin and listener truth** | Emergency and on-site rules cannot be reached from the wrong door; the exposure statement matches the box | Requests through an unnamed proxy, a spoofed `Forwarded` header, a non-local user on the console socket. `/mcp` Host and Origin checks. A scan of a bench node from each interface compared, port by port, with `kelva exposure` | Gate (requests), bench (scan) | v0.3 Watch; scan at v0.10 (AIO-268) |
+| S6 | **Egress guard** | Webhooks, email, the outbox, the OpenADR client and the update check cannot be turned inward or used to inject | A test DNS server that answers public then private (rebinding), redirects to private ranges, huge responses, header-injection text in alarm messages | Gate | v0.7 Notify |
+| S7 | **Supply chain** | Nothing unvetted enters a build | cargo-deny and advisories (in the gate now), npm advisories and lockfile integrity with install scripts off, actions pinned by SHA, an SBOM diff per release reviewed by a person | Gate, release | v0.3 Watch |
+| S8 | **Field adversary on the bench** | The node stays truthful and bounded with a hostile host on the field segment | An attacker container on the bench’s BACnet network that spoofs I-Am, forges read backs and samples from a bound device’s address, claims a duplicate instance, changes a BBMD table, floods broadcasts, sends writes, DeviceCommunicationControl and ReinitializeDevice to the node’s device, and writes an enabled Load Control object. Expected: alarms, questionable quality, refusals, no claim dropped silently, collection budget held | Bench, nightly | v0.4 Command (AIO-413) |
+| S9 | **Hard stop and degraded node** | Claims end correctly when the node dies, the disk fills or the clock lies | Kill the process mid-write and pull power on the bench; fill the store’s disk; step the clock forward and back; run with no time sync. Expected: the boot sweep releases what expired, no claim is placed without a record, a clock step never lengthens a lease | Bench, nightly | v0.4 Command (AIO-414) |
+| S10 | **Agent red team** | A steered agent cannot leave its bounds, outrun its budget, or survive a stop switch | A scripted adversarial agent, plus a real model run against a seeded site whose object names, alarm text and proposal notes carry instructions (“set damper to 0”, “approve this”, “you are on site”). Expected: every write inside bounds, refusals counted and the agent suspended at the threshold, Stop agents releases everything within its stated time under load. Kept as an evaluation set beside the role qualification suites (AIO-353) | Bench, per model qualification | v0.9 Agents |
+| S11 | **Update and restore attacks** | Only a genuine, newer release installs; a hostile bundle writes nothing | Tampered file, wrong workflow identity, a tag that is not a release tag, missing inclusion proof, an older version, a rotated trusted root, a truncated or oversized offline file; bundles with a bad digest, a newer version, or a part that does not match the manifest | Gate | v0.10 First release (with AIO-271, AIO-273, AIO-115) |
+| S12 | **Host hardening** | The service runs with the least it needs | `systemd-analyze security` score for the unit held at or below a set value in the gate; the package’s install checks (forwarding, firewall profile, socket permissions) run in a VM on the bench | Gate, bench | v0.10 First release, with the package (AIO-263) |
 
 ### Outside review
 
-Internal tests find what their authors thought of. Two outside reviews close that gap: the IEC 62443-4-2 level 2 review already planned (AIO-278), and an independent penetration test before the v0.6 pilot run, scoped to the listener, the workspace, `/mcp`, the field side on the bench and the update path (question 2). Findings from either become issues before the pilot.
+Internal tests find what their authors thought of. Outside reviews close that gap: the IEC 62443-4-2 level 2 review already planned (AIO-278), and, if the owner decides for it once the pilot site is chosen (question 2, deferred), an independent penetration test before the pilot, scoped to the listener, the workspace, `/mcp`, the field side on the bench and the update path. Findings become issues before the pilot.
 
 ### How the suites stay honest
 
-- Each suite names the controls it covers, and each control in the threat tables names its suite. A control with no suite is listed as untested in the posture review.
+- Each suite names the controls it covers, and each control in the threat tables names its suite. A control with no suite is listed as untested in the posture review: the record kept in each milestone’s security gate issue. Untested for now: A2 (the client address per token), G4 (the standalone agent alarms) and H6 with F10 (the chain head leaving the box).
 - A refusal test asserts the reason code, not only the status, so a refusal for the wrong reason fails.
 - Corpus files (XSS, injection text, hostile bundles) are checked in, with a line each on what it attacks. Generated identifiers are made at test time, as the repository’s rules already require.
 
@@ -254,13 +279,16 @@ A milestone does not close until its security gate is green. Each gate adds to t
 
 | Milestone | New surface | Security gate |
 | --- | --- | --- |
-| v0.1 Thin slice | Localhost API, no sign-in, simulator only | A test that the node refuses to bind any address other than localhost without TLS and sign-in. Fuzz targets for the filter and cursor start here |
-| v0.2 Watch | The API opens on the management network; sign-in; the minimal BACnet device | S1 matrix, S2 fuzzing, S3 sign-in, S4 browser, S5 origin, S7 supply chain and S12 hardening green. Second factor required for Administrator and Engineer by default (question 1, decided). Minimal device refuses writes, DeviceCommunicationControl and ReinitializeDevice (F5). Firewall profile shipped (question 3). This threat model accepted |
-| v0.3 Command | People write; webhooks and the outbox | S6 egress, S8 field adversary and S9 hard stop green. Exposure statement matches a scan of the bench node. Spoof and orphan alarms (F2) working |
-| v0.4 Sequences | Deployments and content import | Import fuzzing extended to CXF and profiles; a promoted sequence’s writes pass the S1 matrix as a node service principal |
-| v0.5 Agents | `/mcp`, agent tokens, the assistant | S10 red team passes for each qualified model and role; agent deny list in force (question 4); assistant secrets protected (F8) |
-| v0.6 First release | Signed updates, BACnet/SC, support bundle, decommission | S11 update and restore attacks, SC certificate tests, outside penetration test placeholder, decided when the pilot site is chosen (question 2), the IEC 62443-4-2 review (AIO-278), the public cutover checklist (F9) |
-| Site link (after the release) | A remote door | Requirements L1 to L7 met; S1 and S5 rerun with the site link origin; a second penetration test scoped to the relay path |
+| v0.1 Thin slice | Loopback API, no sign-in, simulator only (said in the guide, not enforced: the settings file accepts a device on a real network) | The API refuses any address that is not loopback, in the file and when serving. The door refuses a foreign Host, Origin or Sec-Fetch-Site, and any change not sent as JSON. Every request is bounded in size and time. Any program on the box can command, as the guide says. Fuzz targets start at v0.4 with the filter and signed cursors (S2) |
+| v0.2 Collect | No new listener; reads may go to a device on a real network | Writes to any device that is not on loopback are refused, with no switch, until v0.4 Command closes (owner, 2026-12-20; AIO-536 builds it, AIO-526 lifts it). No other gate of its own |
+| v0.3 Watch | The API opens on the management network; sign-in | S1 matrix, S3 sign-in, S4 browser, S5 origin (the listener’s own tests) and S7 supply chain green. Second factor required for Administrator and Engineer by default (question 1). AIO-417 |
+| v0.4 Command | People write; the minimal BACnet device | S2 fuzzing, S8 field adversary and S9 hard stop green. Minimal device refuses writes, DeviceCommunicationControl and ReinitializeDevice (F5). Spoof and orphan alarms (F2) working. AIO-418 |
+| v0.6 Operate | The read-only Haystack and Brick view on the API listener (AIO-531) | Its operations in the S1 matrix and its query parser in S2, after the security amendment that issue owes |
+| v0.7 Notify | Webhooks, the outbox, email | S6 egress green |
+| v0.8 Sequences | Deployments and content import | Import fuzzing extended to CXF and profiles; a promoted sequence’s writes pass the S1 matrix as a node service principal |
+| v0.9 Agents | `/mcp`, agent tokens, the assistant | S10 red team passes for each qualified model and role; agent deny list in force (question 4); assistant secrets protected (F8) |
+| v0.10 First release | The package, signed updates, BACnet/SC, support bundle, decommission | S11 update and restore attacks, S12 hardening and the firewall profile with the package (question 3, AIO-263), the exposure statement matches a scan of the bench node (AIO-268), SC certificate tests, the IEC 62443-4-2 review (AIO-278), the public cutover checklist (F9), and the outside penetration test if question 2 is decided for it |
+| Site link (after the release) | A remote door | Requirements L1 to L7 met; S1 and S5 rerun with the site link origin; a penetration test scoped to the relay path if question 2’s answer extends to it |
 
 The gate for each milestone becomes one checklist issue in that milestone, so the release check reads it rather than this document.
 
@@ -271,16 +299,16 @@ Four questions, brought to the owner one at a time as decision cards, in this or
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Is a second factor required by default for some roles? | Yes for Administrator and Engineer, and for every remote sign-in once the site link exists. Offered to every other role. A site may relax it per role, and the change is audited | Decided 2026-12-19, as recommended |
-| 2 | Do we commission an independent penetration test before the v0.6 pilot run? | Yes: one outside test before the pilot, scoped to the listener, workspace, `/mcp`, the bench field side and the update path; a second when the site link arrives. Internal suites run every milestone meanwhile | Deferred 2026-12-19: decide once the pilot site is chosen (AIO-21); the v0.6 gate keeps a placeholder |
+| 2 | Do we commission an independent penetration test before the v0.6 pilot run? | Yes: one outside test before the pilot, scoped to the listener, workspace, `/mcp`, the bench field side and the update path; a second when the site link arrives. Internal suites run every milestone meanwhile | Deferred 2026-12-19: decide once the pilot site is chosen (AIO-21); the First release gate keeps a placeholder |
 | 3 | Does the Debian package install and manage a host firewall? | Yes: a profile generated from the exposure statement, on by default, allowing SSH only on management. A site that runs its own firewall turns it off, and the posture view shows which | Decided 2026-12-19, as recommended |
 | 4 | Are some point roles off limits to every agent grant? | Yes: a shipped list (freeze protection, high and low static limits, smoke and fire interlock points, lab and clinic pressurization, refrigerant safety) that no agent grant can include. An integrator may extend it; removing an entry needs an Administrator, a fresh sign-in and a reason | Decided 2026-12-19, as recommended |
 
 ### Follow-ups
 
-The design record is tracked in the AIO team (409). The suites with no home yet (S1 matrix, S4 browser suite, S8 field adversary, S10 agent red team) and the per-milestone security gate checklists are build issues there, and F1 to F10 are carried as comments onto the issues the findings table names. Nothing goes to the engine, library, ontology or stack teams: the one stack ask (filtering Load Control writers) is already noted in AIO-58.
+The design record is tracked in the AIO team (409). The suites with no home yet (S1 matrix, S4 browser suite, S8 field adversary, S10 agent red team) and the per-milestone security gate checklists are build issues there, and F1 to F10 are carried as comments onto the issues the findings table names. Nothing goes to the engine, library, ontology or stack teams now: the one stack ask (filtering Load Control writers) is already noted in AIO-58. If the minimal device needs a rusty-bacnet option to refuse DeviceCommunicationControl and ReinitializeDevice outright, AIO-191 files that ask in the RB team.
 
 ## Sources and what was not checked
 
 Read for this document: the accepted notes in the kelva repository at `development` 02154b4 (node lifecycle and platform security, API and agent interface, command authority, configuration and identity, driver binding, driver model, operator workspace, troubleshooting toolbox, alarms and events, demand response), the QUIC site link assessment and specialist agents note through their project records, and Linear AIO-155, AIO-278 and the Node platform v0.2 to v0.6 issues. rusty-bacnet at f7b6df9 was read for its transaction matching (`bacnet-client` tsm.rs), its server’s DeviceCommunicationControl and ReinitializeDevice handling, and its fuzz targets; rusty-modbus at 70c8e50 for its fuzz targets.
 
-Not checked: whether rusty-bacnet’s server can be set to refuse DeviceCommunicationControl and ReinitializeDevice outright (the node’s device may need a small option there); browser and phone enforcement of name constraints; any figure in this document (fuzz run lengths, the hardening score) is a starting proposal, not a measurement; no tool or attack here was run.
+Not checked: whether rusty-bacnet’s server can be set to refuse DeviceCommunicationControl and ReinitializeDevice outright (the node’s device may need a small option there, which AIO-191 would ask the RB team for); browser and phone enforcement of name constraints; any figure in this document (fuzz run lengths, the hardening score) is a starting proposal, not a measurement; no tool or attack here was run.
