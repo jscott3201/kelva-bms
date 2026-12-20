@@ -8,6 +8,7 @@ paths:
 # kelva-alarms, kelva-history, kelva-schedules: site services
 
 Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
+[`alarm-handling.md`](../../docs/design/alarm-handling.md) (AIO-438),
 [`histories.md`](../../docs/design/histories.md) (AIO-55),
 [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
@@ -29,6 +30,19 @@ decision, the note wins: tell the lead so this file is corrected.
   (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
   service writes alarm entries and reads the rest by sequence number, with no copies.
 - Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
+- Every way an occurrence ends has its own named cause; a rule edit or a suppression never counts
+  as a return to normal. An occurrence closes when it is normal and acknowledged, or needs no
+  acknowledgement.
+- Acknowledging makes a person the owner of the occurrence; ownership moves only by an act (pass
+  to, take over, the shift handover).
+- Suppression has ten causes in one table, "in commissioning" among them. A maintenance mark does
+  not silence Critical alarms unless a person with the Critical shelve right names them (owner,
+  2026-12-19). Floods and chatter change how alarms are shown and sent, never whether they are
+  recorded.
+- The node notifies for mirrored controller alarms too, at every site; a site setting per kind of
+  alarm can hand them to the BMS (owner, 2026-12-19).
+- Agents group, rank and propose; a person accepts a bulk act in one step. Agents never acknowledge
+  or shelve. Closing a work item never clears an alarm.
 
 ## Histories
 

@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. The workflows people run with alarms (lifecycle, suppression causes, ownership, handover, metrics, work items) are in the later [alarm handling](alarm-handling.md) note, which wins where the two differ. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary
 
