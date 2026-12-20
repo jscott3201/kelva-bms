@@ -238,7 +238,7 @@ async fn a_slot_that_the_device_says_is_no_number_is_released_by_its_bits() {
 #[tokio::test(start_paused = true)]
 async fn a_mode_is_written_and_released_and_one_that_the_device_does_not_have_is_refused_by_it() {
     let (bench, device) = Bench::with_device().await;
-    let selector = device.add_mode_selector().await.unwrap();
+    let selector = device.add_mode_selector(1).await.unwrap();
     let _updates = bench.read.watch(vec![source(1, selector)]).unwrap();
     bench.settle().await;
     let order = |mode, ours| WriteOrder {

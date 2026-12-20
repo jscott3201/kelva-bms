@@ -89,7 +89,7 @@ async fn a_slot_write_the_point_cannot_take_is_refused_and_changes_nothing() {
 #[tokio::test(start_paused = true)]
 async fn a_mode_selector_takes_the_states_that_it_has_and_refuses_the_others() {
     let (device, client) = start(DeviceOptions::default()).await;
-    let selector = device.add_mode_selector().await.unwrap();
+    let selector = device.add_mode_selector(1).await.unwrap();
     let state = PropertyIdentifier::PRESENT_VALUE;
     let write = |value| client.write_property(selector, state, value, Some(8));
     write(PropertyValue::Unsigned(3)).await.unwrap();
