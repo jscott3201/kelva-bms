@@ -284,7 +284,11 @@ The API names document fields as the BACnet object does (`effective_period`, `we
 
 **State maps.** An enumerated schedule records, for each Multi-state target, which state number each value takes. The map is proposed from the object's State_Text at commissioning and accepted by a person. A target with no map is not commanded and is listed as “no state map”, as a match with no point is listed as “no target”.
 
-**Occupancy modes** (owner decision, question 9). Kelva ships one mode set with fixed names: occupied, standby, unoccupied. Haystack's `occ`, `standby` and `unocc` and Brick's occupied mode map onto it. A site may add values but cannot rename the three, so library content and sequences can rely on them. The finer modes a Guideline 36 routine takes as `group_mode` (warm-up, cool-down, setup, setback) are worked out by a sequence and never written in a schedule (principle 3).
+**Occupancy modes** (owner decision, question 9). Kelva ships one mode set with fixed names: occupied, standby, unoccupied. Haystack's `occ`, `standby` and `unocc` markers and Brick's `Occupied_Mode_Status` and `Unoccupied_Mode_Status` map onto it; Brick's point names already use Occupied, Standby and Unoccupied. A site may add values but cannot rename the three, so library content and sequences can rely on them.
+
+- **Where a mode applies.** A mode states the scheduled use of a place: a space, a zone or a group of them (principle 3). Written to equipment, it is that equipment's commanded occupancy mode for the places it serves. The terms therefore apply to both spaces and equipment, and a schedule point carries the mode of the places its targets serve.
+- **Guideline 36 group modes.** The library's routines take one of six group modes (occupied, cool-down, setup, warm-up, setback, unoccupied; library #211), and none of them is standby. A schedule never writes a group mode. Occupied maps to occupied. Unoccupied leaves the sequence to choose among unoccupied, setback, setup, warm-up and cool-down from the zone conditions and the time to next occupied. Standby has no group mode, so the routine that derives the group mode decides how a zone in standby is served. That mapping is library content, and Kelva adds none (standing rule 7).
+- **223P** describes sensed occupancy, not a scheduled mode. Unoccupied can be written there as Occupied false, and standby has no match, so 223P links only as a close match in the ontology's optional alignment graph.
 
 ## Time across the node
 
@@ -309,13 +313,13 @@ Added on 2026-12-20. None of the three models a schedule or a calendar; they nam
 | Kelva concept | Brick 1.5.0 | Haystack 4.0 | 223P |
 | --- | --- | --- | --- |
 | A schedule, a calendar | none | none: a schedule is an `sp` point | none |
-| Commanded occupancy | `Occupancy_Command` | `occ` or `unocc` | Occupancy enumeration (Occupied only) |
-| Occupancy mode | `Occupied_Mode_Status` | `occ`, `standby`, `unocc` | Occupancy enumeration |
+| Commanded occupancy | `Occupancy_Command` | `occ` or `unocc` | Occupancy enumeration, sensed rather than scheduled (Occupied true or false); close match only |
+| Occupancy mode | `Occupied_Mode_Status`, `Unoccupied_Mode_Status`, `Occupancy_Status` | `occ`, `standby`, `unocc` (readiness modes of a space) | no standby; close match only |
 | A one-off occupied period | `Temporary_Occupancy_Status` | none | none |
 | A scheduled setpoint | `Schedule_Temperature_Setpoint`, the `Occupied_` and `Unoccupied_` setpoint classes | `effective sp` | none |
 | Time to next occupied; scheduled against effective occupancy | none (asked in ontology #36) | `effective` marks the value in effect | none |
 
-Ontology #36 is to gain the three occupancy mode terms, in Brick's wording and aligned with 223P's Occupancy enumeration.
+Ontology #36 is to gain the three occupancy mode terms in its core module, in Brick's wording, applying to spaces and equipment, with their relation to the six Guideline 36 group modes stated in their definitions. 223P links only as a close match in the optional alignment graph (the Open Control lead's note on #36, 2026-12-20).
 
 ## Engine, sequences and fault rules
 
