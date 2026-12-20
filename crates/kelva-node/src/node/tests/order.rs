@@ -1,13 +1,16 @@
 //! The order in which the parts start and stop.
 
+use std::io;
 use std::net::TcpStream;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use kelva_bench_device::{Instead, Point as Simulated};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
-use super::building::{Building, Log, ON, SECOND, until};
+use super::building::{Building, Log, ON, SECOND, left, until};
 use crate::node::{Part, StartFailed, StepEnd};
 
 /// The order of a stop.
@@ -52,6 +55,52 @@ async fn every_part_is_started_in_order_and_stopped_in_the_reverse_order() {
     assert_eq!(building.link.sent_by_node().len(), sent);
     let wal = building.store().with_file_name("node.db-wal");
     assert!(building.store().exists() && !wal.exists());
+}
+
+/// Whether the store's log was still there when the node said that this was stopped. Only the last one to close the
+/// store removes it.
+#[derive(Clone)]
+struct LogOfTheStore {
+    file: PathBuf,
+    seen: Arc<Mutex<Vec<(&'static str, bool)>>>,
+}
+
+impl io::Write for LogOfTheStore {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        let text = String::from_utf8_lossy(line);
+        for part in ["collection", "store"] {
+            if text.contains(&format!(" stopped part={part}")) {
+                self.seen.lock().unwrap().push((part, self.file.exists()));
+            }
+        }
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A close that hangs is only told when it is inside the step that has a limit.
+#[tokio::test(start_paused = true)]
+async fn the_store_is_closed_for_good_when_its_step_is_over() {
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let seen = Arc::default();
+    let log = LogOfTheStore {
+        file: building.store().with_file_name("node.db-wal"),
+        seen: Arc::clone(&seen),
+    };
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || log.clone());
+    let guard = tracing::subscriber::set_default(subscriber.finish());
+    let _ = node.node.stop().await;
+    drop(guard);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [("collection", true), ("store", false)]
+    );
 }
 
 /// The first frame has no value yet, and it is an event all the same.
@@ -124,6 +173,7 @@ async fn a_stop_during_the_start_stops_what_was_started() {
     let not_started = node.await.err().unwrap();
     assert!(matches!(not_started.why, StartFailed::Asked));
     assert_eq!(not_started.stopped.steps, []);
+    assert_eq!(not_started.stopped.claims, None);
     assert!(!building.store().exists(), "the store was opened");
 
     // While the driver is started: it ends, and the store is closed.
@@ -166,7 +216,8 @@ async fn a_stop_during_the_start_releases_the_claims_that_the_ledger_had_from_be
         .map(|(part, _)| *part)
         .collect();
     assert_eq!(steps, STOP[3..]);
-    assert_eq!(not_started.stopped.claims, []);
+    assert_eq!(left(&not_started.stopped), []);
+    assert!(not_started.stopped.is_in_order());
     assert_eq!(building.slot(Simulated::SupplyFanCommand).await, None);
 }
 
@@ -188,13 +239,14 @@ async fn a_stop_does_not_wait_long_for_a_device_that_is_lost() {
         "nothing was tried"
     );
     assert_eq!(stopped.steps.len(), STOP.len());
-    assert_eq!(stopped.claims.len(), 1);
+    assert_eq!(left(&stopped).len(), 1);
+    assert!(!stopped.is_in_order());
 }
 
 /// It answers every request, and does not say what its slots hold. So it is not lost, and nothing may be released:
-/// the value could be somebody else's. Only the limit ends that.
+/// the value could be somebody else's. No claim ends, and that ends the releases.
 #[tokio::test(start_paused = true)]
-async fn a_stop_takes_a_minute_at_most_when_a_device_keeps_its_slots_to_itself() {
+async fn the_releases_are_given_up_when_a_device_keeps_its_slots_to_itself() {
     let (building, node) = Building::with_node().await;
     node.turn_on_the_fan().await;
     let (slots, refused) = (PropertyIdentifier::PRIORITY_ARRAY, ErrorClass::PROPERTY);
@@ -204,8 +256,9 @@ async fn a_stop_takes_a_minute_at_most_when_a_device_keeps_its_slots_to_itself()
     let began = Instant::now();
     let stopped = node.node.stop().await;
     let took = began.elapsed();
-    assert!(25 * SECOND < took && took < 60 * SECOND, "{took:?}");
+    assert!(20 * SECOND <= took && took < 30 * SECOND, "{took:?}");
     assert_eq!(stopped.steps.len(), STOP.len());
-    assert_eq!(stopped.claims.len(), 1);
+    assert_eq!(left(&stopped).len(), 1);
+    assert!(!stopped.is_in_order());
     assert_eq!(building.slot(Simulated::SupplyFanCommand).await, Some(ON));
 }

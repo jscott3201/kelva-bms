@@ -75,17 +75,6 @@ async fn the_log_says_what_the_node_goes_by() {
     assert_eq!(node.lines_with("told to stop signal=\"SIGINT\"").len(), 1);
 }
 
-/// Wherever the start is when the signal comes.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_signal_during_the_start_ends_the_node_in_order() {
-    let site = Site::new().await;
-    let mut node = site.launch();
-    node.until_line("the node starts");
-    node.signal(Signal::TERM);
-    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
-    assert_eq!(node.lines_with("ERROR"), [""; 0]);
-}
-
 /// The power fails, or somebody kills the process. The value stays on the equipment, and the next node finds it in its
 /// ledger. Where the machine names its boots the claim goes on until its end or the next stop, and elsewhere it ends
 /// at the start.

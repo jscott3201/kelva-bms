@@ -3,7 +3,7 @@
 use std::fs;
 use std::io;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,7 +24,7 @@ use tokio::time::sleep;
 use tracing::subscriber::DefaultGuard;
 
 use crate::configuration::{Configuration, check};
-use crate::node::{Node, NotStarted, Outside, bind};
+use crate::node::{ClaimLeft, Node, NotStarted, Outside, Stopped, bind};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -51,6 +51,17 @@ pub fn fan() -> PointId {
 
 pub fn setpoint() -> PointId {
     id(3)
+}
+
+/// The operating mode number `number`, of those that a building [may have](Building::with_modes).
+pub fn mode(number: u32) -> PointId {
+    let made = UNIX_EPOCH + Duration::from_millis(number.into());
+    Id::mint(made, [77; 10]).unwrap()
+}
+
+/// The claims that a stop lists, of a node that had its ledger.
+pub fn left(stopped: &Stopped) -> &[ClaimLeft] {
+    &stopped.claims.as_ref().unwrap().claims
 }
 
 /// The run of the boot clock with this name.
@@ -100,6 +111,8 @@ pub struct Building {
     pub device: SimulatedDevice,
     folder: Folder,
     time: AbortHandle,
+    /// How many operating modes it has.
+    modes: u32,
 }
 
 impl Drop for Building {
@@ -130,7 +143,18 @@ impl Building {
             link,
             folder: Folder::new(),
             time: time.abort_handle(),
+            modes: 0,
         }
+    }
+
+    /// The building with this many operating modes besides, each of which may be commanded.
+    pub async fn with_modes(count: u32) -> Self {
+        let mut building = Self::new().await;
+        for number in 1..=count {
+            building.device.add_mode_selector(number).await.unwrap();
+        }
+        building.modes = count;
+        building
     }
 
     /// The building with a node that has heard of its device.
@@ -156,6 +180,25 @@ impl Building {
         let key = rule.identity().key;
         let store = self.store();
         let store = store.to_str().unwrap();
+        let (mut modes, mut allowed) = (String::new(), String::new());
+        for number in 1..=self.modes {
+            let id = mode(number);
+            modes += &format!(
+                r#"
+[[points]]
+id = "{id}"
+name = "Operating mode {number}"
+device = "{device}"
+object_type = "multi-state-value"
+object_instance = {number}
+property = "present-value"
+kind = "multistate"
+range = [1, 4]
+stale_after_seconds = 60
+"#
+            );
+            allowed += &format!(", \"{id}\"");
+        }
         let file = format!(
             r#"
 [network]
@@ -201,7 +244,7 @@ unit = "DEG_C"
 scale = "absolute"
 range = [10, 30]
 stale_after_seconds = 60
-
+{modes}
 [rule]
 library_id = "AHU-0039"
 program_key = "{key}"
@@ -230,7 +273,7 @@ sequence = 14
 schedule = 15
 
 [allow_list]
-points = ["{fan}", "{setpoint}"]
+points = ["{fan}", "{setpoint}"{allowed}]
 
 [store]
 path = "{store}"
@@ -318,9 +361,21 @@ address = "127.0.0.1:8080"
 
     /// Moves the files of the store away, so that nothing can be stored.
     pub fn take_store_away(&self) {
-        for end in ["", "-wal", "-shm"] {
-            let name = |name: &str| self.folder.0.join(format!("{name}{end}"));
-            fs::rename(name("node.db"), name("away")).unwrap();
+        move_store(&self.store(), &self.store().with_file_name("away"));
+    }
+
+    /// Moves them back.
+    pub fn bring_store_back(&self) {
+        move_store(&self.store().with_file_name("away"), &self.store());
+    }
+}
+
+/// Moves a store with the files that belong to it. A store that is closed has no others.
+fn move_store(from: &Path, to: &Path) {
+    for end in ["", "-wal", "-shm"] {
+        let name = |path: &Path| PathBuf::from(format!("{}{end}", path.display()));
+        if name(from).exists() {
+            fs::rename(name(from), name(to)).unwrap();
         }
     }
 }

@@ -4,19 +4,24 @@
 //! stop releases all of them. It goes through the command path like any other release: the end is decided and on the
 //! disk before the device is asked, and a slot that holds another writer's value is left as it is.
 //!
-//! All are asked for at once and then waited for. A device that is silent would else keep the others from being
-//! decided. What is not over in the end is in the ledger as a claim that is ending, and the next start goes on with
-//! it.
+//! The ends of all of them are decided first and then waited for. A device that is silent would else keep the others
+//! from being decided. This goes on for as long as claims end, however many there are, and then until the ledger has
+//! all of it on the disk.
+//!
+//! [`ClaimsLeft`] says what is left then. What is not over is in the ledger as a claim that is ending, and the next
+//! start goes on with it.
 
 use std::time::Duration;
 
 use kelva_base::id::{ClaimId, PointId};
 use kelva_drivers::contract::{DeviceState, NetworkState, ReadHalf};
 use kelva_points::command::{
-    Claim, ClaimState, Commands, NotAName, PersonName, ReleaseRefused, ReleaseRequest, Writer,
+    Claim, ClaimState, Commands, NotAName, PersonName, ReleaseRequest, UnreadableClaim, Writer,
 };
 use kelva_points::text::FieldText;
-use tokio::time::{sleep, timeout};
+use tokio::select;
+use tokio::time::{Instant, sleep, timeout};
+use tracing::{error, info, warn};
 
 /// Who releases the claims, as the ledger keeps it. It knows no other writer than a person with a name yet.
 const NAME: &str = "kelva-node";
@@ -31,7 +36,83 @@ const ASK_AGAIN: Duration = Duration::from_secs(1);
 /// How often the ledger is looked at meanwhile. It is in memory.
 const LOOK: Duration = Duration::from_millis(50);
 
-/// A claim that was not over when the node had stopped.
+/// How long no claim may end before the releases are given up. A device that lets go of nothing for so long is there
+/// and does not do it. A silent one is lost before.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// What the node still knows of its claims when it has stopped. A stop that leaves nothing gives none of either.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClaimsLeft {
+    /// Every claim that is not over, and every one whose last state the store does not have, also when it is over.
+    pub claims: Vec<ClaimLeft>,
+    /// The claims whose rows in the ledger could not be read at the start. The node has released none of them.
+    pub unreadable: Vec<UnreadableClaim>,
+}
+
+impl ClaimsLeft {
+    /// Looks at the ledger. Nothing may change it any more.
+    pub(super) fn of(commands: &Commands) -> Self {
+        let over = commands.unrecorded_claims().into_iter();
+        let over = over.filter(|claim| !claim.is_open());
+        let claims = commands.open_claims().into_iter().chain(over);
+        Self {
+            claims: claims.map(ClaimLeft::from).collect(),
+            unreadable: commands.unreadable_claims(),
+        }
+    }
+
+    /// How many claims may still have their values on the equipment. One that cannot be read counts, because nobody
+    /// can say that it has none.
+    #[must_use]
+    pub fn on_the_equipment(&self) -> usize {
+        let open = self.claims.iter().filter(|claim| claim.state.is_open());
+        let is_listed = |row: &UnreadableClaim| {
+            let is_it = |claim: &ClaimLeft| claim.state.is_open() && Some(claim.claim) == row.claim;
+            self.claims.iter().any(is_it)
+        };
+        let unreadable = self.unreadable.iter().filter(|row| !is_listed(row));
+        open.count() + unreadable.count()
+    }
+
+    /// How many claims the store has in another state than they are in.
+    #[must_use]
+    pub fn not_recorded(&self) -> usize {
+        let claims = self.claims.iter();
+        claims.filter(|claim| !claim.is_recorded).count()
+    }
+
+    /// Whether nothing is left, and the store knows that.
+    #[must_use]
+    pub const fn are_none(&self) -> bool {
+        self.claims.is_empty() && self.unreadable.is_empty()
+    }
+
+    /// Says where somebody has to look.
+    pub(super) fn tell(&self) {
+        for left in &self.claims {
+            let (claim, point, state) = (left.claim, left.point, left.state.code());
+            match (left.state.is_open(), left.is_recorded) {
+                (true, true) => warn!(
+                    %claim, %point, state,
+                    "a claim is not released; the next start goes on with it"
+                ),
+                (true, false) => error!(
+                    %claim, %point, state,
+                    "a claim is not released, and the store does not know how it stands; look at the point"
+                ),
+                (false, _) => error!(
+                    %claim, %point, state,
+                    "a claim is over, and the store does not know that; the next start takes it for one that stands"
+                ),
+            }
+        }
+        for row in &self.unreadable {
+            tell_of_unreadable(row);
+        }
+    }
+}
+
+/// A claim that was not over when the node had stopped, or whose end the store does not have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimLeft {
     /// The claim.
@@ -55,46 +136,76 @@ impl From<Claim> for ClaimLeft {
     }
 }
 
+/// Says which row of the ledger needs a person.
+pub(super) fn tell_of_unreadable(row: &UnreadableClaim) {
+    let shown = |id: Option<String>| id.unwrap_or_else(|| "unreadable".to_owned());
+    warn!(
+        row = row.row,
+        column = row.column,
+        claim = shown(row.claim.map(|id| id.to_string())),
+        point = shown(row.point.map(|id| id.to_string())),
+        slot = row.slot,
+        "a claim in the ledger cannot be read; the node never ends it, and writes nothing to its point"
+    );
+}
+
 /// Who releases the claims at a stop.
 pub(super) fn writer() -> Result<Writer, NotAName> {
     PersonName::new(NAME).map(Writer::PersonAsNamed)
 }
 
-/// The command path ended, so nobody releases anything any more.
-#[derive(Debug)]
-pub(super) struct PathEnded;
-
-/// Releases every claim, and comes back when none is open any more, or when the device cannot be reached. Nobody may
-/// ask the command path for a write any more.
+/// Releases every claim, and comes back when that is over and the ledger has all of it on the disk. Nobody may ask
+/// the command path for a write any more.
 ///
-/// Give it a limit: a device may answer and never let go of a value.
-pub(super) async fn release_all(
-    commands: &Commands,
-    by: &Writer,
-    driver: &dyn ReadHalf,
-) -> Result<(), PathEnded> {
-    ask(commands, by).await?;
+/// The releases are over when no claim is open any more, when the device cannot be reached, or when none has ended
+/// for [`PATIENCE`].
+///
+/// Give it a limit, and drop it when the command path ends: without that it would wait for ever.
+pub(super) async fn release_all(commands: &Commands, by: &Writer, driver: &dyn ReadHalf) {
+    decide_all(commands, by).await;
     // The command path may still have a write in its line from before the API ended. A release overtakes it, and
     // then it would make a claim that nobody releases. This goes behind it in the same line.
-    let line_is_empty = commands.time_was_lost(Duration::ZERO);
-    line_is_empty.await.map_err(|_| PathEnded)?;
-    loop {
-        ask(commands, by).await?;
-        if timeout(ASK_AGAIN, until_none_is_open(commands))
-            .await
-            .is_ok()
-            || !may_answer(driver)
-        {
-            return Ok(());
-        }
+    let _ = commands.time_was_lost(Duration::ZERO).await;
+    decide_all(commands, by).await;
+    select! {
+        () = until_all_are_over(commands, by, driver) => {}
+        () = until_none_ends(commands) => {}
+    }
+    let unrecorded = commands.unrecorded_claims().len();
+    if unrecorded > 0 {
+        info!(
+            unrecorded,
+            "waiting until the store has the ends of the claims"
+        );
+    }
+    while !commands.unrecorded_claims().is_empty() {
+        sleep(LOOK).await;
     }
 }
 
-/// Asks for the end of every claim that is open, of all at once, and waits for what the command path says.
-async fn ask(commands: &Commands, by: &Writer) -> Result<(), PathEnded> {
-    let open = commands.open_claims().into_iter();
+/// Asks for the ends of all claims until each one is decided. That needs no device, and a claim that has its end in
+/// the ledger is released by the next start, whatever comes in between.
+async fn decide_all(commands: &Commands, by: &Writer) {
+    loop {
+        ask(commands, by).await;
+        if commands.open_claims().iter().all(is_decided) {
+            return;
+        }
+        sleep(LOOK).await;
+    }
+}
+
+const fn is_decided(claim: &Claim) -> bool {
+    claim.ending.is_some()
+}
+
+/// Asks for the end of every claim that is open, and waits for what the command path says.
+async fn ask(commands: &Commands, by: &Writer) {
+    let mut open = commands.open_claims();
+    // Its line holds fewer than there may be claims, and refuses the others. Those that are decided can wait.
+    open.sort_by_key(is_decided);
     // Each is asked for when this is called, and not first when the answer is waited for.
-    let answers = open.map(|claim| {
+    let answers = open.into_iter().map(|claim| {
         commands.release(ReleaseRequest {
             claim: claim.id,
             by: by.clone(),
@@ -103,18 +214,33 @@ async fn ask(commands: &Commands, by: &Writer) -> Result<(), PathEnded> {
     });
     let answers: Vec<_> = answers.collect();
     for answer in answers {
-        match answer.await {
-            // More than its line holds are asked for again in the next round.
-            Ok(_) | Err(ReleaseRefused::NotOpen(_) | ReleaseRefused::TooManyWaiting) => {}
-            Err(ReleaseRefused::Stopped) => return Err(PathEnded),
-        }
+        // The ledger says what came of it, and whoever is left is asked for again.
+        let _ = answer.await;
     }
-    Ok(())
 }
 
-async fn until_none_is_open(commands: &Commands) {
-    while !commands.open_claims().is_empty() {
+/// Asks for the claims again and again, until none is open any more or the device cannot be reached.
+async fn until_all_are_over(commands: &Commands, by: &Writer, driver: &dyn ReadHalf) {
+    let none_is_open = async || {
+        while !commands.open_claims().is_empty() {
+            sleep(LOOK).await;
+        }
+    };
+    while timeout(ASK_AGAIN, none_is_open()).await.is_err() && may_answer(driver) {
+        ask(commands, by).await;
+    }
+}
+
+/// Waits until no claim has ended for [`PATIENCE`].
+async fn until_none_ends(commands: &Commands) {
+    let (mut open, mut since) = (commands.open_claims().len(), Instant::now());
+    while since.elapsed() < PATIENCE {
         sleep(LOOK).await;
+        let now = commands.open_claims().len();
+        if now < open {
+            since = Instant::now();
+        }
+        open = now;
     }
 }
 

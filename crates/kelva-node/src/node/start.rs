@@ -22,7 +22,7 @@ use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
-use tracing::{info, warn};
+use tracing::info;
 
 use super::health::Sources;
 use super::lock::StoreLock;
@@ -237,15 +237,7 @@ fn tell_of_the_ledger(commands: &Commands) {
         let (id, point, state) = (claim.id, claim.point, claim.state.code());
         info!(claim = %id, %point, state, "the ledger has a claim from before this start");
     }
-    for claim in commands.unreadable_claims() {
-        let shown = |id: Option<String>| id.unwrap_or_else(|| "unreadable".to_owned());
-        warn!(
-            row = claim.row,
-            column = claim.column,
-            claim = shown(claim.claim.map(|id| id.to_string())),
-            point = shown(claim.point.map(|id| id.to_string())),
-            slot = claim.slot,
-            "a claim in the ledger cannot be read; the node never ends it, and writes nothing to its point"
-        );
+    for row in &commands.unreadable_claims() {
+        claims::tell_of_unreadable(row);
     }
 }

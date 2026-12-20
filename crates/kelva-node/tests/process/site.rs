@@ -77,6 +77,17 @@ impl Site {
         }
     }
 
+    /// A site whose node was killed while it held the fan.
+    pub async fn after_a_kill() -> Self {
+        let site = Self::new().await;
+        let mut node = site.start();
+        node.turn_on_the_fan();
+        node.signal(Signal::KILL);
+        assert_eq!(node.end_within(LONG), None);
+        assert!(site.fan_is_held().await);
+        site
+    }
+
     pub fn store(&self) -> PathBuf {
         self.folder.join("node.db")
     }

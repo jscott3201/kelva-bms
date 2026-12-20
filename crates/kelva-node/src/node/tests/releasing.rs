@@ -2,14 +2,14 @@
 
 use kelva_bench_device::Point as Simulated;
 use kelva_points::command::{
-    AskedEnd, ClaimState, Level, PersonName, RequestKey, WriteRequest, Writer,
+    Answer, AskedEnd, ClaimState, Level, PersonName, RequestKey, WriteRequest, Writer,
 };
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
 use tokio::time::{Instant, sleep};
 
-use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, setpoint};
+use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, setpoint};
 use crate::node::{Part, StepEnd};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
@@ -23,14 +23,20 @@ impl Running {
         sleep(SECOND).await;
     }
 
-    /// Asks the command path for a write, past the API. Nobody waits for the answer.
-    fn write(&self, key: &str, point: kelva_base::id::PointId, value: Value) {
+    /// Asks the command path for a write, past the API. It is asked for when this is called, and nobody has to wait for
+    /// the answer.
+    pub fn write(
+        &self,
+        key: &str,
+        point: kelva_base::id::PointId,
+        value: Value,
+    ) -> impl Future<Output = Answer> + use<> {
         let celsius = PointUnit {
             unit: Unit::DegreesCelsius,
             scale: Scale::Absolute,
         };
         let commands = &self.node.parts.authority.as_ref().unwrap().commands;
-        drop(commands.write(WriteRequest {
+        commands.write(WriteRequest {
             key: RequestKey::new(key).unwrap(),
             writer: Writer::PersonAsNamed(PersonName::new("Grace").unwrap()),
             point,
@@ -39,7 +45,7 @@ impl Running {
             value,
             reason: FieldText::new("Filter change"),
             end: AskedEnd::Default,
-        }));
+        })
     }
 }
 
@@ -54,7 +60,7 @@ async fn the_claims_that_are_held_are_released_at_the_stop() {
     let stopped = node.node.stop().await;
     assert_eq!(building.slot(FAN).await, None);
     assert_eq!(building.slot(SETPOINT).await, None);
-    assert_eq!(stopped.claims, []);
+    assert_eq!(left(&stopped), []);
     assert!(stopped.is_in_order());
     let released = "over released kelva-node released";
     assert_eq!(building.ledger(), [released, released]);
@@ -69,7 +75,7 @@ async fn a_value_of_another_writer_is_left_in_the_slot_at_the_stop() {
 
     let stopped = node.node.stop().await;
     assert_eq!(building.slot(FAN).await, Some(OFF));
-    assert_eq!(stopped.claims, []);
+    assert_eq!(left(&stopped), []);
     let ledger = building.ledger();
     assert_eq!(
         ledger,
@@ -88,9 +94,9 @@ async fn a_claim_that_cannot_be_released_is_recorded_and_the_next_start_releases
     building.device.stop_answering();
 
     let stopped = node.node.stop().await;
-    let points: Vec<_> = stopped.claims.iter().map(|left| left.point).collect();
+    let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan(), setpoint()]);
-    for left in &stopped.claims {
+    for left in left(&stopped) {
         assert!(matches!(left.state, ClaimState::Ending { .. }), "{left:?}");
         assert!(left.is_recorded);
         let id = left.claim.to_string();
@@ -100,7 +106,10 @@ async fn a_claim_that_cannot_be_released_is_recorded_and_the_next_start_releases
             "{told:?}"
         );
     }
-    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
+    let claims = stopped.claims.as_ref().unwrap();
+    assert_eq!((claims.on_the_equipment(), claims.not_recorded()), (2, 0));
+    assert!(stopped.parts_are_in_order(), "{:?}", stopped.steps);
+    assert!(!stopped.is_in_order());
     drop(stopped);
     let ending = "ending released kelva-node -";
     assert_eq!(building.ledger(), [ending, ending]);
@@ -124,11 +133,11 @@ async fn a_write_that_waits_in_the_line_at_the_stop_is_released_too() {
     // Each step of the first write takes half a second, so the second one waits in the line all the time that the
     // API, the scan thread and the recorder take to stop.
     building.device.answer_after(SECOND / 2);
-    node.write("first", fan(), Value::Boolean(true));
-    node.write("second", setpoint(), Value::Number(21.5));
+    drop(node.write("first", fan(), Value::Boolean(true)));
+    drop(node.write("second", setpoint(), Value::Number(21.5)));
 
     let stopped = node.node.stop().await;
-    assert_eq!(stopped.claims, []);
+    assert_eq!(left(&stopped), []);
     assert_eq!(building.slot(FAN).await, None);
     assert_eq!(building.slot(SETPOINT).await, None);
     let ledger = building.ledger();
@@ -137,37 +146,6 @@ async fn a_write_that_waits_in_the_line_at_the_stop_is_released_too() {
         ledger.iter().all(|row| row.starts_with("over ")),
         "{ledger:?}"
     );
-}
-
-/// The slot is emptied all the same. What cannot be stored is said, because a start would not know of it.
-#[tokio::test(start_paused = true)]
-async fn a_claim_whose_end_cannot_be_stored_makes_the_stop_one_that_is_not_in_order() {
-    let log = Log::new();
-    let (building, node) = Building::with_node().await;
-    node.turn_on_the_fan().await;
-    building.take_store_away();
-    building.device.stop_answering();
-
-    let stopped = node.node.stop().await;
-    let [left] = &*stopped.claims else {
-        panic!("{:?}", stopped.claims);
-    };
-    assert!(matches!(left.state, ClaimState::Ending { .. }), "{left:?}");
-    assert!(!left.is_recorded);
-    assert!(!stopped.is_in_order());
-    let told = log.with("the store does not know how it stands");
-    assert_eq!(told.len(), 1);
-    assert!(told[0].contains(&fan().to_string()), "{told:?}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_disk_that_is_gone_keeps_no_value_on_a_device_that_answers() {
-    let (building, node) = Building::with_node().await;
-    node.turn_on_the_fan().await;
-    building.take_store_away();
-    let stopped = node.node.stop().await;
-    assert_eq!(building.slot(FAN).await, None);
-    assert_eq!(stopped.claims, []);
 }
 
 /// Without the command path nobody can release anything. The stop says so and goes on.
@@ -180,7 +158,7 @@ async fn the_claims_are_listed_when_the_command_path_is_gone() {
     path.as_ref().unwrap().cut_off();
 
     let stopped = node.node.stop().await;
-    let points: Vec<_> = stopped.claims.iter().map(|left| left.point).collect();
+    let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan()]);
     assert!(!stopped.is_in_order());
     let (part, end) = &stopped.steps[3];

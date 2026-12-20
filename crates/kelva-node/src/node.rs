@@ -25,13 +25,16 @@
 //! | API | takes nothing new, and lets the requests that run end | 12 s |
 //! | Scan thread | finishes the frame that runs | 3 s |
 //! | Recorder | stores the events of the frames that wait | 12 s |
-//! | Command authority | releases every claim that is open, [each slot that is still the node's](claims) | 30 s |
+//! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 182 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
 //! | Store | closes, and empties its log into the file | 5 s |
 //!
-//! The whole has a limit of a minute, so the last steps have less when the first ones took all of theirs. A step
-//! that takes too long is given up and the next one begins: what a claim left in a device matters more than a
+//! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes less than
+//! four minutes. The releases go on only as long as claims end: they are given up when none has ended for 20 seconds,
+//! and at once when the device is lost. So a stop takes a second or two with a device that answers.
+//!
+//! A step that takes too long is given up and the next one begins: what a claim left in a device matters more than a
 //! request that hangs. [`Stopped`] says how each one went.
 //!
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
@@ -71,7 +74,7 @@ use tokio::select;
 use tokio::sync::watch;
 use tracing::error;
 
-pub use self::claims::ClaimLeft;
+pub use self::claims::{ClaimLeft, ClaimsLeft};
 pub use self::health::Health;
 use self::health::Told;
 pub use self::lock::NotLocked;
@@ -240,12 +243,15 @@ impl Node {
         self.health.sources.health()
     }
 
-    /// Stops every part in [order](self), and says how that went. It takes a minute at most.
+    /// Stops every part in [order](self), and says how that went. It takes less than four minutes.
     ///
     /// The store stays locked against another node until what this gives is dropped. Do that when nothing of this
     /// node can run any more: at the end of the process, after its runtime was shut down.
     pub async fn stop(self) -> Stopped {
-        self.parts.stop().await
+        let Self { parts, health, .. } = self;
+        // It holds the store, which closes only when nothing does any more.
+        drop(health);
+        parts.stop().await
     }
 }
 
@@ -342,9 +348,9 @@ pub enum StepEnd {
 pub struct Stopped {
     /// Every part that was stopped, in the order in which that was done.
     pub steps: Vec<(Part, StepEnd)>,
-    /// The claims that are not over. The ledger has each of them, and the next start checks its slot. One that is
-    /// not recorded as it is here can be forgotten, or be taken for one that is still to stand.
-    pub claims: Vec<ClaimLeft>,
+    /// What is left of the claims. `None` when the node did not get as far as its ledger. Then nobody knows how
+    /// many there are from before.
+    pub claims: Option<ClaimsLeft>,
     /// What was lost of the fault events and that no event in the store tells of. `None` when the recorder did not
     /// say.
     pub events: Option<recorder::Stopped>,
@@ -352,13 +358,21 @@ pub struct Stopped {
 }
 
 impl Stopped {
-    /// Whether every part ended as it was asked to, and the store knows everything: how each claim stands that is
-    /// not over, and what the rule said. Such a stop can leave claims, when their device does not answer.
+    /// Whether every part ended as it was asked to, no claim of the node is left on the equipment, and the store
+    /// knows that and what the rule said.
+    ///
+    /// It is false when the node did not get as far as its ledger: a claim from before can be on the equipment then.
     #[must_use]
     pub fn is_in_order(&self) -> bool {
+        self.parts_are_in_order() && self.claims.as_ref().is_some_and(ClaimsLeft::are_none)
+    }
+
+    /// Whether every part ended as it was asked to, and the store has every fault event. It says nothing of the
+    /// claims.
+    #[must_use]
+    pub fn parts_are_in_order(&self) -> bool {
         let mut steps = self.steps.iter();
         steps.all(|(_, end)| *end == StepEnd::InOrder)
-            && self.claims.iter().all(|claim| claim.is_recorded)
             && self.events.unwrap_or_default() == recorder::Stopped::default()
     }
 }

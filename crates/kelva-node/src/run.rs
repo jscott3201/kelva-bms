@@ -53,17 +53,31 @@ fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
     let Some((was_asked, stopped)) = stopped else {
         return false;
     };
-    let is_in_order = stopped.is_in_order();
-    let claims_left = stopped.claims.len();
-    if was_asked && is_in_order {
+    tell_of_the_end(was_asked, &stopped);
+    was_asked && stopped.is_in_order()
+}
+
+/// The last line. It says which of the things that a stop has to leave in order is not.
+fn tell_of_the_end(was_asked: bool, stopped: &Stopped) {
+    let parts_in_order = stopped.parts_are_in_order();
+    let Some(left) = &stopped.claims else {
+        error!(
+            was_asked,
+            parts_in_order,
+            claims_left = "not known",
+            "the node has stopped before it read its ledger"
+        );
+        return;
+    };
+    let (claims_left, unrecorded) = (left.on_the_equipment(), left.not_recorded());
+    if was_asked && stopped.is_in_order() {
         info!(claims_left, "the node has stopped");
     } else {
         error!(
-            claims_left,
-            is_in_order, "the node has stopped, and not as it should"
+            was_asked,
+            parts_in_order, claims_left, unrecorded, "the node has stopped, and not as it should"
         );
     }
-    was_asked && is_in_order
 }
 
 /// Says why the node does not start. Gives false.

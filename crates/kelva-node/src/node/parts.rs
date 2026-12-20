@@ -5,25 +5,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::store::Store;
-use kelva_drivers::contract::{DriverTask, ReadHalf};
+use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Monitor, Recording};
 use kelva_points::command::{Commands, Writer};
 use kelva_runtime::scan::ScanThread;
+use tokio::select;
 use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinHandle, spawn_blocking};
-use tokio::time::{Instant, timeout};
-use tracing::{error, info, warn};
+use tokio::time::timeout;
+use tracing::{error, info};
 
-use super::claims::{ClaimLeft, PathEnded, release_all};
+use super::claims::{ClaimsLeft, release_all};
 use super::lock::StoreLock;
 use super::{Ended, Part, StepEnd, Stopped};
 
 const fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
 }
-
-/// How long the whole stop takes at most. A service manager gives a minute and a half before it kills.
-const WHOLE: Duration = seconds(60);
 
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
 const API: Duration = seconds(12);
@@ -35,8 +33,9 @@ const SCAN: Duration = seconds(3);
 /// the last one.
 const RECORDER: Duration = seconds(12);
 
-/// A device that answers lets go of a value within a fraction of a second. Each claim takes its turn.
-const CLAIMS: Duration = seconds(30);
+/// The releases are given up before, unless claims go on ending. A device that answers lets go of a value within a
+/// fraction of a second, and each claim takes its turn. What is left of it is for a disk that does not take the ends.
+const CLAIMS: Duration = seconds(180);
 
 /// It ends when it is told to, unless it is at a call to the disk, which goes on by itself.
 const PATH: Duration = seconds(2);
@@ -138,7 +137,6 @@ impl Parts {
     /// Stops what runs, in the order that the [module above](super) gives.
     pub(super) async fn stop(self) -> Stopped {
         let mut stopping = Stopping {
-            until: Instant::now() + WHOLE,
             ended: self.ended,
             steps: Vec::new(),
         };
@@ -158,13 +156,19 @@ impl Parts {
         }
         if let Some(authority) = self.authority {
             let read = self.driver.as_ref().map(|driver| Arc::clone(&driver.read));
-            stopped.claims = stopping.authority(authority, read).await;
+            stopped.claims = Some(stopping.authority(authority, read).await);
         }
         if let Some(RunningDriver { read, task }) = self.driver {
+            // Its task does not tell that when it is stopped.
+            let had_ended = read.health().state == NetworkState::Stopped;
             drop(read);
             let stop = async {
                 task.stop().await;
-                Ok(())
+                if had_ended {
+                    Err(ENDED.to_owned())
+                } else {
+                    Ok(())
+                }
             };
             stopping.step(Part::Driver, DRIVER, stop).await;
         }
@@ -201,8 +205,6 @@ fn tell_of_lost_events(events: Option<recorder::Stopped>) {
 
 /// A stop that is going on.
 struct Stopping {
-    /// When it has to be over.
-    until: Instant,
     /// The part that had ended before. Some parts do not say so themselves.
     ended: Option<Ended>,
     steps: Vec<(Part, StepEnd)>,
@@ -217,8 +219,7 @@ impl Stopping {
         limit: Duration,
         work: impl Future<Output = Result<T, String>>,
     ) -> Option<T> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        let (end, done) = match timeout(limit.min(left), work).await {
+        let (end, done) = match timeout(limit, work).await {
             Ok(Ok(done)) => (StepEnd::InOrder, Some(done)),
             Ok(Err(why)) => (StepEnd::Died(why), None),
             Err(_) => (StepEnd::TookTooLong, None),
@@ -247,53 +248,42 @@ impl Stopping {
         self.step(part, limit, work).await
     }
 
-    /// Releases every claim and ends the command path. Gives the claims that are not over.
+    /// Releases every claim and ends the command path. Gives what is left of the claims.
     async fn authority(
         &mut self,
         authority: Authority,
         driver: Option<Arc<dyn ReadHalf>>,
-    ) -> Vec<ClaimLeft> {
+    ) -> ClaimsLeft {
         let Authority { commands, by, path } = authority;
-        let Some(mut path) = path else {
-            // It never ran, so the ledger is as the start has found it.
-            return Vec::new();
-        };
-        let left = self.until.saturating_duration_since(Instant::now());
-        let claims = commands.open_claims().len();
-        if claims > 0 {
-            info!(claims, "releasing every claim that is open");
+        // Without the path nobody can release anything, and the ledger is as the start has found it.
+        if let Some(mut path) = path {
+            let claims = commands.open_claims().len();
+            if claims > 0 {
+                info!(claims, "releasing every claim that is open");
+            }
+            let release = async {
+                if let Some(driver) = driver {
+                    release_all(&commands, &by, &*driver).await;
+                }
+            };
+            let had_ended = select! {
+                biased;
+                ended = path.end() => Some(ended),
+                // When this takes too long, the claims that are left say so.
+                _ = timeout(CLAIMS, release) => None,
+            };
+            path.cut_off();
+            let end = async {
+                // It is gone for good only when this is back.
+                let _ = path.end().await;
+                had_ended.map_or(Ok(()), |ended| ended.and(Err(ENDED.to_owned())))
+            };
+            self.step(Part::Commands, PATH, end).await;
         }
-        let release = async {
-            match driver {
-                Some(driver) => release_all(&commands, &by, &*driver).await,
-                None => Ok(()),
-            }
-        };
-        // When this takes too long, the claims that are left say so.
-        let released = timeout(CLAIMS.min(left), release).await;
-        path.cut_off();
-        let end = async {
-            let ended = path.end().await;
-            match released {
-                Ok(Err(PathEnded)) => ended.and(Err(ENDED.to_owned())),
-                _ => Ok(()),
-            }
-        };
-        self.step(Part::Commands, PATH, end).await;
         // What it has in memory is there after its end too.
-        let open = commands.open_claims();
-        for claim in &open {
-            let (id, point, state) = (claim.id, claim.point, claim.state.code());
-            if claim.is_recorded {
-                warn!(claim = %id, %point, state, "a claim is not released; the next start goes on with it");
-            } else {
-                error!(
-                    claim = %id, %point, state,
-                    "a claim is not released, and the store does not know how it stands; look at the point"
-                );
-            }
-        }
-        open.into_iter().map(ClaimLeft::from).collect()
+        let left = ClaimsLeft::of(&commands);
+        left.tell();
+        left
     }
 }
 

@@ -26,7 +26,8 @@ async fn nothing_is_sent_to_the_device_when_the_ledger_does_not_open() {
     };
     sleep(60 * SECOND).await;
     assert_eq!(building.link.sent_by_node().len(), sent);
-    assert!(not_started.stopped.is_in_order());
+    assert!(not_started.stopped.parts_are_in_order());
+    assert_eq!(not_started.stopped.claims, None);
 }
 
 #[tokio::test(start_paused = true)]
