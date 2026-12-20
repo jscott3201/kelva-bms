@@ -3,7 +3,7 @@
 use std::fs;
 
 use super::building::{Building, ON, SECOND, fan};
-use crate::node::{NotLocked, Part, StartFailed};
+use crate::node::{NotLocked, Part, StartFailed, StepEnd};
 use kelva_bench_device::Point as Simulated;
 use kelva_points::command::{LedgerError, StartRefused};
 use tokio::time::sleep;
@@ -83,6 +83,60 @@ async fn a_store_has_one_lock_whatever_path_leads_to_it() {
     let lock = crate::node::lock::StoreLock::take(&alias);
     assert!(matches!(lock, Err(NotLocked::InUse(_))), "{lock:?}");
     let _ = node.node.stop().await;
+}
+
+/// The path of the store is a link to a file that the first start makes. Only then can anybody tell which file it is, so
+/// the node locks it a second time.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_its_first_start_makes_through_a_link_is_locked_by_both_names() {
+    let building = Building::new().await;
+    let made = building.store().with_file_name("made.db");
+    std::os::unix::fs::symlink(&made, building.store()).unwrap();
+    let first = building.start("first").await;
+    assert!(made.exists());
+    first.turn_on_the_fan().await;
+    let not_started = building.try_start("second").await.err().unwrap();
+    assert!(matches!(
+        not_started.why,
+        StartFailed::Lock(NotLocked::InUse(_))
+    ));
+    let lock = crate::node::lock::StoreLock::take(&made);
+    assert!(matches!(lock, Err(NotLocked::InUse(_))), "{lock:?}");
+    sleep(60 * SECOND).await;
+    assert_eq!(building.slot(Simulated::SupplyFanCommand).await, Some(ON));
+
+    // Both locks are held until nothing of the first one can run any more.
+    let stopped = first.node.stop().await;
+    let not_started = building.try_start("second").await.err().unwrap();
+    assert!(matches!(not_started.why, StartFailed::Lock(_)));
+    drop(stopped);
+    assert!(
+        building
+            .start("second")
+            .await
+            .node
+            .stop()
+            .await
+            .is_in_order()
+    );
+}
+
+/// Another node has the file by its own name, and this one finds that out when it has opened the link to it. Nothing of
+/// it goes further.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_meets_another_one_behind_a_link_does_not_start() {
+    let building = Building::new().await;
+    let made = building.store().with_file_name("made.db");
+    std::os::unix::fs::symlink(&made, building.store()).unwrap();
+    let other = crate::node::lock::StoreLock::take(&made).unwrap();
+    let not_started = building.try_start("first").await.err().unwrap();
+    let StartFailed::Lock(NotLocked::InUse(path)) = &not_started.why else {
+        panic!("{:?}", not_started.why);
+    };
+    assert_eq!(path.file_name().unwrap(), "made.db.lock");
+    assert_eq!(not_started.stopped.steps, [(Part::Store, StepEnd::InOrder)]);
+    assert!(building.link.sent_by_node().is_empty());
+    drop(other);
 }
 
 #[tokio::test(start_paused = true)]

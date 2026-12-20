@@ -10,6 +10,9 @@
 //!
 //! It is a file of its own because SQLite keeps locks on the store. They are lost when a process closes any handle
 //! to that file.
+//!
+//! A store has one lock through whatever symbolic links it is reached. Hard links are not followed, because nothing
+//! leads from one name of a file to the others: two nodes on two such names are not kept apart.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -21,6 +24,7 @@ use std::path::{Path, PathBuf};
 /// The lock of one store. It ends when this is dropped.
 #[derive(Debug)]
 pub(super) struct StoreLock {
+    path: PathBuf,
     /// Nothing is read from it or written to it.
     _file: File,
 }
@@ -53,18 +57,40 @@ impl Error for NotLocked {}
 impl StoreLock {
     /// Locks the store at `store`, whether it is there or not. It makes the file of the lock, and waits for nobody.
     pub(super) fn take(store: &Path) -> Result<Self, NotLocked> {
-        let path = path_of(store).map_err(|error| NotLocked::Failed(store.to_owned(), error))?;
+        Self::take_at(path_of_lock(store)?)
+    }
+
+    /// Looks again where the store at `store` is, now that it is open, and locks it there too if its lock is another one
+    /// than `held`. It is when the path was a symbolic link to a file that was not there yet.
+    pub(super) fn take_another(store: &Path, held: &Path) -> Result<Option<Self>, NotLocked> {
+        let path = path_of_lock(store)?;
+        if path == held {
+            return Ok(None);
+        }
+        Self::take_at(path).map(Some)
+    }
+
+    /// The path of its file.
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn take_at(path: PathBuf) -> Result<Self, NotLocked> {
         let failed = |error| NotLocked::Failed(path.clone(), error);
         let mut options = OpenOptions::new();
         // It is never written to, so one that is there keeps what is in it.
         let options = options.write(true).create(true).truncate(false);
         let file = options.open(&path).map_err(failed)?;
         match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
+            Ok(()) => Ok(Self { path, _file: file }),
             Err(TryLockError::WouldBlock) => Err(NotLocked::InUse(path)),
             Err(TryLockError::Error(error)) => Err(failed(error)),
         }
     }
+}
+
+fn path_of_lock(store: &Path) -> Result<PathBuf, NotLocked> {
+    path_of(store).map_err(|error| NotLocked::Failed(store.to_owned(), error))
 }
 
 /// The path of the lock: that of the store with `.lock` after it. The same store has one, also when somebody reaches

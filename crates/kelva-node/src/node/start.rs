@@ -62,11 +62,21 @@ where
     go_on(asked)?;
     let path = Arc::clone(&file);
     let lock = on_disk(Part::Store, move || StoreLock::take(&path)).await?;
-    parts.lock = Some(lock.map_err(StartFailed::Lock)?);
+    let lock = lock.map_err(StartFailed::Lock)?;
+    let held = lock.path().to_owned();
+    parts.locks.push(lock);
+
+    go_on(asked)?;
     let path = Arc::clone(&file);
     let store = on_disk(Part::Store, move || Store::open(&path)).await?;
     let store = store.map_err(StartFailed::Store)?;
     parts.store = Some(store.clone());
+
+    go_on(asked)?;
+    let path = Arc::clone(&file);
+    let another = move || StoreLock::take_another(&path, &held);
+    let another = on_disk(Part::Store, another).await?;
+    parts.locks.extend(another.map_err(StartFailed::Lock)?);
     started(Part::Store);
 
     go_on(asked)?;

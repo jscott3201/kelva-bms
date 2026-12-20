@@ -6,7 +6,7 @@
 //! # The order of the start
 //!
 //! 1. The [store](Part::Store) is locked against a second node and opened, and the table of the fault events in
-//!    it.
+//!    it. When its path turns out to lead elsewhere then, it is locked there too.
 //! 2. The [driver](Part::Driver). It opens its link and asks nothing.
 //! 3. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
 //!    driver in its hand. So nothing can be written to a device before the ledger is open.
@@ -342,7 +342,7 @@ pub enum StepEnd {
 
 /// How a node was stopped.
 ///
-/// It holds the lock of the store until it is dropped, so keep it until nothing of the node can run any more.
+/// It holds the locks of the store until it is dropped, so keep it until nothing of the node can run any more.
 #[derive(Debug, Default)]
 #[must_use]
 pub struct Stopped {
@@ -354,7 +354,7 @@ pub struct Stopped {
     /// What was lost of the fault events and that no event in the store tells of. `None` when the recorder did not
     /// say.
     pub events: Option<recorder::Stopped>,
-    lock: Option<lock::StoreLock>,
+    locks: Vec<lock::StoreLock>,
 }
 
 impl Stopped {

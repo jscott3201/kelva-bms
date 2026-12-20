@@ -51,7 +51,8 @@ const STORE: Duration = seconds(5);
 /// The parts that were started and not stopped yet.
 #[derive(Default)]
 pub(super) struct Parts {
-    pub(super) lock: Option<StoreLock>,
+    /// Those that keep other nodes off the store.
+    pub(super) locks: Vec<StoreLock>,
     pub(super) store: Option<Store>,
     pub(super) driver: Option<RunningDriver>,
     pub(super) authority: Option<Authority>,
@@ -183,7 +184,7 @@ impl Parts {
             };
             stopping.thread(Part::Store, STORE, close).await;
         }
-        stopped.lock = self.lock;
+        stopped.locks = self.locks;
         stopped.steps = stopping.steps;
         stopped
     }
