@@ -133,7 +133,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node --check <file>` runs the same check without starting (in `v0.1`, AIO-450), and the service unit runs it first.
 
-Everything else moves into the store: site settings into site configuration, so they are revisioned, exported and restored with the site, and per-box tuning such as the supervision figures into box settings, which change while the node runs under the Administer node right (owner, 2026-12-20; [settings-and-rights.md](settings-and-rights.md), Three homes). The thin slice’s one file may name devices, points and bindings for now. From `v0.3` those sections are imported into the store and leave the file.
+Everything else moves into the store: site settings into site configuration, so they are revisioned, exported and restored with the site, and per-box tuning such as the supervision figures into box settings, which change while the node runs under the Administer node right (owner, 2026-12-20; [settings-and-rights.md](settings-and-rights.md), Three homes). The thin slice’s one file may name devices, points and bindings for now. From `v0.2` those sections are imported into the store and leave the file.
 
 ### Sections of the site configuration
 

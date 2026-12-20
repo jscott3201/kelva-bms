@@ -20,7 +20,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | v0.5 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
-The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.4 to v0.11.
+The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.11.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
 Spawn ships Linux x86-64 and Windows binaries only. BOPTEST's test case, point list and KPI
 definitions are reused.

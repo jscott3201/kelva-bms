@@ -321,7 +321,7 @@ Four small pieces land before the first release so that demand response is added
 | Demand state points | The demand group kind of equipment group, the exempt fact, and the reserved point classes. One site group that reads normal and level 0 | Site model; Points and commands | v0.10 |
 | Demand command level | Already in the decided level table. The hook is a test that a claim at the Demand level orders correctly and is refused from any deployment not assigned it | Points and commands | v0.6 |
 | Interval demand | The billing meter mark and its tariff facts in the site model, and an interval demand series in history | Site model; Site services | v0.6 |
-| Journal event kinds | Reserved record kinds: signal received, state changed, opt out, event report sealed | Site services | v0.5, with the journal |
+| Journal event kinds | Reserved record kinds: signal received, state changed, opt out, event report sealed | Site services | v0.2, with the journal |
 
 A strategy written before `kelva-demand` exists can bind to the demand state points and will read level 0. Nothing else from this note is built before the first release.
 

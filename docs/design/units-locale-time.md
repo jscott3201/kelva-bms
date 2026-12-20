@@ -226,7 +226,7 @@ These lines were written onto the issues in the AIO team; the milestones below a
 | AIO-179, AIO-201 | The unit register, engine goldens, percent to fraction, difference flag from the point’s meaning | v0.3 |
 | AIO-81, AIO-117 | Deadbands, deviations and rates stored as differences | v0.5, v0.10 |
 | AIO-139, AIO-224, AIO-228 | API units (question 1); site locale settings; zone offsets from the node; locale number parsing; pseudo-locale test | v0.4, v0.5 |
-| AIO-87, AIO-84 | Zone rule source and version (question 3); device daylight saving status check; UTC time sync where supported | v0.3 |
+| AIO-87, AIO-84 | Zone rule source and version (question 3); device daylight saving status check; UTC time sync where supported | v0.8 |
 | AIO-98, AIO-122, AIO-225 | Messages per recipient; fixed export format with zone and version | v0.4, v0.5, v0.9 |
 | AIO-128, AIO-133, AIO-134 | Local-time imports, Trend Log timestamps, Haystack zone names | v0.6, v0.12 |
 | AIO-339 | Energy units, currency (question 4) | v0.11 |

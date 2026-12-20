@@ -453,7 +453,7 @@ These are named here and cut in the Site services project once the note is accep
 | v0.3 Collect | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
 | v0.5 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
 | v0.5 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
-| v0.3 Collect | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
+| v0.5 Watch | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
 | v0.6 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
 | v0.6 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
 | v0.6 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |

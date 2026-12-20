@@ -349,7 +349,7 @@ something, so no setting undoes them.
 
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
-the v0.12 pilot, and the v0.5 Watch node opens no command path. Until v0.8 there are no access
+the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
 windows and identity providers are not marked by party, so outside parties hold no remote flag at
 all: a grant's remote flag is for owner staff only until windows exist.
 

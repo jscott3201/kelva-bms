@@ -172,7 +172,7 @@ Sequences, v0.5 Agents and v0.6 First release, the pilot, became v0.8, v0.9 and 
 replaced the ten with twelve: v0.1 Thin slice, v0.2 Core, v0.3 Collect, v0.4 Serve, v0.5 Watch, v0.6
 Command, v0.7 Commission, v0.8 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents and v0.12 First
 release, the pilot. The ten-milestone v0.2 Collect became v0.2 Core (the store, the node journal, the
-change pipeline and site revisions, clock trust, the runtime host, supervision, overload shedding,
+change pipeline and site revisions, clock trust, the runtime host, supervision, fault-rule shedding under overload,
 the settings register, the resource meter, the scale bench and the budget runner) or v0.3 Collect
 (drivers, BACnet collection, discovery, points and latest values, the site model, the simulated
 controllers and node health points). The ten-milestone v0.3 Watch became v0.4 Serve (the operation

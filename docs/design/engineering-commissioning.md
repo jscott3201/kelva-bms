@@ -374,7 +374,7 @@ The release plan needs fault rules live in v0.5, so the model and binding screen
 
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
-| v0.3 Collect | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
+| v0.7 Commission | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
 | v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
 | v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
@@ -450,11 +450,11 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.3 Collect |
+| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.7 Commission |
 | Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.5 Watch |
 | Workspace: classification review, template apply, drafts, plan and publish | Web workspace | v0.3 Collect |
 | Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.5 Watch |
-| Workspace: readiness board and worklist | Web workspace | v0.5 Watch |
+| Workspace: readiness board and worklist | Web workspace | v0.7 Commission |
 | Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7 Commission |
 | Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.7 Commission |
 | Workspace: point checkout on a phone | Web workspace | v0.7 Commission |
@@ -465,7 +465,7 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
 | Integrator templates, naming rules and profiles as file packs | Site model | v0.10 Sequences |
 | Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
-| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.3 for site commands; complete by v0.12 |
+| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 for site commands; complete by v0.12 |
 
 The agent side needs no issue of its own: the proposals ride on AIO-158 and the agent operations already cut in API and agents.
 
