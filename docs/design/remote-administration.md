@@ -151,6 +151,11 @@ every session is.
 | Change interface roles | Console only | Never (fixed) |
 | Open a BACnet routing session | Engineer | Never in the first release; later only as a tunnel inside a window |
 
+Road `site-link`: the Remote column applies only while the site setting "Writes through the site
+link" is on. While it is off, that road reads what the grant allows, acknowledges, shelves, adds
+notes and trips a stop switch, nothing else (`site-link.md`, owner decision of 2026-12-19). The
+fixed floors hold either way, and no tunnel rides the site link.
+
 ## Identity across sites
 
 Decided 2026-12-20 (owner question 7): a node may trust up to four OpenID Connect issuers, each
@@ -294,6 +299,7 @@ case 48 of settings-and-rights.md).
 | Trusted identity providers (adding one widens remote reach) | One | Up to four, each marked owner or outside party |
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
+| Writes through the site link, after the first release (widens remote reach) | Off | On or off |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
