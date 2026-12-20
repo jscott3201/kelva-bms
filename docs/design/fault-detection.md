@@ -123,7 +123,7 @@ A fault rule written on site, by a person or drafted by an agent, enters the nod
 7. **Impact.** Shown only when measured, never estimated, since no card range exists.
 8. **Library path.** A site rule may be exported as a contribution to the library, reviewed there under the library’s rules. The node never changes a library rule.
 
-Build milestone: v0.4 Sequences, beside site sequences.
+Build milestone: v0.8 Sequences, beside site sequences.
 
 ## Running a rule: clock, gates and the verdict
 
@@ -468,10 +468,10 @@ Six more were asked of the library on 2026-12-20, none blocking v0.2. The gate f
 
 1. An in-rule evaluability output for AHU-0017 and AHU-0034 (|OAT − RAT| at least a minimum, as AHU-0006 has). Library #323, library 0.4.0.
 2. The operating state classifier program. Library #326, a design note first, not yet planned. The note will say whether the minimum outdoor damper position is an input or a parameter, what a signature that matches no state gives, how thresholds and hysteresis meet the 30 minute delay, and whether it also gives the time since the last change of state.
-3. AHU dictionary rows for freeze protection status and for a ventilation override or demand state. Library #325, library 0.6.0.
+3. AHU dictionary rows for freeze protection status and for a ventilation override or demand state. Library #325, library 0.5.0 (the library's releases were renumbered on 2026-12-20).
 4. That the host contract carry the gate refinements of the first gate set: span after the gate opens, steady for, held for, serving unit, known, optional, units. Added to library #290 as a comment, with the HW-0009 and AHU-0022 observations.
 5. A VAV row for the zone heating loop output, with VAV-0003’s satisfied band no longer beginning below the heating setpoint. The library fixes the band in the rule (library #324, library 0.4.0); the heating loop output becomes an optional input only if the band alone does not tell warm-up from a stuck valve.
-6. With the engine: frames that checked mode refuses and the vectors never meet (AHU-0006, AHU-0021 and AHU-0030 at equal outdoor and return air, VAV-0004 at a zero flow setpoint). Library #322 guards these and checks the other rules with a division (21 in all), library 0.4.0; engine #1279 then replays every vector in both modes, engine 0.14.0.
+6. With the engine: frames that checked mode refuses and the vectors never meet (AHU-0006, AHU-0021 and AHU-0030 at equal outdoor and return air, VAV-0004 at a zero flow setpoint). Library #322 guards these and checks the other rules with a division (21 in all). It ships in the pin-only release on engine 0.13.0 (library #310) if it merges before the engine freezes that commit, otherwise in library 0.4.0; engine #1279 then replays every vector in both modes, engine 0.14.0.
 
 Later, from the library lead: AHU-0022 reports only the onset of hunting against its own last two hours (library #327, see “The first set”).
 
@@ -545,6 +545,8 @@ The thin slice drives the fail-to-start direction, whose 15 s does not change wi
 **Amendment for the first gate set (2026-12-20, AIO-77).** The frame condition language gained the tests false and known, units on numbers, `steady_for_s`, `held_for_s`, a point on the serving unit and optional conditions; every gate must stay open for the rule's warm-up span before an answer counts; a stuck fan status found by AHU-0039 makes the gates on it unmet; a suppressor that cannot answer suppresses, and the span runs again after a suppression; three expected engine refusals raise no event (design lead, after the build lead's review). The suggested gates became one data file for the 41 rules with a complete binding plan, which also records each output's role. The owner decided the first set of nine rules and that the operating state, where the BMS has none, comes from a library program. See “The precondition gate”.
 
 **Amendment after the Open Control reply of 20 December (2026-12-20).** Read against engine `63613db0` and library `37b6f1f4`. The owner held AHU-0022 out of the first set until library #327 fixes it, so the set is eight rules (“The first set”). The checked mode refusals of AHU-0006, AHU-0021 and AHU-0030 stay expected until library #322 is in the pinned library; the library's 0.13.0 release (#310) changes no rule, so they stay expected after that pin advance too. The six library asks have issue numbers (“Requests to the library and engine”). HW-0011, VAV-0005 and VFD-0004 now have a warm-up figure (runtime host note, “Continue or start fresh”).
+
+**Amendment after the Open Control dates reply (2026-12-20).** The library renumbered its releases: 0.4.0 card and rule corrections (#323, #324, #327; about mid-January), 0.5.0 binding confirmation (#309 and #325; about February), 0.6.0 Guideline 36 alignment (the operating state classifier #326 and the structured estimates #292; about March), 0.7.0 the counter redesign (#285), after engine 0.16.0. The divisor guards (#322) may ship earlier, in the pin-only release on engine 0.13.0 (#310, about 23 to 27 December). If they do, the expected refusals above end with that pin advance, in the same pull request; if not, with library 0.4.0. On #309 the library confirmed the split reads as the node needs: a manual override is defined by the claim level that holds the point, so a write at the occupant request level is not one. The dates are the Open Control lead's estimates, not commitments.
 
 ## What was and was not verified
 
