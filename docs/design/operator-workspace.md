@@ -321,12 +321,15 @@ The scaffold already pins React 19.3, Vite 8.4, TypeScript 7.1 and Vitest 5.1 in
 | API calls | The generated TypeScript client (AIO-141) | Kelva’s own | One schema with the node; drift fails the gate |
 | Routing by id | TanStack Router | MIT, 1.171.0 | Typed routes and search parameters |
 | Reads and caching | TanStack Query | MIT, 5.108.9 | Request state and refetch; the stream feeds it |
-| Accessible controls | React Aria Components | Apache-2.0, 1.23.0 | Headless, keyboard and screen reader behaviour done; Kelva styles its own |
+| Accessible controls | React Aria Components | Apache-2.0, 1.23.0 | Headless, keyboard and screen reader behaviour done |
+| Styled parts | shadcn/ui on the React Aria base (`shadcn init --base aria`) | MIT, 4.24.1 (read 2026-12-20) | Owner decision of 2026-12-19: components copied into `web/` and restyled to the [workspace theme](workspace-theme.md) |
+| Styling | Tailwind CSS | MIT, 4.3.5 (read 2026-12-20) | Its theme is generated from the theme's `tokens.json` |
+| Icons | lucide-react, plus Kelva's equipment glyphs | ISC, 1.94.0 (read 2026-12-20) | The icon set the theme was drawn with |
 | Long lists | TanStack Virtual | MIT, 3.15.4 | Render and subscribe only to visible rows |
 | Charts | uPlot | MIT, 1.6.32, no dependencies | Small and fast for long time series |
 | Message catalogues | Lingui | MIT, 6.13.0 | Compile-time catalogues; small at run time |
 
-No full component library is proposed: the shapes here (point display, badge, attention row) are Kelva’s own, and a large kit would cost more bytes than it saves. The application ships in the node binary; a size budget for the first load (a proposal: 400 KB compressed) is checked in the gate.
+The base parts (buttons, inputs, menus, tabs, dialogs) are shadcn components, copied into `web/` rather than installed as a kit, so only what is used ships. The shapes here (point display, badge, attention row) are Kelva’s own, built on React Aria and styled from the same tokens. The [workspace theme](workspace-theme.md) holds the tokens, the part contracts and the screens they are drawn from. The application ships in the node binary; a size budget for the first load (a proposal: 400 KB compressed) is checked in the gate.
 
 ### Browser safety rules
 
