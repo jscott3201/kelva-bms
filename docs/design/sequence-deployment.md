@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all seven owner decisions answered that day. Design only; nothing here was built or run. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where this note and a later accepted note differed, the section “Amendments after the cross-feature reviews” lists the change and its source.
+Status: accepted by the owner on 2026-12-19, with all seven owner decisions answered that day. Design only; nothing here was built or run. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where this note and a later accepted note differed, the section “Amendments after the cross-feature reviews” lists the change and its source. On 2026-12-20 the owner added decision 8, closed-loop bench evidence for sequences that move a setpoint other equipment follows; see "Closed-loop bench evidence".
 
 ## Summary
 
@@ -91,7 +91,7 @@ For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
 ### 6. Promote to active
 
-Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The node works out from the site model which sequences these are (decided by the owner, 2026-12-19): one with an output bound to a point on equipment whose class is in a list that the vocabulary pack keeps as data, which covers chillers, heat pumps, direct expansion units, compressors, boilers, furnaces and burners. A person may add the marker and can never remove one that the node worked out. Where an output’s equipment has no class yet, the person who promotes must answer yes or no, recorded with their name. The confirmation is stored for the piece of equipment in the site model, with name and date, so it outlives program revisions, and the promotion check refuses a marked deployment without it. The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
+Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The node works out from the site model which sequences these are (decided by the owner, 2026-12-19): one with an output bound to a point on equipment whose class is in a list that the vocabulary pack keeps as data, which covers chillers, heat pumps, direct expansion units, compressors, boilers, furnaces and burners. A person may add the marker and can never remove one that the node worked out. Where an output’s equipment has no class yet, the person who promotes must answer yes or no, recorded with their name. The confirmation is stored for the piece of equipment in the site model, with name and date, so it outlives program revisions, and the promotion check refuses a marked deployment without it. A sequence that moves a setpoint other equipment follows also needs a closed-loop bench receipt, unless the site has waived it (decided by the owner, 2026-12-20; see "Closed-loop bench evidence" below). The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
 
 The revision that was active drops to shadow and keeps running for a soak period.
 
@@ -145,7 +145,7 @@ Every revision carries one level, shown wherever the revision is shown. The leve
 | Library derived | Same graph as a library-verified revision, different parameters | The diff says graph equal; the library’s vectors are re-run and their result is recorded, pass or fail |
 | Site authored | No library ancestry | Admission alone. Vectors written on site raise confidence but not the level |
 
-Site evidence is recorded separately per deployment: replay runs, commissioning receipts, shadow hours and shadow agreement. The promotion policy reads both. A site-written or agent-drafted fault rule is site authored and also needs its own vectors, at least one that must raise the fault and one that must stay clear, as well as the trial, before a person makes it live (decided 2026-12-19; AIO-178 and the fault detection note).
+Site evidence is recorded separately per deployment: replay runs, commissioning receipts, shadow hours, shadow agreement and, for a sequence that moves a setpoint other equipment follows, its closed-loop bench receipt. The promotion policy reads both. A site-written or agent-drafted fault rule is site authored and also needs its own vectors, at least one that must raise the fault and one that must stay clear, as well as the trial, before a person makes it live (decided 2026-12-19; AIO-178 and the fault detection note).
 
 ### Engine upgrades
 
@@ -321,7 +321,7 @@ Every step above works from the workspace and the API with no model involved. AI
 
 ## Owner decisions needed
 
-Seven decisions, all answered by the owner on 2026-12-19, each as recommended. They are recorded on AIO-31.
+Eight decisions, each answered by the owner as recommended: the first seven on 2026-12-19, recorded on AIO-31, and the eighth on 2026-12-20.
 
 | # | Decision | Recommendation | Why it matters |
 | --- | --- | --- | --- |
@@ -332,6 +332,7 @@ Seven decisions, all answered by the owner on 2026-12-19, each as recommended. T
 | 5 | Whether an agent may promote a deployment to active | Decided 2026-12-19, as recommended. No in version one. An agent prepares and proposes; a person promotes. Agents keep their bounded direct writes | Promotion creates a standing writer, which is a different class of act from one bounded write |
 | 6 | How Kelva labels a library routine it deploys | Decided 2026-12-19, as recommended. Deployment qualification is a record on the node, per deployment. The library keeps `reference`, and Kelva shows “reference routine, qualified on this site” | The library’s own rules say a routine is not deployable, and they should not be bent from outside |
 | 7 | Whether a node update may proceed when a deployed revision fails requalification on the new engine | Decided 2026-12-19, as recommended. The update stops and lists what failed. A person may continue, and the failed deployments stay parked | Silent loss of a running sequence after an update is the failure to avoid |
+| 8 | Whether a sequence that moves a setpoint other equipment follows needs closed-loop bench evidence before promotion | Decided 2026-12-20, as recommended. Yes by default: a closed-loop bench receipt for the exact revision, which a site may waive, with the waiver recorded | Shadow writes nothing, so it shows what a sequence asks for but not how the building answers. A reset can save energy by starving zones of air, and only a closed loop shows it |
 
 ## Follow-up issues this note creates
 
@@ -384,6 +385,16 @@ Made on 2026-12-19 from the engine lead’s review and three owner decisions tak
 
 * **No promotion on a partial request count.** Both resets move toward warmer supply air and lower duct pressure when they see few requests, so uncounted zones are the ones starved. A reset whose request count is partial (a zone not counted: a unit type the request routine does not cover yet, or a missing cooling loop output) may run in shadow, but its results are labelled partial and are not evidence for promotion. Promotion is refused while the count is partial. A zone that drops out at run time marks the count incomplete, and the routine’s own rule for an incomplete count applies (library #311). Agreed with the library side, 18:05 UTC.
 * **Operating mode.** The air handler’s operating mode comes from library #315 (zone group modes and the air handler’s mode, waiting on #211). Until then the node supplies it from its schedule. Modes are stored by name, never by number: the Modelica source has seven codes and the library settled on six.
+
+### Closed-loop bench evidence (owner, 2026-12-20)
+
+Shadow writes nothing, so it cannot show how the building answers a moved setpoint. An earlier prototype by the owner showed the risk. A duct static pressure reset that counted requests only from damper position trimmed to its floor, and zone airflow fell to 55 % of setpoint while no zone asked for more. It saved a third of the energy by under-ventilating, and only a closed-loop run on a simulated building showed it. Another sequence passed every test and never acted on the building, because an override it was given stayed latched. Decision 8 closes that gap.
+
+- **Which sequences.** A sequence with an output bound to a setpoint that other equipment's loops follow: a supply air temperature, duct static pressure, chilled or hot water supply temperature or loop differential pressure setpoint on an air handler or a central plant. Resets and trim and respond are the usual cases. The node works the list out from the site model, as for the compressor marker: the setpoint classes are data in the vocabulary pack. A person may add the marker and can never remove one the node worked out.
+- **The receipt.** A run of the exact program revision (its content id, so one set of parameters) on the bench's fidelity plant, writing its outputs to the plant. Each run is compared with the plant's own baseline control over the same window. The default windows are three simulated days, one each in cool, mild and warm weather, because a reset's effect can change with the season. Per window the receipt holds energy, thermal discomfort, CO2 discomfort, the share of time each zone's airflow sat below 90 % of its setpoint, and, for each override and branch, how often it acted. It also records the engine version, the plant model's source hash and the bench binding. Like every stamp, it holds for one engine version, so the requalification pass (AIO-64) asks for a new one.
+- **Reading it.** The promotion check refuses a marked deployment without a receipt for its revision. The person who promotes sees the receipt, and must acknowledge by name any window where thermal or CO2 discomfort rose against baseline, or where some logic never acted. A comparison whose windows do not match the baseline's is refused, never shown.
+- **The waiver.** A site setting, on by default. A named person with the right to change site policy may turn it off for the site or waive it for one deployment, with a reason. Promotions made under a waiver say so on the deployment record and in the promotion view.
+- **Where it runs.** The fidelity plant is bench tooling (AIO-221; the receipt is AIO-500), not part of the node. The receipt is a file the node imports and checks against the revision's content id and its own engine version. The bench is a generic five-zone building, so the receipt is evidence about the program, not about the site. Shadow, the divergence report and the site's other evidence still apply.
 
 ## Sources and what was not checked
 
