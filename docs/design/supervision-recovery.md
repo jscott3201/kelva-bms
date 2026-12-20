@@ -169,8 +169,10 @@ write, as command authority defines it, and the start-up check treats it so.
 
 **A planned restart and a stop look the same to the process.** The service manager sends the same signal for a stop, a
 restart, a host reboot and a package upgrade, so the node never guesses from the signal. A planned restart is one that
-was asked for through the node: `node.restart`, the `kelva` tool, or `kelva-updater` for an update. Each first records a
-restart intent with its cause in the start log (below) and then asks the service manager to restart the unit. On the
+was asked for through the node: `node.restart`, the `kelva` tool, or a console-socket request with its reason, which is
+how `kelva-updater` stops the node for an update, a return or a restore (updater note, `node-updater.md`). The node
+records a restart intent with its cause in the start log (below) and then asks the service manager to restart the
+unit, or stops for the updater. On the
 signal, the node looks for an intent younger than its stop budget:
 
 | What ends the process | Claims |
@@ -187,7 +189,7 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
 (systemd 254 and later). It never gives up: no start limit leaves the node down.
 
 **The start log.** Beside the crash record in the store, every start and end is one line in
-`/var/lib/kelva/lifecycle/starts.log` (lifecycle note, the updater amendment in AIO-546), one JSON object per line:
+`/var/lib/kelva/lifecycle/starts.log` (read by the updater, `node-updater.md`, AIO-546), one JSON object per line:
 
 - `time` (UTC, RFC 3339; a reader trusts it only as the units, locale and time note says), `boot` (kernel boot id),
   `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
@@ -217,10 +219,10 @@ Reading the log, a start that follows a `start` with no `end`:
 
 Restart counting reads this file and never opens the store, so the update helper `kelva-updater` (its own unit,
 started by a path unit on `/var/lib/kelva/updates/request`; it owns the build switch, the health-window return and the
-restore swap, as the lifecycle note's amendment defines; owner, 2026-12-20) reads the same counts. An unclean end
+restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An unclean end
 inside a post-update health window belongs to that window: `kelva-updater` returns to the previous build and the end is
-not counted below; the count runs on a committed build, starts afresh after a return, and a return that also fails the
-window counts.
+not counted below; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
+window after a return counts, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
 in 30 minutes, counted since the last `cleared` line, it starts restricted. The 30 minutes run on the boot clock
@@ -336,8 +338,8 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 
 - *Live*: the supervisor reads it at the next decision.
 - *Unit*: the node's own systemd unit reads it (`WatchdogSec`, the restart delay, `MemoryHigh`, `MemoryMax`). The
-  node runs sandboxed and cannot write a unit file, so it records the wanted value and the update helper
-  `kelva-updater` writes the node unit's drop-in, checked against the bounds again, before the next restart; until
+  node runs sandboxed and cannot write a unit file, so it records the wanted value and `kelva-updater` writes the node
+  unit's settings drop-in through its `limits` act, checked against the bounds again, before the next restart; until
   then the node page shows the value in force and the value wanted.
 - *Install*: a host setting (the hardware watchdog). The node shows it and never changes it; the install guide and
   the reference image set it.
