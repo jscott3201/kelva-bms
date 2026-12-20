@@ -207,6 +207,24 @@ async fn a_release_whose_answer_is_lost_is_sent_once_and_one_that_is_lost_again_
     assert_eq!(site.held().await, None);
 }
 
+/// Only what the device answers to every minute is known to be there. What gets lost may come through again.
+#[tokio::test(start_paused = true)]
+async fn a_release_that_gets_lost_is_tried_again_every_minute_while_the_device_answers() {
+    for minutes in [1, 3, 9, 20] {
+        let (site, node) = Site::with_node().await;
+        let claim = site.claim(&node, lasting(MINUTE, set("a", 21.0))).await;
+        site.wire.writes_are(Fate::Lost);
+        site.pass(MINUTE + minutes * MINUTE).await;
+        let ending = site.look_up(&node, claim.id).await;
+        assert_eq!(ending.state, ENDING);
+        // It is not asked all the time either.
+        assert!(ending.release_tries <= 7 + minutes, "{ending:?}");
+        site.wire.writes_are(Fate::Arrives);
+        site.pass(65 * SECOND).await;
+        assert_eq!(site.held().await, None, "{minutes}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_claim_on_a_device_that_stops_is_in_doubt_until_its_slot_was_read_again() {
     let (site, node) = Site::with_node().await;

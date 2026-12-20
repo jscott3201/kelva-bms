@@ -34,8 +34,13 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// How long the first wait is after a device did not answer. Each wait is twice the one before.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 
-/// The longest wait between two tries.
-const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
+/// The longest wait between two tries. Nothing tells the node that a device which answers would do now what it
+/// did not do before, and until then a value stays on the equipment that has no right to be there.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+/// The longest wait for a device that counts as lost. One try there takes many seconds, in which nothing else is
+/// done. What the driver hears of the device again ends the wait.
+const LONGEST_WAIT_WHILE_LOST: Duration = Duration::from_secs(5 * 60);
 
 /// After this time an end that was not brought about is marked for a person. The tries go on.
 const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -127,8 +132,12 @@ impl Spot {
 
     /// The device gave no answer that says how things stand.
     fn try_later(&mut self, now: MonotonicTime) {
+        let longest = match self.reach {
+            Reach::Lost => LONGEST_WAIT_WHILE_LOST,
+            Reach::Nothing | Reach::There => LONGEST_WAIT,
+        };
         self.due = Some(now.saturating_add(self.wait));
-        self.wait = self.wait.saturating_mul(2).min(LONGEST_WAIT);
+        self.wait = self.wait.saturating_mul(2).min(longest);
     }
 
     fn look_again(&mut self, now: MonotonicTime) {
