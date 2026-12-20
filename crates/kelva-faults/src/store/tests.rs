@@ -2,10 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
-use std::fs;
 use std::num::NonZeroUsize;
-use std::sync::Barrier;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
@@ -13,6 +11,7 @@ use kelva_runtime::frame::{
     Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
 };
 use proptest::prelude::*;
+use rusqlite::ErrorCode;
 
 use super::code::Code;
 use super::*;
@@ -51,7 +50,7 @@ fn event(answer: Answer) -> AnswerEvent {
 /// The events as they are in a file that was closed and opened again.
 fn there_and_back(events: &[AnswerEvent]) -> Vec<AnswerEvent> {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap();
+    let connection = open_to_record(&folder.file()).unwrap().0;
     for event in events {
         insert(&connection, event).unwrap();
     }
@@ -273,7 +272,7 @@ proptest! {
 /// the node's back.
 fn tampered(change: &str) -> Result<Vec<StoredEvent>, StoreError> {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap();
+    let connection = open_to_record(&folder.file()).unwrap().0;
     insert(&connection, &event(held("x", HoldCause::Stale))).unwrap();
     connection
         .execute_batch("PRAGMA ignore_check_constraints = ON")
@@ -358,7 +357,7 @@ fn a_row_that_says_two_things_or_nothing_is_an_error_and_never_an_answer() {
 #[test]
 fn an_event_that_cannot_be_read_hides_none_of_the_others() {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap();
+    let connection = open_to_record(&folder.file()).unwrap().0;
     for _ in 0..3 {
         insert(&connection, &event(Answer::Clear)).unwrap();
     }
@@ -389,7 +388,7 @@ fn an_event_that_cannot_be_read_hides_none_of_the_others() {
 #[test]
 fn the_table_itself_takes_no_row_without_an_answer_or_a_reason() {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap();
+    let connection = open_to_record(&folder.file()).unwrap().0;
     insert(&connection, &event(held("x", HoldCause::Stale))).unwrap();
     for change in [
         "answer = 'clear'",
@@ -409,195 +408,9 @@ fn the_table_itself_takes_no_row_without_an_answer_or_a_reason() {
 }
 
 #[test]
-fn both_kinds_of_connection_have_the_settings_that_keep_an_event() {
-    let folder = Folder::new();
-    let recorder = open_to_record(&folder.file()).unwrap();
-    let reader = open_to_read(&folder.file()).unwrap();
-    for connection in [&recorder, &reader] {
-        let mode: String = connection
-            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(mode, "wal");
-        for (name, value) in [
-            ("synchronous", 2),
-            ("foreign_keys", 1),
-            ("busy_timeout", 5000),
-        ] {
-            assert_eq!(check(connection, name, value), Ok(()));
-            assert_eq!(
-                check(connection, name, value + 7),
-                Err(StoreError::Setting(name))
-            );
-        }
-    }
-    let refused = insert(&reader, &event(Answer::Clear));
-    assert_eq!(refused, Err(StoreError::ReadOnly));
-}
-
-/// A database in memory has no write-ahead log, and what is stored in it is nowhere.
-#[test]
-fn a_database_that_cannot_have_a_write_ahead_log_is_refused() {
-    let connection = Connection::open_in_memory().unwrap();
-    assert_eq!(
-        settle(&connection),
-        Err(StoreError::Setting("journal_mode"))
-    );
-}
-
-/// Every file of the database, by name.
-fn files(folder: &Folder) -> Vec<(String, Vec<u8>)> {
-    let entries = fs::read_dir(folder.path()).unwrap().map(Result::unwrap);
-    let mut files: Vec<_> = entries
-        .map(|entry| {
-            let name = entry.file_name().into_string().unwrap();
-            (name, fs::read(entry.path()).unwrap())
-        })
-        // What the connections share in memory. It holds nothing that is stored.
-        .filter(|(name, _)| !name.ends_with("-shm"))
-        // A log without anything in it.
-        .filter(|(name, bytes)| !(name.ends_with("-wal") && bytes.is_empty()))
-        .collect();
-    files.sort();
-    files
-}
-
-fn assert_refused_and_unchanged(folder: &Folder, what: &str) {
-    let before = files(folder);
-    let refused = open_to_record(&folder.file()).map(drop);
-    assert_eq!(refused, Err(StoreError::OtherShape), "{what}");
-    let refused = open_to_read(&folder.file()).map(drop);
-    assert_eq!(refused, Err(StoreError::OtherShape), "{what}");
-    assert!(files(folder) == before, "the file changed: {what}");
-}
-
-#[test]
-fn a_table_of_another_shape_is_refused_and_the_file_is_left_as_it_is() {
-    let with_log = "PRAGMA journal_mode = WAL;";
-    let shapes = [
-        (
-            "another table",
-            "CREATE TABLE faults_event (sequence INTEGER)".to_owned(),
-        ),
-        (
-            "a column more",
-            TABLE.replace("    inputs TEXT", "    severity TEXT,\n    inputs TEXT") + ";" + INDEX,
-        ),
-        (
-            "a check less",
-            TABLE.replace(" CHECK (session > 0)", "") + ";" + INDEX,
-        ),
-        ("not strict", TABLE.replace(" STRICT", "") + ";" + INDEX),
-        ("no index", TABLE.to_owned()),
-        (
-            "another index",
-            format!("{TABLE};{}", INDEX.replace("(rule, equipment)", "(rule)")),
-        ),
-        (
-            "an index more",
-            format!("{TABLE};{INDEX};CREATE UNIQUE INDEX one ON faults_event (rule)"),
-        ),
-        (
-            "a trigger",
-            format!(
-                "{TABLE};{INDEX};CREATE TRIGGER t AFTER INSERT ON faults_event BEGIN DELETE FROM faults_event; END"
-            ),
-        ),
-        (
-            "a view",
-            "CREATE VIEW faults_event AS SELECT 1 AS sequence".to_owned(),
-        ),
-        (
-            "another case",
-            TABLE.replace("TABLE faults_event", "TABLE Faults_Event"),
-        ),
-        (
-            "the name on an index",
-            "CREATE TABLE other (x); CREATE INDEX faults_event ON other (x)".to_owned(),
-        ),
-    ];
-    for (what, shape) in shapes {
-        for mode in ["", with_log] {
-            let folder = Folder::new();
-            let other = Connection::open(folder.file()).unwrap();
-            other.execute_batch(&format!("{mode}{shape}")).unwrap();
-            drop(other);
-            assert_refused_and_unchanged(&folder, what);
-        }
-    }
-}
-
-/// The log of a node that lost its power still holds what is not in the file yet.
-#[test]
-fn a_refused_file_keeps_its_write_ahead_log() {
-    let (folder, left) = (Folder::new(), Folder::new());
-    let other = Connection::open(folder.file()).unwrap();
-    other
-        .execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE faults_event (sequence INTEGER)")
-        .unwrap();
-    for (name, bytes) in files(&folder) {
-        fs::write(left.path().join(name), bytes).unwrap();
-    }
-    assert_eq!(files(&left).len(), 2);
-    assert_refused_and_unchanged(&left, "with a log");
-}
-
-/// The first start of a node: every crate that stores something opens the same new file.
-#[test]
-fn connections_that_open_a_new_file_together_all_get_it() {
-    for _ in 0..12 {
-        let folder = Folder::new();
-        let together = Barrier::new(16);
-        let opened: Vec<_> = thread::scope(|scope| {
-            let openers: Vec<_> = (0..16)
-                .map(|_| {
-                    scope.spawn(|| {
-                        together.wait();
-                        open_to_record(&folder.file()).map(drop)
-                    })
-                })
-                .collect();
-            let opened = openers.into_iter().map(|opener| opener.join().unwrap());
-            opened.collect()
-        });
-        assert!(opened.iter().all(|opened| *opened == Ok(())), "{opened:?}");
-        assert_eq!(read_all(&folder.file()), Ok(vec![]));
-    }
-}
-
-#[test]
-fn a_new_file_that_another_crate_is_writing_to_is_waited_for() {
-    let folder = Folder::new();
-    let other = Connection::open(folder.file()).unwrap();
-    // Not yet with a write-ahead log, so that this one has to switch to it.
-    other
-        .execute_batch("BEGIN IMMEDIATE; CREATE TABLE points_claim (x)")
-        .unwrap();
-    thread::scope(|scope| {
-        let opener = scope.spawn(|| open_to_record(&folder.file()).map(drop));
-        // Without the waiting it is over long before this.
-        thread::sleep(PAUSE * 5);
-        assert!(!opener.is_finished());
-        other.execute_batch("COMMIT").unwrap();
-        assert_eq!(opener.join().unwrap(), Ok(()));
-    });
-}
-
-#[test]
-fn a_table_that_another_connection_made_in_the_meantime_is_taken() {
-    let folder = Folder::new();
-    let mut late = connect(&folder.file(), OpenFlags::SQLITE_OPEN_CREATE).unwrap();
-    assert_eq!(has_table(&late), Ok(false));
-    let first = open_to_record(&folder.file()).unwrap();
-    insert(&first, &event(Answer::Clear)).unwrap();
-    assert_eq!(make_table(&mut late), Ok(()));
-    insert(&late, &event(Answer::Fault)).unwrap();
-    assert_eq!(read_all(&folder.file()).unwrap().len(), 2);
-}
-
-#[test]
 fn two_rules_on_one_piece_of_equipment_have_a_latest_event_each() {
     let folder = Folder::new();
-    let connection = open_to_record(&folder.file()).unwrap();
+    let connection = open_to_record(&folder.file()).unwrap().0;
     let by = |rule: &str, answer| {
         let mut event = event(answer);
         event.subject.rule = rule.to_owned();
@@ -622,6 +435,47 @@ fn two_rules_on_one_piece_of_equipment_have_a_latest_event_each() {
     );
 }
 
+/// How the two are compared is tested where that is done.
+#[test]
+fn a_table_of_events_or_an_index_of_another_shape_is_refused() {
+    for (shape, expected) in [
+        (format!("{TABLE};{INDEX}"), Ok(())),
+        (TABLE.to_owned(), Err(StoreError::OtherShape)),
+        (
+            format!(
+                "{};{INDEX}",
+                TABLE.replace("    rule TEXT NOT NULL,\n", "    rule TEXT,\n")
+            ),
+            Err(StoreError::OtherShape),
+        ),
+        (
+            format!("{TABLE};{}", INDEX.replace("(rule, equipment)", "(rule)")),
+            Err(StoreError::OtherShape),
+        ),
+    ] {
+        let folder = Folder::new();
+        let other = Connection::open(folder.file()).unwrap();
+        other.execute_batch(&shape).unwrap();
+        assert_eq!(open_to_record(&folder.file()).map(drop), expected);
+        assert_eq!(open_to_read(&folder.file()).map(drop), expected);
+    }
+}
+
+#[test]
+fn a_reader_changes_nothing_and_finds_no_table_where_nobody_recorded() {
+    let folder = Folder::new();
+    drop(Connection::open(folder.file()).unwrap());
+    let missing = open_to_read(&folder.file()).map(drop);
+    assert!(
+        matches!(missing, Err(StoreError::NoTable | StoreError::Sqlite(_))),
+        "{missing:?}"
+    );
+    drop(open_to_record(&folder.file()).unwrap());
+    let reader = open_to_read(&folder.file()).unwrap();
+    let refused = insert(&reader, &event(Answer::Clear));
+    assert_eq!(refused, Err(StoreError::ReadOnly));
+}
+
 #[test]
 fn the_tables_of_the_other_crates_are_left_alone() {
     let folder = Folder::new();
@@ -635,30 +489,6 @@ fn the_tables_of_the_other_crates_are_left_alone() {
         .query_row("SELECT count(*) FROM points_claim", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 1);
-}
-
-#[test]
-fn a_file_that_is_no_database_is_an_error_and_stays_as_it_is() {
-    let folder = Folder::new();
-    let text = "not a database, but a letter that somebody wrote ".repeat(100);
-    fs::write(folder.file(), &text).unwrap();
-    for refused in [
-        open_to_record(&folder.file()).map(drop),
-        open_to_read(&folder.file()).map(drop),
-        open_to_record(folder.path()).map(drop),
-        open_to_record(&folder.path().join("missing/node.db")).map(drop),
-    ] {
-        assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
-    }
-    assert_eq!(fs::read_to_string(folder.file()).unwrap(), text);
-}
-
-#[test]
-fn a_name_that_looks_like_a_url_is_the_name_of_a_file() {
-    // As a URL this would be a database in memory, and every event would be gone with the process.
-    let path = Path::new("file:kelva-faults-no-such-folder/node.db?mode=memory");
-    let refused = open_to_record(path).map(drop);
-    assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
 }
 
 #[test]

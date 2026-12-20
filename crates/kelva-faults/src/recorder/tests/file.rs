@@ -84,6 +84,27 @@ fn events_do_not_count_as_stored_when_the_file_is_deleted() {
     assert_eq!(worker.run().unstored, 1);
 }
 
+/// The events are in the log until SQLite moves them into the file. Without it they are nowhere.
+#[test]
+fn events_do_not_count_as_stored_when_the_log_is_deleted() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.live.monitor();
+    deliver(&mut queue, fan.until_clear());
+    catch_up(&mut worker);
+
+    fs::remove_file(folder.path().join("node.db-wal")).unwrap();
+    deliver(&mut queue, fan.frames(4, true, false));
+    assert!(worker.goes_on());
+    let status = monitor.status();
+    assert!(status.file_is_gone);
+    assert_eq!(status.events_waiting, 1);
+    assert_eq!(status.last_error.unwrap().error, StoreError::Gone);
+    drop((queue, stop));
+    assert_eq!(worker.run().unstored, 1);
+}
+
 #[test]
 fn a_file_that_comes_back_has_every_event_once() {
     let folder = Folder::new();

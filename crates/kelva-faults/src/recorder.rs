@@ -26,9 +26,10 @@
 //! A file that may not be written to is refused by [`Recorder::open`]. Taking that right away later does not
 //! stop a recorder that has the file open; the next one is refused.
 //!
-//! A file that is deleted, moved or replaced under the recorder is [gone](Status::file_is_gone): its events
-//! wait as for a full disk, and are stored when the very same file is back at its path. The recorder takes no
-//! other file that it finds there. Start the node again for that.
+//! A file that is deleted, moved or replaced under the recorder is [gone](Status::file_is_gone), and so is
+//! one whose write-ahead log is: its events wait as for a full disk, and are stored when the very same files
+//! are back at their paths. The recorder takes no other file that it finds there. Start the node again for
+//! that. A file that somebody writes over is still the same file, and that is not noticed.
 
 mod changes;
 mod monitor;
@@ -44,6 +45,7 @@ use std::time::Duration;
 
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
+use kelva_base::store::Place;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::FrameReceiver;
@@ -53,7 +55,7 @@ use self::changes::{Change, Changes};
 use self::monitor::Live;
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Evaluated, Subject};
-use crate::store::{self, Place, StoreError};
+use crate::store::{self, StoreError};
 
 /// How many events wait at most while the storage fails.
 pub const MOST_WAITING: usize = 1000;
@@ -88,8 +90,7 @@ impl Recorder {
     /// [`StoreError`], such as [`StoreError::OtherShape`] when the table is not this node's, and
     /// [`StoreError::ReadOnly`] when the file may not be written to. The file is then as it was.
     pub fn open(path: &Path, rule: &FaultRule, equipment: EquipmentId) -> Result<Self, StoreError> {
-        let connection = store::open_to_record(path)?;
-        let place = Place::of(path)?;
+        let (connection, place) = store::open_to_record(path)?;
         let subject = Subject {
             rule: store::bounded(rule.id()),
             program: rule.identity().clone(),
@@ -159,7 +160,7 @@ impl Recorder {
     fn store_next(&mut self) -> Option<Result<(), StoreError>> {
         // Before the event and not after it: one that went into a file that is away, and is then stored
         // once more, would be there twice when the file comes back.
-        self.file_is_gone = !self.place.has_its_file();
+        self.file_is_gone = !self.place.has_its_files();
         let next = self.waiting.front()?;
         if self.file_is_gone {
             return Some(Err(StoreError::Gone));
