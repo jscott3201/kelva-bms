@@ -29,5 +29,6 @@ wins: tell the lead so this file is corrected.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
-- Haystack tags are evidence in and a generated view out.
+- Haystack tags are evidence in and a generated view out. The view is also served read only to
+  Haystack clients from v0.8 Operate (AIO-531); it shows accepted facts only.
 - Generated output is deterministic: the same revision gives the same bytes and digest.

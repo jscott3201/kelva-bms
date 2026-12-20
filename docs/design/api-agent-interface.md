@@ -23,7 +23,7 @@ The node has one API: HTTP with JSON, described by an OpenAPI document, with one
 | Where the model runs | Not on the node. The node contains no code that calls a model. An assistant is a separate, optional process that connects as an agent. |
 | Occupant requests | Named request actions (too hot, too cold, after hours) with fixed bounds. A tenant app holds the Invoke right on them. The node keeps no occupant accounts. |
 | Extension model | Four seams: API clients, content packs, drivers and agents. No app code runs inside the node. Commercial products use the public API only. |
-| Haystack as an external interface | An adapter over the same catalog, after the first release, read-only first. |
+| Haystack as an external interface | An adapter over the same catalog, read-only, on the HTTPS listener from v0.8 Operate (owner, 2026-12-20, AIO-531). |
 
 ## Decisions this note respects, and its scope
 
@@ -38,7 +38,7 @@ These are settled. The note builds on them and does not reopen them.
 | Agents may propose a deployment. Only a named person promotes it. | Sequence deployment (AIO-31) | Promotion is not offered on the agent interface. |
 | Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accept and publish are not agent operations. |
 | One filter language: the Haystack filter plus a class test. | Site model (AIO-9) | Every list operation takes that filter. |
-| The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | Serving Haystack is later work and is designed here only in outline. |
+| The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | A read-only Haystack and Brick view is served from v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
 | The permission engine is Cedar (decided 2026-12-20, after a trial). | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
 | No rush to 1.0. Surfaces stay flexible. | Owner, 2026-12-19 | Everything is under `/api/v0` and may change with a changelog entry. The freeze is 1.0. |
 | Web workspace is React 19 with Vite, served from the node. | Owner, 2026-12-18 | The workspace is an API client like any other and uses no private route. |
@@ -369,13 +369,32 @@ Clients are generated from the OpenAPI document. The TypeScript client is the on
 
 ## Haystack as an external interface
 
-Serving Haystack lets analytics tools that already speak it pull a Kelva site’s data without new code. It is an adapter in `kelva-api` over the same catalog and the same decision function.
+Serving Haystack lets analytics tools that already speak it pull a Kelva site’s data without new code. The node serves a read-only Haystack and Brick view of the site on its existing HTTPS listener in v0.8 Operate (owner decision, 2026-12-20, AIO-531; it replaces the earlier “after the first release”). There is no new port and no write. The view is an adapter in `kelva-api`: each Haystack operation is a catalog entry of effect class read, checked by the same decision function as the native reads, with no agent exposure (agents use the native API and MCP).
 
-- **Read first.** The operations for about, read by filter, navigation, history read and watches. Tags come from the generated Haystack view of the site model (AIO-9). Encoding uses rusty-haystack’s core crate.
-- **Writes later, if at all.** Haystack’s point write has its own priority levels. Mapping them onto the node’s named levels is a design question of its own, and a write would still go through plan and commit.
-- **After the first release.** In the first release the node reads Haystack as a driver and serves only a minimal BACnet device.
+**Where and when.** The Haystack operations answer at `/haystack/{op}` on the HTTPS listener, on the interfaces that serve the API. A site setting in the Integration group turns the view on; it is off by default, and while it is off `/haystack/` answers 404. The Brick view is a native operation under `/api/v0`, so it is on whenever the API is.
 
-Not checked: what rusty-haystack’s core crate offers on the server side, and Haystack’s own sign-in scheme against the node’s tokens.
+**Who may call it.** Only service principals. A Haystack client signs in either with Haystack’s own exchange (HELLO, then SCRAM with SHA-256) against a Haystack secret that an administrator sets on the service, or by sending a node service token as `Authorization: BEARER authToken=…`. A successful SCRAM exchange issues a node token of that service with a one-hour life, which `close` revokes. The node stores only the SCRAM salt, iteration count, stored key and server key, never the secret. Person and agent tokens are refused on this route. Failed exchanges count toward the listener’s lockout (AIO-155). rusty-haystack’s core crate has the server half of SCRAM and both encodings (read in `rusty-haystack-core` 0.10.1); the node does not use its server or app crates (decision of 2026-12-19).
+
+**Operations served.**
+
+| Operation | What it answers | Bounds |
+| --- | --- | --- |
+| `about` | The node’s name, product and version, the Haystack version, the server time and time zone | None needed |
+| `ops`, `formats` | The operations and encodings below, nothing more | None needed |
+| `read` | Rows by filter or by a list of ids | The filter parser and its length and cost bounds are the native filter’s; at most 10,000 rows. A request that matches more without a smaller `limit` is refused with an error grid that names the cap, never cut short silently; at most 1,000 ids |
+| `nav` | One level of the location tree: site, building, level, space, equipment, point | One level a call |
+| `hisRead` | Raw samples of one or more points for a range | At most 32 points and the native raw read’s sample ceiling and time budget; over it, refused with the limit named |
+| `close` | Ends the session and revokes its token | None needed |
+
+Not served: `defs`, `libs`, `filetypes`, the watch operations, `pointWrite`, `hisWrite` and `invokeAction`. A client polls `read` instead of watching. Writes stay later, if at all: Haystack’s point write has its own priority levels, mapping them onto the node’s named levels is a design question of its own, and a write would still go through plan and commit.
+
+**Rows.** Each accepted entity the caller may read is a row with its generated tag set (site model note, “Going out”): `id`, `dis`, the Brick-associated markers, `siteRef`, `equipRef`, `spaceRef`, and on points `kind` and `unit`. The view adds `tz` (the site’s zone in Haystack’s city form), `his` on points with a series, and `curVal` and `curStatus` from the latest-value table. `curStatus` maps quality: good is `ok`, stale is `stale`, a device fault is `fault`, a lost device is `down`, anything else `unknown`. Rows the caller may not read are left out, as in every native list. Never in a row: protocol addresses, proposed or rejected facts, drafts, site tags and secrets. A `hisRead` sample whose quality is not good is returned as `NA` with its time, so a gap is never hidden as a value.
+
+**Encoding and input.** Zinc and Haystack JSON, chosen by `Accept`. A request comes as query parameters or as a request grid in the body; the body is capped at 64 KiB and parsed by the core crate inside the node’s parser bounds, and the grid parser is a fuzz target in suite S2.
+
+**The Brick view.** `model.graph` (`GET /api/v0/model/graph`) returns the published revision’s RDF export (AIO-286) as Turtle, with the revision number and digest in the graph and the digest as `ETag`. It is served from the file written at publish, not from the Oxigraph store, so it needs neither the graph path nor AIO-205. It carries what the site model note puts in the graph and nothing it leaves out: no live values, no protocol addresses (the BACnet reference export option stays a separate operation for an Engineer, later). It needs the read right on the model. A SPARQL endpoint is not part of this view; it stays with the graph path (AIO-205), with its own time and row limits.
+
+**What it changes elsewhere.** The listener table and the exposure statement show the view on the HTTPS row while the setting is on (node lifecycle note). Its operations join the S1 rights matrix and its grid parser S2 in the threat model. FS-04 (AIO-26) in the first release is these read-only views; a Haystack or BACnet server that accepts writes stays later.
 
 ## AI off, AI on, and the build order
 
@@ -396,7 +415,7 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
 | v0.10 Sequences | Deployment operations, model drafts through the API. |
 | v0.11 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
-| v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The Haystack adapter follows the release. |
+| v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The read-only Haystack and Brick view lands earlier, in v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
 
 ## What the service notes hand to the API
 
@@ -405,7 +424,7 @@ The service notes define their own resources. Each lands in the catalog as ordin
 | From | What it asks for | How it lands |
 | --- | --- | --- |
 | Alarms and events (AIO-10) | One attention list over alarms and open fault cases; the node-wide journal as the stream’s source; acknowledge, shelve and out of service; agents read, note and propose; signed webhooks with a delivery id | One read operation; the stream resumes from the journal; the actions are Invoke on named actions; matches autonomy levels 1 and 2; same webhook design |
-| Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; optionally a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; the Haystack history read belongs to the Haystack adapter after the first release |
+| Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; the Haystack `hisRead` of the read-only view (AIO-531) uses the raw read’s bounds |
 
 ## Options rejected
 
@@ -444,7 +463,7 @@ All eight were answered by the owner on 2026-12-19, on decision cards.
 | 4 | Must every agent have a sponsor? | Recommended: yes, sponsor required. | Decided by the owner, 2026-12-19, against the recommendation: standalone agents are allowed. Sponsored agents remain, capped by the sponsor. |
 | 5 | How do occupants reach request actions? | Through a tenant app’s service identity holding Invoke. No occupant accounts on the node. | Decided by the owner, 2026-12-19, as recommended |
 | 6 | May a commercial product use anything the public API does not offer? | No. Public API only, no private routes, and no third-party code inside the node. | Decided by the owner, 2026-12-19, as recommended |
-| 7 | When does the node serve Haystack? | After the first release, read-only first. | Decided by the owner, 2026-12-19, as recommended |
+| 7 | When does the node serve Haystack? | After the first release, read-only first. | Decided by the owner, 2026-12-19, as recommended; superseded by the owner on 2026-12-20: a read-only Haystack and Brick view in v0.8 Operate (AIO-531) |
 | 8 | How do people sign in? | Local accounts built in, with a site’s own identity provider as an option. | Decided by the owner, 2026-12-19, as recommended |
 
 ## Amendments after the cross-feature reviews
@@ -478,7 +497,7 @@ Not checked:
 - Which agent hosts support which revision today. rusty-bacnet’s document lists Claude Code and Codex; that list was not re-verified.
 - Nothing was built, so the claim that the catalog can generate both the routes and the tools is untested. The thin slice (AIO-72) is the place to prove it with one operation.
 - Stream buffer sizes, caps, token lifetimes and the plan token lifetime are guesses to be set on the bench.
-- The Haystack server side, and the OpenID Connect crate against a real provider.
+- The OpenID Connect crate against a real provider. Of the Haystack server side, only the file list and signatures of `rusty-haystack-core` 0.10.1 were read (its `auth` module has the server half of SCRAM, its `codecs` Zinc and JSON); nothing was compiled, and which clients complete the exchange against it is for the bench.
 
 ### Amendment on supervision (2026-12-20)
 

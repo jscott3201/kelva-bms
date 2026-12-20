@@ -60,5 +60,16 @@ decision, the note wins: tell the lead so this file is corrected.
   queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
   refuses a turn written with it to any other.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
+- The read-only Haystack view (AIO-531) answers at `/haystack/{op}` only while its Integration
+  setting is on (404 when off), to service principals only: SCRAM SHA-256 against a stored salt,
+  stored key and server key (never the secret), or a node service token as `BEARER authToken`.
+  Served: `about`, `ops`, `formats`, `read` (native filter bounds, 10,000 rows, refused over the
+  cap, never cut short), `nav` (one level), `hisRead` (32 points, the raw read's ceiling, bad
+  quality as `NA`), `close`. No watches, no writes, no `defs`. Rows are the generated tag set plus
+  `tz`, `his`, `curVal`, `curStatus`; never addresses, proposals, drafts, site tags or secrets. Zinc
+  and Haystack JSON; request grids capped at 64 KiB. Encodings and SCRAM come from
+  `rusty-haystack-core` only, never its server or app crates.
+- `model.graph` serves the published revision's RDF export (AIO-286) as Turtle with the digest as
+  `ETag`, from the file written at publish; it never needs Oxigraph. SPARQL stays with the graph path.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

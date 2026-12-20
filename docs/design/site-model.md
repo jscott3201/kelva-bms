@@ -189,7 +189,7 @@ The set is derived on read. It is never edited. To change a tag, a person change
 
 Brick’s associated tags follow Haystack’s style but are not a guaranteed match for the current Project Haystack definitions. A correction table shipped in the vocabulary pack closes the known gaps. How large that table needs to be was not measured.
 
-Serving the view to Haystack clients over the Haystack protocol is a later question (the rusty-haystack review left it open). The view itself is in the first release because the workspace’s filter language uses it.
+The view itself is in the first release because the workspace’s filter language uses it. From v0.8 Operate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves each revision’s RDF export as Turtle through the API.
 
 ### Site tags
 

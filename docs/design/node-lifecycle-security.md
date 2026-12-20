@@ -118,12 +118,12 @@ Roles also fix origin. A request on a management listener has origin “site net
 
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
-| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on | Always, once a box with more than one interface has its roles |
+| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on; the read-only Haystack view at `/haystack/` only while its setting is on (AIO-531) | Always, once a box with more than one interface has its roles |
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
 
-Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, and any Haystack or Modbus server. SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
+Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, a Haystack server on a port of its own, a Haystack or BACnet server that accepts writes, and any Modbus server. The read-only Haystack and Brick view is not a listener: it is a set of read routes on the HTTPS listener, for signed-in service principals only, behind the same permission check (owner, 2026-12-20, AIO-531; [api-agent-interface.md](api-agent-interface.md), “Haystack as an external interface”). SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 
 TLS on the HTTPS listener is version 1.3 only by default, with hybrid post-quantum key exchange first; TLS 1.2, with AEAD suites only, is a setting that is off (amended 2026-12-20; [certificates-and-keys.md](certificates-and-keys.md), "One crypto policy"). Request limits and lockouts belong to the API security pass (AIO-155).
 
@@ -140,7 +140,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 
 | Direction | What | Port | Only when |
 | --- | --- | --- | --- |
-| In | HTTPS from people, apps and agents | TCP 443 | Always, management side |
+| In | HTTPS from people, apps and agents; the row says when the read-only Haystack view is on | TCP 443 | Always, management side |
 | In | BACnet/IP from field devices | UDP 47808 | A BACnet/IP network is configured, field side |
 | Out | BACnet/IP to field devices and routers | UDP 47808 | As above |
 | Out | BACnet/SC hub, primary and failover | TCP, the hub’s port, usually 443 | An SC network is configured |
