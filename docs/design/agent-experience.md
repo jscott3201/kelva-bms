@@ -140,7 +140,9 @@ remote sign-in; an agent never signs in interactively, so L4 holds for it this w
 - Being on the site network never makes an agent "on site" (AIO-18): every local-only act is refused
   to it whatever road it takes.
 
-The assistant beside the node is on the site network.
+The assistant beside the node is on the site network. It runs on the node box only and reaches the node on the
+agent socket, whose road binds its renewal secret and every Front desk token
+([assistant-process.md](assistant-process.md), AIO-779).
 
 ## Tool rules
 

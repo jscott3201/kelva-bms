@@ -19,7 +19,8 @@ Source: [`docs/design/configuration-identity.md`](../../docs/design/configuratio
 [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
 [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576),
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
-[`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569), the budgets per
+[`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
+[`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
@@ -152,3 +153,6 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
   comment.
 - The toolchain is the highest channel among the pinned dependencies.
 - `deny.toml` is widened only under an issue. A failing gate is fixed at its cause.
+- The agent socket unit `kelva-node-agent.socket` is made by the package and systemd, never by the
+  node, like the console socket. No node unit names `kelva-assistant.service`; the node cannot start,
+  stop or reach the assistant, and nothing in a node crate depends on the assistant package.

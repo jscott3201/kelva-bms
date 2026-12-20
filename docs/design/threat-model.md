@@ -10,6 +10,8 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-409). This file
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** Section 6 is designed there: an outer tunnel from the node to a paired relay, carrying one stream per client connection that the node terminates. L6 is met by a separate site-link key made at pairing on site, the relay's key pinned at pairing, and signed challenges in both directions with Ed25519 and ML-DSA-65. A TLS-inspecting proxy may be trusted for the outer tunnel only; inner sessions stay end to end. L2 reads, as decided by the owner on 2026-12-20: a relay compromise yields no sessions for clients that pin the node's key (the `kelva` tool, agent hosts, the project's services), and is detected through Certificate Transparency for browsers on a name in the relay's domain; a site may give the node a name under a domain it controls for browser use.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** G3 and F8 narrow: the assistant's renewal secret, its access tokens and every Front desk token are bound to the `local-agent` road and refused on the HTTPS listener and the site link, so a token taken from the assistant works only on the agent socket from the `kelva-assistant` user; its secrets are systemd encrypted credentials sealed to the TPM where the box has one.
+
 ## Summary
 
 The accepted notes already hold most of the controls a site node needs. What was missing is the attacker’s view across all of them, and a test plan that proves each control before the milestone that depends on it. This document supplies both. The owner accepted it on 2026-12-19. It is design only: nothing here is built or measured.

@@ -6,6 +6,14 @@ The build is AIO-571 (units, request channel and the limits act, v0.3 Watch) and
 return, restore and rollback, v0.10); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
 updater, this note wins.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Each release has a second
+signed release file, `kelva-assistant-<version>`, with its own manifest and the same Sigstore identity. The node fetches it
+only when the root-owned marker `/etc/kelva/assistant.enabled` exists, which the `kelva-assistant` package installs. With the
+marker, the updater stages it into `builds/<version>/assistant/`, runs the assistant's check mode after the node's
+preflight, refuses a switch while it is missing or failed, and stops, switches, returns and rolls back the node and the
+assistant together; without the marker it refuses an assistant release file, and once the marker goes it deletes
+`assistant/` from every kept build. The assistant's unit carries `ConditionPathExists=!/run/kelva-updater/hold`.
+
 ## Summary
 
 The node cannot install, switch to or return from its own builds: a build that crashed or hung cannot roll itself

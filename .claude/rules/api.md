@@ -7,6 +7,7 @@ paths:
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
+[`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
 [`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
@@ -57,6 +58,12 @@ decision, the note wins: tell the lead so this file is corrected.
   a token for that person's Front desk agent, bound to one conversation, handed over only in the
   queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
   refuses a turn written with it to any other.
+- The assistant reaches the node only on the agent socket (`/run/kelva/agent.sock`): the peer must be
+  the `kelva-assistant` user; it serves `/mcp` and the two queue operations, nothing else; origin site
+  network, road `local-agent`. Its renewal secret, access tokens and Front desk tokens carry that road
+  and are refused on the HTTPS listener and the site link. With AI off the queue operations answer
+  `ai_off` and `/mcp` is not mounted. The heartbeat is accepted only from the node's own version,
+  stale after 45 s, and written as a health point only on a change of state. No QUIC, no HTTP/3.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.
