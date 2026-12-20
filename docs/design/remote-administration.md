@@ -5,6 +5,8 @@ questions answered (see Owner decisions). Design only: nothing here is built or 
 on AIO-560. Where this note and an earlier accepted note differ, this note wins, and the earlier
 note carries a line that points here.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The origin table gains a row: site network, road `local-agent`, the agent socket on the box. Only agent principals arrive there, the road binds their credentials, and an agent is never local, so no local-only act opens to it.
+
 ## Summary
 
 Remote administration is one origin, **remote**, with one set of rules, whatever road a person
@@ -57,6 +59,7 @@ needs no screen recording to be fully auditable.
 | --- | --- | --- |
 | Console | The console socket | `kelva` at the box |
 | Site network | A management interface, from an address outside every declared remote range | A laptop in the plant room; a phone on the building Wi-Fi |
+| Site network, road `local-agent` | The agent socket on the box ([assistant-process.md](assistant-process.md)) | The assistant; only agent principals arrive here, and they are never local |
 | Remote, road `host-vpn` | An interface whose role is remote | A mesh VPN or tunnel interface on the node's host |
 | Remote, road `site-vpn` | A management interface, from an address inside a declared remote range | The site router's VPN pool; a jump host |
 | Remote, road `site-link` | The site link listener (after the first release) | A self-hosted or hosted relay |
