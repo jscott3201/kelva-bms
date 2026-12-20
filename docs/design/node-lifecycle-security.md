@@ -10,6 +10,8 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant reaches the node on a second local socket, the agent socket `/run/kelva-agent/agent.sock`, in its own directory (`tmpfiles.d`, owner `kelva`, group `kelva-agent`, mode `0750`), made by the socket unit `kelva-node-agent.socket` with `PartOf=kelva-node.service` and `RemoveOnStop=yes`, so a connection never starts a stopped node. It accepts only the `kelva-assistant` user by its peer credentials, with origin site network and road `local-agent`, and serves the token endpoint, `/mcp`, the event stream and the assistant's two queue operations. Its row joins the listener table and the exposure statement. The node package ships the `kelva-agent` group, the socket unit and the directory entry; the `kelva-assistant` package, its user and the root-owned marker `/usr/lib/kelva/assistant.enabled` join the file layout. The model provider row lists each role's endpoint host, which the assistant's heartbeat carries. With AI off: a box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked and makes no model call. The assistant runs on the node box only, and no QUIC or HTTP/3 listener is opened for it.
+
 ## Summary and recommendation
 
 The node is one Linux service that opens one HTTPS listener and the BACnet port, sends nothing anywhere unless a person sets it up, and only ever installs a build signed by the project. Every update is proven on the box beside the running build before it takes over, and it steps back on its own only inside a short health window. This note covers the parts of FS-24 (platform security) and FS-28 (node lifecycle) that the configuration note (AIO-17) left open.
@@ -383,7 +385,7 @@ Nothing in this note needs an agent, and agents gain no path a person lacks.
 
 | Task | AI off | AI on |
 | --- | --- | --- |
-| Exposure | No MCP route, no model provider in the statement, no assistant package installed | `/mcp` on the HTTPS listener; the model provider appears in the statement |
+| Exposure | No MCP route, no model provider in the statement; no assistant package unless the box opted in, and then the assistant is parked and makes no model call | `/mcp` on the HTTPS listener; the model provider appears in the statement |
 | Updates | A person reads the preflight and continues | Agent claims drain for at most 60 minutes first. Agents cannot start, approve or cancel an update |
 | Certificates and keys | People with Administer access | Agents cannot read, make or change certificates, keys or secrets |
 | Health | Points, node alarms, posture view | An agent may read and summarise them and propose a fix as a draft |

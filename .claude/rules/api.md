@@ -7,6 +7,7 @@ paths:
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
+[`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
 [`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
@@ -59,6 +60,18 @@ decision, the note wins: tell the lead so this file is corrected.
   a token for that person's Front desk agent, bound to one conversation, handed over only in the
   queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
   refuses a turn written with it to any other.
+- The assistant reaches the node only on the agent socket (`/run/kelva-agent/agent.sock`): the peer
+  must be the `kelva-assistant` user, looked up at each accept; it serves the token endpoint
+  (`local-agent` credentials only), `/mcp`, the event stream and the two queue operations, nothing
+  else; origin site network, road `local-agent`. Every agent credential the assistant holds (its own,
+  each role's, their access tokens, every Front desk token) carries that road and is refused on the
+  HTTPS listener and the site link. A Front desk token lives no longer than its turn (5 minutes). With
+  AI off the queue operations answer `ai_off`, `/mcp` and the stream are not mounted, and no Front desk
+  token is made; with Stop agents tripped an open long poll answers `stopped` at once. Queue reads,
+  token exchanges and heartbeats are accepted only from the node's own version. The heartbeat is stale
+  after 45 s and written as a health point only on a change of state; the assistant's state never
+  enters `health.json`, the health window, the return decision or restricted start. No QUIC and no
+  HTTP/3 between the assistant and the node.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

@@ -6,6 +6,8 @@ builds on the [API and agent interface note](api-agent-interface.md) (AIO-18) an
 2026-07-28 revision of the Model Context Protocol (MCP) and the SDK's defaults overtook, and lands the
 accepted specialist agents note (AIO-345) in the repository.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, road `local-agent`, which binds every agent credential it holds; the socket serves the token endpoint, `/mcp`, the event stream and the two queue operations. A Front desk token lives no longer than its turn, at most 5 minutes. A box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked.
+
 ## Summary
 
 Agent experience (AX) is the quality of the node as an agent sees it. The accepted notes settle the
@@ -140,7 +142,9 @@ remote sign-in; an agent never signs in interactively, so L4 holds for it this w
 - Being on the site network never makes an agent "on site" (AIO-18): every local-only act is refused
   to it whatever road it takes.
 
-The assistant beside the node is on the site network.
+The assistant beside the node is on the site network. It runs on the node box only and reaches the node on the
+agent socket, whose road `local-agent` binds every agent credential it holds: its own renewal secret, each
+role's, and every Front desk token ([assistant-process.md](assistant-process.md), AIO-779).
 
 ## Tool rules
 
@@ -207,7 +211,8 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
 - **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
   desk agent, sponsored by the person, capped by their rights at each call and by the Front desk
   level. When the assistant reads the queue, the node makes an access token for that turn, bound to
-  that conversation and lasting at most an hour, and hands it over once, in that response; a later
+  that conversation and lasting at most an hour (and no longer than the turn, at most 5 minutes, by
+  [assistant-process.md](assistant-process.md)), and hands it over once, in that response; a later
   turn gets a new one. A turn read again gets no token; the store keeps only its hash, and it is never written to the turn, the
   transcript, the journal, the audit trail or a backup. The assistant answers through MCP with that
   token. The node refuses a turn
@@ -260,8 +265,9 @@ version, quantization or provider requalifies.
 - Each role pins a model and provider and names a qualified fallback; no automatic routing between
   different models.
 - Text marked node-only is stripped before a call to any endpoint that is not on site.
-- With no endpoint configured the assistant is off; with AI off nothing that can call a model is
-  installed.
+- With no endpoint configured the assistant is off. A box that never opted in holds nothing that can
+  call a model; with the assistant package installed and AI off, the assistant is parked and makes no
+  model call ([assistant-process.md](assistant-process.md)).
 - Any MCP host may connect as an outside agent under the sign-in rules above.
 
 ## AI-off parity
