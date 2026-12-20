@@ -3,6 +3,7 @@
 use std::error::Error as StdError;
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -97,7 +98,12 @@ impl SimulatedDevice {
     }
 
     /// Starts the device on UDP at 127.0.0.1, on a free port that [`Self::udp_address`] gives.
-    /// Use this one in real time only. It answers this machine and sends nothing beyond it.
+    /// Use this one in real time only.
+    ///
+    /// On a port it picks the stack binds the wildcard address, which takes unicast to 127.0.0.1
+    /// alone but also hears a limited broadcast (255.255.255.255) from another machine on the
+    /// same network. Whatever it answers goes to this machine alone. A program that must hear this
+    /// machine only takes [`Self::start_on_loopback_udp_port`].
     ///
     /// # Errors
     ///
@@ -106,6 +112,27 @@ impl SimulatedDevice {
         // Its own address as the broadcast address: a broadcast comes back to the device alone.
         let loopback = Ipv4Addr::LOCALHOST;
         Self::start(options, BipTransport::new(loopback, 0, loopback)).await
+    }
+
+    /// Starts the device on UDP at 127.0.0.1 and `port`. Use this one in real time only.
+    ///
+    /// The device's socket binds 127.0.0.1 itself, so a unicast reaches it from this machine
+    /// alone. Beside it the stack binds a listener for broadcasts, which drops a broadcast that
+    /// arrived on another network interface before reading it. The device broadcasts to 127.0.0.1
+    /// alone, and holds the port on 127.0.0.1 while it runs.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the stack refuses `options`, or the port is taken. A taken
+    /// port carries an I/O error of the kind [`std::io::ErrorKind::AddrInUse`].
+    pub async fn start_on_loopback_udp_port(
+        options: DeviceOptions,
+        port: NonZeroU16,
+    ) -> Result<Self, DeviceError> {
+        let loopback = Ipv4Addr::LOCALHOST;
+        let mut transport = BipTransport::new(loopback, port.get(), loopback);
+        transport.set_share_port_by_address(true);
+        Self::start(options, transport).await
     }
 
     async fn start(
@@ -375,6 +402,13 @@ impl SimulatedDevice {
     /// [`Self::answer_in_segments`].
     pub fn answer_truly(&self) {
         self.answers.send_replace(Answers::default());
+    }
+
+    /// Waits until the device has ended without being told to: a scan that could not reach one
+    /// of its points, such as one a client deleted. It waits for good while the device runs.
+    /// [`Self::stop`] then gives the cause.
+    pub async fn ended(&self) {
+        self.requests.closed().await;
     }
 
     /// Stops the device and waits until it has let go of its link.

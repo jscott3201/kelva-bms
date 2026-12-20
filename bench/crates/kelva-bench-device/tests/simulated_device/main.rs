@@ -8,6 +8,7 @@ mod line;
 mod loopback_udp;
 mod points;
 mod priorities;
+mod program;
 mod scenario;
 mod script;
 mod support;
