@@ -137,7 +137,11 @@ impl Building {
         }
     }
 
-    /// Starts a node in this run of the boot clock. The clock stands until its first frame has been run.
+    /// Starts a node in this run of the boot clock, and gives it its first frame.
+    ///
+    /// The clock stands until that frame has been run. The frame is due at the start, on the scan thread, while the
+    /// driver reads the device for the first time on Tokio's: which of them comes first would be a matter of real
+    /// time. So the device does not answer until the frame has been run, and the frame has read nothing.
     pub async fn start(&mut self, boot: &str) {
         assert!(self.running.is_none(), "a node runs already");
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -153,13 +157,27 @@ impl Building {
         };
         let (ask, asked) = watch::channel(false);
         let configuration = configuration(&self.folder.0.join("node.db"), api);
+        self.device.stop_answering();
         let node = Node::start(configuration, outside, asked).await;
         let node = node.unwrap_or_else(|refused| panic!("{refused}"));
-        let mut pace = lock(&self.pace);
-        pace.node = Some(node);
-        pace.next_frame = None;
-        drop(pace);
+        {
+            let mut pace = lock(&self.pace);
+            pace.node = Some(node);
+            pace.next_frame = None;
+        }
         self.running = Some((api, ask));
+        for _ in 0..2_400 {
+            assert!(
+                !self.time.is_finished(),
+                "the clock is not kept: see the panic above"
+            );
+            if lock(&self.pace).next_frame.is_some() {
+                self.device.resume_answering();
+                return;
+            }
+            sleep(STEP).await;
+        }
+        panic!("the node has run no frame within two minutes");
     }
 
     /// Stops the node that runs. The clock stands from now on until the next one has run its first frame, so no frame
@@ -203,6 +221,26 @@ impl Building {
             sleep(STEP).await;
         }
         panic!("the rule did not say {what} within two minutes, and says {said:?}");
+    }
+
+    /// Lets time pass until the last event in the store says `says`, and gives every event. The recorder is a thread,
+    /// so an event is stored a while after the rule has said it.
+    pub async fn until_the_last_event_says(&self, says: &str) -> Json {
+        let mut page = Json::Null;
+        for _ in 0..2_400 {
+            let code;
+            (code, page) = self.get("/api/v0/events?limit=100").await;
+            assert_eq!(code, 200, "{page}");
+            let events = page["events"].as_array().unwrap();
+            if events
+                .last()
+                .is_some_and(|last| last["answer"]["says"] == says)
+            {
+                return page;
+            }
+            sleep(STEP).await;
+        }
+        panic!("the last event does not say {says} after two minutes: {page:#}");
     }
 
     /// Asks the API of the node that runs.
