@@ -206,9 +206,9 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
   off for a role, or AI off for the site, does.
 - **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
   desk agent, sponsored by the person, capped by their rights at each call and by the Front desk
-  level. It issues an access token for it, bound to that conversation, lasting at most an hour and
-  renewed by the person's next turn. The token is handed over only in the response to the
-  assistant's queue read; the store keeps only its hash, and it is never written to the turn, the
+  level. When the assistant reads the queue, the node makes an access token for that turn, bound to
+  that conversation and lasting at most an hour, and hands it over once, in that response; a later
+  turn gets a new one. A turn read again gets no token; the store keeps only its hash, and it is never written to the turn, the
   transcript, the journal, the audit trail or a backup. The assistant answers through MCP with that
   token. The node refuses a turn
   written with it to any other conversation, and refuses it once the conversation ends, the person
@@ -290,8 +290,8 @@ rusty-bacnet.
   and elicitation travels inside multi round-trip requests, none used; stateless for every revision
   needs `legacy_session_mode` off; `/mcp` publishes protected resource metadata.
 - [settings-and-rights.md](settings-and-rights.md), amended by this pull request: the register gains
-  the Connect own agent right (agent column never); the AI and agents group gains the setting
-  "self-serve sponsored agents" (question 2).
+  the Connect own agent right (agent column never); the AI and agents group gains two settings,
+  "self-serve sponsored agents" (question 2) and the Front desk level.
 - [api-agent-interface.md](api-agent-interface.md), also amended here: the administrator operations
   row says a person makes their own Observe agent under Connect own agent; the credential row says how
   the renewal secret is exchanged; `kelva_watch` has no subscription form; `kelva_stop_agents` is

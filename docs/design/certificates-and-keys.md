@@ -154,7 +154,7 @@ TPM-held keys and the post-quantum algorithms of TPM library version 185 wait fo
 | `kelva certs request <purpose>` | A new key and signing request for the listener or an SC network, or takes in a field device's request for a device already bound to one of the node's SC networks, whose Device UUID matches the request | Remote with a fresh second factor |
 | `kelva certs batch export`, `import <file>` | Every pending request in one signing batch, signed with both node signing keys; the reply installs each certificate and revocation list after checking it against its key, names and purpose. Every issuer in a reply must chain to an anchor already trusted for that purpose; a reply that brings a new issuer, a rollover CA included, is held until a person adds that issuer locally, because adding trust is local only | Remote with a fresh second factor |
 | `kelva certs install <file>` | One certificate or chain from an outside authority, under the same rule: it must chain to an anchor already trusted for its purpose | Remote with a fresh second factor |
-| `kelva certs trust add`, `remove` | A trust anchor for a purpose | Remove remote; add local only |
+| `kelva certs trust add`, `remove` | A trust anchor for a purpose | Remove remote; add local only: the add is marked as widening remote reach, so a remote add is refused with `setting.remote_cannot_widen` ([settings-and-rights.md](settings-and-rights.md), case 66) |
 | `kelva crypto report` | Register, negotiated sessions by kind, quantum status per surface, the bill of materials | Anywhere |
 | `kelva node-authority rotate`, `kelva signing-key rotate`, `kelva recovery rotate`, `kelva keys rotate` | The four rotations | Console only |
 | `kelva certs listener reissue` | A fresh node-issued listener certificate dated from a time the person types at the console (the system clock is not set), for a node whose certificate ended while its clock was untrusted | Console only |
@@ -284,7 +284,7 @@ Nothing is asked of the engine, library or ontology.
 
 ## Sources
 
-- kelva `development` at 5a005d0, brought up to date on 2026-12-20 with the settings, updater and supervision notes; the remote administration note on its open branch.
+- kelva `development` at 5a005d0, brought up to date on 2026-12-20 with the settings, updater and supervision notes; the remote administration note.
 - rusty-bacnet `dev` at f7b6df9: `README.md`, `docs/sc-post-quantum.md`, `docs/design/sc-network-port.md` sections 6.6 to 6.8 and 7.4, `docs/sc-check.md`, issues #2862 and #3148.
 - The age crate changelog for 0.13.0; crates.io versions on 2026-12-20 (rustls 0.23.49, aws-lc-rs 1.20.0, rcgen 0.14.12, age 0.13.0).
 - NIST IR 8547, final version of 2026-10-27; ASHRAE Standards Actions of 2026-12-11; the public review drafts of addenda 135-2024de (first advisory) and 135-2024dd (first publication), read 2026-12-20 and not reproduced; rusty-bacnet #3167 as settled on 2026-12-20; RFC 9881; RFC 10024; the TPM 2.0 library specification, version 185.
