@@ -6,6 +6,8 @@ Accepted by the owner on 2026-12-19, with the one owner question answered as rec
 
 **Since acceptance.** The four changes listed under “Changes the accepted notes would need” are made: [node-lifecycle-security.md](node-lifecycle-security.md) holds the interface roles rule, and the configuration, toolbox and commissioning notes name `kelva setup` and `kelva console`. On 2026-12-20 the owner moved the screens to v0.12 First release (setup and console) and v0.7 Commission (`diag watch`), as the phasing below says. The release sweep of 2026-12-20 brought the node lifecycle, toolbox and commissioning notes in line with those milestones. Until v0.12, when the HTTPS listener itself is the fault, the box has only the service manager’s status and the system log.
 
+**Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner): `kelva setup` gains a certificates step after the Version step that records the listener's source and the crypto profile as pending for the first Administrator to confirm on the web page; `kelva console` gains a read-only Certificates pane; `kelva authority` gets its own laptop screens under the same rules. Rule 1 is unchanged by it.
+
 ## Verdict
 
 Ratatui fits Kelva in a small, specific place: **full-screen terminal screens in the `kelva` tool for the moments when a person is at the box or on SSH and the web workspace is not reachable yet, or is the thing that is broken.** That is first setup on the box and a live node status screen, with a live diagnostics view later. It does not fit as a second operator or engineering interface: the web workspace stays the one place people operate and commission, and the plain `kelva` commands with JSON output stay the scripting and agent surface.
