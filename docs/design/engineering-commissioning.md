@@ -422,7 +422,7 @@ Nothing new is asked of the engine or the library, and nothing blocks.
 | Operator workspace (AIO-175) | Shell, navigation, point display with the two added marks, phone layout, report view, proposals inbox | Yes, for the screens |
 | Node lifecycle and security (AIO-177) | A listener certificate a phone accepts on the site network; a node key to sign the package | Yes for phone checkout in v0.3; no for the package |
 | Test write record (AIO-185) | The record gains the fields in “The record” above: physical effect, method, evidence, device identity, session origin | Yes, before AIO-185 is built |
-| Fault service (AIO-16) | Its gate comparison form is reused for functional test steps; the in-commissioning mark keeps rules in trial | No |
+| Fault service (AIO-16) | Its frame condition form, with an operator, a value, a unit and a tolerance, is reused for functional test steps; the in-commissioning mark keeps rules in trial | No |
 | Alarms (AIO-10) | Out of service with a review date is reused for equipment in commissioning | No |
 | Histories (AIO-55) | A history window as CSV bytes for the verifier, and a denser refresh during a test run | No |
 | Configuration (AIO-17) | A commissioning section in the site revision stream for jobs, waivers, sign-offs and test scripts | No |

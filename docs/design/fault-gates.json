@@ -3,7 +3,7 @@
   "library_commit": "37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500",
   "reading": "Kelva's reading of each card's prose precondition, not the library's. A person confirms it on site. Replaced in place by the library's host contract once OCL-272 lands; no dual read.",
   "gate_language": {
-    "point": "a point role from the library dictionaries, bound on the equipment named by of",
+    "point": "a point role from the library dictionaries, bound on the equipment named by of; a placeholder name where bound_by_hand says no row fits yet",
     "of": {
       "unit": "the equipment the rule instance runs on",
       "serving_unit": "the air handler that supplies it, by the site model's feeds relation"
@@ -25,16 +25,29 @@
     "gate_open_for_span": "the gate opens when every condition holds, its steady_for_s or held_for_s included; answers count only once the gate has stayed open for the rule's warm-up span. The two add up: an operating state steady for 1800 s and a span of 1800 s wait an hour after each change, as G36 waits its ModeDelay and then its alarm delay. Until then the answer is not evaluated, reason gate unmet",
     "optional": "used when the site has such a point; otherwise the fact named in if_absent_fact is confirmed instead",
     "if_absent_fact": "the installation fact a person confirms when an optional condition's point does not exist on the site",
+    "note": "a remark on one condition, for the reader",
     "bound_by_hand": "the point has no confirmed library dictionary row; a person picks the site point, and the text says why",
     "point_not_good": "a gate point that is stale, down or missing makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
   },
   "entry_keys": {
     "tier": "first: offered to a new site and proven in v0.2. operating-state: needs an operating state point, proven in v0.3. later: not admitted from this file",
-    "gate_complete": "false when a card obligation can be neither written as a condition nor handled by a fact or an exclusion; such an entry is never admitted",
+    "name": "the card's name",
+    "severity": "the card's severity, 1 (highest) to 4",
+    "suppressed_by": "the card's list of rules that suppress this one on the related equipment",
+    "card_precondition": "the card's precondition, quoted verbatim",
+    "card_operating_states": "the card's operating states, quoted verbatim",
+    "gate": "the list of frame conditions, all of which must hold; null when the rule needs none, with no_gate_reason",
+    "no_gate_reason": "why the rule needs no frame condition, or why none can be written",
+    "facts": "installation facts a named person confirms at binding (keys of facts)",
+    "exclusions": "kinds of period a person may mark as excluded, with an end date (keys of exclusions)",
+    "not_covered": "card obligations the gate does not express, each with how the node handles it",
+    "tuning": "parameters to set per site, one entry per parameter, with why",
+    "gate_complete": "false: the entry says in not_admitted_reason why it must not be admitted yet",
+    "not_admitted_reason": "why an entry with gate_complete false is not admitted, and what admits it",
     "sampled": "the rule's vectors sample their inputs at clock_s rather than reading every change, so it runs only at that tick",
     "clock_s": "the tick of the rule's vectors, the only tick it is admitted at",
     "outputs": "the role of each output: verdict, evaluation-gate (false means not evaluated) or diagnostic (shown on the case, never opens one)",
-    "admission": "a rule is admitted when its tier is first, or operating-state with an operating state point bound, its gate_complete is true and every output has a role"
+    "admission": "a rule is admitted when its tier is first, or operating-state with an operating state point bound, its gate_complete is true, every output has a role, every gate point that is not optional is bound, and every rule in its suppressed_by is bound and live on the related equipment. Otherwise the coverage report says which point or suppressor is missing"
   },
   "facts": {
     "mat-measured": "The mixed air temperature is a measured sensor in the mixing plenum, not a value computed from a mixing model.",
@@ -116,6 +129,10 @@
         {
           "obligation": "Do not evaluate within a few minutes of an economizer mode transition.",
           "how": "Not a condition: the 30 min alarm delay outlasts the lag. Where an operating state point is bound, add steady_for_s 300 on it."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -160,6 +177,10 @@
         {
           "obligation": "Do not evaluate within a few minutes of an economizer mode transition.",
           "how": "As AHU-0002."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -192,6 +213,10 @@
         {
           "obligation": "The card allows 'occupied or fan running'.",
           "how": "The gate keeps only 'fan running', which is narrower and needs no schedule point. Overlap with the fan off is not judged."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -232,6 +257,10 @@
         {
           "obligation": "A fault that opens a case.",
           "how": "None the bench prototype injected kept scatter above twice the 2 h baseline for 30 min; v0.2 proves this rule quiet, not that it opens."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -266,12 +295,20 @@
         {
           "obligation": "The outdoor air reading must be trustworthy.",
           "how": "Input quality only. A biased sensor is not detected here; a sensor-health rule is outside v0.2."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": [
         {
-          "param": "heating_lockout_temp, cooling_lockout_temp",
-          "why": "Set to this unit's sequence lockouts; with a shared or global outdoor sensor, allow for its offset from the unit."
+          "param": "heating_lockout_temp",
+          "why": "Set to this unit's sequence heating lockout; with a shared or global outdoor sensor, allow for its offset from the unit."
+        },
+        {
+          "param": "cooling_lockout_temp",
+          "why": "Set to this unit's sequence cooling lockout; with a shared or global outdoor sensor, allow for its offset from the unit."
         }
       ]
     },
@@ -318,6 +355,10 @@
         {
           "obligation": "Do not evaluate within 2 min of an economizer mode transition.",
           "how": "Not a condition: the rule's own 15 min alarm delay outlasts a 2 min lag. Where an operating state point is bound, add steady_for_s 120 on it."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -354,8 +395,7 @@
       ],
       "gate_complete": true,
       "facts": [
-        "mat-measured",
-        "no-ventilation-override"
+        "mat-measured"
       ],
       "exclusions": [
         "commissioning"
@@ -364,6 +404,10 @@
         {
           "obligation": "No frame where outdoor and return air read the same.",
           "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the library and engine fix lands (library ask 6)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -456,6 +500,10 @@
         {
           "obligation": "Diagnosis 2: a loop that keeps a heating output alive in a satisfied zone.",
           "how": "Not found while the loop calls for heat, because the heating loop condition is then unmet. Kept, because a false case in every zone each morning is worse; the lasting fix is in the rule's satisfied band (library ask 5)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -499,7 +547,12 @@
       "exclusions": [
         "commissioning"
       ],
-      "not_covered": [],
+      "not_covered": [
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
+        }
+      ],
       "tuning": []
     },
     "AHU-0006": {
@@ -558,6 +611,10 @@
         {
           "obligation": "No frame where outdoor and return air read the same.",
           "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the library and engine fix lands (library ask 6)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": [
@@ -604,7 +661,12 @@
       "exclusions": [
         "commissioning"
       ],
-      "not_covered": [],
+      "not_covered": [
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
+        }
+      ],
       "tuning": []
     },
     "AHU-0008": {
@@ -649,6 +711,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -694,6 +760,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": [
@@ -745,6 +815,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -790,6 +864,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": [
@@ -843,6 +921,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -889,6 +971,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -936,6 +1022,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -992,6 +1082,10 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -1054,6 +1148,10 @@
         {
           "obligation": "No frame where outdoor and return air read the same.",
           "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the library and engine fix lands (library ask 6)."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -1102,7 +1200,12 @@
       "exclusions": [
         "commissioning"
       ],
-      "not_covered": [],
+      "not_covered": [
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
+        }
+      ],
       "tuning": [
         {
           "param": "return_fan_rise",
@@ -1159,6 +1262,10 @@
         {
           "obligation": "Suspend through morning warm-up and cool-down.",
           "how": "Needs the AHU mode (library #315), not the operating state; mark those periods as exclusions or wait for the mode routine."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -1179,6 +1286,7 @@
       "gate": null,
       "no_gate_reason": "Its only input is the operating state; evaluability is its own yWindowValid. Its logic changes with the library's move to engine 0.13.0 (#310).",
       "gate_complete": false,
+      "not_admitted_reason": "Its logic changes with the library's move to engine 0.13.0 (#310); admit it after that pin advance.",
       "facts": [
         "os-map"
       ],
@@ -1214,6 +1322,7 @@
         }
       ],
       "gate_complete": false,
+      "not_admitted_reason": "|OAT - RAT| at least a minimum cannot be written as a condition; it waits for an in-rule evaluability output (library ask 1).",
       "facts": [],
       "exclusions": [
         "commissioning"
@@ -1222,6 +1331,10 @@
         {
           "obligation": "|oat - rat| >= TMIN before the comparison means anything.",
           "how": "A difference of two points is outside the gate language. Ask the library for an in-rule evaluability output, as AHU-0006 has (yTempDeltaOk). Until then a waiver with this reason."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -1246,6 +1359,7 @@
         }
       ],
       "gate_complete": false,
+      "not_admitted_reason": "As AHU-0017 (library ask 1).",
       "facts": [
         "return-path"
       ],
@@ -1256,6 +1370,10 @@
         {
           "obligation": "|oat - rat| >= TMIN.",
           "how": "As AHU-0017."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": []
@@ -1286,6 +1404,7 @@
         }
       ],
       "gate_complete": false,
+      "not_admitted_reason": "Every morning start would need an exclusion marked by hand for the start-up transient; it waits for the library's mode routine (#315).",
       "facts": [
         "return-path"
       ],
@@ -1296,6 +1415,10 @@
         {
           "obligation": "Past the start-up transient (warm-up purge, pre-occupancy flush).",
           "how": "Needs the AHU mode (library #315). Until then mark those periods as exclusions."
+        },
+        {
+          "obligation": "A fan status stuck on must not open the gate.",
+          "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
       ],
       "tuning": [
@@ -1450,6 +1573,7 @@
         }
       ],
       "gate_complete": false,
+      "not_admitted_reason": "Its gate stands in a pump status for 'plant enabled', and the heating season rests on exclusions; not admitted until a bench plant proves that this stand-in is quiet.",
       "facts": [
         "firing-status",
         "one-instance-per-machine"
@@ -1544,6 +1668,7 @@
       "gate": null,
       "no_gate_reason": "The card's gate (suspend fail-to-start while the boiler is enabled and satisfied) compares two points or reads a staging state; neither fits the gate language. Bind an enable that means 'should be firing now', or waive.",
       "gate_complete": false,
+      "not_admitted_reason": "Its card gate compares two points or reads a staging state; the fact that stands in for it is trusted, not checked, and a wrong one opens a case on every satisfied boiler.",
       "facts": [
         "boiler-enable-means-fire",
         "firing-status",
