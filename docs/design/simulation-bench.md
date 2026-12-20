@@ -61,6 +61,10 @@ definitions are reused.
 - The BMS stand-in is three pieces: the export device (AIO-150, v0.2), the scripted writer
   (AIO-496, v0.3) and a recorded Haystack grid (AIO-497, v0.6). They, the schedule controller
   (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
+- Haystack has its own lane ([haxall-bench.md](haxall-bench.md)): a pinned Haxall release runs
+  nightly as the interop target and conformance oracle, in real time, and a Rust replay double in
+  `bench/crates` stands in for it on every pull request. The lane lands at v0.5 (AIO-422 to
+  AIO-425), before the Haystack driver.
 
 ## The gate plant's physics
 
@@ -155,6 +159,7 @@ from the start, which the fixed rule must report after its warm-up span.
 | Devices, adapter, gate plant, stand-ins, scenario runner | `bench/crates/*`, members of the main workspace, and a dev-dependency of a node crate at most | A `bench` part of `.agents/gate.sh`, every pull request. Until it exists, the Rust parts cover these crates |
 | Fidelity plant host | `bench/fidelity/`, its own cargo workspace | A `bench-fidelity` part, nightly and by hand |
 | Model sources | `bench/models/`, `.mo` text with its licence notice | FMUs are build outputs keyed by source hash, never committed |
+| Haystack oracle | `bench/haystack/`: `HAXALL_PIN` (release version and ZIP SHA-256); the image is built in CI from that ZIP on a JRE pinned by digest | A `bench-haystack` part, nightly on x86-64 and Arm and by hand |
 
 Nothing in the bench enters the node's build or its shipped binary, and nothing parses Modelica
 inside Kelva: OpenModelica compiles the model in its own container.

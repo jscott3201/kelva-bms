@@ -6,7 +6,8 @@ paths:
 # The simulation bench
 
 Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
-the gate plant's physics and the v0.2 fault set). If a rule here disagrees with the note, the note
+the gate plant's physics and the v0.2 fault set),
+[`haxall-bench.md`](../../docs/design/haxall-bench.md) (the Haystack lane). If a rule here disagrees with the note, the note
 wins: tell the lead so this file is corrected.
 
 - The bench is for tests only. A node crate names a bench crate under `[dev-dependencies]` and
@@ -33,3 +34,14 @@ wins: tell the lead so this file is corrected.
 - A receipt is written by one command an integrator can run for a site's own program (AIO-501).
   A program with a point the plant does not model is refused before the run with a typed error
   that names the point; it never gets a partial receipt.
+
+## The Haystack lane
+
+- Haxall is a test tool, never a dependency: not in `Cargo.toml`, `deny.toml`, the node binary or
+  the guide's install steps. Its image is built only from the release ZIP named in `HAXALL_PIN`,
+  checked by SHA-256, on a JRE pinned by digest; never from Haxall's own Dockerfile. A hash that
+  differs from the pin fails the run closed.
+- Every run makes a fresh database with generated credentials and signs in with SCRAM; no
+  `-noAuth`. Loopback or a job-local network only.
+- Haxall runs on wall time, so it is the nightly oracle, not the per-pull-request double; the Rust
+  replay double in `bench/crates` serves the pull requests.
