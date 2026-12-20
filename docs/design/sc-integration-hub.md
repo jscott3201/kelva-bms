@@ -1,6 +1,6 @@
 # Design note: the BACnet/SC integration hub
 
-Status: all five owner questions answered on 2026-12-20, each as recommended; awaiting the owner's acceptance. Design only: nothing here is built, and every count
+Status: all five owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Design only: nothing here is built, and every count
 and timing is a starting value for the bench to confirm. It changes nothing in the first release.
 
 A BACnet/SC network in the node either **joins** a hub the site already runs (AIO-277, the first
