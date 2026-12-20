@@ -41,6 +41,10 @@ const STEP: Duration = Duration::from_millis(50);
 /// How long a frame may take in real time. The scan thread looks at the clock once a second.
 const FRAME_IN_REAL_TIME: Duration = Duration::from_secs(30);
 
+/// How long the device takes to answer until a node has run its first frame: longer than Tokio's clock moves before
+/// that frame, so the answer always lands after it.
+const FIRST_ANSWER_AFTER: Duration = Duration::from_secs(1);
+
 const DEVICE: u32 = 1001;
 
 fn id<K: Kind>(number: u8) -> Id<K> {
@@ -141,7 +145,10 @@ impl Building {
     ///
     /// The clock stands until that frame has been run. The frame is due at the start, on the scan thread, while the
     /// driver reads the device for the first time on Tokio's: which of them comes first would be a matter of real
-    /// time. So the device does not answer until the frame has been run, and the frame has read nothing.
+    /// time. So the device answers a second later until the frame has been run, and the frame has read nothing:
+    /// Tokio's clock does not move while the node waits for its disk, nor while the frame holds this thread. A frame
+    /// that has read something already is the other order, which kelva-runtime's
+    /// `a_new_instance_has_no_answer_until_the_rule_can_have_found_a_fault` covers.
     pub async fn start(&mut self, boot: &str) {
         assert!(self.running.is_none(), "a node runs already");
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -157,7 +164,7 @@ impl Building {
         };
         let (ask, asked) = watch::channel(false);
         let configuration = configuration(&self.folder.0.join("node.db"), api);
-        self.device.stop_answering();
+        self.device.answer_after(FIRST_ANSWER_AFTER);
         let node = Node::start(configuration, outside, asked).await;
         let node = node.unwrap_or_else(|refused| panic!("{refused}"));
         {
@@ -167,12 +174,9 @@ impl Building {
         }
         self.running = Some((api, ask));
         for _ in 0..2_400 {
-            assert!(
-                !self.time.is_finished(),
-                "the clock is not kept: see the panic above"
-            );
+            self.clock_is_kept();
             if lock(&self.pace).next_frame.is_some() {
-                self.device.resume_answering();
+                self.device.answer_after(Duration::ZERO);
                 return;
             }
             sleep(STEP).await;
@@ -183,10 +187,21 @@ impl Building {
     /// Stops the node that runs. The clock stands from now on until the next one has run its first frame, so no frame
     /// of this one comes late while it stops.
     pub async fn stop(&mut self) -> Stopped {
+        self.clock_is_kept();
         let (_, ask) = self.running.take().expect("a node runs");
         ask.send_replace(true);
         let node = lock(&self.pace).node.take().unwrap();
-        node.stop().await
+        let stopped = node.stop().await;
+        self.clock_is_kept();
+        stopped
+    }
+
+    /// Fails the test when the task that keeps the clock has ended: it ends only with a panic, which says why.
+    fn clock_is_kept(&self) {
+        assert!(
+            !self.time.is_finished(),
+            "the clock is not kept: see the panic above"
+        );
     }
 
     /// How the parts of the node that runs are doing.
@@ -198,49 +213,50 @@ impl Building {
             .health()
     }
 
-    /// What the rule says now. `None` when nobody knows.
-    pub fn says(&self) -> Option<Answer> {
-        match self.health().rule.now {
-            Now::Says { answer, .. } => Some(answer),
-            Now::Unknown(_) => None,
-        }
-    }
-
-    /// Lets time pass until the rule says what `is_so` takes, for two minutes at most.
-    pub async fn until_it_says(&self, what: &str, is_so: impl Fn(&Answer) -> bool) {
-        let mut said = None;
+    /// Lets time pass until the rule says what `is_so` takes, for two minutes at most. Gives the time of the frame that
+    /// said so first.
+    pub async fn until_it_says(&self, what: &str, is_so: impl Fn(&Answer) -> bool) -> SystemTime {
+        let mut now = None;
         for _ in 0..2_400 {
-            assert!(
-                !self.time.is_finished(),
-                "the clock is not kept: see the panic above"
-            );
-            said = self.says();
-            if said.as_ref().is_some_and(&is_so) {
-                return;
+            self.clock_is_kept();
+            let rule = self.health().rule.now;
+            if let Now::Says {
+                answer, read_at, ..
+            } = &rule
+                && is_so(answer)
+            {
+                return *read_at;
             }
+            now = Some(rule);
             sleep(STEP).await;
         }
-        panic!("the rule did not say {what} within two minutes, and says {said:?}");
+        panic!("the rule did not say {what} within two minutes, and says {now:?}");
     }
 
-    /// Lets time pass until the last event in the store says `says`, and gives every event. The recorder is a thread,
-    /// so an event is stored a while after the rule has said it.
-    pub async fn until_the_last_event_says(&self, says: &str) -> Json {
+    /// Lets time pass until the event of the frame at `read_at` is stored and is the last, and says `says`. Gives every
+    /// event. The recorder is a thread, so an event is stored a while after the rule has said it, and an older event
+    /// that says the same is not the one.
+    pub async fn until_the_last_event_is(&self, read_at: SystemTime, says: &str) -> Json {
+        let at = time_of_day(read_at);
         let mut page = Json::Null;
         for _ in 0..2_400 {
+            self.clock_is_kept();
             let code;
             (code, page) = self.get("/api/v0/events?limit=100").await;
             assert_eq!(code, 200, "{page}");
             let events = page["events"].as_array().unwrap();
-            if events
-                .last()
-                .is_some_and(|last| last["answer"]["says"] == says)
-            {
+            let is_it = |last: &Json| {
+                last["answer"]["says"] == says
+                    && last["read_at"]
+                        .as_str()
+                        .is_some_and(|text| text.ends_with(&at))
+            };
+            if events.last().is_some_and(is_it) {
                 return page;
             }
             sleep(STEP).await;
         }
-        panic!("the last event does not say {says} after two minutes: {page:#}");
+        panic!("the last event is not the {says} of {at} after two minutes: {page:#}");
     }
 
     /// Asks the API of the node that runs.
@@ -248,6 +264,15 @@ impl Building {
         let (api, _) = self.running.as_ref().expect("a node runs");
         ask(*api, &format!("GET {path} HTTP/1.1")).await.unwrap()
     }
+}
+
+/// The time of day of `at` in UTC to the microsecond, as the API writes the end of a time: `T14:30:05.000000Z`.
+fn time_of_day(at: SystemTime) -> String {
+    let since = at.duration_since(UNIX_EPOCH).unwrap();
+    let seconds = since.as_secs() % 86_400;
+    let (hours, minutes, seconds) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    let micros = since.subsec_micros();
+    format!("T{hours:02}:{minutes:02}:{seconds:02}.{micros:06}Z")
 }
 
 /// The rule of the library that watches the fan.

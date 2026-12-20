@@ -106,9 +106,9 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
         .until_it_says("input held: device fault", device_fault)
         .await;
     building.device.answer_truly();
-    building.until_it_says("clear", is_clear).await;
+    let cleared = building.until_it_says("clear", is_clear).await;
 
-    let page = building.until_the_last_event_says("clear").await;
+    let page = building.until_the_last_event_is(cleared, "clear").await;
     let stopped = building.stop().await;
     assert!(stopped.is_in_order(), "{stopped:#?}");
     assert_eq!(page["more"], false);
@@ -116,31 +116,32 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
     // rule said, and what is missing before it. A frame comes each five seconds. The program has to run for 15 seconds
     // before its answer counts, and the fan has to fail to prove for as long before it is a fault.
     let story = [
-        // The node starts. The device misses its first read, and the driver reads it again eight seconds later and each
-        // five seconds from then on, three seconds after each frame.
+        // The node starts. The device answers its first read a second later, after the first frame.
         "14:30:00 1.1 load: not_evaluated warming Fan_On_Off_Status__Supply_Fan never_read; missing before: not_known",
-        "14:30:10 1.2 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:30:25 1.2 inputs_back: clear; missing before: nothing",
+        "14:30:05 1.2 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:30:20 1.2 inputs_back: clear; missing before: nothing",
         // The fan is commanded on, and does not prove.
-        "14:30:45 1.2 inputs_back: fault; missing before: nothing",
-        // The node restarts while the fan does not prove. The clock stood while it did.
-        "14:30:45 2.1 load: not_evaluated warming Fan_On_Off_Status__Supply_Fan never_read; missing before: not_known",
-        "14:30:55 2.2 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:31:10 2.2 inputs_back: fault; missing before: nothing",
+        "14:30:40 1.2 inputs_back: fault; missing before: nothing",
+        // The node restarts while the fan does not prove. The clock stood while it did. v0.1 keeps no snapshot
+        // (kelva-runtime's crate doc), so the program starts fresh. By the fault-detection note (Outages), a restart
+        // after an orderly stop with no reading missed goes on from its snapshot: change these lines when snapshots land.
+        "14:30:40 2.1 load: not_evaluated warming Fan_On_Off_Status__Supply_Fan never_read; missing before: not_known",
+        "14:30:45 2.2 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:31:00 2.2 inputs_back: fault; missing before: nothing",
         // The fan proves.
-        "14:31:15 2.2 inputs_back: clear; missing before: nothing",
+        "14:31:05 2.2 inputs_back: clear; missing before: nothing",
         // The device is lost. Its values are stale 14 seconds after its last answer, before the driver counts it as lost
         // at the end of the third read that it misses.
-        "14:31:30 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan stale; missing before: nothing",
-        "14:31:35 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan down; missing before: nothing",
+        "14:31:20 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan stale; missing before: nothing",
+        "14:31:25 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan down; missing before: nothing",
         // It answers again.
-        "14:31:40 2.3 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:31:55 2.3 inputs_back: clear; missing before: nothing",
+        "14:31:30 2.3 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:31:45 2.3 inputs_back: clear; missing before: nothing",
         // The device says that the fan status is in fault.
-        "14:32:00 2.3 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan device_fault; missing before: nothing",
+        "14:31:50 2.3 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan device_fault; missing before: nothing",
         // It no longer does.
-        "14:32:05 2.4 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:32:20 2.4 inputs_back: clear; missing before: nothing",
+        "14:31:55 2.4 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:32:10 2.4 inputs_back: clear; missing before: nothing",
     ];
     assert_eq!(timeline(&page), story, "{page:#}");
 }
