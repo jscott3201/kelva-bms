@@ -289,7 +289,7 @@ The schedules service raises its own conditions (cannot evaluate, field schedule
 | Edit weekly | The weekly table and default |
 | Manage | Create and delete, value type, targets, limits, observed or managed mode, edits outside the limits |
 
-These become cases for the permission engine trial (AIO-59).
+These become cases for the permission check (AIO-113).
 
 ### Limits
 

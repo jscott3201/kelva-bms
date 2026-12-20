@@ -47,6 +47,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   store is the authority; the site directory of JSON files is a two-way view.
 - A restored node starts with automation stopped and writes off until an administrator resets them.
 - Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles.
+- Every act passes one decision function with Cedar behind it (AIO-113). Roles are action groups;
+  the shipped refusals are forbid policies with reason codes; each grant row becomes one permit
+  built as JSON, never pasted text; the policy set is validated strictly at publish. The sponsor
+  ceiling and the explain step stay in Rust around the engine.
 - Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
