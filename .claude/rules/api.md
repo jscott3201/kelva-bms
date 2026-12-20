@@ -73,5 +73,29 @@ decision, the note wins: tell the lead so this file is corrected.
   enters `health.json`, the health window, the return decision or restricted start. No QUIC and no
   HTTP/3 between the assistant and the node.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
+- The read-only Haystack and Brick view (AIO-531): one Integration setting, off by default (404
+  when off), a looser change that widens remote reach. Application principals only. An application
+  token as `BEARER authToken` (remote only under the grant's remote flag), or SCRAM SHA-256 against
+  a node-made 256-bit secret (salt, iterations >= 4,096, stored and server keys under the data key;
+  never the secret). SCRAM: refused on a remote road; 64 open handshakes, 4 per source, 30 s, single
+  use; stable fake salt for unknown names; its own failure counts until AIO-155 (10 failed proofs
+  per source or 5 per application in 15 min refuse SCRAM there for 15 min; a source is an IPv4
+  address or IPv6 /64; at most 4,096 tracked, a full table refuses new sources with 429 and drops
+  no count; tokens keep working); unknown-name salt by HMAC under the view's salt key; PLAINTEXT, BASIC, SHA-512 refused; its token only on
+  `/haystack/*` and the site network, hashed, one hour; `close` revokes only that token.
+- Served (Haystack 4.0): `about`, `ops`, `filetypes`, `read`, `nav`, `hisRead`, `close`; never
+  `formats`, `defs`, `libs`, watches or writes. Read by ids keeps order with all-null rows for
+  unknown and unreadable ids; read by filter leaves them out. Filter: 2,048 bytes, 64 terms, `->`
+  depth 3, `siteTag()` refused, a path stops at an unreadable entity. 10,000 rows for `read` and
+  `nav`, refused over the cap, never cut short. Failures are HTTP 200 error grids with `errCode`.
+- Rows: generated tags plus `tz`, `his`, `curVal` (ok or stale only), `curStatus` (ok, stale, bad
+  as `fault`, down, disabled, never read as `unknown`), `curErr` node text only; `dis` cleaned.
+  Never addresses, proposals, drafts, site tags or secrets. `hisRead`: 32 points, the raw ceiling
+  across the call, `NA` for not-ok samples, every mark and each invalid span start.
+- `model.graph`: whole-site model read only; Turtle from the cache file written on first request
+  after a publish (never backed up), no site tags, at most 256 MiB, quoted byte digest as `ETag`;
+  stale or unchecked graph said in a header. One writer, temp file renamed into place. The last
+  passing revision's file is kept until a newer one passes; if gone, 503, never a failed graph.
+  No Oxigraph, no SPARQL.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.
