@@ -97,7 +97,7 @@ A point bound as an input to any deployment, shadow or active, is recorded with 
 1. A driver pushes a sample to the latest-value table in `kelva-points` (AIO-8).
 2. The same push goes to the sample stream. The recorder holds one bounded queue on that stream.
 3. The recorder applies the series policy and hands accepted samples to one writer thread.
-4. The writer commits a batch to the hot store every 2 seconds, or sooner when the batch is full.
+4. The writer commits a batch to the hot store every 10 seconds on the edge and industrial PC classes and every 2 seconds on a server, or sooner when the batch is full ([performance budget](performance-budget.md), finding 2).
 
 The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it.
 
@@ -113,7 +113,7 @@ The recommendation is a hot store in SQLite for recent samples and sealed, immut
 
 | Option | For | Against | Verdict |
 | --- | --- | --- | --- |
-| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with its index. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
+| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with a per-series index on disk. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
 | SQLite hot store plus sealed Parquet files | Columnar compression suits slow signals. The stored files are an open format that pandas, Polars, DuckDB and Spark read directly, so export is a file copy. Sealed files are immutable, which suits digests and offload. | Two tiers to merge on read. Late samples need a rule. | **Recommended** |
 | DuckDB embedded | Reads Parquet, strong SQL and rollups. | A large C++ library behind unsafe bindings, in a binary that forbids unsafe code and must stay small on ARM. | Not in the node. Anyone may point DuckDB at the files. |
 | DataFusion in the node | Pure Rust SQL over Parquet. | A heavy dependency for build time and binary size. The reads this service needs are a time range over named series, which Parquet statistics already answer. | Defer. Revisit when ad hoc query on the node is a real need. |
@@ -130,14 +130,16 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | --- | --- |
 | `series` | Series number, source kind and key, value type |
 | `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
-| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Primary key (series, time, sequence number) |
+| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Rows are laid in arrival order with no per-series index on disk; the per-series index is kept in memory and rebuilt at start, so a commit touches few pages ([performance budget](performance-budget.md), finding 2) |
 | `segment` | One row per sealed file: tier, time range, row count, SHA-256, previous digest, state (sealed, superseded, archived) |
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
 
+The in-memory index covers up to 1.25 days of rows, since a day closes 6 hours after its midnight: about 73 MB at the mid-size site and 3 GB at 100,000 points (performance budget, finding 2). It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the boot counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting.
+
 ### Sealed files
 
-A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job reads that day from `hot_sample` in key order, writes one Parquet file, records its digest in `segment`, then deletes the day’s hot rows. It streams one row group at a time, so memory stays bounded whatever the site size.
+A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job walks the day’s series in series-number order, a batch of series at a time sized to one row group. For each batch it finds the rows through the in-memory index (time and row id), reads them by row id, sorts each series by time and sequence number, and writes the row group. Memory stays bounded by one row group whatever the site size; reading by row id costs read time, not writes. It then records the file’s digest in `segment` and deletes the day’s hot rows.
 
 | Column | Type and encoding | Note |
 | --- | --- | --- |
@@ -158,7 +160,7 @@ At seal time the job also writes a rollup file: one row per series per 15-minute
 
 A mid-size site should need roughly 3 to 5 GB of disk a year, which a commodity SSD holds for decades. Every figure below is arithmetic on assumptions, not a measurement.
 
-Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each with their index. Rollups add about 10 % to sealed size.
+Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each on disk, where they have no index, and about 16 bytes each in memory for the per-series index. Rollups add about 10 % to sealed size.
 
 | Site | Enabled points | Average rate per point | Samples a year | Sealed a year | Hot store at any time |
 | --- | --- | --- | --- | --- | --- |
@@ -469,7 +471,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
 1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
-2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
+2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; hot rows are laid in arrival order with the sequence number in each row; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
 5. A series is the point id plus its epoch number, with no prefix (DF4; AIO-109).
