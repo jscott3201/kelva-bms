@@ -536,8 +536,8 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.10 |
 | 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.11 |
 | 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.8 |
-| 17 | Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
-| 18 | One window record and the Ending soon query across window kinds | Site services | v0.8 |
-| 19 | One job timer: next run from the evaluator, catch up once, recorded | Node platform | with the first job that needs it |
+| 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
+| 18 | AIO-783 One window record and the Ending soon query across window kinds | Site services | v0.8 |
+| 19 | AIO-784 One job timer: next run from the evaluator, catch up once, recorded | Node platform | v0.8 |
 
 Rows 17 to 19 were added on 2026-12-20. The same pass changes AIO-82 (full date forms, BACnet field names, state maps, follower fields), AIO-87 (pattern tests at month ends, job next-run), AIO-84 (decode every form, State_Text, UTC_Offset sign), AIO-94 (no state map means observed only), AIO-96 (followers take points from their parent), AIO-105 (reads of schedules by place with their source, and a preview across a parent and its followers), AIO-107 and AIO-522 (followers in the editor, Ending soon), AIO-86 (patterns and differently numbered Multi-state Values on the bench) and AIO-430 (personal quiet hours stored as a schedule).
