@@ -85,7 +85,7 @@ pub(crate) async fn open(
             // The client keeps the id that it came with until the store knows it.
             Start::After(_) | Start::Unknown => None,
         },
-        trouble: log.trouble,
+        trouble: log.trouble.map(|trouble| trouble.cause),
         reset_to: None,
         told: None,
         next_heartbeat: Instant::now() + app.limits.heartbeat,

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::EventReader;
+use kelva_faults::store::StoreError;
 use tokio::sync::mpsc::Sender;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -75,6 +76,8 @@ pub(super) struct Trail {
     said: Option<Result<(), StoreTrouble>>,
     /// Whether the store has known the place once. An event that is missing was there before then.
     is_known: bool,
+    /// When the store last answered this stream. A trouble from before that is over, whenever it is heard of.
+    answered: Option<Instant>,
 }
 
 impl Trail {
@@ -85,6 +88,7 @@ impl Trail {
             items,
             said: None,
             is_known: false,
+            answered: None,
         }
     }
 
@@ -102,7 +106,11 @@ impl Trail {
             // It counts as seen before the question, so that what comes meanwhile is asked for as well.
             let log = self.log.borrow_and_update().clone();
             if let Some(trouble) = log.trouble {
-                self.cannot_read(trouble).await?;
+                // One that is over is not told. The events still wait for the next look, which brings the number of
+                // the newest one.
+                if self.answered.is_none_or(|answered| answered < trouble.from) {
+                    self.cannot_read(trouble.cause).await?;
+                }
                 self.next_log().await;
                 continue;
             }
@@ -116,7 +124,7 @@ impl Trail {
                     let is_known = end.is_some_and(|end| end.is_in(events).unwrap_or(false));
                     Ok(page.map(|page| (page, is_known)))
                 };
-                let answer = self.app.events.ask(question).await;
+                let answer = self.ask(question).await;
                 let answered = Instant::now();
                 match answer {
                     Ok(Some((page, is_known))) => {
@@ -164,6 +172,7 @@ impl Trail {
         loop {
             match Newest::ask(&self.app.events, None).await {
                 Ok(newest) => {
+                    self.answered = Some(newest.found);
                     let place = newest.place;
                     self.said = Some(Ok(()));
                     self.is_known = true;
@@ -185,12 +194,24 @@ impl Trail {
                 let from = from.map_or_else(|| newest(events), Ok)?;
                 look_back(events, from, |stored| !app.is_of_this_session(stored))
             };
-            match self.app.events.ask(question).await {
+            match self.ask(question).await {
                 Ok(LookBack::Found(id)) => return Some(Place::after(id)),
                 Ok(LookBack::Further(number)) => from = Some(number),
                 Err(no_answer) => self.try_later(no_answer).await?,
             }
         }
+    }
+
+    /// Asks the store, and keeps in mind when it answered.
+    async fn ask<T: Send + 'static>(
+        &mut self,
+        question: impl FnOnce(&EventReader) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, NoAnswer> {
+        let answer = self.app.events.ask(question).await;
+        if !matches!(answer, Err(NoAnswer::Trouble(_))) {
+            self.answered = Some(Instant::now());
+        }
+        answer
     }
 
     async fn try_later(&mut self, no_answer: NoAnswer) -> Option<()> {
@@ -225,5 +246,95 @@ impl Trail {
             // Nobody asks any more. The stream ends because the points are no longer read either.
             pending::<()>().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::sync::mpsc::{Receiver, channel};
+    use tokio::time::{sleep, timeout};
+
+    use super::super::news::Trouble;
+    use super::*;
+    use crate::tests::support::{Api, Site};
+
+    /// What the desk says: nothing is wrong, or this since then.
+    fn desk(trouble: Option<(StoreTrouble, Instant)>) -> Log {
+        Log {
+            newest: None,
+            trouble: trouble.map(|(cause, from)| Trouble { cause, from }),
+        }
+    }
+
+    /// A stream that hears what the test says in place of the desk.
+    fn follow(api: &Api, start: Start, log: Log) -> (watch::Sender<Log>, Receiver<Item>) {
+        let (desk, log) = watch::channel(log);
+        let (items, said) = channel(1);
+        let trail = Trail {
+            log,
+            ..Trail::new(Arc::clone(&api.app), items)
+        };
+        tokio::spawn(trail.run(start));
+        (desk, said)
+    }
+
+    async fn says_nothing(said: &mut Receiver<Item>) {
+        let nothing = timeout(Duration::from_secs(60), said.recv()).await;
+        assert!(nothing.is_err(), "{nothing:?}");
+    }
+
+    async fn tells_of(said: &mut Receiver<Item>, cause: StoreTrouble) {
+        let told = timeout(Duration::from_secs(60), said.recv()).await;
+        let is_told = matches!(told, Ok(Some(Item::Trouble(it))) if it == cause);
+        assert!(is_told, "{told:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_a_reset_a_trouble_is_told_only_when_it_is_from_later() {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        // The store is back, and the desk has not heard of it yet.
+        let older = desk(Some((StoreTrouble::TookTooLong, Instant::now())));
+        let (desk_says, mut said) = follow(&api, Start::After(None), older.clone());
+        let reset = said.recv().await;
+        assert!(matches!(reset, Some(Item::Reset { .. })), "{reset:?}");
+        says_nothing(&mut said).await;
+        desk_says.send_replace(older);
+        says_nothing(&mut said).await;
+
+        let later = desk(Some((StoreTrouble::TookTooLong, Instant::now())));
+        desk_says.send_replace(later);
+        tells_of(&mut said, StoreTrouble::TookTooLong).await;
+        desk_says.send_replace(desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_question_for_events_counts_when_the_store_answered_it_and_not_otherwise() {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        let older = desk(Some((StoreTrouble::Failed, Instant::now())));
+        let (desk_says, mut said) = follow(&api, Start::After(EventId::parse("0")), desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for _ in 0..3 {
+            let event = said.recv().await;
+            assert!(matches!(event, Some(Item::Event { .. })), "{event:?}");
+        }
+        desk_says.send_replace(older);
+        says_nothing(&mut said).await;
+
+        let _hanging = api.app.events.hang().await;
+        sleep(Duration::from_secs(1)).await;
+        let later = desk(Some((StoreTrouble::Failed, Instant::now())));
+        desk_says.send_replace(desk(None));
+        tells_of(&mut said, StoreTrouble::TookTooLong).await;
+        desk_says.send_replace(later);
+        tells_of(&mut said, StoreTrouble::Failed).await;
     }
 }

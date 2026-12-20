@@ -281,8 +281,11 @@ async fn examples() -> Examples {
     site.until_fault();
     site.take(SUPPLY_AIR, PointValue::Number(14.5));
     // A client that comes back: how everything stands, the event that it missed, and what changes then.
+    // The node has not noticed that event when it writes the snapshot. Otherwise `newest` would be it at times.
+    let hanging = api.app.events.hang().await;
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
     follower.expect("snapshot").await;
+    drop(hanging);
     follower.expect("fault_event").await;
     site.take(SUPPLY_AIR, PointValue::Number(14.25));
     follower.expect("changes").await;
