@@ -27,6 +27,7 @@ text of its issue, not in a comment.
 | [Schedules and calendars](schedules-calendars.md) | AIO-56 | `kelva-schedules` (`kelva-services`) |
 | [Demand response and the demand state](demand-response.md) | AIO-58 | demand services (`kelva-services`) |
 | [Operator workspace](operator-workspace.md) | AIO-175 | `web/` (`kelva-web`) |
+| [Workspace theme](workspace-theme.md) | AIO-175 | `web/`, `guide/` (`kelva-web`) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | `web/`, commissioning services, the `kelva` tool |
 | [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | `kelva-node`, packaging, CI (`kelva-platform`) |
 | [Common driver model and data paths](driver-model.md) | none | `kelva-drivers` (`kelva-field`) |
