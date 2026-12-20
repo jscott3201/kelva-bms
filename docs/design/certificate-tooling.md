@@ -147,7 +147,7 @@ Nothing new beyond the source and the ACME server. Manage certificates covers ad
 | 2 | Should named crypto profiles carry post-quantum settings across a deployment? | Yes: `Standard` and `Post-quantum strict`, signed into enrolment, applied as a draft, drift on the posture view, not a floor | Decided 2026-12-20, as recommended |
 | 3 | Should setup offer a one-year life for sites renewed by hand? | Yes, as a named choice with a posture row; the default stays 90 days | Decided 2026-12-20, as recommended |
 | 4 | Should one `kelva authority` install manage many sites? | Yes: one directory and one root per site, one console, renewal rounds | Decided 2026-12-20, as recommended |
-| 5 | Should issuance be offered as a hosted service? | Kept outside this repository | Open |
+| 5 | Should issuance be offered as a hosted service? | Kept outside this repository | Decided 2026-12-20; the detail is kept outside this repository |
 
 ## Sources
 
