@@ -96,12 +96,15 @@ impl Stream {
     }
 }
 
-/// The claim with this id in the ledger: its state, slot, value and how it came out.
+/// The frame of a run from which on the rule may judge: the warm-up of 15 seconds is over after three frames of five.
+const FIRST_JUDGED_FRAME: u64 = 3;
+
+/// The claim with this id in the ledger: its state, slot, value, how its write came out, and why it is over.
 fn ledger(site: &Site, claim: &str) -> String {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
     let store = Connection::open_with_flags(site.store(), flags).unwrap();
-    let row =
-        "SELECT concat_ws(' ', state, slot, value, outcome) FROM points_claim WHERE claim = ?1";
+    let row = "SELECT concat_ws(' ', state, slot, value, outcome, over_cause) FROM points_claim \
+               WHERE claim = ?1";
     store.query_row(row, [claim], |row| row.get(0)).unwrap()
 }
 
@@ -147,29 +150,38 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
         assert_eq!(answer["state"]["value"], api, "{answer}");
     }
 
-    // A person's write lands in slot 8 and in the ledger, and is let go of.
+    // A person's write lands in slot 8 and in the ledger, and is let go of: the slot is empty again, and the claim is
+    // over because it was released, and for no other reason.
     let claim = node.turn_on_the_fan();
     assert!(site.fan_is_held().await);
     assert_eq!(ledger(&site, &claim), "applied 8 boolean:true applied");
     let (code, released) = node.release(&claim);
     assert_eq!(code, 200, "{released}");
     let end = Instant::now() + LONG;
-    while site.fan_is_held().await || !ledger(&site, &claim).starts_with("over") {
+    let over = "over 8 boolean:true applied released";
+    while !site.fans_slot_is_empty().await || ledger(&site, &claim) != over {
         assert!(Instant::now() < end, "{}", ledger(&site, &claim));
         thread::sleep(PAUSE);
     }
     let (code, answer) = node.get(&format!("/api/v0/claims/{claim}"));
     assert_eq!(code, 200, "{answer}");
-    assert_eq!(answer["state"]["is"], "over", "{answer}");
+    let state = &answer["state"];
+    assert_eq!(
+        *state,
+        json!({"is": "over", "cause": "released"}),
+        "{answer}"
+    );
 
     // The fault, after the warm-up. Until then the rule cannot judge, and never says that all is well.
     let mut said = Vec::new();
+    let mut fault = Json::Null;
     while said.last().is_none_or(|says| says != "fault") {
         let (name, message) = stream.next(began + FAULT_WITHIN);
         if name == "fault_event" {
             let answer = &message["event"]["answer"];
             said.push(answer["says"].as_str().unwrap().to_owned());
             assert_eq!(message["event"]["rule"], "AHU-0039", "{message}");
+            fault = message;
         }
     }
     let before = &said[..said.len() - 1];
@@ -177,10 +189,13 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
         before.iter().all(|says| says == "not_evaluated"),
         "{said:?}"
     );
+    // Also when the stream opened late, or a late frame made the program begin again.
+    let frame = fault["event"]["run"]["frame"].as_u64().unwrap();
+    assert!(frame >= FIRST_JUDGED_FRAME, "{fault}");
 
     node.signal(Signal::TERM);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
-    assert!(!site.fan_is_held().await);
+    assert!(site.fans_slot_is_empty().await);
     assert_eq!(site.device.priority_array(fan).await.unwrap()[15], ACTIVE);
     let last = node.log.last().unwrap();
     assert!(

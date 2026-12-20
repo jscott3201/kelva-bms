@@ -241,6 +241,11 @@ address = "{api}"
     pub async fn fan_is_held(&self) -> bool {
         self.device.priority_array(FAN).await.unwrap()[7] == ON
     }
+
+    /// Whether the node's slot for an operator on the fan is empty: no value at all, not even off.
+    pub async fn fans_slot_is_empty(&self) -> bool {
+        self.device.priority_array(FAN).await.unwrap()[7] == PropertyValue::Null
+    }
 }
 
 /// A node that was started as a process. It is killed when this is dropped.
