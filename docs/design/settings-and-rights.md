@@ -70,7 +70,7 @@ A setting may be set at the scopes it declares. The most specific value wins:
 | Box settings, in the store | Per-node tuning: supervision figures, runtime sizes, the API overload limit, parser child limits, scan threads | Live, through the API, with the Administer node right; journaled | Bundle; the site directory tags them with the node id |
 | Site settings, in the store | Every other setting, at site and narrower scopes, and personal preferences | Configured ones through a published revision; operated ones at once | Both, as `settings/` in the site directory |
 
-A systemd figure the unit itself reads (`WatchdogSec`, `MemoryHigh`, `MemoryMax`) is a box setting that the node writes to a drop-in file; it takes effect at the next restart, and the settings page says so. A restore onto other hardware lists the box settings for a person to keep or reset instead of applying them, because runtime sizes and memory limits belong to the box.
+A systemd figure the unit itself reads (`WatchdogSec`, the restart delay, `MemoryHigh`, `MemoryMax`) is a box setting whose wanted value the node records; the node runs sandboxed and cannot write its own unit, so the node updater writes the drop-in, checking the bounds again, before the next restart. It takes effect at that restart, and the settings page says so. The hardware watchdog is an install-time setting the node only shows (supervision-recovery.md, Settings). A restore onto other hardware lists the box settings for a person to keep or reset instead of applying them, because runtime sizes and memory limits belong to the box.
 
 ## Site ranges and locks
 
@@ -231,7 +231,7 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it; blocks AIO-113 | `v0.3` |
 | Settings operations (list, explain, change) with direction, bounds and cases 41 to 52 | `v0.3` |
-| Box settings in the store, Administer node, the systemd drop-in | With the supervision work |
+| Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.3` to `v0.4` |
 | Site ranges and locks, changed from default, posture rows | `v0.6` |
 | Workspace settings pages and personal preferences, generated from the register | `v0.6` |
