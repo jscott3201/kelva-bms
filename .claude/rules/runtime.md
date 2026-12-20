@@ -57,7 +57,7 @@ later decision, the note wins: tell the lead so this file is corrected.
   timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it
   (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
   restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
-  an hour. After a reboot the loader waits for a trusted clock as long as command authority does.
+  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock as long as command authority does.
 - A fault rule continues after a restart only from an orderly stop and within a period and a
   quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
   which every input is current; so does the next frame on time after a late one, although it reads
