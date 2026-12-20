@@ -75,7 +75,7 @@ Each layer degrades to the one below it. AI is the first thing to go and the lea
 | Internet or cloud link | Local host, control, local interface, local history buffer | A banner; remote and portfolio views are stale; data syncs on reconnect |
 | Agent misbehaves (bad or excessive writes) | Control within host limits | Writes are refused with a reason; the agent is dropped to observe after repeated refusals (guess at the rule) |
 | Stale or bad sensor data | Host fail-safe policy for that input | The affected sequence holds or goes to its defined safe state; an alarm is raised |
-| Host process stops | Field devices on their own defaults and BACnet relinquish defaults | Equipment falls back to device-level behavior set at commissioning |
+| Host process stops | Field devices on their own logic; BACnet slots and plain registers keep the node’s last values until the node is back (command-authority.md, “The hard stop”) | Device-side fallbacks (a heartbeat or a timer) release where the controller has one |
 | Field controller fails | Hardwired safeties (freeze stat, high static, smoke) | The life-safety layer, which this platform never replaces |
 
 The fourth and fifth rows are the host’s job, not the engine’s. The engine refuses a frame with a missing or non-finite input and leaves staleness limits, fault reactions and safe state to the host.
