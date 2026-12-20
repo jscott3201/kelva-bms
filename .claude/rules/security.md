@@ -61,10 +61,12 @@ corrected.
 - A remote session may not make a change that widens remote reach (Cedar rule
   `setting.remote_cannot_widen`); the settings that count are marked in the note's "Site settings".
   Agents are never local; an agent's grant needs the remote flag to act over a remote road.
-- BACnet routing sessions are off by default, opened by an Engineer, time-boxed and audited, with
+- BACnet routing sessions are read-only, and none exists until the BACnet stack can refuse forwarded
+  writes; no write ever reaches equipment except through command authority. They are off by
+  default, opened by an Engineer, time-boxed and audited, with
   their own request budget and bounded audit records; a stop switch ends the sessions it covers. A
   service interface serves no HTTPS. No other traffic crosses from management to field. Remote tunnels do not exist before the first
-  release.
+  release, and no TCP relay to a device exists in v1.
 
 ## Rules from the findings
 

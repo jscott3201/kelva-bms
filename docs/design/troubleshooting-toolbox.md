@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 with all three questions answered. Design only; nothing here is built or tested.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.5 Commission, separate from the read-only tools: writes of any writable property, BBMD and router table edits, device backup and restore, object create and delete, and File objects, each a command authority action. BACnet routing sessions let a technician's own tool reach the field through the node, fenced and audited.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.5 Commission, separate from the read-only tools: writes of any writable property, BBMD and router table edits, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
 
 ## Summary and recommendation
 

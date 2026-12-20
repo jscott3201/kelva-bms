@@ -181,13 +181,13 @@ Decided 2026-12-20 (owner question 6, answered in words, then questions 6a to 6c
 toolbox so outside tools are rarely needed, let a technician's PC on site reach the field through
 the node, and add remote tunnels for outside tools after the first release.
 
-Three ways reach the field, and the more a way bypasses command authority, the more it is fenced:
+Every write to equipment passes command authority, without exception (AGENTS.md rule 5; owner,
+2026-12-20). Two ways reach the field:
 
 | Way | What the technician gets | Passes command authority | What the node records |
 | --- | --- | --- | --- |
 | Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files | Yes | Every act as a typed operation |
-| BACnet routing session | Their own BACnet tool reaches the field networks | No | Each forwarded request: source, device, service; foreign writes in priority arrays |
-| TCP tunnel to one device | A controller's web page or a maker's programming protocol | No | That a session ran, to which address and port, bytes each way |
+| BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
 ### Toolbox engineering mode (v0.5 Commission)
 
@@ -222,13 +222,19 @@ and the firewall profile keeps every other protocol apart.
 - A person with the Engineer right opens a routing session. Routing is off by default, one session
   at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
   number, and the field networks it reaches.
-- Every forwarded request is recorded by source, device and service. A write from the tool shows in
-  the point's priority array and value source as a foreign writer, which Kelva already watches.
-- Read-only routing is the default once the protocol stack can filter forwarded requests. rusty-bacnet
-  has a hosted multi-port router (`bacnet-network`, `BACnetRouter` over `bacnet-router-core`); its
-  control policy gates only routing-table messages, and forwarded APDUs pass with no hook (read at
-  dev f7b6df9). An admission hook on forwarded APDUs is one issue in that repository. Until it
-  lands, a routing session forwards reads and writes, and the session start says so.
+- Every forwarded request is recorded by source, device and service, and every refusal with it.
+- **Read-only, always.** A routing session forwards reads and refuses writes, device control,
+  object create and delete, file writes and the unconfirmed services that change devices, such as
+  time synchronization and WriteGroup; notifications from devices pass back to the tool. A refused
+  request gets an error in the device's name, so the tool shows a refusal, not a timeout. Writes
+  are made in Kelva's engineering mode, through command authority (owner, 2026-12-20).
+- **No routing session before the stack can filter.** rusty-bacnet has a hosted multi-port router
+  (`bacnet-network`, `BACnetRouter` over `bacnet-router-core`); its control policy gates only
+  routing-table messages, and forwarded APDUs pass with no hook (read at dev f7b6df9). An admission
+  hook on forwarded APDUs is an issue in that repository (GitHub #3162). Until Kelva's pin carries
+  it, the node offers no routing session at all.
+- On B/IP and MS/TP a sender's address can be forged, so the refusal is what keeps writes out, not
+  the source address; the session's interface and time box bound who can use it.
 - A routing session is listed in the exposure statement and the posture view while it is open. It
   is not a reachability change: it does not touch the HTTPS path, so the confirm window does not
   apply; its time box and early close do that work.
@@ -242,15 +248,17 @@ and the firewall profile keeps every other protocol apart.
 
 ### Remote tunnels (after the first release)
 
-Decided 2026-12-20 (question 6c). Both off by default, and only inside an access window:
+Decided 2026-12-20 (question 6c, narrowed by the owner the same day). Off by default, and only
+inside an access window:
 
 - **BACnet over a remote road.** The remote tool registers as a foreign device on a Kelva port bound
-  to a remote interface, and reaches the field through the router under the routing-session rules.
-- **TCP to one device.** Kelva relays a TCP connection from a remote session to an allow-listed field
-  address and port for the window's length. Kelva cannot see inside it.
+  to a remote interface, and reaches the field through the router under the routing-session rules:
+  read-only, with the same refusals.
+- **No TCP tunnel to a device in v1.** Kelva cannot see inside a TCP relay, so it could carry writes
+  around command authority. A later note may propose it as an exception of its own.
 
-Each tunnel session is an audit record: person, window, targets, bytes each way, start and end. The
-exposure statement and posture view list open tunnels.
+Each tunnel session is an audit record: person, window, targets, requests and refusals, start and
+end. The exposure statement and posture view list open tunnels.
 
 ## Site settings
 
@@ -286,8 +294,7 @@ case 48 of settings-and-rights.md).
 | Trusted identity providers (adding one widens remote reach) | One | Up to four, each marked owner or outside party |
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
-| Routing session mode (widens remote reach) | Read-only once the stack supports it | Read-only, or reads and writes |
-| Remote tunnels, after the first release (widens remote reach) | Off | BACnet, TCP to listed devices, or both |
+| Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
 never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote
@@ -297,8 +304,8 @@ something, so no setting undoes them.
 
 ## Not done
 
-- No IP routing and no VPN server in the node. BACnet routing and tunnels are application-layer,
-  off by default and fenced.
+- No IP routing and no VPN server in the node. BACnet routing and the BACnet tunnel are
+  application-layer, read-only, off by default and fenced. No TCP relay to a device.
 - No screen recording or keystroke capture: the audit trail of typed operations is the record.
 - No remote access for occupants; they act only through an application (decided).
 - No hosted service in this repository. The self-hosted relay is open, as decided for AIO-51.
@@ -312,7 +319,7 @@ something, so no setting undoes them.
 | Access windows, remote idle limit, sessions and windows on the administration page | v0.6 Operate |
 | Several identity providers marked by party | v0.6 Operate |
 | Toolbox engineering mode | v0.5 Commission |
-| BACnet routing sessions and the service role | v0.10 First release (read-only mode when the stack hook lands) |
+| BACnet routing sessions and the service role | v0.10 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.10 First release |
 | Remote tunnels; the site link | After the first release |
 
@@ -334,7 +341,8 @@ all: a grant's remote flag is for owner staff only until windows exist.
 | 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
 | 6a | Grow the toolbox? | Engineering mode in v0.5 Commission through command authority (as recommended) |
 | 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
-| 6c | Which remote tunnels, and when? | BACnet and single-device TCP, inside an access window, after the first release (as recommended) |
+| 6c | Which remote tunnels, and when? | BACnet, inside an access window, after the first release; the TCP tunnel is left out of v1 (owner, 2026-12-20, on review) |
+| 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode (owner, 2026-12-20, on review) |
 | 7 | More than one identity provider? | Up to four, each marked owner or outside party (as recommended) |
 | 8 | Phishing-resistant sign-in for remote administrators? | Required where a DNS name exists; one-time code fallback (as recommended) |
 | 9 | Site link in the first release? | No, after it (as recommended) |
