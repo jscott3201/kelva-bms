@@ -93,6 +93,15 @@ impl Program {
         }
     }
 
+    /// Starts the program with its standard output closed at once: whatever it prints there fails.
+    fn start_with_closed_output(arguments: &[&str]) -> Self {
+        let mut program = Self::start(arguments, Stdio::piped());
+        let (_, nothing) = mpsc::unbounded_channel();
+        // The thread that reads the output drops its end once nobody takes its lines.
+        program.output = nothing;
+        program
+    }
+
     /// Waits until the program prints a line with `words` on standard output.
     async fn says(&mut self, words: &str) -> String {
         line_with(&mut self.output, words).await
@@ -236,6 +245,41 @@ async fn the_program_serves_the_device_on_loopback_and_fails_the_fan_until_it_is
     assert_eq!(program.end().await.code(), Some(0));
     // A stopped device has let go of its port.
     UdpSocket::bind(address).unwrap();
+}
+
+/// A terminal that went away must not take the device with it: what it prints is lost, and the
+/// commands still work.
+#[tokio::test]
+async fn a_closed_standard_output_does_not_stop_the_device() {
+    let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, free.local_addr().unwrap().port());
+    drop(free);
+    let port = address.port().to_string();
+    let mut program = Program::start_with_closed_output(&["--port", &port]);
+    let client = client_of(address).await;
+    let answers = async { while client.read(Point::SupplyFanStatus).await.is_err() {} };
+    assert!(
+        timeout(LONG, answers).await.is_ok(),
+        "the device does not answer"
+    );
+    client
+        .write(Point::SupplyFanCommand, 8, ACTIVE)
+        .await
+        .unwrap();
+    status_becomes(&client, ACTIVE).await;
+
+    for _ in 0..3 {
+        program.types("show");
+    }
+    program.types("fail");
+    status_becomes(&client, INACTIVE).await;
+    program.types("stop");
+    assert_eq!(program.end().await.code(), Some(0));
+    let mut errors = Vec::new();
+    while let Some(line) = program.errors.recv().await {
+        errors.push(line);
+    }
+    assert_eq!(errors, Vec::<String>::new());
 }
 
 #[tokio::test]
