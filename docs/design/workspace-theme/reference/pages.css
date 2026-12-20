@@ -104,7 +104,7 @@
 .kv-h2row h2 { margin: 0; }
 .kv-att__cond { display: block; font-size: 12px; line-height: 16px; color: var(--foreground); }
 
-/* ---- v0.2 parts and review fixes ---- */
+/* ---- v0.5 parts and review fixes ---- */
 html { scroll-padding-top: calc(var(--header-h) + var(--band-h) + var(--space-2)); }
 .kv-pt__notlive { color: var(--stale); display: inline-flex; gap: 4px; align-items: center; font-weight: 500; }
 .kv-pt--button { font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); background: transparent; border: 0; padding: 0; color: inherit; }

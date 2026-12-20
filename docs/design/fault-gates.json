@@ -30,7 +30,7 @@
     "point_not_good": "a gate point that the input gate would refuse as an input of the rule (stale, down, out of range, never read, device fault) or that is missing makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
   },
   "entry_keys": {
-    "tier": "first: offered to a new site and proven in v0.2. operating-state: needs an operating state point, proven in v0.3. later: not admitted from this file",
+    "tier": "first: offered to a new site and proven in v0.5. operating-state: needs an operating state point, proven in v0.6. later: not admitted from this file",
     "name": "the card's name",
     "severity": "the card's severity, 1 (highest) to 4",
     "suppressed_by": "the card's list of rules that suppress this one on the related equipment",
@@ -295,7 +295,7 @@
       "not_covered": [
         {
           "obligation": "The outdoor air reading must be trustworthy.",
-          "how": "Input quality only. A biased sensor is not detected here; a sensor-health rule is outside v0.2."
+          "how": "Input quality only. A biased sensor is not detected here; a sensor-health rule is outside v0.5."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -607,7 +607,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "No frame where outdoor and return air read the same.",
@@ -711,7 +711,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -760,7 +760,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -815,7 +815,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -864,7 +864,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -921,7 +921,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -971,7 +971,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -1022,7 +1022,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -1082,7 +1082,7 @@
       "not_covered": [
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
-          "how": "No zone group mode point is bound in v0.3: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
+          "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -1585,7 +1585,7 @@
       "not_covered": [
         {
           "obligation": "Heating season.",
-          "how": "No site season calendar in v0.2; mark the cooling season as an exclusion."
+          "how": "No site season calendar in v0.5; mark the cooling season as an exclusion."
         }
       ],
       "tuning": []

@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: first draft for the owner’s review, 2026-12-19. All nine owner questions were answered on 2026-12-19, eight as recommended; releases are signed keylessly in CI (question 4). The owner accepted the note on 2026-12-19; build issues are AIO-263 to AIO-279. Design only: nothing here is built or measured. Tracked on AIO-177; it also carries the agent-lease wait proposed on AIO-64. Amended 2026-12-20 after the station and platform split pass: a separate node updater, not the node, installs builds, switches and returns (owner questions 10 to 12, all as recommended). The updater has its own note, [`node-updater.md`](node-updater.md), which wins on the updater where the two differ.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Interface roles become management, field, both, remote and service. A remote interface serves HTTPS with origin remote and never BACnet; a service interface serves no HTTPS. The rule that the node never routes between management and field now holds for IP only: an Engineer may open a time-boxed, audited, read-only BACnet routing session from a service interface, or from the management network where a site setting allows, once the BACnet stack can refuse forwarded writes. Every write still passes command authority. Remote ranges and interface roles cannot be changed from a remote session. The exposure statement and firewall profile list remote and service interfaces and any open routing session.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Interface roles become management, field, both, remote and service. A remote interface serves HTTPS with origin remote and no BACnet, except the foreign-device port of an open remote tunnel after the first release; a service interface serves no HTTPS. The rule that the node never routes between management and field now holds for IP only: an Engineer may open a time-boxed, audited, read-only BACnet routing session from a service interface, or from the management network where a site setting allows, once the BACnet stack can refuse forwarded writes. Every write still passes command authority. Remote ranges and interface roles cannot be changed from a remote session. The exposure statement and firewall profile list remote and service interfaces and any open routing session.
 
 **Amended 2026-12-20 by [certificates-and-keys.md](certificates-and-keys.md)** (AIO-576, owner questions 1 to 8 of that note): the HTTPS listener is TLS 1.3 only by default, with TLS 1.2 an off setting; the node signing key is a pair, Ed25519 and ML-DSA-65; the site authority is the offline `kelva authority`, with one issuing CA for the listener and one for BACnet/SC; node-issued listener certificates live 90 days. Where this note and that one differ on certificates, keys or key exchange, that one wins.
 
@@ -175,7 +175,7 @@ Three ways exist to give the HTTPS listener a certificate a browser accepts.
 | Issued by the site’s own authority, through a signing request | Yes | None on the site’s managed devices; a personal phone needs the site’s authority installed once | Sites with an IT department |
 | ACME, for example Let’s Encrypt, with a DNS challenge | No: needs outbound access and DNS provider credentials | None anywhere | Sites with a public DNS name and outbound access |
 
-Decided 2026-12-19 (owner question 2): at first boot the node makes a small authority of its own, limited by name constraints to its host name and addresses, and issues its listener certificate from it. It prints the authority’s SHA-256 fingerprint beside the setup code on the console and in the journal, and puts it on the recovery sheet, so the first sign-in is safe without trust on first use. The setup page then offers the authority as a download and a QR code. A technician installs it on a phone once (on an iPhone, a profile and then full trust in settings; on Android, a certificate in security settings) and sees no warning after that. This matters because point checkout in v0.4 runs from a technician’s phone over the site network (AIO-176).
+Decided 2026-12-19 (owner question 2): at first boot the node makes a small authority of its own, limited by name constraints to its host name and addresses, and issues its listener certificate from it. It prints the authority’s SHA-256 fingerprint beside the setup code on the console and in the journal, and puts it on the recovery sheet, so the first sign-in is safe without trust on first use. The setup page then offers the authority as a download and a QR code. A technician installs it on a phone once (on an iPhone, a profile and then full trust in settings; on Android, a certificate in security settings) and sees no warning after that. This matters because point checkout in v0.6 runs from a technician’s phone over the site network (AIO-176).
 
 The node’s authority signs nothing but the node’s own listener certificate. A site with its own authority replaces it: from the workspace or the `kelva` tool, an administrator asks the node for a signing request, takes it to the site’s authority, and uploads the issued chain. The node checks that the chain matches its key and names, swaps it in without a restart, and audits the change. ACME with a DNS challenge follows after the first release, because it adds outbound access and a stored DNS credential.
 
@@ -191,7 +191,7 @@ rusty-bacnet builds its BACnet/SC configuration from certificate and key bytes i
 
 ## BACnet/SC in the first release
 
-Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.10, with the node as an SC node that joins a hub the site already runs, primary and failover. The node runs no hub and opens no direct-connect listener until after the first release.
+Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.12, with the node as an SC node that joins a hub the site already runs, primary and failover. The node runs no hub and opens no direct-connect listener until after the first release.
 
 **Why in.** The stack already does the hard part. rusty-bacnet 0.16.0 implements SC nodes, direct connections and a hub over TLS 1.3, with hybrid post-quantum key exchange preferred by default and the standard’s required P-256 profile kept (checked in its README and transport crate). At least one BMS product supports SC as hub or node ([vendor data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/2022-0005-BACnetSC-Data-Sheet.pdf)), so a site with a BMS can already have a hub for the node to join. Most of the node’s own work is certificate handling, which the listener certificate needs anyway.
 
@@ -205,7 +205,7 @@ Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.
 4. Before expiry the node raises an alarm and offers a new signing request. A new certificate builds a new configuration and the network reconnects; the binding layer treats the short gap like any link loss (hold, per AIO-7).
 5. The SC network waits for a trusted clock before it dials, because certificate checks depend on it.
 
-For sites with no SC authority at all, the `kelva` tool gets an offline authority command that runs on a laptop, never on the node. The bench gets a rusty-bacnet hub so v0.10 can be tested without field hardware. Field adoption of SC is still small; that is working knowledge, not a count.
+For sites with no SC authority at all, the `kelva` tool gets an offline authority command that runs on a laptop, never on the node. The bench gets a rusty-bacnet hub so v0.12 can be tested without field hardware. Field adoption of SC is still small; that is working knowledge, not a count.
 
 ## Keys and the secrets table
 
@@ -405,13 +405,13 @@ Nothing new needs filing now.
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.4 people-writes depend on them. Each answer is recorded on AIO-177 and in this table.
+Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.4 first boot and v0.6 people-writes depend on them. Each answer is recorded on AIO-177 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Where does the HTTPS listener open on a box with a management and a field interface? | Management only; BACnet only on field; one interface takes both roles | Decided 2026-12-19, as recommended |
 | 2 | How does the listener get its certificate? | Issued at first boot by a name-constrained authority the node makes for itself, fingerprint beside the setup code, trusted on a phone once by QR code; the site’s own authority may replace it; ACME later | Decided 2026-12-19, as recommended |
-| 3 | Is BACnet/SC in the first release? | Yes, at v0.10, as a node joining the site’s hub; no hub or direct listener in v1 | Decided 2026-12-19, as recommended |
+| 3 | Is BACnet/SC in the first release? | Yes, at v0.12, as a node joining the site’s hub; no hub or direct listener in v1 | Decided 2026-12-19, as recommended |
 | 4 | Who holds the update signing keys? | The maintainers, TUF root offline on two hardware keys; an optional site approval key | Decided 2026-12-19: keyless signing in CI with Sigstore. Not as recommended |
 | 5 | Does a failed update return to the previous build by itself? | Yes, only inside the 15-minute health window, to the untouched pre-update store; after that, a person restores | Decided 2026-12-19, as recommended |
 | 6 | What protects the key of the secrets table? | Sealed to the TPM where present, else a root-only key file; no boot passphrase | Decided 2026-12-19, as recommended |
@@ -421,7 +421,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 | 10 | Does a separate node updater (own unit, no listener) own installs, the switch, the health-window return and the restore swap? | Yes | Decided 2026-12-20, as recommended |
 | 11 | One identity system and no separate host administration listener, with the risky host-level acts at the console? | Yes | Decided 2026-12-20, as recommended |
 | 12 | Do IP addresses, time servers and SSH stay with the host in v1, shown but not changed by the node? | Yes; revisit with the reference hardware | Decided 2026-12-20, as recommended |
-| 13 | May the updater also write the node unit's limits drop-in, shipping that part first in v0.3? | Yes | Decided 2026-12-20, as recommended (AIO-571) |
+| 13 | May the updater also write the node unit's limits drop-in, shipping that part first in v0.4? | Yes | Decided 2026-12-20, as recommended (AIO-571) |
 
 ## Options rejected
 
@@ -446,14 +446,15 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 ## Follow-up work
 
-Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.4), AIO-271 (v0.10, in Linear), AIO-272 (v0.9, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.10), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
+Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (AIO-264 v0.4 Serve, AIO-266 v0.3 Collect, AIO-263 and AIO-265 v0.12), AIO-267 to AIO-270 (v0.6), AIO-271 (v0.12, in Linear), AIO-272 (v0.11, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.12), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
 
-- **v0.2 Collect:** the Debian package, archive, service unit and file layout; interface roles; the data key, TPM sealing and key file (the secrets table is in place before OpenID Connect needs it); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
-- **v0.3 Watch** (moved from v0.2 when the milestones were re-cut on 2026-12-20; sign-in opens with the listener): the HTTPS listener with the first-boot certificate and fingerprint (AIO-264), beside first boot, local accounts and OpenID Connect sign-in (AIO-112).
-- **v0.4 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
-- **v0.8 Sequences:** requalification on an update (AIO-223, with the AIO-64 build issue after the loose ends card on shadow periods).
-- **v0.9 Agents:** the agent drain on update, with AIO-157.
-- **v0.10 First release:** the node updater and its units (AIO-546), then the update path with preflight, start-up grace and health window (AIO-271), as Linear places both, in v0.10, not v0.8 (corrected 2026-12-20; the threat model's S11 row already puts the update path here); keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
+- **v0.2 Core:** clock trust from the operating system’s sync state (AIO-83, a comment there).
+- **v0.3 Collect:** health points and node alarms (AIO-266); structured logs with redaction.
+- **v0.4 Serve** (moved from v0.2 to v0.3 Watch when the milestones were first re-cut on 2026-12-20, and to v0.4 Serve when they were re-cut again that day; sign-in opens with the listener): interface roles and the HTTPS listener with the first-boot certificate and fingerprint (AIO-264), beside first boot, local accounts and OpenID Connect sign-in (AIO-112).
+- **v0.6 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
+- **v0.10 Sequences:** requalification on an update (AIO-223, with the AIO-64 build issue after the loose ends card on shadow periods).
+- **v0.11 Agents:** the agent drain on update, with AIO-157.
+- **v0.12 First release:** the Debian package, archive, service unit and file layout (AIO-263); the data key, TPM sealing and key file (AIO-265; the secrets table is in place before OpenID Connect needs it); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391); the node updater and its units (AIO-546), then the update path with preflight, start-up grace and health window (AIO-271), as Linear places both, in v0.12, not v0.10 (corrected 2026-12-20; the threat model's S11 row already puts the update path here); keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
 
 Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed once this note is accepted.
 

@@ -49,20 +49,21 @@ was learned in and stays out of the repository.
 
 ## Which specialists run when
 
-Three slots, filled by milestone from the open issue counts. The milestones are the ten the owner
-set on 2026-12-20 (v0.1 Thin slice, v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6
-Operate, v0.7 Notify, v0.8 Sequences, v0.9 Agents, v0.10 First release). The lead re-plans this
-table for them with the v0.2 alignment; until then each row below names the new milestones it
-covers. A slot switches specialist when its lane runs dry; the lead keeps the queue.
+Three slots, filled by milestone from the open issue counts. The milestones are the twelve the
+owner set when the releases were re-cut on 2026-12-20 (v0.1 Thin slice, v0.2 Core, v0.3 Collect, v0.4
+Serve, v0.5 Watch, v0.6 Command, v0.7 Commission, v0.8 Operate, v0.9 Notify, v0.10 Sequences, v0.11
+Agents, v0.12 First release). The lead re-plans this table for them with the v0.2 alignment; until
+then each row below names the new milestones it covers. A slot switches specialist when its lane
+runs dry; the lead keeps the queue.
 
 | Milestone | Slot 1 | Slot 2 | Slot 3 | Where the weight is |
 | --- | --- | --- | --- | --- |
 | v0.1 Thin slice | `kelva-field`: AIO-74, then AIO-68 | `kelva-platform` AIO-109, then `kelva-command` AIO-67, AIO-71 | `kelva-control`: AIO-75, AIO-69, AIO-70 | ends with `kelva-api` AIO-72 and `kelva-platform` AIO-450, AIO-451 and AIO-73, in that order |
-| v0.2 Collect and v0.3 Watch | `kelva-field`, then `kelva-control` | `kelva-services` | `kelva-api`, then `kelva-web` | services 16, platform 15, web 14, field 13, control 11, API 10 |
-| v0.4 Command to v0.7 Notify | `kelva-command` | `kelva-services` | `kelva-web` | command 17, services 16, web 13, model 7 |
-| v0.8 Sequences | `kelva-control` | `kelva-model` | `kelva-web` | control 13, web 7, model 6, services 5 |
-| v0.9 Agents | `kelva-api` | `kelva-command` | `kelva-web` | API 6, command 3, web 2 |
-| v0.10 First release | `kelva-platform` | `kelva-services` | `kelva-field` | platform 9, services 6, field 3 |
+| v0.2 Core to v0.5 Watch | `kelva-field`, then `kelva-control` | `kelva-services` | `kelva-api`, then `kelva-web` | services 16, platform 15, web 14, field 13, control 11, API 10 |
+| v0.6 Command to v0.9 Notify | `kelva-command` | `kelva-services` | `kelva-web` | command 17, services 16, web 13, model 7 |
+| v0.10 Sequences | `kelva-control` | `kelva-model` | `kelva-web` | control 13, web 7, model 6, services 5 |
+| v0.11 Agents | `kelva-api` | `kelva-command` | `kelva-web` | API 6, command 3, web 2 |
+| v0.12 First release | `kelva-platform` | `kelva-services` | `kelva-field` | platform 9, services 6, field 3 |
 
 `kelva-platform` issues are spread through every milestone. They go to whichever slot frees first,
 because platform work touches the files every other slot shares.

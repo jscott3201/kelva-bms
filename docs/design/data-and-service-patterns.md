@@ -240,8 +240,8 @@ The tables are the truth and the ontology is how the node describes them to othe
 ### Where terms leave the node
 
 - The **model graph**, generated per site revision into Oxigraph (AIO-9, AIO-205).
-- The **RDF export** of each published model with the pinned module files (AIO-286, v0.3).
-- The **class IRI on every API resource** and the vocabulary lookup for agents (v0.2).
+- The **RDF export** of each published model with the pinned module files (AIO-286, v0.7).
+- The **class IRI on every API resource** and the vocabulary lookup for agents (v0.4).
 - The **Haystack view** generated from Brick and its tags (AIO-9), and later the Haystack alignment graph (ontology #48).
 
 ### Each record and its term
@@ -310,17 +310,17 @@ Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is
 | D1 | AIO-79’s journal entry has seven fields; AIO-17’s audit envelope, decided to be the same table, has more | The merged envelope, append through the caller’s transaction, a subject side table, kinds with schemas checked by the gate | AIO-79 description | Before AIO-79 starts, v0.2 |
 | D2 | The store opener is written per crate (AIO-70 has its own, and says it is temporary) | One opener in `kelva-base`: settings, per-crate shape check (done, kelva pull request 38, which gave `kelva-base` `rusqlite` behind its `store` feature); the start counter is AIO-457 | AIO-79 | v0.2 |
 | D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by the journal, history stamps and the API; `faults_event.session` stays a count of the starts of the recorder for one rule and equipment (the instance’s run is `run_number`), and monotonic deadlines stay beside the boot id | AIO-457 | v0.2 |
-| D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.3 |
+| D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.6 |
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
 | D6 | Nine records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-224 (`vw_`), AIO-227 (`fp_`), the commissioning issues (`cj_`, `ck_`, `tr_`), the notification issues (`ds_`, `ro_`) | As each is built |
 | D7 | Wording: “node-local id” for program and deployment; journal table called `event` | `pg_`, `dp_`; `base_journal` | Docs sweep | Any time |
-| D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.3 |
-| D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.3, beside AIO-285 and AIO-286 | v0.3 |
-| D10 | Kelva has ten case states, the ontology six plus verified | Mapping table with an exhaustive match and a test | AIO-210 | v0.3 |
+| D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.7 (AIO-286), v0.11 (AIO-205) |
+| D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.7, beside AIO-285 and AIO-286 | v0.7 |
+| D10 | Kelva has ten case states, the ontology six plus verified | Mapping table with an exhaustive match and a test | AIO-210 | v0.5 |
 | D11 | Ontology #43 cites a case’s rule by content id without the engine version | Ask the ontology lead to add the engine version, as #46 does | Relay, public-safe | Before #43 merges |
 | D12 | Ontology #44 has no outcome for a write that got no answer | Ask for an *unknown* outcome | Relay, public-safe | Before #44 merges |
 | D13 | Dangling cross-crate references can only come from a bug, and nothing would notice | Walk cross-crate references in the daily store check; node health alarm | The node health and daily check issue (AIO-177 follow-ups) | v0.3 |
-| D14 | Kelva has no namespace for its own terms; the export (v0.3) needs one for the claim levels | Owner decision, next section | AIO-281 | Before AIO-286 |
+| D14 | Kelva has no namespace for its own terms; the export (v0.7) needs one for the claim levels | Owner decision, next section | AIO-281 | Before AIO-286 |
 
 The record-kind rules and the new-crate checklist are restated for the specialists in the path rule `.claude/rules/data.md`.
 

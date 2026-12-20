@@ -41,8 +41,8 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 1): a self-restart after a core fault keeps the claims | See "Restarting the process" |
 | Decided 2026-12-20 (owner, question 2): a restart loop ends in a restricted start, and the node is never left down | See "Restarting the process" |
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
-| Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.3 Watch | See "Untrusted heavy work" |
-| Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.4 Command | See "Failover and the field" |
+| Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.4 Serve | See "Untrusted heavy work" |
+| Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.6 Command | See "Failover and the field" |
 | Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting ("Settings") |
 
 ## Failure classes
@@ -330,7 +330,7 @@ authority is to restart the node. **Agents** read part state and may recommend a
 The standby pair stays after the first release, for the fencing reason in the lifecycle note. The failover of a Kelva
 site is the field controller: when the node goes, its leases lapse and each controller runs its own logic.
 
-- **A node heartbeat object** on the node's minimal BACnet device (AIO-191; built under AIO-547, v0.4 Command), a value the node changes every few
+- **A node heartbeat object** on the node's minimal BACnet device (AIO-191; built under AIO-547, v0.6 Command), a value the node changes every few
   seconds, lets a controller program or a BMS see within seconds that the node is gone, without waiting on a lease
   (question 5, decided 2026-12-20: yes). It changes only when the watchdog ping is sent ("The watchdog chain").
 - The bench measures the time from a core fault to the first accepted frame after the restart, beside the cold-spare
@@ -340,7 +340,7 @@ site is the field controller: when the node goes, its leases lapse and each cont
 
 Parsing an imported BMS export and decoding an uploaded floor plan meet hostile input that a bound in code does not
 always catch. They run in a short-lived child process of the same binary, with a memory and time limit and no network,
-from v0.3 Watch (owner, 2026-12-20, question 4). Nothing else leaves the process.
+from v0.4 Serve (owner, 2026-12-20, question 4). Nothing else leaves the process.
 
 ## Settings
 
@@ -389,19 +389,19 @@ Until these land, v0.1's rule stands: any part that ends stops the node in order
 
 | Issue | What | Milestone |
 | --- | --- | --- |
-| AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Collect |
-| AIO-539 | Two runtimes and the reserved lane | v0.2 Collect |
-| AIO-540 | The store guard: service writes without closures, the 2 s interrupt, writer generations, the typed busy error for raising writes | v0.2 Collect |
-| AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.3 Watch |
-| The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.10 First release | v0.3 Watch |
-| AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.3 Watch |
-| AIO-543 | Overload signals and `503` on the API | v0.3 Watch |
-| AIO-544 | The parser child process | v0.3 Watch |
-| AIO-541 | Crash records, the start log, the start order and restricted start | v0.4 Command |
-| AIO-547 | The node heartbeat object | v0.4 Command |
-| AIO-545 | The node page in the workspace | v0.6 Operate |
+| AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Core |
+| AIO-539 | Two runtimes and the reserved lane | v0.2 Core |
+| AIO-540 | The store guard: service writes without closures, the 2 s interrupt, writer generations, the typed busy error for raising writes | v0.2 Core |
+| AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.4 Serve |
+| The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.12 First release | v0.4 Serve |
+| AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.4 Serve |
+| AIO-543 | Overload signals and `503` on the API | v0.4 Serve |
+| AIO-544 | The parser child process | v0.4 Serve |
+| AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
+| AIO-547 | The node heartbeat object | v0.6 Command |
+| AIO-545 | The node page in the workspace | v0.8 Operate |
 
-Restricted start lands in v0.4 Command, the milestone that first lets the node write to a device off loopback; before
+Restricted start lands in v0.6 Command, the milestone that first lets the node write to a device off loopback; before
 it, a crash loop can leave no automated write on real equipment.
 
 ## Proving it
@@ -422,8 +422,8 @@ restricted start; a suspended host is not read as every core child stalled; the 
 | 1 | When the node restarts itself after a core fault, what happens to the claims? | Keep them for the start-up check | Decided 2026-12-20: keep |
 | 2 | What happens when the node keeps crashing? | Restricted start after 3 unclean ends in 30 minutes | Decided 2026-12-20: restricted start |
 | 3 | May an agent restart or park a service? | No: read and recommend | Decided 2026-12-20: read and recommend only |
-| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 Watch | Decided 2026-12-20: yes |
-| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 Command | Decided 2026-12-20: yes, in v0.4 Command |
+| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.4 Serve | Decided 2026-12-20: yes |
+| 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.6 Command | Decided 2026-12-20: yes, in v0.6 Command |
 
 ## Options rejected
 

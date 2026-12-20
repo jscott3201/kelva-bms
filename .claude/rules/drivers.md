@@ -25,6 +25,14 @@ wins: tell the lead so this file is corrected.
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
   per-device subscription budget. Never write COV_Increment.
 - MS/TP is reached through routers only in the first release.
+- A network collects many devices from v0.3, local or behind a router, on the watch hub. Each device
+  is its configured address (network number and MAC for a routed one) on a pinned handle, never an
+  instance alone. One device's state never changes another's; across hubs the worst state wins. The
+  write gate holds one opening per device, names the field port, and checks each write frame's
+  destination against the order's device (a local device's frame carries no destination network).
+  No known router, or a Reject-Message-To-Network with reason 1 or 2, is `NoRoute`. The driver's
+  client learns routes only on the field port and shares no table with the routing-session router.
+  A moved device is down until following a move is built.
 - A replaced device suspends its bindings and automation writes until a person confirms. While another
   device answers at the address, every point is down and every write is refused, a person's included.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only

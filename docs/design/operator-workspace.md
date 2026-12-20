@@ -60,7 +60,7 @@ Every page sits in one frame with four fixed parts.
 | Main area | The current page |
 | Side panel (right) | The “why is this value” panel, an alarm or case detail, or the assistant. Closed by default; one at a time; never covers a control or the attention list |
 
-The top level of the main area has a short, fixed set of sections, each a list scoped to the place selected in the rail: Now, Attention, Cases, Overrides, Schedules, Trends, Reports. Proposals and Agents appear at v0.9, only on a site with AI on. Engineering sections (import, binding, deployments, model drafts) and node administration are added by AIO-176 and AIO-177 in the same shell.
+The top level of the main area has a short, fixed set of sections, each a list scoped to the place selected in the rail: Now, Attention, Cases, Overrides, Schedules, Trends, Reports. Proposals and Agents appear at v0.11, only on a site with AI on. Engineering sections (import, binding, deployments, model drafts) and node administration are added by AIO-176 and AIO-177 in the same shell.
 
 **Workspaces.** People move between workspaces with a switch in the header, beside the person menu (owner decision of 2026-12-20, AIO-773). Operations holds the sections above; Engineering holds the engineering sections; Administration holds settings, people and roles, the node page, the audit reader and the other administration pages; the owner's Site summary is a fourth. Each workspace has its own short, fixed set of section tabs. The header's safety parts (attention counter, both stop switches, the status band), the place rail and the side panel are the same in every workspace, and the place selected in the rail is kept across a switch. A person lands in the workspace their role names and sees only the workspaces their role can use; with one workspace the switch is not shown. Adding engineering and administration sections to the operator tab bar, and opening them from the person menu, were rejected: the first grows past fifteen tabs for an integrator, the second leaves the engineer without a home page.
 
@@ -148,7 +148,7 @@ The panel lists facts and links; it does not explain in prose. With AI on, the a
 
 ### The attention list (the alarm list design AIO-95 asked for)
 
-The attention list is the operator’s working list. At v0.3 it holds alarms; from v0.8 open fault cases join it as a second kind of row (AIO-100), with the boundary the alarm and fault notes agreed. It is one read operation on the node, so the workspace, the phone and an agent see the same list in the same order.
+The attention list is the operator’s working list. At v0.5 it holds alarms; from v0.10 open fault cases join it as a second kind of row (AIO-100), with the boundary the alarm and fault notes agreed. It is one read operation on the node, so the workspace, the phone and an agent see the same list in the same order.
 
 **Order.** Active and unacknowledged, then active and acknowledged, then cleared but unacknowledged where the class requires it. Within each group, by priority (Critical, High, Medium, Low), then oldest first. A fault case sorts by its severity mapped to the same four priorities.
 
@@ -261,15 +261,15 @@ Both switches sit in the header of every page for anyone with the operator right
 
 The sheet shows counts first and the full list behind them, so a large site does not turn the confirmation into a scroll. While releases are paced out, the band shows progress (“312 of 480 released”). Resetting is not in the header: it is an administration page that needs the Administrator right and a fresh sign-in, and it shows what will resume before it does.
 
-### Proposals inbox (v0.9)
+### Proposals inbox (v0.11)
 
 The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone.
 
-### Agent activity (v0.9)
+### Agent activity (v0.11)
 
 One page per agent, for people who may read it: its kind (sponsored or standalone), sponsor, autonomy level and scope; claims it holds now with leases counting down; write budget used this hour; recent refusals with their rule codes; proposals it made and their outcome; suspension state. Undo is one action from where a change is shown: release an agent claim, or revert an agent’s schedule one-off, both under the viewer’s own rights.
 
-### The assistant panel (v0.9, with AI on)
+### The assistant panel (v0.11, with AI on)
 
 The assistant is a separate optional process that connects as an agent sponsored by the signed-in person (AIO-18, AIO-161). In the workspace it is one side panel.
 
@@ -285,7 +285,7 @@ The assistant is a separate optional process that connects as an agent sponsored
 
 Story S07: open an equipment page on a phone at the unit and see live values, trends and active faults. The phone gets the same workspace, laid out for a narrow screen, not a second application (owner question 3).
 
-- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.4, and both stop switches.
+- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, and both stop switches.
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the place rail becomes a drawer; the side panel becomes a full-screen sheet; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
 - **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current.
@@ -312,7 +312,7 @@ The target is WCAG 2.2 level AA for every screen in the first release (owner que
 - Contrast of at least 4.5 to 1 for text, in light, dark and a high contrast theme; palettes for value colouring are checked for the common forms of colour blindness.
 - Live regions announce new Critical alarms and outcomes of writes; nothing else updates the reader on every sample.
 - Motion is reduced when the person’s system asks for it; nothing flashes more than once.
-- Automated checks run on every component in the gate; a manual keyboard and screen reader pass happens at v0.10 before the pilot.
+- Automated checks run on every component in the gate; a manual keyboard and screen reader pass happens at v0.12 before the pilot.
 
 ## Front-end build and browser safety rules
 
@@ -420,15 +420,15 @@ Other Kelva notes and their issues:
 
 ## Screen inventory by milestone
 
-Each milestone adds the screens its kind of risk needs and nothing earlier: reading at v0.3, people writing at v0.4, sequences at v0.8, agents at v0.9. Issue labels W and N refer to the follow-up list below; AIO numbers already exist.
+Each milestone adds the screens its kind of risk needs and nothing earlier: reading at v0.5, people writing at v0.6, sequences at v0.10, agents at v0.11. Issue labels W and N refer to the follow-up list below; AIO numbers already exist.
 
 | Milestone | Screens | Issues |
 | --- | --- | --- |
-| v0.2 Collect | Shell, place rail and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; import (scan, review, enable); phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
-| v0.4 Command | Override dialog and register; Stop automation in the header with its sheet; schedule editor, 14 day preview and the timeline tab; floor plans; owner site summary; audit reader | W10 to W13, N4, AIO-107 |
-| v0.8 Sequences | Attention list with cases joined; logic tab and live logic view; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
-| v0.9 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
-| v0.10 First release | Accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | W18 |
+| v0.3 Collect to v0.5 Watch | Shell, place rail and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; import (scan, review, enable); phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
+| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; schedule editor, 14 day preview and the timeline tab; floor plans; owner site summary; audit reader | W10 to W13, N4, AIO-107 |
+| v0.10 Sequences | Attention list with cases joined; logic tab and live logic view; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
+| v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
+| v0.12 First release | Accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | W18 |
 
 After the first release (FS-15, Next): drawn graphics editor, zone regions on floor plans, lobby displays, time-lapse replay of a past period, dashboard builder, translations, PDF and scheduled reports (FS-16). Owner question 6 confirms the three that the gaps review proposed to move.
 
@@ -442,7 +442,7 @@ Each goes to the owner as one decision card with the recommendation below, in th
 | 2 | How are floor plans and shared trend views edited? | Live, as presentation edits: journaled, kept as numbered revisions, Engineer right for floor plans and Operator right to share a view; not through the site model’s draft and publish | They change what people see, never what the node does; the alarm rule decision set the same pattern | Decided 2026-12-19: live, journaled, with revisions |
 | 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data |
 | 4 | Which units and languages does the first release show? | Units from the site setting, overridable per person; English only, with every string in a catalogue so a translation is a file | Mixed crews and remote engineers need their own units; translations wait for a site that needs one | Decided 2026-12-19: site units + personal override, English with catalogues |
-| 5 | What accessibility target does the first release meet? | WCAG 2.2 level AA on every screen, checked automatically in the gate and by hand at v0.10 | Public buildings and schools often require it in procurement, and it is far cheaper built in than retrofitted | Decided 2026-12-19: AA on every screen, checked |
+| 5 | What accessibility target does the first release meet? | WCAG 2.2 level AA on every screen, checked automatically in the gate and by hand at v0.12 | Public buildings and schools often require it in procurement, and it is far cheaper built in than retrofitted | Decided 2026-12-19: AA on every screen, checked |
 | 6 | Do lobby displays, time-lapse replay and the dashboard builder move after the first release? | Yes, to Next with the drawn editor | Generated pages and the Now page cover the operator’s daily need; these three add surface without a v1 story behind them | Decided 2026-12-19: all three to Next |
 
 ## Follow-up implementation issues
@@ -451,28 +451,28 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 
 | Id | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| W1 | Workspace shell: frame, place rail and systems view, addresses by id, search box, sign-in screens, role-aware sections, the stream client and the “not live” rule, catalogues, units and time display, themes, accessibility checks and size budget in the gate | Web workspace | v0.3 Watch |
-| W2 | Point display in three sizes and the “why” panel: control and source tabs | Web workspace | v0.3 Watch |
-| W3 | Generated pages: site, building, space, system, equipment and point, with templates for the fifteen library kinds and a generic template | Web workspace | v0.3 Watch |
-| W4 | Fault case lists in two orders, the case page, and the coverage and trial reports | Web workspace | v0.3 Watch |
-| W5 | Trend views: honest drawing, context overlays, layouts, saved views, export | Web workspace | v0.3 Watch |
-| W6 | Report view: tables with units, sort and filter, JSON and CSV export, print style | Web workspace | v0.3 Watch |
-| W7 | Now page and “since you were last here”, with mark as seen and the shift note | Web workspace | v0.3 Watch |
-| W8 | Import pages: scan, review, enable, as AIO-8 decided | Web workspace | v0.2 Collect |
-| W9 | Phone layout pass: drawer, sheets, touch targets, web manifest, application-only service worker | Web workspace | v0.3 Watch |
-| N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.3 Watch |
-| N2 | One report document shape and the report operations that use it | API and agents | v0.3 Watch |
-| N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.3 Watch |
-| W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.4 Command |
-| W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.4 Command |
-| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.4 Command |
-| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.4 Command |
-| W13 | Owner site summary and audit reader | Web workspace | v0.4 Command |
-| W14 | Attention list with cases joined; the logic tab and live logic view; the operator’s deployment view | Web workspace | v0.8 Sequences |
-| W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.8 Sequences |
-| W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.9 Agents |
-| W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.9 Agents |
-| W18 | First release pass: accessibility audit, phone on real devices, size and speed budgets, guide screenshots | Web workspace | v0.10 First release |
+| W1 | Workspace shell: frame, place rail and systems view, addresses by id, search box, sign-in screens, role-aware sections, the stream client and the “not live” rule, catalogues, units and time display, themes, accessibility checks and size budget in the gate | Web workspace | v0.5 Watch |
+| W2 | Point display in three sizes and the “why” panel: control and source tabs | Web workspace | v0.5 Watch |
+| W3 | Generated pages: site, building, space, system, equipment and point, with templates for the fifteen library kinds and a generic template | Web workspace | v0.5 Watch |
+| W4 | Fault case lists in two orders, the case page, and the coverage and trial reports | Web workspace | v0.5 Watch |
+| W5 | Trend views: honest drawing, context overlays, layouts, saved views, export | Web workspace | v0.5 Watch |
+| W6 | Report view: tables with units, sort and filter, JSON and CSV export, print style | Web workspace | v0.5 Watch |
+| W7 | Now page and “since you were last here”, with mark as seen and the shift note | Web workspace | v0.5 Watch |
+| W8 | Import pages: scan, review, enable, as AIO-8 decided | Web workspace | v0.3 Collect |
+| W9 | Phone layout pass: drawer, sheets, touch targets, web manifest, application-only service worker | Web workspace | v0.5 Watch |
+| N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.5 Watch |
+| N2 | One report document shape and the report operations that use it | API and agents | v0.5 Watch |
+| N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
+| W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
+| W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
+| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
+| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
+| W13 | Owner site summary and audit reader | Web workspace | v0.6 Command |
+| W14 | Attention list with cases joined; the logic tab and live logic view; the operator’s deployment view | Web workspace | v0.10 Sequences |
+| W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
+| W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
+| W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.11 Agents |
+| W18 | First release pass: accessibility audit, phone on real devices, size and speed budgets, guide screenshots | Web workspace | v0.12 First release |
 
 ## What was checked and what was not
 
@@ -491,4 +491,4 @@ Not checked:
 - Whether procurement at the pilot target (a school or an office) requires a named accessibility level.
 - The stream’s real caps and heartbeat; the 2,000 points and 15 seconds are AIO-18’s guesses, and the “not live” rule follows whatever the stream sets.
 - How a technician’s phone reaches the node on a real site network; that depends on AIO-177’s listener and certificate choices.
-- Any operator: no screen here was shown to an operator or technician. A bench walkthrough at v0.3 with someone who runs a building would test the organisation by place before more pages are built on it.
+- Any operator: no screen here was shown to an operator or technician. A bench walkthrough at v0.5 with someone who runs a building would test the organisation by place before more pages are built on it.
