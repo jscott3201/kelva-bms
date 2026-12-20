@@ -49,3 +49,4 @@ piece of work differs from its issue's milestone in Linear, the issue's mileston
 | [Units, locale and time](units-locale-time.md) | AIO-408 | `kelva-points` (unit register), `kelva-base` (clock port), `kelva-api` (units on values), `kelva-schedules` and `kelva-history` (zone rules), `web/` (locale) |
 | [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | the bench's Haystack lane (`kelva-field`) |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | `kelva-cli` behind the `tui` feature (`kelva-platform`) |
+| [Alarm handling and its workflows](alarm-handling.md) | AIO-438 | `kelva-alarms` (`kelva-services`), the alarm pages in `web/` |
