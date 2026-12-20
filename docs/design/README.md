@@ -43,3 +43,4 @@ piece of work differs from its issue's milestone in Linear, the issue's mileston
 | [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | driver diagnose half, `web/`, the `kelva` tool |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | energy services (`kelva-services`) |
 | [Simulation bench](simulation-bench.md) | AIO-212 | the bench (`kelva-field`, `kelva-control`) |
+| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | every crate: record kinds, ids, the node store, the journal envelope, the term ledger |
