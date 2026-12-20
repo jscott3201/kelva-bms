@@ -53,11 +53,38 @@ wins: tell the lead so this file is corrected.
 
 - Every write is a claim recorded in the ledger (writer, point, named level, value, reason,
   expiry) and committed **before any device I/O**. Outcomes: applied, shadowed, refused, failed.
-- Named levels map to BACnet priorities by a per-site table. Shipped default: Emergency 7,
+- Named levels map to slots (the BACnet priorities) by a per-site table. Shipped default: Emergency 7,
   Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15. Writes stay off until the
   table is confirmed on site. Priorities 1, 2 and 6 are never written; 5 only per device after a
   slot survey shows it unused; 16 is avoided. The order rule is checked on every edit.
 - Each level is mirrored to its own BACnet slot.
+- Every commandable point has one priority array: sixteen slots with a holder each (a claim, a foreign
+  writer, or unknown), a relinquish default, the slot in control and the present value (AIO-780, owner,
+  2026-12-20). A device array (BACnet, Haystack) is read and mirrored. A virtual array (Modbus, OPC UA,
+  readable KNX, echoed Sparkplug, a BACnet property with no array, a node-held point) lives in the
+  ledger, resolves as Clause 19.2 does, and the driver writes only the resolved value, only if the device
+  holds one of the node's values; otherwise mark an outside value and write nothing.
+- The node's values on a virtual point are a set (reported after the last confirmed write, the value
+  sent, values still possibly on their way), stored with the intent before I/O and kept across restarts;
+  before the first write, the value a person last confirmed. An unconfirmed write holds the whole point.
+- An outside value: raise "outside override seen", write nothing; claims are recorded as shadowed;
+  standing claims go contested; it ends when the device holds a node value again, by a person's
+  takeover, or by adopting it as the relinquish default. Listed in the override register.
+- Relinquish default: seeded at the allow list from a good, in-date read within limits; operated field,
+  changed only by the configured value act (agents never); its write is its own ledger entry committed
+  before I/O. On a shared point (marked only by a person's act) it follows the other writer while no
+  node claim is in control, and a followed value replaces the node's values (owner, 2026-12-20). An
+  outside value seen during a claim on a shared point means the release writes nothing. With none: nothing written, point "left at", no agent claims, automation only with Hold
+  or Safe value, Requests refused.
+- The write model is recorded at the allow list and checked at every inspect; a mismatch refuses every
+  write until the point is allow-listed again. Binary and multistate virtual points pace every write,
+  release-caused ones included, by a minimum interval above zero; the release itself is never refused.
+- Start-up on a virtual array: rebuild array and set, read the device, decide claims, then write only
+  over a node value. Only the claim whose write was unconfirmed ends for "write not confirmed". During
+  the clock wait a person's new claim is recorded and its write waits too. On a shared point with an
+  empty array a changed value is followed, unless it is the declared power-up value after a restart.
+- The level table gives each level one slot on every array, device or virtual. Slots 1, 2, 5, 6 and 16
+  stay empty on virtual arrays too.
 - A published change of a point's driver binding (its device or object) voids the point's write
   qualification; a new address for the same device instance and object keeps it (owner,
   2026-12-20).
@@ -80,8 +107,8 @@ wins: tell the lead so this file is corrected.
   operator's end date becomes a boot deadline, or a duration when the clock is untrusted.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.
-- Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. Modbus
-  restores only if the value is still ours.
+- Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. A virtual
+  array writes its next resolved value only over one of the node's values.
 - A timed-out write is never replayed. A write with no answer whose slot still looks as before is
   unconfirmed and fails only after a second look a little later; no other value is written to that
   slot until then. A release or expiry meanwhile is recorded at once and the claim counts as ending;
