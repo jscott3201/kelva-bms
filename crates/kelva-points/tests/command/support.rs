@@ -31,7 +31,7 @@ use rusqlite::Connection;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
-use crate::wire::{Cable, INSTANCE, Wire, Writers};
+use crate::wire::{Cable, INSTANCE, Told, Wire, Writers};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 pub const MINUTE: Duration = Duration::from_secs(60);
@@ -311,6 +311,8 @@ impl Site {
         let (path, commands) =
             CommandPath::open(settings, Box::new(device), &store, self.clock.clock())?;
         self.wire.read_ledger(&file);
+        let told = Arc::clone(&read_backs.lock().unwrap().told);
+        self.wire.node_is_told(told);
         let path = tokio::spawn(async move {
             path.run().await;
         });
@@ -544,7 +546,8 @@ impl Node {
     /// Whether the driver has told the node what the device made of the value of `claim`, and that was `made`.
     pub fn was_told(&self, claim: &str, made: f64) -> bool {
         let made = Some(DeviceValue::Number(made));
-        self.read_backs.lock().unwrap().told.get(claim) == Some(&made)
+        let read_backs = self.read_backs.lock().unwrap();
+        read_backs.told.lock().unwrap().get(claim) == Some(&made)
     }
 
     /// Takes the power from the node: nothing of it is sent or stored any more.
@@ -578,8 +581,7 @@ pub enum Halt {
 /// what the device made of the value, if it was asked for in time and the device was not lost in between.
 #[derive(Default)]
 struct ReadBacks {
-    /// What was in the slot of a claim by that read, unless it was there before.
-    told: BTreeMap<String, Option<DeviceValue>>,
+    told: Told,
     /// The writes of which nothing was read since: by place the claim, what was there before, and until when.
     waiting: BTreeMap<String, (String, Option<DeviceValue>, MonotonicTime)>,
     losses: u64,
@@ -590,7 +592,7 @@ impl ReadBacks {
         if let Some((claim, before, until)) = self.waiting.remove(place) {
             let made = held_in(levels).filter(|made| Some(made) != before.as_ref());
             if levels.read.monotonic() < until {
-                self.told.insert(claim, made);
+                self.told.lock().unwrap().insert(claim, made);
             }
         }
     }

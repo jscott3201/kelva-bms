@@ -703,6 +703,49 @@ const fn is_seen(claim: &Claim) -> bool {
     )
 }
 
+async fn all_goes_well(events: Vec<Event>) {
+    let mut world = World::new().await;
+    for event in events {
+        world.happen(event).await;
+        world.check().await;
+    }
+    world.settle().await;
+}
+
+/// Somebody else writes right after the node, and its first read takes that for what the device made of its own
+/// value. So it releases it, whether it could store what it read or not.
+#[tokio::test(start_paused = true)]
+async fn what_the_first_read_found_counts_also_while_the_disk_fails() {
+    let write = |degrees| Event::Write {
+        ask: Ask::Degrees(degrees),
+        lasts: 5,
+    };
+    let read_back_is_lost = || Event::Writes(Fate::ReadBackLost, Fate::Arrives);
+    let a_moment = || Event::Pass(Duration::from_millis(100));
+    let foreign = || Event::Foreign(Ask::Degrees(26));
+    all_goes_well(vec![
+        read_back_is_lost(),
+        write(18),
+        a_moment(),
+        foreign(),
+        Event::Disk(false),
+        Event::Pass(Duration::from_millis(4200)),
+    ])
+    .await;
+    all_goes_well(vec![
+        write(18),
+        write(24),
+        write(24),
+        read_back_is_lost(),
+        write(18),
+        a_moment(),
+        Event::Disk(false),
+        foreign(),
+        Event::Pass(5 * SECOND),
+    ])
+    .await;
+}
+
 /// The gate runs few cases, so that it stays fast. `PROPTEST_CASES` asks for more.
 fn cases() -> u32 {
     let cases = std::env::var("PROPTEST_CASES").ok();
@@ -724,13 +767,6 @@ proptest! {
             .start_paused(true)
             .build()
             .unwrap();
-        runtime.block_on(async {
-            let mut world = World::new().await;
-            for event in events {
-                world.happen(event).await;
-                world.check().await;
-            }
-            world.settle().await;
-        });
+        runtime.block_on(all_goes_well(events));
     }
 }

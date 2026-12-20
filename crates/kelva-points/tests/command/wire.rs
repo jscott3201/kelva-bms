@@ -19,6 +19,7 @@ use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_bench_device::{NodePort, SimulatedDevice};
+use kelva_drivers::contract::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
@@ -79,6 +80,10 @@ pub enum Fate {
 /// cannot know this.
 pub type Writers = Arc<Mutex<BTreeMap<ObjectIdentifier, Vec<(String, PropertyValue)>>>>;
 
+/// What the driver has told the node that runs now, by claim: what was in its slot by the first read after the
+/// device had taken its write, unless it was there before.
+pub type Told = Arc<Mutex<BTreeMap<String, Option<Value>>>>;
+
 struct Line {
     written: Vec<Written>,
     /// What was wrong with a request at the moment it left.
@@ -91,6 +96,7 @@ struct Line {
     instance: u32,
     device: Arc<SimulatedDevice>,
     writers: Writers,
+    told: Told,
     /// Whether the next request that reads gets lost.
     loses_a_read: bool,
     /// Whether nothing of the node comes to the device.
@@ -113,6 +119,7 @@ impl Wire {
             instance: INSTANCE,
             device,
             writers: Writers::default(),
+            told: Told::default(),
             loses_a_read: false,
             is_cut: false,
             changed: clock.now().monotonic(),
@@ -141,6 +148,11 @@ impl Wire {
                 .unwrap();
             ledger
         });
+    }
+
+    /// Another node runs from now on, and `told` is what its driver tells it.
+    pub fn node_is_told(&self, told: Told) {
+        self.line().told = told;
     }
 
     /// What `ask` finds in the ledger.
@@ -404,6 +416,9 @@ impl Line {
     /// It is if the claim there wrote it, or the one before that claim. And so is the same value of somebody
     /// else, since nobody can tell the two apart: what was found in the slot or what was sent, for the claim
     /// when it is released, and for the one before until the claim itself was seen.
+    ///
+    /// What was found is in the ledger. Only while the node can store nothing, the number that its driver has
+    /// [told](Told) it for the claim that is released counts as well.
     fn is_ours(
         &self,
         object: ObjectIdentifier,
@@ -426,10 +441,17 @@ impl Line {
         });
         let ours: [[Option<String>; 3]; 2] = ours.optional().unwrap().unwrap_or_default();
         let claim = claim_behind(&self.writers, object, held);
+        let was_told = self.storage_fails
+            && ours[0][0].as_ref().is_some_and(|released| {
+                let told = self.told.lock().unwrap().get(released).cloned().flatten();
+                matches!((told, held), (Some(Value::Number(told)), PropertyValue::Real(held))
+                    if told == f64::from(*held))
+            });
         let held = Some(as_stored(held));
-        ours.iter().any(|[of, found, sent]| {
-            (claim.is_some() && claim == *of) || held == *found || held == *sent
-        })
+        was_told
+            || ours.iter().any(|[of, found, sent]| {
+                (claim.is_some() && claim == *of) || held == *found || held == *sent
+            })
     }
 }
 
@@ -571,5 +593,57 @@ impl TransportPort for Cable {
 
     fn local_receive_apdu_capacity(&self) -> u16 {
         self.port.local_receive_apdu_capacity()
+    }
+}
+
+mod tests {
+    use super::*;
+    use crate::support::{SECOND, SETPOINT, Site, set};
+
+    /// The node sends no such release, so this one is made here and given to the check.
+    #[tokio::test(start_paused = true)]
+    async fn a_release_of_what_the_node_was_not_told_for_that_claim_is_wrong_whatever_the_disk_does()
+     {
+        let (site, node) = Site::with_node().await;
+        let claim = site.claim(&node, set("a", 21.0)).await.id.to_string();
+        let held = PropertyValue::Real(26.0);
+        site.foreign_write(SETPOINT, 8, held.clone()).await;
+        site.pass(3 * SECOND).await;
+        let release = WritePropertyRequest {
+            object_identifier: SETPOINT.object(),
+            property_identifier: PropertyIdentifier::PRESENT_VALUE,
+            property_array_index: None,
+            property_value: Vec::new(),
+            priority: Some(8),
+        };
+        let number = |number| Some(Value::Number(number));
+        let another = || "another".to_owned();
+        let cases = [
+            // Only this one is the node's: the disk fails, and it was told this number for this claim.
+            (true, vec![(claim.clone(), number(26.0))], true),
+            (false, vec![(claim.clone(), number(26.0))], false),
+            (true, vec![], false),
+            (true, vec![(claim.clone(), None)], false),
+            (true, vec![(claim.clone(), number(27.0))], false),
+            (true, vec![(another(), number(26.0))], false),
+            (
+                true,
+                vec![(claim, number(21.0)), (another(), number(26.0))],
+                false,
+            ),
+        ];
+        for (disk_fails, told, is_the_nodes) in cases {
+            let case = format!("{disk_fails} {told:?}");
+            let mut line = site.wire.line();
+            line.storage_fails = disk_fails;
+            line.told = Arc::new(Mutex::new(told.into_iter().collect()));
+            line.check(&release, &PropertyValue::Null, &held, site.now());
+            let wrong = std::mem::take(&mut line.wrong);
+            let is_reported = wrong
+                .iter()
+                .any(|wrong| wrong.ends_with("which is not the node's"));
+            assert_eq!(is_reported, !is_the_nodes, "{case}: {wrong:?}");
+        }
+        site.wire.storage_fails(false);
     }
 }
