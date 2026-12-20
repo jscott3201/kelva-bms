@@ -2,7 +2,8 @@
 
 Status: accepted by the owner on 2026-12-20, from the station and platform split pass (questions 10 to 12 of
 [`node-lifecycle-security.md`](node-lifecycle-security.md), all as recommended). Design only: nothing here is built.
-The build is AIO-546; the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
+The build is AIO-571 (units, request channel and the limits act, v0.3 Watch) and AIO-546 (installs, windows,
+return, restore and rollback, v0.10); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
 updater, this note wins.
 
 ## Summary
@@ -38,12 +39,15 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/usr/lib/kelva/kelva-updater` | root, 0755 | The updater | The package manager only |
 | `/usr/share/kelva/sigstore/trusted_root.json` | root, 0644 | The Sigstore trusted root | The package manager only |
 | `/usr/lib/kelva/seed/` | root, 0755 | The release file of the build the package was made with | The package manager only |
+| `/usr/bin/kelva`, `/usr/bin/kelva-node` | root | Links to the tools in `/var/lib/kelva/builds/current/`; the node unit starts `builds/current/kelva-node` | The package manager only |
+| `/var/lib/kelva/` | root, 0755, not writable by `kelva` | The parent of everything below, so the node cannot rename away or replace `builds/`, `updater/` or `updater-out/` | The package |
 | `/var/lib/kelva/builds/<version>/` | root, 0755; files 0644 or 0755 | One installed build per directory, two kept | The updater only |
 | `/var/lib/kelva/builds/current`, `previous` | root | Links to the running and the previous build | The updater only |
 | `/var/lib/kelva/updater/` | root, 0700 | The updater's state record, its lock, staged copies, preflight records, failed versions | The updater only |
 | `/var/lib/kelva/updater-out/result.json` | root, 0644 in a 0755 directory | The result of the last request | The updater only |
-| `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed names the `release` file and the restore's prepared store | The node |
-| `/run/kelva/health.json` | `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
+| `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
+| `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
+| `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
 **Why builds are under `/var/lib`.** The package manager owns `/usr` and would not know these files, so builds that
@@ -56,18 +60,33 @@ Sigstore root is fixed by installing a newer package with the package manager, w
 On install, the package asks the updater to install its seed build only when no build is installed yet; otherwise
 the seed waits for a person to choose it as an ordinary update.
 
+**The updater and the builds move apart.** The package-owned updater changes on the package manager's schedule, while
+builds carry the manifest, `health.json`, the start log's events and the console protocol. Each signed manifest names
+the lowest updater version that can install it, and the updater refuses a release that asks for a newer updater with
+the reason "upgrade the package". The package's own files are the updater, its units, the trusted root, the seed and
+the links in `/usr/bin`; builds are never the package manager's.
+
 ## Units and sandbox
 
-- `kelva-updater.path` watches `/var/lib/kelva/updates/request` and starts `kelva-updater.service`.
-- `kelva-updater.service` is a oneshot run with a time bound per request (30 minutes, plus the health window for a
-  switch). It runs as root with an **empty capability bounding set**: root's user id owns the build tree and is
+- `kelva-updater.path` uses `PathChanged=` on `/var/lib/kelva/updates/request`, so a request left behind does not start
+  the service again and again, and starts `kelva-updater.service`.
+- `kelva-updater.service` is a oneshot run with a time bound per request (30 minutes). It does one act and exits; the
+  health window is watched by a unit of its own. It runs as root with an **empty capability bounding set**: root's user id owns the build tree and is
   allowed by the service manager to stop and start units and to start transient units as `kelva`, and it needs no
   capability for either. `NoNewPrivileges`, `ProtectSystem=strict` with write access only to the builds, `updater`
-  and `updater-out` directories and the node unit's drop-in directory, `InaccessiblePaths` for the store, history, keys and bundles, `PrivateNetwork`,
+  and `updater-out` directories and the node unit's drop-in directory, `InaccessiblePaths` for the store, history and keys, `ReadOnlyPaths` for the bundles (to check a bundle's plain
+  header), `PrivateNetwork`,
   address families limited to Unix sockets, the system-service call filter, and the supplementary groups `kelva`
   (to read the inbox) and `kelva-admin` (to reach the console socket).
-- `kelva-updater-resume.service` runs the same binary once at boot, before `kelva-node.service`, and on the
-  updater's failure (`OnFailure=`). It finishes whatever the state record says was in progress.
+- `kelva-updater-recover.service` runs once at boot, ordered before `kelva-node.service`, and on the failure of any
+  updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress; it never
+  starts the node and never waits on it, so it cannot hold up the node's start.
+- `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
+  restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
+  the record shows a window open. It holds the lock for the window's length.
+- The node unit restarts on failure only, so the clean exit of a stop for an update, a return, a restore or a rollback
+  is never restarted by the service manager in the middle of a step; the updater starts the unit when its step is
+  done.
 - **Why root and not a user of its own.** A dedicated user would need service manager rules (polkit) to stop and
   start the node unit and to run steps as `kelva`, and those rules differ between distributions. Root with no
   capabilities gets the same with one standard setting. AIO-546 may revisit this if the rules turn out simple on the
@@ -80,14 +99,15 @@ The node writes `request` with a write to a temporary name and a rename. It is o
 | Field | Values |
 | --- | --- |
 | `id` | A ULID made by the node, used once |
-| `act` | `stage`, `preflight`, `switch`, `restore`, `cancel`, `limits` |
+| `act` | `stage`, `preflight`, `switch`, `restore`, `rollback`, `cancel`, `limits` |
 | `version` | Required for `preflight` and `switch`: a version matching `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[a-z0-9.]{1,32})?$` |
 | `accept_changed` | `switch` only: true when a person read a preflight that was not all "same" and chose to continue |
 | `retry_failed` | `stage` only: true when a person chose to install a version that failed before |
-| `limits` | `limits` only: whole numbers for `watchdog_sec`, `restart_sec`, `memory_high_mib` and `memory_max_mib`, each checked again by the updater against the bounds of the node settings note (AIO-548) |
+| `limits` | `limits` only: whole numbers for `watchdog_sec`, `restart_sec`, `memory_high_mib` and `memory_max_mib`, each checked again by the updater against the bounds of the supervision note's settings (AIO-553); decided 2026-12-20, see "Limits" |
 
-No field names a path, an argument or an environment variable. Unknown fields, duplicate keys, a second request
-while one runs, and a reused `id` are refused. The files an act uses have fixed names inside the inbox.
+No field names a path, an argument or an environment variable. Unknown fields, duplicate keys and a reused `id` are
+refused. A request that arrives while another run or a window holds the lock gets a `busy` result, written by the
+request's own run of `kelva-updater.service`. The files an act uses have fixed names inside the inbox.
 
 The updater opens every inbox file with `openat2` and `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS` from a handle on
 the inbox directory, refuses anything that is not a regular file, and never changes the owner or mode of anything in
@@ -97,7 +117,7 @@ triggers the path unit again is ignored, and the node removes old files.
 **The result** is one JSON object of at most 16 KiB in `updater-out/result.json`: the request `id`, the act, done
 or refused, a reason code and a short text. The node reads it with a size bound and a strict schema and shows the
 text as untrusted text. A request with no result within its time bound raises a node alarm, and the updater's state
-is a health point (lifecycle note, health table).
+is a health point and its failures a node alarm (lifecycle note, health table, row "Updater").
 
 ## The acts
 
@@ -115,9 +135,12 @@ failed versions unless the request carries `retry_failed`. Unpacking:
 
 **Preflight.** The updater starts the new build in check mode, as `kelva`, in a transient unit with the node's
 sandbox, on a copy of the store the check makes for itself. It captures the check's output into its own directory
-and keeps a preflight record binding the release digest, the running build and the output's digest. The node shows
-that output to a person. A `switch` is accepted only against a preflight record of the same version less than 24
-hours old, and, when the output was not all "same", only with `accept_changed`.
+and keeps a preflight record binding the release digest, the running build, the store's published head revision as
+the check reported it, and the output's digest. The node shows that output to a person. A `switch` is accepted only
+against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
+with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
+from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
+must run the preflight again. So nothing published after a preflight escapes its "not all same" rule.
 
 **Switch.** In order, each step written to the state record first:
 
@@ -128,6 +151,10 @@ hours old, and, when the output was not all "same", only with `accept_changed`.
    note). The updater waits out the stop budget
    (the unit's `TimeoutStopSec`, about 5 minutes with `EXTEND_TIMEOUT_USEC`). A node that does not stop in time is
    killed and the update is abandoned: the old build starts again on its untouched store.
+   The time from this stop to the start in step 5 is bounded by the **stopped-time limit** (10 minutes by default; the
+   figure is measured on the reference hardware under AIO-200). Equipment holds its last values meanwhile. If the
+   bundle or the conversion is not done within it, the update is abandoned before the swap and the old build starts
+   on its untouched store.
 2. **Bundle.** A transient unit runs the old build as `kelva` to take a configuration bundle of the stopped store.
    The updater checks that the bundle's plain header names this site, the old build and a digest that matches its
    encrypted part. The agent drain the node does before asking is a courtesy to agents: an agent claim it skipped is
@@ -136,9 +163,9 @@ hours old, and, when the output was not all "same", only with `accept_changed`.
    made at preflight was only the check: converting after the stop loses no record written while the node ran
    through the bundle and the drain. The new build refuses a jump it has no conversion chain for, and the switch
    stops there.
-4. **Swap.** A transient unit as `kelva` renames the live store to the pre-update copy and the converted copy into
+4. **Swap.** A transient unit as `kelva`, inside `store/`, renames the live store to `pre-update/` and `next/` into
    place, then syncs the directory. The updater moves `previous` and `current` by renaming new links over them.
-5. **Start** the node unit and open the health window.
+5. **Start** the node unit and start the window unit.
 
 The updater itself never opens the store: every step on node data runs as `kelva`.
 
@@ -156,13 +183,14 @@ The updater itself never opens the store: every step on node data runs as `kelva
 The node reports its own readiness, so a node that lies can keep itself installed; it could do the same by behaving,
 so the window protects against failure, not against a node already taken.
 
-**Commit.** A healthy window is recorded, and the build two versions back is deleted.
+**Commit.** A healthy window is recorded, and the build two versions back is deleted. `previous` and `pre-update/` are
+kept until the next update is staged, for a rollback.
 
 **Return.** An unclean end, a readiness check missed past its grace, or a stale health file ends the window:
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
   releases, paced, every claim it placed since this start (its start counter), keeps the others, and exits.
-- If it crashed or does not stop in time, it cannot release. Its store is kept, read only, as `store.failed-<version>`
+- If it crashed or does not stop in time, it cannot release. Its store is kept, read only, as `store/failed-<version>/`
   until the next committed update. The previous build's boot sweep finds the slots that hold a value at the node's
   levels with no claim in its ledger and lists them as orphans, as command authority does, with a High node alarm
   that names the failed build; orphans are never released by themselves.
@@ -174,18 +202,27 @@ so the window protects against failure, not against a node already taken.
 - Audit and journal records of the failed window are exported from the failed store by a `kelva` step, and one record
   naming that file and its hash is appended to the restored chain (lifecycle note, step 10).
 
-A return or a restore only ever activates `previous` or a newly checked newer build. No older build is ever
-installed: going back after the window means restoring the pre-update bundle while `previous` is still installed.
+A return, a restore or a rollback only ever activates `current`, `previous` or a newly checked newer build. No older
+build is ever installed.
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
-the local page (a restore is local only), decrypts it, converts it and writes the prepared store at its fixed inbox
-name, as today. On `restore`, the updater asks the node to stop for a restore, which is a planned shutdown: claims
+the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. On `restore`, the updater asks the node to stop for a restore, which is a planned shutdown: claims
 are released, paced, because the restored ledger replaces the running one. A `kelva` step keeps the displaced store
-as `store.displaced` (until the next successful bundle, or 7 days) and moves the prepared store into place, and the
+as `store/displaced/` for 7 days and at least until the next successful bundle, and moves the prepared store into place, and the
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
 update; a failure in it returns to the displaced store and the build that ran it.
 
-**Limits.** The node's settings let a person change the figures of the node's own unit: the watchdog interval, the restart delay and the two memory limits (supervision note; AIO-548). The node is sandboxed and cannot write its unit, so it records the wanted values and sends `limits`. The updater checks each against its bounds again, writes them as one drop-in, `/etc/systemd/system/kelva-node.service.d/50-settings.conf` (the only file it writes outside its own directories), asks the service manager to reload, and the values take effect at the node's next restart. This is the node's own unit, not a host setting: the hardware watchdog (`RuntimeWatchdogSec`) and everything else of the host stay with the host, and the node only shows them.
+**Rollback.** After a committed update, a person may go back to the build before it while `previous` and
+`pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
+the pre-update store, which is already in that build's layout. Like a restore it is local only, it stops the node as a
+planned shutdown that releases claims, it keeps the displaced store as `store/displaced/`, the node starts with
+automation stopped, and it opens a window that returns to the displaced store on failure. Everything recorded since
+the update is in the displaced store and the pre-update bundle's successors, not in the rolled-back node. Going back
+further, or once `previous` is gone, is a restore of a bundle with the running build.
+
+**Limits.** Decided by the owner on 2026-12-20 (lifecycle note, question 13): the updater also takes this duty, and its
+units, request channel, lock, result and this act ship first, in v0.3 Watch (AIO-571), for the box settings of AIO-553;
+the other acts follow in v0.10 (AIO-546). The node's settings let a person change the figures of the node's own unit: the watchdog interval, the restart delay and the two memory limits (supervision note; AIO-553). The node is sandboxed and cannot write its unit, so it records the wanted values and sends `limits`. The updater checks each against its bounds again, writes them as one drop-in, `/etc/systemd/system/kelva-node.service.d/50-settings.conf` (the only file it writes outside its own directories), asks the service manager to reload, and the values take effect at the node's next restart. This is the node's own unit, not a host setting: the hardware watchdog (`RuntimeWatchdogSec`) and everything else of the host stay with the host, and the node only shows them.
 
 **Cancel** abandons a staged or preflighted update and deletes its build directory. It does nothing during a switch
 or a window.
@@ -193,23 +230,23 @@ or a window.
 ## Crash safety
 
 The state record, `updater/state.json`, is written to a temporary file, synced, renamed and its directory synced
-before every step. States: idle, staged, preflighted, stopping, bundled, converted, swapped, started, window,
-committed, returning, returned, return window, restoring. Every step can run twice with the same result: a link
+before every step. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
+starting, window, committed, returning, return window, restoring, rolling back. Every step can run twice with the same result: a link
 rename leaves either link whole, and a store step looks at which of the live, converted and pre-update files exist
 before it moves one.
 
-`kelva-updater-resume.service` reads the record at boot, before the node starts:
+`kelva-updater-recover.service` reads the record at boot, before the node starts, and only moves files:
 
-| Record says | Resume does |
+| Record says | Recovery does |
 | --- | --- |
-| idle, staged, preflighted, committed, returned | Nothing |
-| stopping, bundled, converted | The old build and its store are untouched: start the node as before and record the update abandoned |
-| swapped, started | Finish the swap, start the new build, open a full window |
-| window | Reopen the window with what is left of it, at least 5 minutes |
-| returning | Finish the return |
-| return window, restoring | Finish the step, then reopen the window |
+| idle, staged, preflighted, committed | Nothing |
+| stopping, bundling, converting | The old build and its store are untouched: remove `next/`, record the update abandoned; the node starts as before |
+| swapping, starting | Finish the swap and the links; the node starts as the new build and the window unit opens a full window |
+| window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
+| returning | Finish the links and the store swap of the return |
+| return window, restoring, rolling back | Finish any file step; the window unit reopens the window |
 
-One lock, `updater/lock`, is held by every run of either unit. A second request during a run or a window gets a
+One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a
 `busy` result. Two updates never run at once.
 
 ## The seam with restricted start
@@ -222,7 +259,7 @@ process").
 ## Who may ask
 
 Staging, preflight, switching and cancelling an update are the Administrator's "Restore and update" right with a
-fresh sign-in, as for any update (configuration note). A restore is local only (configuration note, case 35). Node
+fresh sign-in, as for any update (configuration note). A restore and a rollback are local only (configuration note, case 35). Node
 settings, interface roles, `recover` and `decommission` are at the console, as already decided. The updater adds
 no way in of its own: it has no listener, and the request file is written only by the node.
 

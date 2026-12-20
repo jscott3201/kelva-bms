@@ -67,8 +67,8 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 - Hardened with systemd’s sandbox settings: no new privileges, read-only system directories, write access only to its own directories, private temporary files, no access to home directories, address families limited to IP, Unix sockets and netlink, and the system-service call filter.
 - A memory limit is a node setting, so a leak on a small board ends in a watchdog restart, not in the kernel killing something else.
 - The start log: the node writes its own `start` line before it opens the store, and its own `end` line with the cause when it ends the process itself (a core fault, a planned restart, a console stop). `ExecStopPost=` writes an `end` line, from the exit status systemd passes, only when the node did not: it checks under the file lock that the last line for this start is not already an end. So each start has exactly one end, and a killed node still gets one. The log is defined in the supervision note (`supervision-recovery.md`, which lands after this note), "Restarting the process".
-- A stop signal (`SIGTERM`, from `systemctl stop` or a host shutdown) is always a planned shutdown and releases claims, paced (command authority); the node never reads intent from a signal. Claims are kept only when the node ends the process itself after an in-band request: `node.restart`, which exits with its own code that the unit restarts on (the supervision note (`supervision-recovery.md`, which lands after this note)), or a console stop for an update. A console stop for a return releases the claims placed since that start; one for a restore releases all ([`node-updater.md`](node-updater.md)).
-- Beside it the package installs the node updater, its units and the Sigstore trusted root, the only files of Kelva the package manager owns besides the units and the user ([`node-updater.md`](node-updater.md)).
+- A stop signal (`SIGTERM`, from `systemctl stop`, a host shutdown or a package upgrade) is always a planned shutdown and releases claims, paced (command authority); the node never reads intent from a signal. Claims are kept only when the node ends the process itself after an in-band request, with one row per reason: `node.restart` (its own exit code, restarted on failure) keeps them; a console stop for an update keeps them; a console stop for a return releases those placed since that start; a console stop for a restore or a rollback releases all ([`node-updater.md`](node-updater.md)). The unit restarts on failure only, so a clean stop is never restarted in the middle of an updater step.
+- Beside it the package installs the node updater, its units and the Sigstore trusted root, which with the seed release and the links in `/usr/bin` are the package's files; builds are not ([`node-updater.md`](node-updater.md)).
 
 ### File layout
 
@@ -78,11 +78,12 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/usr/lib/kelva/`, `/usr/share/kelva/` | The node updater, the seed release and the Sigstore trusted root; owned by the package manager | No |
 | `/var/lib/kelva/updater/`, `/var/lib/kelva/updater-out/` | The updater's root-only state record, lock and preflight records; its result file | No |
 | `/etc/kelva/node.toml` | Node settings (AIO-17), including interface roles and listener ports | Yes |
-| `/var/lib/kelva/store/` | The node store: one SQLite file for configuration, ledger, journal and audit (loose ends decision) | Yes |
+| `/var/lib/kelva/store/` | The node store: one SQLite file for configuration, ledger, journal and audit (loose ends decision). Beside it, in the same directory, the copies the updater's steps keep: `next/`, `pre-update/`, `failed-<version>/`, `displaced/`, `prepared/` | Yes (the live store only) |
 | `/var/lib/kelva/history/` | Hot history store and sealed files (AIO-55) | Full bundle only |
 | `/var/lib/kelva/keys/` | Wrapped data key, listener and BACnet/SC private keys, encrypted; mode 0700 | Wrapped to the recovery key only |
 | `/var/lib/kelva/updates/` | The node's inbox for the updater: `request`, and at fixed names the offline release file and a restore's prepared store; owner `kelva`, mode `0750` | No |
-| `/var/lib/kelva/store.pre-update`, `store.failed-<version>`, `store.displaced` | The store kept during a health window, after a failed window, and after a restore | No |
+| `/var/lib/kelva/` itself | Owned by root, mode `0755`, not writable by `kelva`, so the node cannot rename away the updater's directories; each subfolder the node writes is its own | No |
+| `/run/kelva/health.json` | The node's readiness for the updater's windows, rewritten every 10 s | No |
 | `/var/lib/kelva/lifecycle/starts.log` | The start log: one line per start and end, read by the node for restricted start and by the updater for the health window (supervision note) | No |
 | `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
@@ -256,7 +257,7 @@ Driver plugins (AIO-8) will be signed the same way when they arrive, with each p
 9. **Health window, 15 minutes.** The updater watches the start log and the node’s readiness. The new build must keep its watchdog, open the store, bring every driver network back to its pre-update link state, bring every deployment back to its pre-update state or the state requalification gave it, answer the API, and hold a trusted clock. Publishing configuration is paused during the window.
 10. **Commit or return.** Healthy: the update is recorded and the build two versions back is deleted. Unhealthy: the updater returns the node to the previous build and the pre-update store copy, records the failed version so no unattended update installs it again, raises a node alarm, and starts that build. Claims the failed build placed are released by it when it can still stop; when it crashed, they are listed as orphans with a High node alarm and never released by themselves. The build then starts with its own requalification records, which are still valid because that store was never touched (decided 2026-12-19, owner question 5). Audit and journal records written during the window are exported to a file, and one record naming that file and its hash is appended to the restored chain, so no audit record is lost.
 
-After the window, going back is a restore of the bundle from step 7 with the `previous` build, which stays installed until the next update commits (decided in AIO-17). No older build is ever installed. That restore runs the shared preflight, including requalification against the older engine, which closes the review’s gap about rolling back to an older engine.
+After the window, going back is the updater's `rollback`: it activates `previous` with the pre-update store, both kept until the next update is staged, as a planned shutdown with automation stopped at start. Once they are gone, going back is a restore of a bundle with the running build (decided in AIO-17). No older build is ever installed. A rollback runs `previous` on the store that build already qualified, and a restore runs the shared preflight, including requalification, which closes the review’s gap about rolling back to an older engine.
 
 Scheduled updates need a site update window. The node never starts an update during a demand response event, while a stop switch is tripped, or while a person holds an Emergency claim.
 
@@ -282,6 +283,7 @@ The node reports on itself through the same machinery it uses for a building: he
 | Certificates | Days to expiry, per certificate | Under 30 days |
 | Backup | Age of the last bundle, its result | No bundle in 7 days |
 | Update | Installed version, waiting update, last preflight result | An update waiting for a person |
+| Updater | The updater's state, its last result and when, the package's updater version | A request with no result within its time bound; a refused or abandoned update; a return |
 | Keys | Where the data key is held (TPM or file) | None; shown on the posture view |
 | Audit | Chain head, age of the last export off the box | None by default |
 
@@ -412,6 +414,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 | 10 | Does a separate node updater (own unit, no listener) own installs, the switch, the health-window return and the restore swap? | Yes | Decided 2026-12-20, as recommended |
 | 11 | One identity system and no separate host administration listener, with the risky host-level acts at the console? | Yes | Decided 2026-12-20, as recommended |
 | 12 | Do IP addresses, time servers and SSH stay with the host in v1, shown but not changed by the node? | Yes; revisit with the reference hardware | Decided 2026-12-20, as recommended |
+| 13 | May the updater also write the node unit's limits drop-in, shipping that part first in v0.3? | Yes | Decided 2026-12-20, as recommended (AIO-571) |
 
 ## Options rejected
 
@@ -436,13 +439,13 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 ## Follow-up work
 
-Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.4), AIO-271 (v0.8), AIO-272 (v0.9, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.10), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
+Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.4), AIO-271 (v0.10, in Linear), AIO-272 (v0.9, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.10), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
 
 - **v0.2 Collect:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
 - **v0.4 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
 - **v0.8 Sequences:** requalification on an update (AIO-223, with the AIO-64 build issue after the loose ends card on shadow periods).
 - **v0.9 Agents:** the agent drain on update, with AIO-157.
-- **v0.10 First release:** the node updater and its units (AIO-546), then the update path with preflight, start-up grace and health window (AIO-271), as Linear places both (moved 2026-12-20; the threat model's S11 row already puts the update path here); keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
+- **v0.10 First release:** the node updater and its units (AIO-546), then the update path with preflight, start-up grace and health window (AIO-271), as Linear places both, in v0.10, not v0.8 (corrected 2026-12-20; the threat model's S11 row already puts the update path here); keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
 
 Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed once this note is accepted.
 
