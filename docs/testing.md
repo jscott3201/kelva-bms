@@ -71,6 +71,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
   allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
+- **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
+  note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
+  the index, a note or a path rule in `.claude/rules/` that leads to no file. Hygiene runs it
+  after its own cases.
 - **File size.** [`scripts/check-file-size.py`](../scripts/check-file-size.py) refuses a source file
   with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
   what counts.

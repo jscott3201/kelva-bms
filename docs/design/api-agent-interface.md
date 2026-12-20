@@ -224,7 +224,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 - A site with an identity provider can use it through OpenID Connect. The node is a client of that provider and is not itself a provider for others.
 - Tokens are opaque random strings, stored hashed and looked up on every call. Revocation is therefore immediate. One node has no need for self-contained signed tokens.
 - Administrator operations need a fresh sign-in, as the command authority note requires.
-- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.2 Collect, and the listener opens to the management network at v0.3 Watch.
+- The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.3 Watch, when the listener opens to the management network.
 
 The detail of session lifetime, lockout, password rules and certificate handling belongs to platform security (FS-24), which has no design note yet.
 
@@ -391,7 +391,8 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.2 Collect | Sign-in, people and services, roles, the describe operations, paging and filters, the generated TypeScript client, the permission check on Cedar and the rights register (AIO-113). |
+| v0.2 Collect | The describe operations, paging and filters, the generated TypeScript client. |
+| v0.3 Watch | Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. |
 | v0.4 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
 | v0.8 Sequences | Deployment operations, model drafts through the API. |
 | v0.9 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
@@ -457,7 +458,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114).
 6. One rights register lists every right with its note, default roles and whether an agent may hold it (G4; AIO-113).
 7. The stop switch state the API shows is the state held in the command ledger (plan check; AIO-157, AIO-183).
-8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check).
+8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check). Amended 2026-12-20 (design lead, AIO-548): the trial is done, and the rights register is built with sign-in and the permission check in v0.3 Watch, as the milestones re-cut on 20 December place them; v0.2 Collect opens no listener.
 9. The assistant’s packaging and providers, loose ends questions 5 and 6, were decided by the owner on 2026-12-19 (AIO-161): its own package at the node’s version, with Claude and an OpenAI-compatible endpoint both in the first release.
 
 ## Sources, and what was not checked
@@ -478,3 +479,7 @@ Not checked:
 - Nothing was built, so the claim that the catalog can generate both the routes and the tools is untested. The thin slice (AIO-72) is the place to prove it with one operation.
 - Stream buffer sizes, caps, token lifetimes and the plan token lifetime are guesses to be set on the bench.
 - The Haystack server side, and the OpenID Connect crate against a real provider.
+
+### Amendment on supervision (2026-12-20)
+
+The supervision note ([`supervision-recovery.md`](supervision-recovery.md), AIO-537) adds the `parts.*` operations (list, get, restart, park and unpark a service), `node.restart` (a planned restart that keeps claims, with a fresh sign-in) and `node.diagnose`. Part control is of the administer class: people only, never offered to an agent (owner, 2026-12-20, AIO-537); an agent reads part state and may recommend an action. Under overload the API answers new calls of the supervision note's last group (reads, streams, reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`. Every release, whoever asks, and the stop switches keep a reserved lane and are never refused for load; the console socket offers people the same, and is the only route when the service runtime is wedged.

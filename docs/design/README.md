@@ -1,54 +1,169 @@
 # Design notes
 
-The accepted design notes for the site node live here and are the source: an amendment is a pull
-request that edits the note, and the Linear issue links the file. A new note is one page per topic,
-opened as a pull request by the design lead and merged before the work that needs it is built.
+The accepted design notes for the site node live here, and they are the source: an amendment is a
+pull request that edits the note, and the Linear issue links the file. A new note is one page per
+topic, opened as a pull request by the design lead and merged before the work that needs it is
+built.
 
-The first twenty notes were exported on 2026-12-19 from the documents in which they were written
-and accepted. The originals stay with the design lead and still hold the diagrams the export left
-out. So do the other documents the notes name, such as the reviews and the platform outline. Where
-two notes disagree, the later accepted one wins. A decision is in force when it stands here or in the
-text of its issue, not in a comment.
+Know what each note under [Start here](#start-here) settles before a first change anywhere, since
+they hold for every crate, and read the sections your issue touches. Then read the notes of the
+layer you touch. The layers follow the dependency stack in
+[`AGENTS.md`](../../AGENTS.md), from the bottom crate up, and each names its path rule in
+[`.claude/rules/`](../../.claude/rules/), which restates its notes and loads when you touch those
+paths. Where a rule and its note disagree, the note wins and the rule is corrected. Where two notes
+disagree, the later accepted one wins ([How the notes are kept](#how-the-notes-are-kept)).
+
+## Start here
+
+Notes that hold for every crate. The path rules [`data.md`](../../.claude/rules/data.md) and
+[`security.md`](../../.claude/rules/security.md) load for every crate and restate four of them:
+data and service patterns, configuration and identity, the threat model and remote administration. The rules of the
+layers restate the parts of the others that bind them.
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [AI-optional control](ai-optional-control.md) | AIO-6 | AI is an optional client of the node, never part of the control loop: every building runs, alarms and is fully operable with AI off |
+| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, fourteen service patterns and the term ledger |
+| [Configuration and identity](configuration-identity.md) | AIO-17 | One revisioned site configuration in the node's store, ids that never change, and the files, the backup bundle and the running node checked against each other by digest |
+| [Settings and rights](settings-and-rights.md) | AIO-548 | One settings register and one rights register declared in code: every tunable's default, bounds, safer direction and scopes; who changes each settings group; which rights an agent may never hold; how settings meet Cedar |
+| [Threat model and security test plan](threat-model.md) | AIO-409 | Who attacks the node and how, findings F1 to F10, suites S1 to S12, and the security gate each milestone must pass |
+| [Performance budget per hardware class](performance-budget.md) | AIO-393 | What the node must carry on three classes of hardware (memory, flash writes, timing) and what the bench proves before each milestone tag |
+| [Units, locale and time](units-locale-time.md) | AIO-408 | Values kept in the point's own unit and times as UTC instants, converted only where a person or a caller reads them; the clocks and lost time |
+| [Remote administration](remote-administration.md) | AIO-560 | How the node tells remote from local: origin remote for every road from outside (a remote interface, declared remote ranges, the site link), decided per request; the remote flag, access windows and the remote ceiling with its fixed floors; identity providers marked by party; passkeys; the toolbox engineering mode and BACnet routing sessions |
+
+## Platform: `kelva-base`, `kelva-node`, `kelva-cli`
+
+Path rule: [`node.md`](../../.claude/rules/node.md), which also covers the gate, CI and the
+workspace manifests. Configuration and identity, under Start here, is this layer's note too.
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | The node as one Linux service with one HTTPS listener and the BACnet port; only builds the project signed install, each proven on the box beside the running build before it takes over and stepped back on its own only inside a short health window; backup, restore and hardening |
+| [The node updater](node-updater.md) | AIO-546 | The one root helper outside the node process: it alone installs builds, switches, returns from a failed health window and swaps a store, acting only on its own copies and records, crash-safe at every step |
+| [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
+| [Supervision, restart and recovery](supervision-recovery.md) | AIO-537 | Every running part is a supervised child of class core, service or job: a service restarts in place and is parked past its limit while the core runs on, a core fault restarts the process with its claims kept, and a crash loop ends in a restricted start that stops automation and releases first |
+
+Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
+commands, and the [troubleshooting toolbox](troubleshooting-toolbox.md) for its diagnose commands.
+
+## Field: `kelva-drivers`
+
+Path rule: [`drivers.md`](../../.claude/rules/drivers.md).
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Driver binding](driver-binding.md) | AIO-8 | Finding devices, importing their points, keeping a value and a quality for each point, and carrying out the writes command authority approves |
+| [Common driver model and data paths](driver-model.md) | none | One intake for every value, one command path for every change to equipment and one outbox for everything else that leaves, so a new protocol follows the same driver contract |
+| [Running beside an existing building management system](bms-coexistence.md) | AIO-19 | How the node arrives second beside a BACnet or Haystack compatible BMS: another client on the same controllers, never a module inside it, in stages from survey to handover unit by unit |
+| [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | Diagnostics built into the node on the drivers it already runs, instead of a second BACnet tool on the same box |
+
+## Points and command: `kelva-points`
+
+Path rule: [`points.md`](../../.claude/rules/points.md).
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Command authority](command-authority.md) | AIO-15 | Every write to equipment goes through one service that checks the right and the bounds and records the intent before a driver touches a device: levels, leases, release and the stop switches |
+
+Also read: [Driver binding](driver-binding.md) for how a driver carries out an approved write, and
+[running beside a BMS](bms-coexistence.md) for who owns each write while both systems run.
+
+## Site model: `kelva-model`
+
+Path rule: [`model.md`](../../.claude/rules/model.md).
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Site model](site-model.md) | AIO-9, AIO-61 | The node's record of what the building is (spaces, equipment, points and how they relate): typed tables, drafts, published revisions, the generated graph and binder requests |
+
+## Runtime and control: `kelva-runtime`, `kelva-faults`
+
+Path rule: [`runtime.md`](../../.claude/rules/runtime.md), which also covers `ENGINE_PIN`.
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Runtime host](runtime-host.md) | AIO-7 | Everything the engine leaves to its host: when each program runs, what it is fed, where its results go, frame continuity, lost time and snapshots |
+| [Sequence deployment](sequence-deployment.md) | AIO-31 | Every sequence and fault rule as a program: an immutable revision with an immutable binding, deployed in shadow or active, promoted and rolled back on evidence from the bench |
+| [Fault detection](fault-detection.md) | AIO-16 | The library's fault rules turned into findings and cases a person can act on, with gates and no rule logic of its own; the suggested gates are [`fault-gates.json`](fault-gates.json) |
+
+Also read: [running beside a BMS](bms-coexistence.md) for shadow runs against equipment the BMS
+still commands, and handover unit by unit.
+
+## Site services: alarms, history, schedules, demand and energy
+
+Path rule: [`services.md`](../../.claude/rules/services.md). Its paths cover the alarm, history and
+schedule crates; the demand and energy crates join it when they exist.
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Alarms and events](alarms-events.md) | AIO-10 | One alarm record per source and condition, its lifecycle, and the node's one append-only journal; an alarm is something a person must act on within a day |
+| [Alarm handling and its workflows](alarm-handling.md) | AIO-438 | The daily work on alarms: acknowledging, owning and passing on, shelving and suppression, shift handover, alarm metrics, field alarm sources and agent triage within bounds |
+| [Notifications and escalation](notifications-escalation.md) | AIO-426 | Who is told, on which channel and when: routes, escalation, quiet hours and digests, delivery and receipts, and the role of last resort, all on one node with no cloud |
+| [Histories and trends](histories.md) | AIO-55, AIO-62 | Series, samples and gaps; collection, the hot store and sealed files, reads, export, backfill, retention, and history as replay frames |
+| [Schedules and calendars](schedules-calendars.md) | AIO-56 | The schedule model and its time rules, what a schedule produces, assignment by site model query, and BACnet Schedule and Calendar objects |
+| [Demand response and the demand state](demand-response.md) | AIO-58 | One demand state per demand group from every demand signal, turned into setpoint shifts by verified library sequences; the `kelva-demand` crate, OpenADR 3 and the event report |
+| [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | Energy as a ledger: trusted meter intervals, energy by meter, building and use, and emissions from published factor sets stamped with their edition |
+
+## API and agents: `kelva-api`
+
+Path rule: [`api.md`](../../.claude/rules/api.md).
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
+
+## Workspace and tools: `web/`, `guide/`, the `kelva` tool
+
+Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands fall under
+[`node.md`](../../.claude/rules/node.md).
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Operator workspace](operator-workspace.md) | AIO-175 | One web application served by the node that shows the building by place and puts what needs a person first, built from six shared parts |
+| [Workspace theme](workspace-theme.md) | AIO-175 | The workspace's look (colours, type, spacing and the parts every page is built from) and how `web/` builds it; the theme's files are in [`workspace-theme/`](workspace-theme/) |
+| [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | Commissioning as one job per site that ends in a handover the owner accepts: point checkout, functional tests, a readiness board and the handover package |
+
+Also read: [Alarm handling](alarm-handling.md) for the alarm pages,
+[notifications and escalation](notifications-escalation.md) for web push, and the
+[troubleshooting toolbox](troubleshooting-toolbox.md) for its pages.
+
+## Simulation bench: `bench/`
+
+Path rule: [`bench.md`](../../.claude/rules/bench.md).
+
+| Note | Issue | What it settles |
+| --- | --- | --- |
+| [Simulation bench](simulation-bench.md) | AIO-212 | How v0.1 to v0.9 are proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
+| [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | A pinned Haystack server as the nightly interop target and conformance oracle for the Haystack driver, never a dependency |
+
+## How the notes are kept
+
+- **Precedence.** Where two notes disagree, the later accepted one wins. A note's status line says
+  when it was accepted, and its "Since acceptance" paragraph or amendments section says what
+  changed since and on whose decision. A decision is in force when it stands in a note or in the
+  text of its issue, not in a comment.
+- **Decisions and questions.** An owner decision names who decided and when. An open question is
+  marked open, and work that depends on it waits for the answer.
+- **Changes to other notes.** A change one note needs in another is listed in the note that needs
+  it, then made by pull request to the other note. Until then the note that asks wins, and the
+  other points to it.
+- **A new note** is named for its subject, never an issue number. It gets a row in its layer's
+  table here, or under Start here when it holds for every crate, and that layer's path rule names
+  it as a source. The hygiene gate refuses a note this index does not link and a link into the
+  notes that leads to no file
+  ([`scripts/check-design-index.py`](../../scripts/check-design-index.py)).
+- **Wording.** Rules 13 and 14 of `AGENTS.md` apply: a general term rather than another company's
+  product name, and never text from a licensed standard.
+- **Where they came from.** The first twenty notes were exported on 2026-12-19 from the documents
+  in which they were written and accepted. The originals stay with the design lead, and so do the
+  other documents the notes name, such as the reviews and the platform outline. The originals still
+  hold the diagrams the export left out; in a note, a line in italics marks where each one stands.
 
 **Milestone names.** On 2026-12-20 the owner replaced the six milestones with ten: v0.1 Thin slice,
 v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6 Operate, v0.7 Notify, v0.8 Sequences,
 v0.9 Agents and v0.10 First release. The notes were converted the same day: the old v0.2 Watch
-became v0.2 Collect (storage, the model, drivers, runtime, first boot and sign-in) or v0.3 Watch
-(services, the API and pages), the old v0.3 Command became v0.4 Command (v0.5 Commission in the
+became v0.2 Collect (storage, the model, drivers, runtime) or v0.3 Watch
+(services, the API and pages, first boot and sign-in), the old v0.3 Command became v0.4 Command (v0.5 Commission in the
 commissioning note, v0.7 Notify for routes and shelving), and the old v0.4 Sequences, v0.5 Agents
 and v0.6 First release, the pilot, became v0.8, v0.9 and v0.10. Where a note's milestone for a
 piece of work differs from its issue's milestone in Linear, the issue's milestone wins.
-
-| Note | Issue | Crates and lanes |
-| --- | --- | --- |
-| [AI-optional control](ai-optional-control.md) | AIO-6 | every lane: AI is a client, never in the loop |
-| [Runtime host](runtime-host.md) | AIO-7 | `kelva-runtime` (`kelva-control`) |
-| [Driver binding](driver-binding.md) | AIO-8 | `kelva-drivers`, `kelva-points` (`kelva-field`) |
-| [Site model](site-model.md) | AIO-9, AIO-61 | `kelva-model` (`kelva-model`) |
-| [Alarms and events](alarms-events.md) | AIO-10 | `kelva-alarms` (`kelva-services`) |
-| [Command authority](command-authority.md) | AIO-15 | `kelva-points` (`kelva-command`) |
-| [Fault detection](fault-detection.md) | AIO-16 | `kelva-faults` (`kelva-control`) |
-| [Configuration and identity](configuration-identity.md) | AIO-17 | `kelva-base` (ids), `kelva-node` (`kelva-platform`) |
-| [API and agent interface](api-agent-interface.md) | AIO-18 | `kelva-api` (`kelva-api`) |
-| [Running beside an existing building management system](bms-coexistence.md) | AIO-19 | drivers, command authority, runtime |
-| [Sequence deployment](sequence-deployment.md) | AIO-31 | `kelva-runtime` (`kelva-control`) |
-| [Histories and trends](histories.md) | AIO-55, AIO-62 | `kelva-history` (`kelva-services`) |
-| [Schedules and calendars](schedules-calendars.md) | AIO-56 | `kelva-schedules` (`kelva-services`) |
-| [Demand response and the demand state](demand-response.md) | AIO-58 | demand services (`kelva-services`) |
-| [Operator workspace](operator-workspace.md) | AIO-175 | `web/` (`kelva-web`) |
-| [Workspace theme](workspace-theme.md) | AIO-175 | `web/`, `guide/` (`kelva-web`) |
-| [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | `web/`, commissioning services, the `kelva` tool |
-| [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | `kelva-node`, packaging, CI (`kelva-platform`) |
-| [Common driver model and data paths](driver-model.md) | none | `kelva-drivers` (`kelva-field`) |
-| [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | driver diagnose half, `web/`, the `kelva` tool |
-| [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | energy services (`kelva-services`) |
-| [Simulation bench](simulation-bench.md) | AIO-212 | the bench (`kelva-field`, `kelva-control`) |
-| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | every crate: record kinds, ids, the node store, the journal envelope, the term ledger |
-| [Threat model and security test plan](threat-model.md) | AIO-409 | every crate, the workspace, the bench, the guide and the gate: findings F1 to F10, suites S1 to S12, release gates |
-| [Performance budget per hardware class](performance-budget.md) | AIO-393 | every crate's memory, flash writes and timing; the bench's budget runs (`kelva-field`, `kelva-control`) |
-| [Units, locale and time](units-locale-time.md) | AIO-408 | `kelva-points` (unit register), `kelva-base` (clock port), `kelva-api` (units on values), `kelva-schedules` and `kelva-history` (zone rules), `web/` (locale) |
-| [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | the bench's Haystack lane (`kelva-field`) |
-| [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | `kelva-cli` behind the `tui` feature (`kelva-platform`) |
-| [Alarm handling and its workflows](alarm-handling.md) | AIO-438 | `kelva-alarms` (`kelva-services`), the alarm pages in `web/` |
-| [Notifications and escalation](notifications-escalation.md) | AIO-426 | the notification module in `kelva-alarms`, web push in `web/`, the outbox |
-| [Remote administration](remote-administration.md) | AIO-560 | origins and grants (`kelva-platform`), the API's session origin (`kelva-api`), the administration page in `web/`, the toolbox engineering mode and BACnet routing sessions (`kelva-field`) |

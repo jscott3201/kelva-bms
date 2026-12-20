@@ -6,7 +6,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Kelva can take on new protocols and new outside systems without changing its core if every value comes in through one intake, every change to equipment goes out through command authority, and everything else that leaves goes through one outbox. The driver contract in the accepted driver binding note (AIO-8) already has the right shape. This note widens it into a model a fourth, fifth and tenth protocol can follow, maps every path data takes in and out of the node, and lists the twelve gaps the map shows.
 
-Status: first draft for the owner, 2026-12-19. Design only; nothing here is built, compiled or measured.
+Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner questions decided as recommended. Design only; nothing here is built, compiled or measured.
 
 The recommendation, in nine points:
 

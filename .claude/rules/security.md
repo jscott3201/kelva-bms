@@ -26,8 +26,9 @@ corrected.
 
 ## Defaults the owner decided (2026-12-19 and 2026-12-20)
 
-- A second factor is required by default for Administrator and Engineer, and for every remote
-  sign-in once the site link exists. A site may relax it per role; the change is audited.
+- A second factor is required by default for Administrator and Engineer; a site may relax it per
+  role for local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a
+  fixed floor (L4), on every remote road from v0.4.
 - The Debian package ships a host firewall profile generated from the exposure statement, on by
   default: HTTPS and SSH on management only, BACnet on field only, outbound only to what is
   configured. The host's own outbound traffic named by the install (operating-system updates,
@@ -50,13 +51,19 @@ corrected.
   interface role on the host, an address in a declared remote range, or the site link. Local is
   the console or the site network only. Test each road: a request on it is remote, and an unnamed
   proxy or a forged header never makes it local.
-- No remote session ever sets Emergency, restores the node, changes node settings, recovery,
-  decommission, interface roles or remote ranges. These are fixed floors, not settings.
+- Origin is decided per request, never kept from an earlier request of the same session: a local
+  session's cookie replayed over a remote road is remote for that request.
+- No remote session ever sets Emergency, restores or rolls back the node, changes node settings,
+  recovery, decommission, interface roles or remote ranges. These are fixed floors, not settings;
+  a remote range change from a remote session is refused with `setting.fixed_floor`.
 - A grant without the remote flag is refused on every remote road. An outside party works remotely
   only inside an access window; a remote session ends at the remote idle limit.
-- A remote session may never widen a setting (Cedar rule `setting.remote_cannot_widen`).
-- BACnet routing sessions are off by default, opened by an Engineer, time-boxed and audited. No
-  other traffic crosses from management to field. Remote tunnels do not exist before the first
+- A remote session may not make a change that widens remote reach (Cedar rule
+  `setting.remote_cannot_widen`); the settings that count are marked in the note's "Site settings".
+  Agents are never local; an agent's grant needs the remote flag to act over a remote road.
+- BACnet routing sessions are off by default, opened by an Engineer, time-boxed and audited, with
+  their own request budget and bounded audit records; a stop switch ends the sessions it covers. A
+  service interface serves no HTTPS. No other traffic crosses from management to field. Remote tunnels do not exist before the first
   release.
 
 ## Rules from the findings

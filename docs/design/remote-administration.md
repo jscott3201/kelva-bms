@@ -42,12 +42,13 @@ needs no screen recording to be fully auditable.
 | Emergency needs a signed-in person on site or at the console; never the site link, a relay or an agent | [command-authority.md](command-authority.md), owner question 8 |
 | Restore of a bundle is refused remotely | configuration-identity.md, case 35 |
 | A remote engineer may make test writes while a named person in a local session watches | [engineering-commissioning.md](engineering-commissioning.md), owner question 1 |
-| A second factor is required by default for Administrator, Engineer and every remote sign-in | [threat-model.md](threat-model.md), owner question 1 |
+| A second factor is required by default for Administrator and Engineer, and on every remote sign-in whatever the role's setting (a fixed floor) | [threat-model.md](threat-model.md), owner question 1 and L4; settings-and-rights.md |
 | An outside party's grant needs an end date, 90 days by default; no hidden administrator | configuration-identity.md, owner question 8 |
 | A reachability change reverts unless a new session through the changed path confirms it within 10 minutes | configuration-identity.md, The confirm window |
 | Host firewall profile on by default; SSH on management only | threat-model.md, owner question 3 |
 | No inbound path from the internet in v1; the site link is outbound only, with requirements L1 to L7 | [node-lifecycle-security.md](node-lifecycle-security.md); threat-model.md, section 6 |
 | Site link transport: QUIC first with a required WebSocket fallback on TCP 443, chosen by a spike (AIO-356) | AIO-51 |
+| Node settings, interface roles, recover and decommission stay at the console | node-lifecycle-security.md (AIO-177); settings-and-rights.md |
 | Every tunable is a setting in one register; a looser change needs Administrator, a fresh sign-in and a reason; agents change no setting | settings-and-rights.md (AIO-548, kelva pull request 68) |
 
 ## Origins
@@ -59,25 +60,38 @@ needs no screen recording to be fully auditable.
 | Remote, road `host-vpn` | An interface whose role is remote | A mesh VPN or tunnel interface on the node's host |
 | Remote, road `site-vpn` | A management interface, from an address inside a declared remote range | The site router's VPN pool; a jump host |
 | Remote, road `site-link` | The site link listener (after the first release) | A self-hosted or hosted relay |
+| None (no HTTPS) | An interface whose role is service | A technician's PC on a spare port; it reaches the field only through a BACnet routing session |
 
 *Diagram (in the design pass): every road from outside the building gets the same remote origin.*
 
 - **Local** means console or site network. Every rule that says "local" or "on site" in another
   note means exactly this.
-- **Interface roles** become management, field, both or remote (decided 2026-12-20, owner question
-  1). A remote interface serves the HTTPS listener and never BACnet. A request on it has origin
-  remote, road `host-vpn`.
+- **Interface roles** become management, field, both, remote or service (decided 2026-12-20, owner
+  questions 1 and 6b). A remote interface serves the HTTPS listener and never BACnet; a request on
+  it has origin remote, road `host-vpn`. A service interface serves no HTTPS and no sign-in at all:
+  only the BACnet routing session's network, while one is open. A one-interface box still gives
+  its interface both management and field.
 - **Remote ranges** are a list of address ranges per management interface. A request from inside
   one has origin remote, road `site-vpn`. A proxy named in node settings counts as local only for
   requests from outside every remote range.
-- **They cannot be changed remotely.** A remote range or an interface role is changed only from a
-  local session or the console, because a remote session could otherwise make itself local. Both
-  are reachability changes and use the confirm window.
-- **The honest limit.** A VPN the site never declares still looks local. Until a site has declared
-  its ranges, or stated that it has no VPN onto the management network, the posture view shows
-  "remote ranges not declared".
-- The session row and the audit envelope record origin and road. Agents are never local, whatever
-  road their requests take (decided, AIO-18).
+- **They cannot be changed remotely.** Interface roles live in the node settings file, so they
+  change only at the console (AIO-177). Remote ranges are a store setting changed by an
+  Administrator from a local session or the console, a reachability change with the confirm window.
+  From a remote session either is refused as a fixed floor (`setting.fixed_floor`), because a
+  remote session could otherwise make itself local.
+- **The honest limit.** The node sees only the address a request comes from. A VPN the site never
+  declares still looks local. So does a VPN that translates its users onto an ordinary management
+  address, and so does a site VPN user who comes through a named proxy, since the node then sees
+  only the proxy's address and never takes origin from a header. Until a site has declared its
+  ranges, or stated that it has no VPN onto the management network, the posture view shows "remote
+  ranges not declared"; the guide tells a site with a VPN to give its pool its own range and keep
+  it off the proxy.
+- **Origin is decided per request**, from the listener and source address of that request, never
+  stored in the session as a lasting fact. A session cookie made in a local session and replayed
+  over a remote road is remote for that request, so it cannot carry Emergency or any local-only
+  act. When a session's road changes, the node records the change in the audit trail and ends the
+  session if the new road is remote and the grant has no remote flag.
+- The session row and the audit envelope record origin and road.
 
 ## Remote as a permission
 
@@ -95,8 +109,10 @@ Decided 2026-12-20 (owner question 2).
   When it ends, its remote sessions end, and their claims follow the rules for an ended session.
 - **Remote idle limit**: 30 minutes by default, separate from the local idle limit. The remote
   absolute limit is the local one or shorter.
-- An agent's grant carries the same flag. An agent reached through a remote road holds only its
-  grant's remote rights.
+- **Agents.** An agent is never local, whatever road its requests take (decided, AIO-18), so every
+  local-only act is refused to it. Its requests still record the road they came by. An agent's
+  grant carries the remote flag like a person's: without it, an agent's requests over a remote road
+  are refused; with it, the agent holds only its grant's rights inside the remote ceiling.
 
 ## Seeing and ending remote sessions
 
@@ -127,11 +143,13 @@ every session is.
 | Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
 | Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
-| Stage and apply an update | Administrator | Owner administrator with a fresh second factor; the health window protects it |
-| Restore a bundle | Yes | Never (fixed) |
+| Stage and apply an update | Administrator, fresh sign-in | Owner Administrator with a fresh second factor; the health window protects it |
+| Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
+| Restore a bundle, roll back an update | With the right | Never (fixed) |
 | Node settings file, recovery, decommission | Console only | Never (fixed) |
-| Change remote ranges or interface roles | Local or console | Never (fixed) |
-| Open a BACnet routing session | Engineer, from the service role or, where allowed, the management network | Not in the first release; later through a tunnel inside a window |
+| Change remote ranges | Administrator, local or console | Never (fixed) |
+| Change interface roles | Console only | Never (fixed) |
+| Open a BACnet routing session | Engineer | Never in the first release; later only as a tunnel inside a window |
 
 ## Identity across sites
 
@@ -153,6 +171,8 @@ road can give the node a name: the site's own DNS, a name from a mesh VPN, or th
 - Where such a name exists, remote Administrator and Engineer sign-ins need a passkey, or a factor
   the identity provider reports as phishing-resistant. A one-time code is the fallback where no
   name exists, and the posture view says which applies.
+- Every remote sign-in needs a second factor, whatever the role's own setting: a fixed floor
+  (threat model L4). A site may relax the second factor per role only for local sign-ins.
 - Local sign-in rules do not change.
 
 ## Field tools
@@ -175,7 +195,9 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time.
-2. BBMD table and foreign-device edits, with a preview of reachability, as reachability changes.
+2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
+   table before it kept, so one step puts it back. These are not reachability changes of the node:
+   the confirm window watches the node's own listener, which a BBMD edit does not touch.
 3. Device backup and restore by the standard's backup procedure, the file kept in the node store and
    signed by the node key.
 4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
@@ -207,8 +229,16 @@ and the firewall profile keeps every other protocol apart.
   control policy gates only routing-table messages, and forwarded APDUs pass with no hook (read at
   dev f7b6df9). An admission hook on forwarded APDUs is one issue in that repository. Until it
   lands, a routing session forwards reads and writes, and the session start says so.
-- A routing session is a reachability change: it reverts unless confirmed, and it is listed in the
-  exposure statement while open.
+- A routing session is listed in the exposure statement and the posture view while it is open. It
+  is not a reachability change: it does not touch the HTTPS path, so the confirm window does not
+  apply; its time box and early close do that work.
+- **Bounds.** Forwarded traffic has its own request budget, separate from the node's polling budget,
+  so a tool on the service network cannot starve collection; a request past the budget is dropped and
+  counted. Audit records of forwarded requests are bounded per session: every write and every refused
+  request is kept, and reads are kept up to a cap, then counted by device and service.
+- **Stop switches.** Tripping a stop switch that covers a device ends every routing session that
+  reaches it, and tripping the site stop switch ends them all, so a session cannot keep writing
+  after the switch.
 
 ### Remote tunnels (after the first release)
 
@@ -227,37 +257,42 @@ exposure statement and posture view list open tunnels.
 Every control above is a site setting with the owner's answers as defaults, in the "Remote access"
 group of the settings register ([settings-and-rights.md](settings-and-rights.md), AIO-548). That
 note owns the mechanics: changing one needs Administrator; a looser change also needs a fresh
-sign-in and a written reason; agents change none; and the shipped Cedar forbid rule
-`setting.remote_cannot_widen` refuses any widening from a remote session (its acceptance case 48).
+sign-in and a written reason; agents change none. The shipped Cedar forbid rule
+`setting.remote_cannot_widen` refuses, from a remote session, a change that widens remote reach,
+and only that: the settings marked "widens remote reach" below, when moved in their looser
+direction. Other looser settings may be changed remotely under the register's usual rules. Remote
+ranges and interface roles are refused from a remote session as fixed floors (`setting.fixed_floor`,
+case 48 of settings-and-rights.md).
 
 | Setting | Default | Range or choices |
 | --- | --- | --- |
 | Remote address ranges per management interface | None declared (posture warns) | A list of ranges, or "no VPN onto this network" |
-| Interface role per interface | Management on a one-interface box | Management, field, both, remote, service |
-| Remote flag on a new owner-staff grant | Off | On or off per grant |
-| Outside parties need an access window | Yes | Yes, or let outside grants carry the remote flag standing |
-| Access window length | 8 hours | 1 hour to 7 days |
-| Who may open an access window | Owner Administrator | Owner Administrator, or any Administrator |
-| Remote idle limit | 30 minutes | 5 minutes to the local idle limit |
-| Remote absolute session limit | The local limit | Shorter only |
-| Second factor on remote sign-in | Required | Phishing-resistant only, or any factor; relaxing per role is audited |
-| Passkeys when reached by name | On | On or off |
+| Interface role per interface | Both on a one-interface box | Management, field, both, remote, service; in the node settings file, at the console only |
+| Remote flag on a new owner-staff grant (widens remote reach) | Off | On or off per grant |
+| Outside parties need an access window (widens remote reach) | Yes | Yes, or let outside grants carry the remote flag standing |
+| Access window length (widens remote reach) | 8 hours | 1 hour to 7 days |
+| Who may open an access window (widens remote reach) | Owner Administrator | Owner Administrator, or any Administrator |
+| Remote idle limit (widens remote reach) | 30 minutes | 5 minutes to the local idle limit |
+| Remote absolute session limit (widens remote reach) | The local limit | Shorter only |
+| Kind of second factor on remote sign-in (widens remote reach) | Phishing-resistant where a name exists | Phishing-resistant, or any factor; a second factor itself is a fixed floor |
+| Passkeys when reached by name (widens remote reach) | On | On or off |
 | Remote session banner | Off | On or off |
 | Remote access events | Off | Per kind: sign-in, window opened, window ended |
-| Remote access switch at the console | Off | On or off |
-| Local witness for disruptive device actions | Off | Off, or per action |
-| Local witness for remote test writes | Required | Required, or waived per point class for setpoints and modes |
-| Remote stop switch reset | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
-| Remote update apply | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only |
-| Trusted identity providers | One | Up to four, each marked owner or outside party |
-| BACnet routing sessions | Off | Off; service role only; service role and management network |
-| Routing session length | 8 hours | 1 to 24 hours |
-| Routing session mode | Read-only once the stack supports it | Read-only, or reads and writes |
-| Remote tunnels (after the first release) | Off | BACnet, TCP to listed devices, or both |
+| Remote access switch at the console (turning it off while on widens remote reach) | Off | On or off |
+| Local witness for disruptive device actions (widens remote reach) | Off | Off, or per action |
+| Local witness for remote test writes (widens remote reach) | Required | Required, or waived per point class for setpoints and modes |
+| Remote stop switch reset (widens remote reach) | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
+| Remote update apply (widens remote reach) | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only |
+| Trusted identity providers (adding one widens remote reach) | One | Up to four, each marked owner or outside party |
+| BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
+| Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
+| Routing session mode (widens remote reach) | Read-only once the stack supports it | Read-only, or reads and writes |
+| Remote tunnels, after the first release (widens remote reach) | Off | BACnet, TCP to listed devices, or both |
 
-**Fixed floors, not settings.** The Emergency level is never remote. Restore is never remote. Node
-settings, recovery and decommission stay at the console. Remote ranges and interface roles cannot
-be changed from a remote session. IP forwarding stays off. These are what make "local" mean
+**Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
+never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote
+ranges cannot be changed from a remote session. Every remote sign-in needs a second factor. IP
+forwarding stays off. These are what make "local" mean
 something, so no setting undoes them.
 
 ## Not done
@@ -280,6 +315,12 @@ something, so no setting undoes them.
 | BACnet routing sessions and the service role | v0.10 First release (read-only mode when the stack hook lands) |
 | Passkeys when reached by a name | v0.10 First release |
 | Remote tunnels; the site link | After the first release |
+
+The gaps between these milestones are intended. Until v0.4 the HTTPS listener knows no remote
+origin, so a VPN onto the management network counts as local; no real equipment is written before
+the v0.10 pilot, and the v0.3 Watch node opens no command path. Until v0.6 there are no access
+windows and identity providers are not marked by party, so outside parties hold no remote flag at
+all: a grant's remote flag is for owner staff only until windows exist.
 
 ## Owner decisions
 
