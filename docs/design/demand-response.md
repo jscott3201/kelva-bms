@@ -228,7 +228,7 @@ The sequence deployment note decided that a parameter change makes a new revisio
 
 - **A strategy declares its tuning inputs** in its interface: name, unit, default, lowest and highest value, and the fastest allowed change. Examples: the offset per level, the limiter’s dwell and step times, the recovery step time, the prepare lead and depth, the demand target.
 - **Each tuning input is bound to a node-held point** created with the deployment and set to the default.
-- **A bounded write is a claim on that point** through the command ledger, with a reason and an expiry. When it expires the value returns to the next live claim or the point’s default.
+- **A bounded write is a claim on that point** through the command ledger, with a reason and an expiry. When it expires the value returns to the next live claim or the relinquish default of the point’s priority array.
 - **Bounds are enforced twice.** The ledger refuses a value outside the declared range or faster than the declared rate. The routine clamps the input itself, and its vectors and mutants prove the clamp. A site may narrow a range and can never widen it.
 - **Everything else is a proposal.** Caps, limits, threshold tables, group membership, exemptions and the strategy revision change through draft and publish, by a person.
 
@@ -407,7 +407,7 @@ Each step is proven on the simulation bench first: a simulated building with a m
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), their agreed boundary items, and the loose ends doc. No owner decision of this note was changed.
 
-1. A tuning input returns to the next live claim or the point’s default, not to an operator value beneath, which the level order does not allow (C7; AIO-165).
+1. A tuning input returns to the next live claim or the relinquish default of its priority array, not to an operator value beneath, which the level order does not allow (C7; AIO-165).
 2. An untrusted clock is a case where the node cannot tell, so the decided rule applies: release and alarm, with no stored event started. Stored events still run to their end when only the VTN is lost (C2; AIO-83, AIO-169).
 3. Countdown points are published as instants, which the host turns into seconds at frame time (DF8).
 4. Every stored demand figure is in the meter point’s own unit (DF11).
