@@ -174,7 +174,7 @@ A person who wants to change what the schedule does for everything it governs ad
 
 Three things stop a node schedule from evaluating: the evaluator has failed, the clock is not trusted, or the stored revision fails its digest check.
 
-Decided by the owner on 2026-12-19, following the decision already made for a failed active sequence: hold the last commanded values for a per-schedule limit (proposed default 60 minutes), raise an alarm at once, then release. The schedule releases by letting its leases lapse, so each point follows its one behaviour-on-loss field (AIO-15); for the usual setting, release, a device array falls to whatever the controller does without the node, and a virtual array falls to its next node claim or its relinquish default, which the node writes when it is fixed and leaves with the other writer when the point is shared. A person can release sooner or extend the hold. The schedule points go to quality `bad` at once, not after the limit.
+Decided by the owner on 2026-12-19, following the decision already made for a failed active sequence: hold the last commanded values for a per-schedule limit (proposed default 60 minutes), raise an alarm at once, then release. The schedule releases by letting its leases lapse, so each point follows its one behaviour-on-loss field (AIO-15); for the usual setting, release, a device array falls to whatever the controller does without the node, and a virtual array falls to its next node claim or its relinquish default, as command authority’s “Fixed or following” rule says for the end of the last claim, on a fixed or a shared point. A person can release sooner or extend the hold. The schedule points go to quality `bad` at once, not after the limit.
 
 The case that cannot be held is a restart with an untrusted clock: the node does not know whether the values in the slots are right. It keeps what is in the devices for the same limit, then releases. Schedule claims are therefore exempt from command authority’s release of leased claims after a reboot; a sequence whose gap spans the reboot starts fresh, and demand response treats the untrusted clock as cannot tell (AIO-83).
 
@@ -198,7 +198,7 @@ Field schedules are the less common case. The usual arrangement is a node schedu
 **The slot a field schedule writes.** A field schedule writes each of its references at its Priority\_For\_Writing. On a point it references, that slot of the point’s priority array is shown as held by the field schedule, observed or managed, as command authority’s slot table says. Three rules follow:
 
 - A node schedule on a point that a field schedule references is a second schedule on the point, refused at save or publish and naming the field schedule (“One schedule per point”). A field copy of the node schedule is the way to serve that point.
-- The node never writes a slot a field schedule holds, at any level. Where the Priority\_For\_Writing is the slot of one of the site’s levels (15, the Schedule level, by default), claims at that level on that point are refused as held by another writer, and the point is listed for a person, as the slot survey lists a slot used by another system (bms-coexistence.md, rule 4).
+- The node never writes a slot a field schedule holds, at any level, and command authority’s takeover does not apply to it: the field schedule would write its slot again at its next transition, so a takeover would be a fight. A person edits a managed schedule instead, or for an observed one claims at another level or asks the owner of the system that wrote it. Where the Priority\_For\_Writing is the slot of one of the site’s levels (15, the Schedule level, by default), claims at that level on that point are refused as held by another writer, and the point is listed for a person, as the slot survey lists a slot used by another system (bms-coexistence.md, rule 4).
 - A field schedule with references the node does not know is shown with them unmapped; its slots are not read as the node’s.
 
 Every imported field schedule starts as observed. A person with the manage right switches it to managed; the node’s first revision is then the controller’s content as read, so nothing changes in the building at the switch.
@@ -415,7 +415,7 @@ An edit outside a limit is refused with the limit named. It is never clipped to 
 
 ### In the workspace
 
-Decided by the owner on 2026-12-20 (AIO-107): the Schedules section opens on a site timeline. Every schedule is a row on one day or week axis, with followers nested under their parents, field schedules marked as observed or managed, and now marked. A row opens the week editor. Calendars have a month view. The rows come from the reads of schedules by place with their source and the preview across a parent and its followers (AIO-105).
+Decided by the owner on 2026-12-20 (AIO-107): the Schedules section opens on a site timeline. Every site schedule is a row on one day or week axis, with followers nested under their parents, field schedules marked as observed or managed, and now marked. A row opens the week editor. Calendars have a month view. The rows come from the reads of schedules by place with their source and the preview across a parent and its followers (AIO-105).
 
 ### Revisions
 

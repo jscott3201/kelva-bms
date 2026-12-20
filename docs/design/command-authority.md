@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19 with all eight decisions answered, a
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** “Local” for the Emergency level means console or site network, never any remote road: a VPN interface on the host, an address in a declared remote range, or the site link. Any Administrator may reset a stop switch from a remote session with a second factor in the last 5 minutes.
 
+**Amended by the scheduling pass (AIO-56, 2026-12-20).** A slot a field schedule holds cannot be taken over: the schedule writes it again at its next transition, so a takeover would fight it (“Other writers on the same device”).
+
 **Amended by the priority array pass (AIO-780, owner, 2026-12-20).** Every commandable point has one priority array of sixteen slots with a relinquish default. A device array is the device's own, mirrored as before; a virtual array is kept by the node where the protocol has none. The section “One priority array for every point” states the model, and the level table maps levels to slots used on every point.
 
 ## Summary and recommendation
@@ -220,7 +222,7 @@ A Modbus register or a BACnet property with no priority array has no slots on th
 
 ### Other writers on the same device
 
-- **Before writing a slot, read the array.** If the slot holds a value the node has no claim for, the write is refused as “held by another system”. A person with the takeover right may overwrite it, and that is audited. Automation and agents never can.
+- **Before writing a slot, read the array.** If the slot holds a value the node has no claim for, the write is refused as “held by another system”. A person with the takeover right may overwrite it, and that is audited, except a slot a field schedule holds, which nobody takes over (schedules-calendars.md, “The slot a field schedule writes”). Automation and agents never can.
 - **After writing, read the array.** If a stronger slot holds a value, the claim is held but reported as shadowed, with the priority that is in control.
 - **While a claim is held, keep looking.** The array is read again on a slow cycle and on any change of value, so an override made at the building’s own front end shows up within about a minute.
 
