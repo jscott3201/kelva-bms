@@ -74,15 +74,18 @@ impl Claim {
         self.state.is_open()
     }
 
-    /// How long it still lasts, by the time `now` of the clock that the node runs on. Zero once it is to
-    /// end, and `None` for one that was never in force.
+    /// How long it still lasts, at `now` of the boot clock in its run `boot`. Zero once it is to end.
+    ///
+    /// `None` for one that was never in force, and for one whose [end](Hold::ends) belongs to another run of
+    /// the boot clock: a time of one run says nothing in another.
     #[must_use]
-    pub fn time_left(&self, now: MonotonicTime) -> Option<Duration> {
+    pub fn time_left(&self, boot: &BootId, now: MonotonicTime) -> Option<Duration> {
         let hold = self.hold.as_ref()?;
         if !self.is_open() || self.ending.is_some() {
             return Some(Duration::ZERO);
         }
-        Some(hold.ends.checked_duration_since(now).unwrap_or_default())
+        let left = hold.ends.checked_duration_since(now).unwrap_or_default();
+        (hold.boot == *boot).then_some(left)
     }
 }
 
@@ -175,9 +178,10 @@ pub enum ClaimState {
         /// The strongest slot in use.
         by: u8,
     },
-    /// It is not known what its slot holds: the device did not answer after the write, it was lost or
-    /// replaced since, or the node started anew. The slot is read as soon as the device is back. The claim
-    /// counts as in force until then, and ends at its time.
+    /// It is not known what its slot holds: the device was lost or replaced, the node started anew, or the
+    /// device did not answer to the write. A write without an answer may still be on its way, so a slot that
+    /// does not hold the value is read a second time before the claim counts as failed. The slot is read as
+    /// soon as the device is there. The claim counts as in force until then, and ends at its time.
     Unconfirmed,
     /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet.
     Ending {
@@ -191,6 +195,21 @@ pub enum ClaimState {
 }
 
 impl ClaimState {
+    /// Its one spelling in a record or an answer of the API. What else belongs to the state, such as the
+    /// stronger slot or the cause of the end, is not in it.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Applied => "applied",
+            Self::Shadowed { .. } => "shadowed",
+            Self::Unconfirmed => "unconfirmed",
+            Self::Ending { .. } => "ending",
+            Self::Over(_) => "over",
+            Self::Refused => "refused",
+        }
+    }
+
     /// Whether the node still has something to do for a claim in this state.
     #[must_use]
     pub const fn is_open(self) -> bool {
@@ -224,7 +243,7 @@ pub enum EndCause {
     /// The device refused the write, or took it and did not keep it.
     WriteFailed,
     /// Nothing says that the write ever reached the device, and its slot does not hold the value: it is
-    /// empty, or as it was before.
+    /// empty, or as it was before, also some time after the write.
     WriteNotConfirmed,
 }
 
@@ -282,8 +301,8 @@ pub struct Ending {
 /// It says no more than was read back from the device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// It is not known: the device was not asked yet, or it did not answer after the write. The claim is in
-    /// force until the slot was read.
+    /// It is not known: the device was not asked yet, it did not answer after the write, or it did not answer
+    /// to it and the write may still land. The claim is in force until the slot was read and says so.
     Unknown,
     /// The value was read in its slot, and no stronger slot was in use then.
     Applied,
@@ -324,7 +343,7 @@ pub struct Refused {
 /// The rule that refused a write. **Nothing was sent that writes.**
 ///
 /// A request is checked against the rules in the order of the list, and refused by the first that it
-/// breaks. The last three can come at any time. So can those that concern the device: it is asked again
+/// breaks. The last four can come at any time. So can those that concern the device: it is asked again
 /// until the write goes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Refusal {
@@ -354,29 +373,35 @@ pub enum Refusal {
     ReasonTooLong,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,
+    /// The point is at another place now than a moment ago, or than its earlier claim, which has to be
+    /// released there first.
+    PointMoved,
     /// The device cannot hold the value, such as the state 0.
     ValueNotHeld,
     /// Another device answers at the address of the point's device.
     AnotherDevice,
     /// The device cannot be asked now, or it did not answer when its slot was to be read.
     DeviceUnreachable,
-    /// An earlier claim on the point is still open, and it is not known what it left in its slot.
+    /// An earlier claim on the point is still open, and it is not known yet what it left in its slot.
     EarlierClaimOpen,
     /// The device has the point in another unit than the node.
     DeviceUnitDiffers,
     /// The slot holds a value and the node has no claim there.
     HeldByAnotherSystem,
-    /// The time of the write was over before it could be sent.
+    /// The time of the write was over before it could be sent, or the network held it back for too long.
     TooLate,
     /// The claim could not be stored, so it was not made.
     StorageFailed,
+    /// Nobody knows whether the claim is stored, so nothing was sent. This is no last word on the request: it
+    /// can be made again with the same key.
+    StorageNotKnown,
     /// Too many requests wait already. The ledger has no record of this one.
     TooManyWaiting,
 }
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 24] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
@@ -390,6 +415,7 @@ impl Refusal {
         Self::NoReason,
         Self::ReasonTooLong,
         Self::NotCommandable,
+        Self::PointMoved,
         Self::ValueNotHeld,
         Self::AnotherDevice,
         Self::DeviceUnreachable,
@@ -398,6 +424,7 @@ impl Refusal {
         Self::HeldByAnotherSystem,
         Self::TooLate,
         Self::StorageFailed,
+        Self::StorageNotKnown,
         Self::TooManyWaiting,
     ];
 
@@ -420,12 +447,14 @@ impl Refusal {
             Self::AnotherDevice => "another_device",
             Self::DeviceUnreachable => "device_unreachable",
             Self::NotCommandable => "not_commandable",
+            Self::PointMoved => "point_moved",
             Self::ValueNotHeld => "value_not_held",
             Self::EarlierClaimOpen => "earlier_claim_open",
             Self::DeviceUnitDiffers => "device_unit_differs",
             Self::HeldByAnotherSystem => "held_by_another_system",
             Self::TooLate => "too_late",
             Self::StorageFailed => "storage_failed",
+            Self::StorageNotKnown => "storage_not_known",
             Self::TooManyWaiting => "too_many_waiting",
         }
     }
@@ -454,7 +483,8 @@ pub enum Sent {
     No,
     /// One went out. It never goes out a second time by itself.
     Yes,
-    /// It is not known: the node stopped, or could not say.
+    /// It is not known: the node stopped before it could record it, or its own link did not say that it took
+    /// the request.
     Unknown,
 }
 
@@ -572,6 +602,17 @@ mod tests {
         for sent in Sent::ALL {
             assert_eq!(Sent::from_code(sent.code()), Some(sent));
         }
+        let states = [
+            ClaimState::Pending,
+            ClaimState::Applied,
+            ClaimState::Shadowed { by: 5 },
+            ClaimState::Unconfirmed,
+            ClaimState::Ending { is_abandoned: true },
+            ClaimState::Over(EndCause::Lost),
+            ClaimState::Refused,
+        ];
+        let states = BTreeSet::from(states.map(ClaimState::code));
+        assert_eq!(states.len(), 7);
         assert_eq!(Refusal::from_code("other"), None);
         assert_eq!(EndCause::from_code("other"), None);
         assert_eq!(Sent::from_code("other"), None);

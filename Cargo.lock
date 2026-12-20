@@ -640,6 +640,7 @@ version = "0.1.0"
 dependencies = [
  "bacnet-encoding",
  "bacnet-services",
+ "bacnet-transport",
  "bacnet-types",
  "bytes",
  "getrandom 0.4.4",

@@ -1,0 +1,205 @@
+//! What everybody else has of the command path.
+
+use std::error::Error;
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kelva_base::id::ClaimId;
+use kelva_base::store::StoreError;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::spawn_blocking;
+
+use super::check::refused;
+use super::claim::{Claim, Orphan, Outcome, Refusal, Sent};
+use super::ledger::View;
+use super::request::{ReleaseRequest, WriteRequest};
+use super::settings::LedgerError;
+
+/// Asks the [command path](super::CommandPath) for a write or a release, and reads the ledger. Clone it
+/// freely.
+///
+/// It cannot write by itself: it hands each request on, and the command path alone decides. A request is
+/// taken when the method is called, so two of them keep their order. Whoever does not wait for the answer
+/// takes nothing back: the request is carried out to its end, and the ledger says how that was.
+#[derive(Clone, Debug)]
+pub struct Commands {
+    orders: mpsc::Sender<Order>,
+    view: Arc<View>,
+}
+
+/// What the command path is asked to do.
+#[derive(Debug)]
+pub(super) enum Order {
+    Write(Box<WriteRequest>, oneshot::Sender<Answer>),
+    Release(
+        ReleaseRequest,
+        oneshot::Sender<Result<Claim, ReleaseRefused>>,
+    ),
+    TimeWasLost(Duration, oneshot::Sender<()>),
+}
+
+/// What came of a request to write.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    /// What came of it.
+    pub outcome: Outcome,
+    /// Whether a request that writes went out to the device.
+    pub sent: Sent,
+    /// The claim, as it stands now. `None` when the ledger has nothing of the request: too many waited, or
+    /// the storage fails for a while already. It is `None` as well when the command path ended before it
+    /// answered, and then nothing is known. Ask again with the same key.
+    pub claim: Option<Claim>,
+}
+
+impl From<Claim> for Answer {
+    fn from(claim: Claim) -> Self {
+        Self {
+            outcome: claim.outcome.clone(),
+            sent: claim.write.sent,
+            claim: Some(claim),
+        }
+    }
+}
+
+impl Commands {
+    pub(super) const fn new(orders: mpsc::Sender<Order>, view: Arc<View>) -> Self {
+        Self { orders, view }
+    }
+
+    /// Asks for a write, and waits for what came of it: as long as the requests before it take, and then
+    /// for as long as the device may take to answer.
+    pub fn write(&self, request: WriteRequest) -> impl Future<Output = Answer> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let taken = self
+            .orders
+            .try_send(Order::Write(Box::new(request), answer));
+        async move {
+            let unknown = Answer {
+                outcome: Outcome::Unknown,
+                sent: Sent::Unknown,
+                claim: None,
+            };
+            match taken {
+                Ok(()) => answered.await.unwrap_or(unknown),
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    let text = "too many requests wait already";
+                    Answer {
+                        outcome: Outcome::Refused(refused(Refusal::TooManyWaiting, text)),
+                        sent: Sent::No,
+                        claim: None,
+                    }
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => unknown,
+            }
+        }
+    }
+
+    /// Ends a claim. The end is decided when this answers, and the claim says whether its slot was seen
+    /// without the value already: it is [over](super::ClaimState::Over) then, and
+    /// [ending](super::ClaimState::Ending) else. The command path goes on trying by itself.
+    ///
+    /// A claim that is over is given as it is, and nothing is sent. So this can be asked as often as you
+    /// like.
+    ///
+    /// The answer is one of the [`ReleaseRefused`] when nothing was decided.
+    pub fn release(
+        &self,
+        request: ReleaseRequest,
+    ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let taken = self.orders.try_send(Order::Release(request, answer));
+        async move {
+            match taken {
+                Ok(()) => answered.await.unwrap_or(Err(ReleaseRefused::Stopped)),
+                Err(mpsc::error::TrySendError::Full(_)) => Err(ReleaseRefused::TooManyWaiting),
+                Err(mpsc::error::TrySendError::Closed(_)) => Err(ReleaseRefused::Stopped),
+            }
+        }
+    }
+
+    /// Takes `length` off what is left of every claim, down to nothing: the boot clock stood still for so
+    /// long while the building did not, as when a virtual machine is paused.
+    ///
+    /// Only a loss that was **confirmed** belongs here. A step of the civil clock is none, and moves no end.
+    ///
+    /// # Errors
+    ///
+    /// [`Stopped`] when the command path ended. It is taken off when this is `Ok`.
+    pub async fn time_was_lost(&self, length: Duration) -> Result<(), Stopped> {
+        let (answer, answered) = oneshot::channel();
+        let order = Order::TimeWasLost(length, answer);
+        self.orders.send(order).await.map_err(|_| Stopped)?;
+        answered.await.map_err(|_| Stopped)
+    }
+
+    /// The claim with `id`, or `None` when there is none. It waits for no device, and for the disk only when
+    /// the claim is over.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError`] when the ledger cannot be read. A claim that is open is always found.
+    pub async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+        let view = Arc::clone(&self.view);
+        let found = spawn_blocking(move || view.claim(id)).await;
+        found.unwrap_or_else(|error| Err(LedgerError::Store(StoreError::Sqlite(error.to_string()))))
+    }
+
+    /// Every claim that is not over.
+    #[must_use]
+    pub fn open_claims(&self) -> Vec<Claim> {
+        self.view.open_claims()
+    }
+
+    /// The slots of the node's own levels that hold a value without a claim, as they were read last.
+    #[must_use]
+    pub fn orphans(&self) -> Vec<Orphan> {
+        self.view.orphans()
+    }
+
+    /// Why the ledger could not store something, until it can again. No new write is taken meanwhile, and
+    /// claims end all the same.
+    #[must_use]
+    pub fn storage_error(&self) -> Option<StoreError> {
+        self.view.storage_error()
+    }
+}
+
+/// Why a claim was not ended. Nothing was decided and nothing was sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReleaseRefused {
+    /// The ledger has no claim with this id.
+    UnknownClaim(ClaimId),
+    /// No claim that is open has this id, and the ledger could not be read for one that is over.
+    Ledger(LedgerError),
+    /// Too many requests wait already.
+    TooManyWaiting,
+    /// The command path ended before it answered. The claim may have been ended. Ask again when the node
+    /// runs.
+    Stopped,
+}
+
+impl fmt::Display for ReleaseRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownClaim(id) => write!(f, "there is no claim {id}"),
+            Self::Ledger(error) => error.fmt(f),
+            Self::TooManyWaiting => f.write_str("too many requests wait already"),
+            Self::Stopped => Stopped.fmt(f),
+        }
+    }
+}
+
+impl Error for ReleaseRefused {}
+
+/// The command path has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stopped;
+
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the command path has ended")
+    }
+}
+
+impl Error for Stopped {}

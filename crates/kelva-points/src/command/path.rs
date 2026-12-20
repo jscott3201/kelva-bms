@@ -1,0 +1,535 @@
+//! The command path itself: it alone holds the write half of a driver, and it alone writes to the ledger.
+
+mod writing;
+
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::convert::Infallible;
+use std::fmt;
+use std::time::Duration;
+
+use kelva_base::clock::{Clock, Moment, MonotonicTime};
+use kelva_base::id::PointId;
+use kelva_base::store::Store;
+use kelva_drivers::contract::{Levels, NotSent, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace};
+use tokio::sync::mpsc;
+use tokio::time::sleep;
+
+use super::claim::{Claim, ClaimState, EndCause, Hold, Orphan, Sent};
+use super::handle::{Commands, Order, ReleaseRefused};
+use super::held::{Held, Step};
+use super::ledger::{Ledger, to_the_microsecond};
+use super::level::LevelTable;
+use super::request::ReleaseRequest;
+use super::settings::{Boot, CommandSettings, StartRefused};
+use super::verdict::held_by;
+use crate::point::{Accepts, Point};
+
+/// How often the worker looks whether something is due.
+const TICK: Duration = Duration::from_secs(1);
+
+/// How long a claim is left alone after its slot was read.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+
+/// How long the first wait is after a device did not answer. Each wait is twice the one before.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// The longest wait between two tries.
+const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// After this time an end that was not brought about is marked for a person. The tries go on.
+const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The most requests that wait.
+const MOST_WAITING: usize = 64;
+
+/// The one path by which the node changes anything on a device.
+///
+/// It takes the write half of a driver **by value**. A driver has one, and nothing leads from any other
+/// half to it, so nobody else can write. What others have are [`Commands`].
+///
+/// It does one thing at a time: a request, or one read or release that is due. So two writes to one point
+/// keep their order, and nothing else of the node touches a slot between the read and the write of it. The
+/// regular reads of the driver go on beside it.
+///
+/// [`run`](Self::run) has to run for as long as the node does. **Without it no write ends in time**: treat
+/// its end as a failure of the node. It can be dropped at any moment, which is the same to the ledger and
+/// the device as a loss of power.
+pub struct CommandPath {
+    device: Box<dyn WriteHalf>,
+    clock: Clock,
+    table: LevelTable,
+    boot: Boot,
+    /// The points that may be written, and those that have a claim from before.
+    spots: BTreeMap<PointId, Spot>,
+    ledger: Ledger,
+    /// How long a write without an answer may still land, as the driver says.
+    in_flight: Duration,
+    /// How often the driver had lost a device when that was last looked at.
+    losses: u64,
+    orders: mpsc::Receiver<Order>,
+}
+
+impl fmt::Debug for CommandPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommandPath")
+            .field("spots", &self.spots)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the command path has to do with one point.
+#[derive(Debug)]
+struct Spot {
+    /// The point, when it may be written.
+    allowed: Option<Point>,
+    /// Its claim that is not over. There is one at most.
+    held: Option<Held>,
+    /// When its slots are read next. `None` when nothing is there to look for.
+    due: Option<MonotonicTime>,
+    /// How long to wait after the next try that fails.
+    wait: Duration,
+    /// Whether the slots were not read since the start or since the device was lost.
+    is_unread: bool,
+    /// How its device could be reached when that was last looked at.
+    reach: Reach,
+}
+
+/// Whether the device of a point can be asked for what its slots hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// No: the driver does not run, or another device is in the place of the configured one.
+    Nothing,
+    /// The driver counts it as lost. It may be there all the same, if it does not answer for the points that
+    /// are collected. So a release is tried, now and then, and whoever only wants to look waits.
+    Lost,
+    /// Yes, by all that is known.
+    There,
+}
+
+impl Spot {
+    const fn new(allowed: Option<Point>, held: Option<Held>, now: MonotonicTime) -> Self {
+        Self {
+            allowed,
+            held,
+            due: Some(now),
+            wait: FIRST_WAIT,
+            is_unread: true,
+            reach: Reach::Nothing,
+        }
+    }
+
+    /// Something is to be done now.
+    const fn hurry(&mut self, now: MonotonicTime) {
+        self.due = Some(now);
+        self.wait = FIRST_WAIT;
+    }
+
+    /// The device gave no answer that says how things stand.
+    fn try_later(&mut self, now: MonotonicTime) {
+        self.due = Some(now.saturating_add(self.wait));
+        self.wait = self.wait.saturating_mul(2).min(LONGEST_WAIT);
+    }
+
+    fn look_again(&mut self, now: MonotonicTime) {
+        self.due = Some(now.saturating_add(LOOK_AGAIN));
+        self.wait = FIRST_WAIT;
+    }
+}
+
+/// Whether something can be written to `point`, by what is declared of it.
+fn is_writable(point: &Point) -> bool {
+    let takes_some = match &point.accepts {
+        Accepts::Number { range, .. } => range.as_ref().is_some_and(|range| {
+            range.start().is_finite() && range.end().is_finite() && !range.is_empty()
+        }),
+        Accepts::Multistate { range } => range.as_ref().is_some_and(|range| !range.is_empty()),
+        Accepts::Boolean => true,
+        Accepts::Text => false,
+    };
+    takes_some && point.enabled
+}
+
+impl CommandPath {
+    /// Opens the ledger in the node's `store`, and takes up every claim in it that is not over. The table is
+    /// made when it is not there. Nothing is sent before [`run`](Self::run).
+    ///
+    /// It waits for the disk, and up to five seconds for another connection. Open one at a time for a store.
+    ///
+    /// # Errors
+    ///
+    /// [`StartRefused`], also when a claim that is not over cannot be read: nobody could end it.
+    pub fn open(
+        settings: CommandSettings,
+        device: Box<dyn WriteHalf>,
+        store: &Store,
+        clock: Clock,
+    ) -> Result<(Self, Commands), StartRefused> {
+        let now = clock.now();
+        let mut spots = BTreeMap::new();
+        for point in settings.allowed {
+            if !is_writable(&point) {
+                return Err(StartRefused::NotWritable(point.id));
+            }
+            match spots.entry(point.id) {
+                Entry::Occupied(_) => return Err(StartRefused::AllowedTwice(point.id)),
+                Entry::Vacant(spot) => {
+                    spot.insert(Spot::new(Some(point), None, now.monotonic()));
+                }
+            }
+        }
+        let (mut ledger, open) = Ledger::open(store).map_err(StartRefused::Ledger)?;
+        let in_flight = device.in_flight();
+        for (claim, earlier) in open {
+            let point = claim.point;
+            let held = Held::resumed(claim, earlier, &settings.boot, in_flight, now);
+            ledger.keep(vec![held.claim.clone()]);
+            let spot = spots.entry(point);
+            let spot = spot.or_insert_with(|| Spot::new(None, None, now.monotonic()));
+            spot.held = Some(held);
+        }
+        let (sender, orders) = mpsc::channel(MOST_WAITING);
+        let commands = Commands::new(sender, ledger.view());
+        let path = Self {
+            losses: device.losses(),
+            in_flight,
+            device,
+            clock,
+            table: settings.table,
+            boot: settings.boot,
+            spots,
+            ledger,
+            orders,
+        };
+        Ok((path, commands))
+    }
+
+    /// Works until it is dropped: it ends what is due, looks at what is in force, and carries out what
+    /// [`Commands`] ask for.
+    pub async fn run(mut self) -> Infallible {
+        let mut is_asked = true;
+        self.step().await;
+        loop {
+            let now = self.clock.now().monotonic();
+            let wait = match self.due(now) {
+                Some(_) => Duration::ZERO,
+                None => TICK,
+            };
+            tokio::select! {
+                biased;
+                order = self.orders.recv(), if is_asked => match order {
+                    Some(order) => self.carry_out(order).await,
+                    // Nobody can ask any more. What is in force still has to end.
+                    None => is_asked = false,
+                },
+                () = sleep(wait) => {}
+            }
+            self.step().await;
+        }
+    }
+
+    /// Does what is due at this moment: every end is decided, and one slot is read or released. So neither a
+    /// request nor what is due waits for more than one of the other.
+    async fn step(&mut self) {
+        let now = self.clock.now();
+        self.notice_losses(now).await;
+        self.end_what_is_over(now).await;
+        self.ledger.retry(now.monotonic()).await;
+        if let Some(point) = self.due(now.monotonic()) {
+            self.visit(point).await;
+        }
+    }
+
+    /// The point whose slot is to be read or released first, if there is one at `now`.
+    ///
+    /// What cannot be asked now is not due. It becomes due as soon as it can be, without a wait.
+    ///
+    /// One at a time is given to the driver, and the next one when that has come to its end. So however many
+    /// claims end together, the regular reads of the device go on between two of them.
+    fn due(&self, now: MonotonicTime) -> Option<PointId> {
+        let spots = self.spots.iter();
+        let due = spots.filter_map(|(point, spot)| {
+            let due = spot.due.filter(|due| *due <= now)?;
+            let is_ending = spot.held.as_ref().is_some_and(Held::is_ending);
+            Some((!is_ending, due, *point))
+        });
+        let mut due: Vec<_> = due.collect();
+        due.sort_unstable();
+        let mut due = due.into_iter();
+        let due = due.find(|(only_looks, _, point)| match self.reach(*point) {
+            Reach::Nothing => false,
+            Reach::Lost => !only_looks,
+            Reach::There => true,
+        });
+        due.map(|(_, _, point)| point)
+    }
+
+    fn reach(&self, point: PointId) -> Reach {
+        let Ok(place) = self.place(point) else {
+            return Reach::Nothing;
+        };
+        if self.device.may_release(&place).is_err() {
+            return Reach::Nothing;
+        }
+        match self.device.may_write(place.device) {
+            Err(WriteBlocked::DeviceLost(_)) => Reach::Lost,
+            // That nothing may be written for another reason does not matter here.
+            _ => Reach::There,
+        }
+    }
+
+    /// Puts every claim in doubt when the driver has lost a device since the last time, or cannot ask it now.
+    /// A slot is read, or released, as soon as its device is back.
+    async fn notice_losses(&mut self, now: Moment) {
+        let losses = self.device.losses();
+        let is_lost = losses != self.losses;
+        self.losses = losses;
+        let mut changed = Vec::new();
+        let points: Vec<_> = self.spots.keys().copied().collect();
+        for point in points {
+            let reach = self.reach(point);
+            let Some(spot) = self.spots.get_mut(&point) else {
+                continue;
+            };
+            let was = std::mem::replace(&mut spot.reach, reach);
+            if is_lost || reach != was {
+                spot.is_unread = true;
+                spot.hurry(now.monotonic());
+            }
+            if let Some(held) = &mut spot.held
+                && spot.is_unread
+                && held.doubt()
+            {
+                changed.push(held.claim.clone());
+            }
+        }
+        self.record(changed, now).await;
+    }
+
+    /// Decides every end whose time has come. This alone ends a claim by time, and by the boot clock alone.
+    async fn end_what_is_over(&mut self, now: Moment) {
+        let mut changed = Vec::new();
+        for spot in self.spots.values_mut() {
+            let Some(held) = &mut spot.held else {
+                continue;
+            };
+            let is_expired = held.expire(now);
+            if is_expired || held.abandon(ABANDONED_AFTER, now.monotonic()) {
+                changed.push(held.claim.clone());
+            }
+            if is_expired {
+                spot.hurry(now.monotonic());
+            }
+        }
+        self.record(changed, now).await;
+    }
+
+    async fn record(&mut self, claims: Vec<Claim>, now: Moment) {
+        if !claims.is_empty() {
+            self.ledger.record(claims, now.monotonic()).await;
+        }
+    }
+
+    async fn visit(&mut self, point: PointId) {
+        let spot = self.spots.get(&point);
+        if spot
+            .and_then(|spot| spot.held.as_ref())
+            .is_some_and(Held::is_ending)
+        {
+            self.release(point).await;
+        } else {
+            self.look(point).await;
+        }
+    }
+
+    /// Where the claim on `point` was written, wherever the point is now. Without a claim it is where the
+    /// point is.
+    fn place(&self, point: PointId) -> Result<WritePlace, NotSent> {
+        match self.hold(point) {
+            Some(hold) => self.device.place_named(&hold.place),
+            None => self.device.place_of(point),
+        }
+    }
+
+    /// What the claim on `point` holds, if there is one that is not over.
+    fn hold(&self, point: PointId) -> Option<&Hold> {
+        let held = self.spots.get(&point)?.held.as_ref()?;
+        held.claim.hold.as_ref()
+    }
+
+    /// Reads the slots of `point`, and takes what that means for its claim.
+    async fn look(&mut self, point: PointId) {
+        let levels = match self.place(point) {
+            Ok(place) => self.device.inspect(place).await,
+            Err(error) => Err(error),
+        };
+        let now = self.clock.now();
+        let Some(spot) = self.spots.get_mut(&point) else {
+            return;
+        };
+        let (step, levels) = match (spot.held.take(), levels) {
+            (Some(held), Ok(levels)) => (held.looked(&levels, now), Some(levels)),
+            (None, Ok(levels)) => ((None, Vec::new()), Some(levels)),
+            (Some(mut held), Err(_)) => {
+                let changed = held.doubt().then(|| held.claim.clone());
+                ((Some(held), changed.into_iter().collect()), None)
+            }
+            (None, Err(_)) => ((None, Vec::new()), None),
+        };
+        self.take(point, step, levels.as_ref(), now).await;
+    }
+
+    /// Tries to release the slot of the claim on `point`, whose end is decided. Gives the claim as it is
+    /// then.
+    ///
+    /// The driver reads the slot first, each time. So sending the same again is not repeating it blindly.
+    async fn release(&mut self, point: PointId) -> Option<Claim> {
+        let now = self.clock.now();
+        let place = self.place(point);
+        let reach = self.reach(point);
+        let spot = self.spots.get_mut(&point)?;
+        let held = spot.held.as_mut()?;
+        // When the device can be asked again, that is noticed.
+        let Some(place) = place.ok().filter(|_| reach != Reach::Nothing) else {
+            let claim = held.claim.clone();
+            spot.try_later(now.monotonic());
+            return Some(self.shown(claim));
+        };
+        let claim = &mut held.claim;
+        let was = claim.release.sent;
+        claim.release_tries = claim.release_tries.saturating_add(1);
+        if was == Sent::No {
+            // If the node stops from here on, nobody knows.
+            claim.release.sent = Sent::Unknown;
+        }
+        let order = ReleaseOrder {
+            claim: claim.id,
+            place,
+            level: claim.hold.as_ref().map(|hold| hold.slot),
+            ours: held.ours(),
+        };
+        let claim = held.claim.clone();
+        self.ledger.record(vec![claim], now.monotonic()).await;
+        let result = self.device.release(order).await;
+
+        let now = self.clock.now();
+        let held = self.spots.get_mut(&point)?.held.take()?;
+        let id = held.claim.id;
+        let levels = match &result {
+            Ok(report) => report.after.as_ref().ok(),
+            Err(why) => why.levels(),
+        };
+        let levels = levels.cloned();
+        let step = held.released(result, was, now);
+        let claim = step.1.iter().find(|claim| claim.id == id).cloned();
+        self.take(point, step, levels.as_ref(), now).await;
+        claim.map(|claim| self.shown(claim))
+    }
+
+    /// The claim as others see it, which is as it is here once it is on the disk.
+    fn shown(&self, claim: Claim) -> Claim {
+        self.ledger.view().shown(claim.id).unwrap_or(claim)
+    }
+
+    /// Takes over what became of the claim on `point`, and records it. `levels` is what was read last.
+    async fn take(&mut self, point: PointId, step: Step, levels: Option<&Levels>, now: Moment) {
+        let (held, changed) = step;
+        let orphans = levels.map(|levels| self.orphans(point, levels, held.as_ref(), now));
+        // A write that nobody saw may still be on its way. It would show as a slot without a claim.
+        let may_land = changed
+            .iter()
+            .any(|claim| claim.state == ClaimState::Over(EndCause::WriteNotConfirmed));
+        if let Some(spot) = self.spots.get_mut(&point) {
+            spot.is_unread &= levels.is_none();
+            let is_settled = held.as_ref().is_none_or(Held::is_in_force);
+            let has_orphans = orphans.as_ref().is_some_and(|found| !found.is_empty());
+            let may_land_until = held.as_ref().and_then(Held::may_land_until);
+            if let (Some(until), Some(_)) = (may_land_until, levels) {
+                // What was read says nothing yet. It does from then on.
+                spot.due = Some(until.max(now.monotonic()));
+                spot.wait = FIRST_WAIT;
+            } else if !is_settled || levels.is_none() {
+                spot.try_later(now.monotonic());
+            } else if held.is_some() || has_orphans || may_land {
+                spot.look_again(now.monotonic());
+            } else {
+                spot.due = None;
+                spot.wait = FIRST_WAIT;
+            }
+            spot.held = held;
+        }
+        if let Some(orphans) = orphans {
+            self.ledger.view().show_orphans(point, orphans);
+        }
+        self.record(changed, now).await;
+    }
+
+    /// The slots of the node's levels that hold a value, but for the one of the claim.
+    fn orphans(
+        &self,
+        point: PointId,
+        levels: &Levels,
+        held: Option<&Held>,
+        now: Moment,
+    ) -> Vec<Orphan> {
+        let own = held.map(Held::slot);
+        let in_use = levels.in_use.iter().filter(|(slot, _)| Some(*slot) != own);
+        let orphans = in_use.filter_map(|(slot, value)| {
+            Some(Orphan {
+                point,
+                level: self.table.level_at(*slot)?,
+                slot: *slot,
+                held: held_by(value),
+                seen: to_the_microsecond(now.civil()),
+            })
+        });
+        orphans.collect()
+    }
+
+    async fn carry_out(&mut self, order: Order) {
+        // Whoever asked may be gone. What was asked is done all the same.
+        match order {
+            Order::Write(request, answer) => {
+                let _ = answer.send(self.write(*request).await);
+            }
+            Order::Release(request, answer) => {
+                let _ = answer.send(self.end_by_a_person(request).await);
+            }
+            Order::TimeWasLost(length, answer) => {
+                self.shorten(length).await;
+                let _ = answer.send(());
+            }
+        }
+    }
+
+    async fn end_by_a_person(&mut self, request: ReleaseRequest) -> Result<Claim, ReleaseRefused> {
+        let now = self.clock.now();
+        let mut open = self.spots.iter_mut().filter_map(|(point, spot)| {
+            let held = spot.held.as_mut()?;
+            (held.claim.id == request.claim).then_some((*point, held))
+        });
+        let Some((point, held)) = open.next() else {
+            let claim = self.ledger.by_id(request.claim).await;
+            let claim = claim.map_err(ReleaseRefused::Ledger)?;
+            return claim.ok_or(ReleaseRefused::UnknownClaim(request.claim));
+        };
+        let is_new = held.end(EndCause::Released, Some(request.by), request.reason, now);
+        let claim = held.claim.clone();
+        if is_new {
+            self.record(vec![claim.clone()], now).await;
+        }
+        Ok(self.release(point).await.unwrap_or(claim))
+    }
+
+    async fn shorten(&mut self, length: Duration) {
+        let now = self.clock.now();
+        let held = self
+            .spots
+            .values_mut()
+            .filter_map(|spot| spot.held.as_mut());
+        let changed = held
+            .flat_map(|held| held.shorten(length, now.monotonic()))
+            .collect();
+        self.record(changed, now).await;
+    }
+}
