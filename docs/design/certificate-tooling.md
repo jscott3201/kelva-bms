@@ -1,6 +1,6 @@
 # Design note: certificate setup and renewal tooling (AIO-785)
 
-Status: proposed on 2026-12-20; owner questions 1 to 4 are decided and question 5 is open (see Owner decisions). Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. It builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and changes none of its decisions: the offline site authority, the separate BACnet/SC issuing CA, 90-day lives, revocation lists, the key register and the origin rules stand. It adds the tooling that carries them, and it shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`, designed beside it.
+Status: proposed on 2026-12-20; all five owner questions were answered that day, each as recommended (see Owner decisions); awaiting the owner's acceptance of the note. Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. It builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and changes none of its decisions: the offline site authority, the separate BACnet/SC issuing CA, 90-day lives, revocation lists, the key register and the origin rules stand. It adds the tooling that carries them, and it shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`, designed beside it.
 
 ## Summary
 
