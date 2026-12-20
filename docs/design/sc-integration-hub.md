@@ -153,7 +153,7 @@ rate and the absent-peer alarm delay sit with the BACnet network settings.
 | 1 | An integration hub for enrolled peers, or the site's SC hub for field controllers? | Decided 2026-12-20 (owner): the integration hub first; a site hub is designed later with the standby pair |
 | 2 | When? | Decided 2026-12-20 (owner): after the first release, beside the site link; a stack hub joins the bench earlier for AIO-277 |
 | 3 | Default certificate path? | Decided 2026-12-20 (owner): A, the BMS's own authority signs the node's request; B stays an option |
-| 4 | May a peer write to the node's served objects? | Read-only until Ask 2 lands |
+| 4 | May a peer write to the node's served objects? | Decided 2026-12-20 (owner): read-only until Ask 2 lands, then per-enrolment write rights |
 | 5 | Do enrolled peers relay to each other? | Yes, as any hub does, within enrolment and the cap |
 
 ## Open for the bench
