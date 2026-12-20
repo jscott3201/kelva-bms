@@ -84,6 +84,8 @@ Three trust domains, kept apart:
 
 A site whose BMS already runs the SC hub and its authority signs the node's request there and needs none of the site authority. A site with none uses `kelva authority`, which then also enrols the hub and the field devices (owner question 7).
 
+After the first release the node may also host an integration hub that a BMS joins (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). By default the BMS's own SC authority signs the node's hub request; the hub admits only peers enrolled by Device UUID, VMACs and leaf digests, never every certificate an issuer signed, and the pins are key register rows of their own purpose, `sc hub peer`.
+
 ## Lifecycle
 
 Every renewal makes a new key. Lives are first figures, each a setting within the ceiling shown.

@@ -122,6 +122,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
+| BACnet/SC integration hub | TCP 443, a setting (after the first release) | Field only | Enrolled peers, such as a BMS ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
 
 Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, and any Haystack or Modbus server. SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 
@@ -432,7 +433,7 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 | Plain HTTP, or a redirect on port 80 | Teaches people to type an unencrypted address; nothing needs it |
 | Trust on first use for the setup page | The setup code and the printed fingerprint already prove presence at the box |
 | The node as a certificate authority for other devices | Puts the authority on the box an attacker targets first; sites with security reviews already run one. Its own name-constrained authority signs only its listener certificate |
-| The node as a BACnet/SC hub in v1 | Makes the node network infrastructure, with failover, before the standby question is settled |
+| The node as a BACnet/SC hub in v1 | Makes the node network infrastructure, with failover, before the standby question is settled. Amended 2026-12-20: after the first release the node may host an integration hub for enrolled peers only; the site's SC hub waits for the standby pair ([sc-integration-hub.md](sc-integration-hub.md)) |
 | A TUF repository with offline root keys held by the maintainers | The owner chose keyless signing (question 4): no keys to guard or lose. TUF metadata can be added later if mirrors are needed |
 | Automatic return to the previous build at any time | After the window, real configuration and operating changes would be lost silently; a restore is a person’s act |
 | Silent updates with no preflight | Contradicts the decided requalification stop |
