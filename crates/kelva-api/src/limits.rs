@@ -44,7 +44,7 @@ pub(crate) struct Limits {
     pub(crate) connections: usize,
     /// How long one question to the event store may take, with the wait for its turn. It is longer than
     /// the five seconds after which SQLite itself says that the file is busy. A store that hangs counts as
-    /// readable for that long, and the streams say otherwise then.
+    /// readable until then, which is a [`tick`](Self::tick) longer when it hangs right after a question.
     pub(crate) store_time: Duration,
     /// How many streams are open at once.
     pub(crate) streams: usize,

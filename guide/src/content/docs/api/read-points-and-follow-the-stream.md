@@ -98,7 +98,7 @@ Look at `event_log` before you take a list without a fault for good news:
 
 | `event_log.is` | Meaning |
 | --- | --- |
-| `complete` | Every event since the node started is stored and can be read. |
+| `complete` | Every event since the node started is stored, and the node found none that it cannot read. |
 | `incomplete` | Events are missing here, or may be. |
 | `unavailable` | The events cannot be read now. Only the stream says this: the list is refused instead. |
 
@@ -106,8 +106,12 @@ When it is `incomplete`, these say why:
 
 - `events_waiting`: so many events are not stored yet. They come later.
 - `events_lost`: so many were given up. They never come.
+- `events_unreadable`: so many are stored and cannot be read.
 - `frames_dropped`: a rule ran so many times and nobody took down what it said.
 - `file_is_gone`: the file of the events was deleted, moved or replaced. No new event is stored.
+
+The node reads its events over and over, 100 a second, to find those that cannot be read. One that went
+bad a moment ago can be unknown still.
 
 Two marks change what an answer is worth:
 
@@ -132,7 +136,12 @@ Two marks change what an answer is worth:
    curl -N -H "Last-Event-ID: 4.1.1800000040000000" http://127.0.0.1:8470/api/v0/stream
    ```
 
-   You get a new snapshot at once, and after it the fault events that you missed.
+   You get a new snapshot at once, and after it the fault events that you missed. `newest` in the snapshot
+   is the number of the newest event. You have them all when your last event has this `sequence` or a higher
+   one. Count an `unreadable_event` too.
+
+Without an `id` the stream begins with now. There is one exception. When the events could not be read since
+the node started, you get all events since then, once they can be.
 
 These are the messages:
 
@@ -140,7 +149,7 @@ These are the messages:
 | --- | --- |
 | `snapshot` | Replace everything you hold of points and rules. |
 | `changes` | Replace the points and rules that it names. |
-| `fault_event` | Add `event` to your events. Each one comes once, in its order. |
+| `fault_event` | Add `event` to your events, unless you have one with its `id`. They come in their order. |
 | `unreadable_event` | Show that there is an event that cannot be read. |
 | `event_log` | Unless it says `complete`, show that your events may have gaps. |
 | `reset` | Drop your events and read them again. The node does not know your last `id`. A snapshot follows. |
@@ -149,16 +158,23 @@ These are the messages:
 
 :::caution[An event can be older than what you know]
 The events that you missed come after the snapshot, between the changes. Some can be hours old. Never
-take the answer in `event` for how things stand. `now` in the same message says what the rule says now.
+take the answer in `event` for how things stand. `now` in the same message says what the rule says now, and
+is never from before the event.
 :::
 
-The `last_events` of a snapshot hold the last event of each rule. An event there can come as a
-`fault_event` too, with the same `id`.
+You can get an event a second time:
+
+- One in the `last_events` of a snapshot can come as a `fault_event` too. `last_events` holds the last
+  event of each rule.
+- The `id` of a snapshot can be `0`, when more than 100 events at the end cannot be read. If you come back
+  with it, every event comes again.
 
 A snapshot has an `event_log` of its own, with the meanings above. Points and rules never wait for the
-events. While the events cannot be read, `event_log` says
-`unavailable` and the rest goes on. Every event comes once they can be read again. The node takes about
-8 seconds to find out that its disk hangs.
+events. While the events cannot be read, `event_log` says `unavailable`, `newest` is null and the rest goes
+on. Once they can be read again, an `event_log` message has the new `newest`, and every event up to it comes.
+
+A disk that hangs is noticed after up to 9 seconds. Until then `event_log` still says what it said before.
+The `at` in a message is the time of the points and rules. It does not say when the events were last read.
 
 When nothing comes for 30 seconds, treat everything you hold as unknown and connect again. The stream
 also ends for a client that takes nothing for 10 seconds.

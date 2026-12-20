@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::schema::wrong;
 use super::support::*;
 use crate::catalog::{FOR_ANY_REQUEST, OPERATIONS, Operation};
-use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS};
+use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS, PAGE};
 use crate::openapi::{Examples, document};
 use crate::problem::{Code, Problem};
 
@@ -280,4 +280,5 @@ async fn the_bounds_that_the_texts_and_the_guide_name_are_the_real_ones() {
     assert_eq!(limits.request_time, Duration::from_secs(60));
     assert_eq!((limits.streams, limits.connections), (8, 128));
     assert_eq!((MOST_HEAD_BYTES, MOST_HEAD_FIELDS), (64 * 1024, 256));
+    assert_eq!(PAGE.get(), 100);
 }

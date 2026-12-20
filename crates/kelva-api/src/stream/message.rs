@@ -69,6 +69,10 @@ pub(crate) struct Snapshot {
     /// of them can come again as a `fault_event`, with the same id. Null when they cannot be read.
     pub(crate) last_events: Option<Vec<FaultEvent>>,
     pub(crate) event_log: EventLog,
+    /// The number of the newest event when the node last looked, and 0 when there is none. A client that goes
+    /// on from an earlier stream misses events until the last one that it has, readable or not, has this
+    /// `sequence` or a higher one. Null while the events cannot be read. An `event_log` message says it then.
+    pub(crate) newest: Option<u64>,
 }
 
 /// What stands otherwise than the stream said last. Whatever is not here stands as before, and is older.
@@ -88,7 +92,8 @@ pub(crate) struct Changes {
 pub(crate) struct StreamedEvent {
     /// When `now` was so. It is not the time of the event.
     pub(crate) at: Utc,
-    /// What the rule says now. Show this, and never the answer of the event, as how things stand.
+    /// What the rule says now. Show this, and never the answer of the event, as how things stand. It was read
+    /// after the event was stored, so it is never from before the event.
     pub(crate) now: NowAnswer,
     /// What the rule said then.
     pub(crate) event: FaultEvent,
@@ -106,8 +111,13 @@ pub(crate) struct UnreadableEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[schemars(rename = "EventLogMessage")]
 pub(crate) struct EventLogNews {
+    /// The time of the points and rules that the stream tells of, and not of the last answer of the store. A
+    /// store that hangs is noticed after up to 9 seconds. Until then this can say that all is well.
     pub(crate) at: Utc,
     pub(crate) event_log: EventLog,
+    /// The number of the newest event, as in the snapshot. The events up to this one are still to come after
+    /// the store could not be read. Null while it cannot be.
+    pub(crate) newest: Option<u64>,
 }
 
 /// The node does not know the event that the client wants to go on from, or the events are no longer those that

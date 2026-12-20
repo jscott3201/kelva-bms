@@ -3,9 +3,12 @@
 use std::time::Duration;
 
 use kelva_points::sample::Value;
+use serde_json::{Value as Json, json};
 use tokio::time::{Instant, sleep};
 
+use super::going_on::{ids, with_many_events};
 use super::shown;
+use super::store::{listen, next_of, numbers, of_events};
 use crate::limits::Limits;
 use crate::tests::support::*;
 
@@ -135,4 +138,133 @@ async fn one_that_was_stuck_and_reads_again_has_all_the_time_again() {
             }
         }
     }
+}
+
+/// The answer of a rule in a snapshot or in a list, and the last event beside it.
+fn now_and_event<'a>(said: &'a Json, events: &str) -> [&'a Json; 2] {
+    let last = said[events].as_array().unwrap().last().unwrap();
+    [&said["rules"][0]["now"], last]
+}
+
+/// That the event is the fault, and that what the rule says now is of then or later.
+fn is_the_fault_and_not_older([now, event]: [&Json; 2]) {
+    assert_eq!(event["answer"]["says"], "fault");
+    assert_eq!(now["answer"]["says"], "fault", "{now}");
+    let time = |json: &Json| json["read_at"].as_str().unwrap().to_owned();
+    assert!(time(now) >= time(event), "{now}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_rule_says_now_is_never_from_before_the_event_that_it_stands_beside() {
+    for events_before in [0, 3] {
+        let mut site = Site::new();
+        site.until_clear();
+        site.until_almost_fault();
+        let mut api = Api::new(&site);
+        let mut ids = ids(&mut api).await;
+        let last_id = &*ids
+            .pop()
+            .filter(|_| events_before == 0)
+            .unwrap_or("0".into());
+        // The points and rules were read at two seconds. The fault comes after that, and then the client.
+        sleep(Duration::from_millis(2_300)).await;
+        site.fault_at_once();
+        let began = Instant::now();
+        let mut tap = Tap::open(&api, Some(last_id)).await;
+        let snapshot = tap.expect("snapshot").await;
+        assert_eq!(snapshot["rules"][0]["now"]["answer"]["says"], "clear");
+        for _ in 0..events_before {
+            // What was there before is not held up.
+            assert!(tap.expect("fault_event").await["event"]["sequence"] != 4);
+            assert_eq!(began.elapsed(), Duration::ZERO);
+        }
+        let said = next_of(&mut tap, "fault_event").await.data;
+        is_the_fault_and_not_older([&said["now"], &said["event"]]);
+        assert!(said["at"].as_str() >= said["event"]["read_at"].as_str());
+        assert!(began.elapsed() <= Limits::default().tick);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_rule_says_in_a_snapshot_is_never_from_before_its_last_event() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_almost_fault();
+    let api = Api::new(&site);
+    sleep(Duration::from_millis(2_500)).await;
+    // The node reads the points at three seconds, and has its answer from the store only after the fault.
+    let hanging = api.app.events.hang().await;
+    sleep(seconds(1)).await;
+    site.fault_at_once();
+    drop(hanging);
+    sleep(Duration::from_millis(100)).await;
+    let mut tap = Tap::open(&api, None).await;
+    let snapshot = tap.expect("snapshot").await;
+    is_the_fault_and_not_older(now_and_event(&snapshot, "last_events"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_rule_says_in_the_snapshot_after_a_reset_is_never_from_before_its_last_event() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_almost_fault();
+    let api = Api::new(&site);
+    sleep(Duration::from_millis(2_300)).await;
+    site.fault_at_once();
+    let mut tap = Tap::open(&api, Some("nonsense")).await;
+    tap.expect("snapshot").await;
+    next_of(&mut tap, "reset").await;
+    let snapshot = tap.expect("snapshot").await;
+    is_the_fault_and_not_older(now_and_event(&snapshot, "last_events"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_rule_says_in_the_list_is_never_from_before_the_events_there() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_almost_fault();
+    let mut api = Api::new(&site);
+    sleep(Duration::from_millis(2_300)).await;
+    let hanging = api.app.events.hang().await;
+    let fault = async {
+        sleep(Duration::from_millis(300)).await;
+        site.fault_at_once();
+        drop(hanging);
+    };
+    let (list, ()) = tokio::join!(api.get("/api/v0/events"), fault);
+    is_the_fault_and_not_older(now_and_event(&list.json(), "events"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_time_beside_an_event_is_that_of_the_reading_and_not_of_the_sending() {
+    let mut site = Site::new();
+    site.until_clear();
+    let api = Api::new(&site);
+    sleep(Duration::from_millis(500)).await;
+    // By the clock of the site a second has gone by since the rules were read.
+    site.clock.advance(seconds(1));
+    let mut tap = Tap::open(&api, Some("0")).await;
+    tap.expect("snapshot").await;
+    let said = tap.expect("fault_event").await;
+    assert_eq!(said["at"], "2027-01-15T08:00:25.000000Z");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_can_tell_when_it_has_all_the_events_that_it_missed() {
+    let (site, count) = with_many_events();
+    let api = Api::new(&site);
+    let mut tap = Tap::open(&api, Some("0")).await;
+    let snapshot = tap.expect("snapshot").await;
+    assert_eq!(snapshot["event_log"], json!({"is": "complete"}));
+    assert_eq!(snapshot["newest"], count);
+    let said = of_events(listen(&mut tap, seconds(20)).await);
+    assert_eq!(numbers(&said).last(), Some(&count));
+
+    // One that begins with now has nothing to wait for, and neither has one on a site without events.
+    let mut tap = Tap::open(&api, None).await;
+    assert_eq!(tap.expect("snapshot").await["newest"], count);
+    let empty = Site::new();
+    let api = Api::new(&empty);
+    let mut tap = Tap::open(&api, None).await;
+    assert_eq!(tap.expect("snapshot").await["newest"], 0);
 }

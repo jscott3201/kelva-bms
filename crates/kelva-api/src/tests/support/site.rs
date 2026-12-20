@@ -192,6 +192,12 @@ impl Site {
 
     /// The frame that is due now on whatever the points hold, and then the wait for the next.
     pub fn frame_as_is(&mut self) {
+        self.frame_at_once();
+        self.clock.advance(PERIOD);
+    }
+
+    /// The same without the wait, so that what was read a moment ago is still young.
+    fn frame_at_once(&mut self) {
         let frame = self.next_frame();
         let read_at = frame.read_at.civil();
         let is_evaluated = matches!(frame.answer, Answer::Fault | Answer::Clear);
@@ -212,7 +218,6 @@ impl Site {
                     not_since.is_some()
                 })
         });
-        self.clock.advance(PERIOD);
     }
 
     /// The same while the events cannot be stored. It does not wait for the event.
@@ -277,6 +282,21 @@ impl Site {
         for _ in 0..4 {
             self.frame(true, false);
         }
+        self.wait_for_events(4);
+    }
+
+    /// The first frames of [`until_fault`](Self::until_fault), after which the next one is the fault.
+    pub fn until_almost_fault(&mut self) {
+        for _ in 0..3 {
+            self.frame(true, false);
+        }
+    }
+
+    /// And that one, in no time. It gives event 4.
+    pub fn fault_at_once(&mut self) {
+        self.take(COMMAND, Value::Boolean(true));
+        self.take(STATUS, Value::Boolean(false));
+        self.frame_at_once();
         self.wait_for_events(4);
     }
 

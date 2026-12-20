@@ -10,6 +10,7 @@ use kelva_points::table::{LatestValues, Reading};
 use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior, interval};
 
+use super::inspection::Inspection;
 use crate::answer::fault::RuleAnswer;
 use crate::answer::recording::StoreTrouble;
 use crate::app::{App, WatchedRule, read_points};
@@ -45,8 +46,11 @@ pub(crate) struct Tick {
 /// How the event store stands.
 #[derive(Clone, Debug)]
 pub(crate) struct Log {
-    /// The newest events when the store last answered. `None` until its first answer.
+    /// The newest events when the store last answered. `None` until its first answer. Whoever sees them here
+    /// gets a tick that was read after them.
     pub(crate) newest: Option<Arc<Newest>>,
+    /// How many events are known to be unreadable.
+    pub(crate) unreadable: u64,
     /// What was wrong at the last question, if anything.
     pub(crate) trouble: Option<StoreTrouble>,
 }
@@ -57,6 +61,9 @@ pub(crate) struct Newest {
     pub(crate) place: Place,
     /// The last event of each rule and equipment. `None` when one of them cannot be read.
     pub(crate) last_events: Option<Vec<StoredEvent>>,
+    /// They were in the store by then. What the rules say now has to be read later than this, or it is from
+    /// before these events.
+    pub(crate) found: Instant,
 }
 
 impl News {
@@ -65,6 +72,7 @@ impl News {
         let (tick_sender, ticks) = watch::channel(Arc::new(nothing));
         let (log_sender, log) = watch::channel(Log {
             newest: None,
+            unreadable: 0,
             // Nobody has had an answer. A stream waits for the first one before it says so.
             trouble: Some(StoreTrouble::TookTooLong),
         });
@@ -98,13 +106,18 @@ impl Newest {
             Err(StoreError::Unreadable { .. }) => None,
             Err(error) => return Err(error),
         };
-        Ok(Self { place, last_events })
+        Ok(Self {
+            place,
+            last_events,
+            found: Instant::now(),
+        })
     }
 }
 
 impl NewsDesk {
     /// Brings news until it is dropped. The two sides do not wait for each other, so a disk that hangs keeps
-    /// no value of a point from a stream.
+    /// no value of a point from a stream. New events bring a reading of their own, so that they need not wait
+    /// for the next one to be told.
     pub(crate) async fn run(self, app: Arc<App>) {
         let Self { ticks, log } = self;
         let every = || {
@@ -112,29 +125,45 @@ impl NewsDesk {
             every.set_missed_tick_behavior(MissedTickBehavior::Delay);
             every
         };
+        let read = || {
+            let tick = Tick::read(&app.clock, &app.points, &app.rules);
+            ticks.send_replace(Arc::new(tick));
+        };
         let read_points = async {
             let mut every = every();
             loop {
                 every.tick().await;
-                ticks.send_replace(Arc::new(Tick::read(&app.clock, &app.points, &app.rules)));
+                read();
             }
         };
         let ask_for_events = async {
             let mut every = every();
+            let mut inspection = Inspection::default();
             loop {
                 every.tick().await;
                 let known = log.borrow().newest.as_ref().map(|newest| newest.place);
-                let question = move |events: &_| {
-                    if known == Some(Place::newest(events)?) {
-                        return Ok(None);
-                    }
-                    Newest::read(events).map(Some)
+                let mut next = inspection.clone();
+                let of_the_node = Arc::clone(&app);
+                let question = move |events: &EventReader| {
+                    let newest = if known == Some(Place::newest(events)?) {
+                        None
+                    } else {
+                        Some(Newest::read(events)?)
+                    };
+                    next.go_on(events, |stored| !of_the_node.is_of_this_session(stored))?;
+                    Ok((newest, next))
                 };
                 let answer = app.events.ask(question).await;
+                if let Ok((Some(_), _)) = answer {
+                    // Before anybody hears of them.
+                    read();
+                }
                 // It is news also when it is the same. A stream that had no answer of its own asks again then.
                 log.send_modify(|log| match answer {
-                    Ok(newest) => {
+                    Ok((newest, next)) => {
                         log.trouble = None;
+                        log.unreadable = next.unreadable();
+                        inspection = next;
                         if let Some(newest) = newest {
                             log.newest = Some(Arc::new(newest));
                         }

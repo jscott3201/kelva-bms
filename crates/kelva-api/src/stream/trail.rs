@@ -11,6 +11,7 @@ use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::EventReader;
 use tokio::sync::mpsc::Sender;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use super::message::ResetCause;
 use super::news::{Log, Newest};
@@ -35,18 +36,30 @@ pub(super) enum Start {
 /// What a stream is to tell of the events.
 #[derive(Debug)]
 pub(super) enum Item {
-    Event(Box<StoredEvent>),
+    Event {
+        stored: Box<StoredEvent>,
+        /// It was in the store by then.
+        found: Instant,
+    },
     /// The event with this number cannot be read.
     Unreadable(u64),
-    /// The store can be read, and the client goes on from this event.
+    /// The store can be read, and the client goes on from the event with this id.
     Readable(EventId),
     /// The store cannot be read.
     Trouble(StoreTrouble),
     /// The client begins again after these.
-    Reset {
-        because: ResetCause,
-        newest: Newest,
-    },
+    Reset { because: ResetCause, newest: Newest },
+}
+
+impl Item {
+    /// When the event was found that this tells of. What its rule says now has to be read later than that.
+    pub(super) const fn found(&self) -> Option<Instant> {
+        match self {
+            Self::Event { found, .. } => Some(*found),
+            Self::Reset { newest, .. } => Some(newest.found),
+            Self::Unreadable(_) | Self::Readable(_) | Self::Trouble(_) => None,
+        }
+    }
 }
 
 /// Follows the events for one stream.
@@ -86,18 +99,27 @@ impl Trail {
             // It counts as seen before the question, so that what comes meanwhile is asked for as well.
             let log = self.log.borrow_and_update().clone();
             if let Some(trouble) = log.trouble {
-                self.say(Err(trouble), place).await?;
+                self.cannot_read(trouble).await?;
                 self.next_log().await;
                 continue;
             }
-            if log.newest.is_none_or(|newest| newest.place != place) {
+            let known = log.newest.as_deref();
+            if known.is_none_or(|newest| newest.place != place) {
                 let question = move |events: &_| place.those_after(events, PAGE);
-                match self.app.events.ask(question).await {
+                let answer = self.app.events.ask(question).await;
+                let answered = Instant::now();
+                match answer {
                     Ok(Some(page)) => {
-                        self.say(Ok(()), place).await?;
+                        self.can_read(place).await?;
                         for stored in page.events {
                             place = Place::after(EventId::of(&stored));
-                            self.items.send(Item::Event(stored.into())).await.ok()?;
+                            // Numbers are not given twice, so one that was known before was there before.
+                            let known = known.filter(|known| known.place.number >= place.number);
+                            let item = Item::Event {
+                                stored: stored.into(),
+                                found: known.map_or(answered, |known| known.found),
+                            };
+                            self.items.send(item).await.ok()?;
                         }
                         if place.number < page.newest {
                             continue;
@@ -108,15 +130,15 @@ impl Trail {
                         continue;
                     }
                     Err(NoAnswer::Unreadable(number)) => {
-                        self.say(Ok(()), place).await?;
+                        self.can_read(place).await?;
                         self.items.send(Item::Unreadable(number)).await.ok()?;
                         place = place.past_unreadable(number);
                         continue;
                     }
-                    Err(NoAnswer::Trouble(trouble)) => self.say(Err(trouble), place).await?,
+                    Err(NoAnswer::Trouble(trouble)) => self.cannot_read(trouble).await?,
                 }
             } else {
-                self.say(Ok(()), place).await?;
+                self.can_read(place).await?;
             }
             self.next_log().await;
         }
@@ -162,22 +184,27 @@ impl Trail {
     }
 
     async fn try_later(&mut self, no_answer: NoAnswer) -> Option<()> {
-        let trouble = Item::Trouble(no_answer.into());
-        self.items.send(trouble).await.ok()?;
+        self.cannot_read(no_answer.into()).await?;
         self.next_log().await;
         Some(())
     }
 
-    /// Hands over how the store stands, when that is new. `Ok` when it was read and knows the place.
-    async fn say(&mut self, stands: Result<(), StoreTrouble>, place: Place) -> Option<()> {
-        self.is_known |= stands.is_ok();
-        if self.said != Some(stands) {
-            self.said = Some(stands);
-            let item = match stands {
-                Ok(()) => Item::Readable(place.landmark),
-                Err(trouble) => Item::Trouble(trouble),
-            };
-            self.items.send(item).await.ok()?;
+    /// Hands over that the store was read and knows the place, when that is new.
+    async fn can_read(&mut self, place: Place) -> Option<()> {
+        self.is_known = true;
+        if self.said != Some(Ok(())) {
+            self.said = Some(Ok(()));
+            let readable = Item::Readable(place.landmark);
+            self.items.send(readable).await.ok()?;
+        }
+        Some(())
+    }
+
+    /// Hands over that the store cannot be read, when that is new.
+    async fn cannot_read(&mut self, trouble: StoreTrouble) -> Option<()> {
+        if self.said != Some(Err(trouble)) {
+            self.said = Some(Err(trouble));
+            self.items.send(Item::Trouble(trouble)).await.ok()?;
         }
         Some(())
     }

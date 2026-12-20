@@ -177,7 +177,7 @@ const LIST_EVENTS: Operation = Operation {
 pub(crate) const FOLLOW_TAKES: &[Parameter] = &[Parameter {
     name: "Last-Event-ID",
     place: Place::Header,
-    description: "The last `id` that the client got on an earlier stream. Left out, the stream begins with now.",
+    description: "The last `id` that the client got on an earlier stream. Left out, the stream begins with now. If the events could not be read since the node started, it gives every event since then, once they can be.",
     schema: || json_schema!({"type": "string"}),
 }];
 
@@ -187,7 +187,7 @@ const FOLLOW: Operation = Operation {
     path: "/api/v0/stream",
     effect: Effect::Read,
     summary: "Follow the points, the rules and the fault events",
-    description: "Server-Sent Events: a snapshot, and then what changes, looked at once a second. Every fault event comes, in its order. A client that comes back with the last id it got is sent a new snapshot at once, and after it the events it missed, between the changes. So an event can be older than what the stream said before of the same rule: it says what was then, and `now` beside it says what the rule says now. An id that the node does not know gives a `reset` and another snapshot. While the store of the events cannot be read the points and rules go on, `event_log` says so, and the events come later. A `heartbeat` comes every 15 seconds. The name of a message is in its `event` line and JSON is in its `data` line.",
+    description: "Server-Sent Events: a snapshot, and then what changes, looked at once a second. Every fault event comes, in its order. A client that comes back with the last id it got is sent a new snapshot at once, and after it the events it missed, between the changes. So an event can be older than what the stream said before of the same rule: it says what was then, and `now` beside it says what the rule says now. The snapshot has the number of the `newest` event, so that the client can tell when it has them all. An event can come twice: one of the `last_events` of a snapshot, or every one when the last id was `0`, which it is when more than 100 events at the end cannot be read. So leave out those whose `id` you have. An id that the node does not know gives a `reset` and another snapshot. While the store of the events cannot be read the points and rules go on, `event_log` says so, and the events come later. A store that hangs is noticed after up to 9 seconds. A `heartbeat` comes every 15 seconds. The name of a message is in its `event` line and JSON is in its `data` line.",
     parameters: FOLLOW_TAKES,
     media_type: "text/event-stream",
     errors: &[

@@ -13,8 +13,9 @@ use super::fault::RuleAnswer;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub(crate) enum EventLog {
-    /// Every event since the start of the node was stored, and the store can be read. What is missing from
-    /// before the start stands in `missing_before` of the events.
+    /// Every event since the start of the node was stored, and the node knows of none that it cannot read. It
+    /// reads them over and over, 100 a second, so one that has just gone bad on the disk can be unknown still.
+    /// What is missing from before the start stands in `missing_before` of the events.
     Complete,
     /// The store can be read, and events are missing in it, or may be. The numbers are those of all rules
     /// together since the start of the node.
@@ -23,6 +24,8 @@ pub(crate) enum EventLog {
         events_waiting: u64,
         /// How many events were given up because they could not be stored. They never come.
         events_lost: u64,
+        /// How many events are there and cannot be read, as far as the node knows.
+        events_unreadable: u64,
         /// How many times a rule ran and nobody took down what it said.
         frames_dropped: u64,
         /// Whether the file of the events is no longer at its place, because it was deleted, moved or
@@ -35,23 +38,29 @@ pub(crate) enum EventLog {
 }
 
 impl EventLog {
-    /// How it stands by what was wrong with the store at the last question, if anything, and by how the
-    /// recordings of the rules go.
-    pub(crate) fn new(trouble: Option<StoreTrouble>, rules: &[RuleAnswer]) -> Self {
+    /// How it stands by what was wrong with the store at the last question, if anything, by how many events are
+    /// known to be unreadable, and by how the recordings of the rules go.
+    pub(crate) fn new(
+        trouble: Option<StoreTrouble>,
+        events_unreadable: u64,
+        rules: &[RuleAnswer],
+    ) -> Self {
         if let Some(cause) = trouble {
             return Self::Unavailable { cause };
         }
         let all = || rules.iter().map(RuleAnswer::recording);
-        let events_waiting = all().map(|recording| recording.events_waiting).sum();
-        let events_lost = all().map(|recording| recording.events_lost).sum();
+        let events_waiting: u64 = all().map(|recording| recording.events_waiting).sum();
+        let events_lost: u64 = all().map(|recording| recording.events_lost).sum();
         let frames_dropped = all().map(|recording| recording.frames_dropped).sum();
         let file_is_gone = all().any(|recording| recording.file_is_gone);
-        if events_waiting == 0 && events_lost == 0 && frames_dropped == 0 && !file_is_gone {
+        let events_missing = events_waiting + events_lost + events_unreadable;
+        if events_missing == 0 && frames_dropped == 0 && !file_is_gone {
             return Self::Complete;
         }
         Self::Incomplete {
             events_waiting,
             events_lost,
+            events_unreadable,
             frames_dropped,
             file_is_gone,
         }

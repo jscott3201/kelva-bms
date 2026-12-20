@@ -398,12 +398,13 @@ fn what_stands_beside_an_event_is_what_its_own_rule_says_now() {
 #[test]
 fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
     let well = all_is_well();
-    let log = |trouble, rules: &[&Status]| {
+    let log_with = |trouble, unreadable, rules: &[&Status]| {
         let rules: Vec<_> = rules.iter().map(|status| answer(status)).collect();
-        let log = serde_json::to_value(EventLog::new(trouble, &rules)).unwrap();
+        let log = serde_json::to_value(EventLog::new(trouble, unreadable, &rules)).unwrap();
         check_schema(&log, "EventLog");
         log
     };
+    let log = |trouble, rules: &[&Status]| log_with(trouble, 0, rules);
     let complete = json!({"is": "complete"});
     assert_eq!(log(None, &[]), complete);
     assert_eq!(log(None, &[&well, &well]), complete);
@@ -421,6 +422,7 @@ fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
             "is": "incomplete",
             "events_waiting": waiting,
             "events_lost": lost,
+            "events_unreadable": 0,
             "frames_dropped": dropped,
             "file_is_gone": is_gone,
         })
@@ -437,9 +439,13 @@ fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
     let all: Vec<_> = bad.iter().chain(&bad).collect();
     assert_eq!(log(None, &all), incomplete([4, 6, 8], true));
 
+    let mut unreadable = incomplete([0, 0, 0], false);
+    unreadable["events_unreadable"] = json!(5);
+    assert_eq!(log_with(None, 5, &[&well]), unreadable);
+
     let unavailable = json!({"is": "unavailable", "cause": "busy"});
     assert_eq!(log(Some(StoreTrouble::Busy), &[&well]), unavailable);
-    assert_eq!(log(Some(StoreTrouble::Busy), &all), unavailable);
+    assert_eq!(log_with(Some(StoreTrouble::Busy), 5, &all), unavailable);
 }
 
 #[test]

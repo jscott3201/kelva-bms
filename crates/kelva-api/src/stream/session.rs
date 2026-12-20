@@ -86,6 +86,7 @@ pub(crate) async fn open(
             Start::After(_) | Start::Unknown => None,
         },
         trouble: log.trouble,
+        reset_to: None,
         told: None,
         next_heartbeat: Instant::now() + app.limits.heartbeat,
     };
@@ -118,6 +119,9 @@ struct Session {
     id: Option<EventId>,
     /// What is wrong with the event store.
     trouble: Option<StoreTrouble>,
+    /// The newest event at the last reset: when it was found, and its number. The desk of the news can be a
+    /// moment behind that.
+    reset_to: Option<(Instant, u64)>,
     /// What the client knows of. `None` until the snapshot.
     told: Option<Told>,
     next_heartbeat: Instant,
@@ -217,13 +221,18 @@ impl Session {
         if self.next_item.is_none() {
             self.next_item = self.items.try_recv().ok();
         }
-        let item_goes_first = mem::take(&mut self.item_has_turn) && self.next_item.is_some();
-        if !item_goes_first {
+        // An event that is newer than the reading waits for the next one. What the rule says now would be from
+        // before the event otherwise, and a new fault would stand there as clear.
+        let is_ready = |item: &mut Item| item.found().is_none_or(|found| tick.read >= found);
+        let has_turn = mem::take(&mut self.item_has_turn);
+        let item = self.next_item.take_if(is_ready);
+        if !(has_turn && item.is_some()) {
             self.news(&tick, &mut words);
         }
         if !words.is_empty() {
             self.item_has_turn = true;
-        } else if let Some(item) = self.next_item.take() {
+            self.next_item = self.next_item.take().or(item);
+        } else if let Some(item) = item {
             self.say(item, &tick, &mut words);
         }
         words
@@ -231,7 +240,7 @@ impl Session {
 
     fn snapshot(&mut self, tick: &Arc<Tick>, newest: Option<&Newest>, words: &mut Vec<u8>) {
         let at = tick.at.civil();
-        let event_log = EventLog::new(self.trouble, &tick.rules);
+        let event_log = self.event_log(tick);
         let last_events = newest.filter(|_| self.trouble.is_none());
         let last_events = last_events.and_then(|newest| newest.last_events.as_ref());
         let snapshot = Snapshot {
@@ -249,6 +258,7 @@ impl Session {
                 last.map(FaultEvent::new).collect()
             }),
             event_log,
+            newest: self.newest(),
         };
         snapshot.write(self.id, words);
         self.told = Some(Told {
@@ -257,17 +267,37 @@ impl Session {
         });
     }
 
+    fn event_log(&self, tick: &Tick) -> EventLog {
+        let unreadable = self.app.news.log.borrow().unreadable;
+        EventLog::new(self.trouble, unreadable, &tick.rules)
+    }
+
+    /// The number of the newest event, unless the store cannot be read.
+    fn newest(&self) -> Option<u64> {
+        if self.trouble.is_some() {
+            return None;
+        }
+        let log = self.app.news.log.borrow();
+        let newest = log.newest.as_deref();
+        let newest = newest.map(|newest| (newest.found, newest.place.number));
+        newest.max(self.reset_to).map(|(_, number)| number)
+    }
+
     /// What stands otherwise than the client was told, and that all the rest stands as before when it is time
     /// for that.
     fn news(&mut self, tick: &Arc<Tick>, words: &mut Vec<u8>) {
+        let (event_log, newest) = (self.event_log(tick), self.newest());
         let Some(told) = &mut self.told else {
             return;
         };
         let at = tick.at.civil();
-        let event_log = EventLog::new(self.trouble, &tick.rules);
         if event_log != mem::replace(&mut told.event_log, event_log) {
-            let at = Utc(at);
-            EventLogNews { at, event_log }.write(self.id, words);
+            let news = EventLogNews {
+                at: Utc(at),
+                event_log,
+                newest,
+            };
+            news.write(self.id, words);
         }
         let before = mem::replace(&mut told.tick, Arc::clone(tick));
         if !Arc::ptr_eq(&before, tick) {
@@ -295,7 +325,7 @@ impl Session {
     /// What the trail brought. It can be nothing new to the client.
     fn say(&mut self, item: Item, tick: &Arc<Tick>, words: &mut Vec<u8>) {
         match item {
-            Item::Event(stored) => {
+            Item::Event { stored, .. } => {
                 let event = FaultEvent::new(&stored);
                 let now = RuleAnswer::now_of(&event, &tick.rules);
                 let at = Utc(tick.at.civil());
@@ -315,6 +345,7 @@ impl Session {
             }
             Item::Reset { because, newest } => {
                 self.id = Some(newest.place.landmark);
+                self.reset_to = Some((newest.found, newest.place.number));
                 self.trouble = None;
                 Reset { because }.write(None, words);
                 self.snapshot(tick, Some(&newest), words);

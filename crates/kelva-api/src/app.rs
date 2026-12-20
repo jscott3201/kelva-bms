@@ -140,7 +140,7 @@ impl App {
         };
         let Page { after, limit } = page;
         let rules = || -> Vec<_> { self.rules.iter().map(WatchedRule::now).collect() };
-        let before = EventLog::new(None, &rules());
+        let rules_before = rules();
         let found = self
             .events
             .ask(move |events| match after {
@@ -153,15 +153,22 @@ impl App {
             .await?;
         let found = found.ok_or_else(unknown)?;
         let last = found.events.last().map(|stored| stored.sequence);
+        let more = last.is_some_and(|last| last < found.newest);
+        // A page that is not full and has more after it ends before an event that cannot be read.
+        let ends_early = more && found.events.len() < limit.get();
+        // The desk of the news asked before this did, so it has looked for such events once.
+        let mut log = self.news.log.clone();
+        let _ = timeout(self.limits.tick, log.wait_for(|log| log.newest.is_some())).await;
+        let unreadable = log.borrow().unreadable.max(ends_early.into());
+        // After the events, so that none of them is newer than what its rule says here.
         let rules = rules();
         // One that waited before the page was read and is stored by now may not be in the page. One that came
         // since then is not in it either.
-        let event_log = match before {
-            EventLog::Complete => EventLog::new(None, &rules),
-            before => before,
-        };
+        let was_complete = EventLog::new(None, 0, &rules_before) == EventLog::Complete;
+        let recorded = if was_complete { &rules } else { &rules_before };
+        let event_log = EventLog::new(None, unreadable, recorded);
         Ok(EventPage {
-            more: last.is_some_and(|last| last < found.newest),
+            more,
             newest: found.newest,
             events: found.events.iter().map(FaultEvent::new).collect(),
             event_log,
