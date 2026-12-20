@@ -108,7 +108,7 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   data runs as `kelva`. The node asks through `/var/lib/kelva/updates/request`, whose grammar names no path, and
   reads the result as untrusted text. Which stop keeps claims, one row per reason, is under "Supervising the parts" below.
   `/var/lib/kelva` is root-owned; the updater's limits act
-  (v0.3) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
+  (v0.4) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
   addresses, time servers and SSH stay with the host.
 
 ## Supervising the parts
@@ -153,6 +153,9 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
   comment.
 - The toolchain is the highest channel among the pinned dependencies.
 - `deny.toml` is widened only under an issue. A failing gate is fixed at its cause.
-- The agent socket unit `kelva-node-agent.socket` is made by the package and systemd, never by the
-  node, like the console socket. No node unit names `kelva-assistant.service`; the node cannot start,
-  stop or reach the assistant, and nothing in a node crate depends on the assistant package.
+- The node package ships the `kelva-agent` group, the `tmpfiles.d` entry for `/run/kelva-agent/`
+  (`kelva:kelva-agent 0750`) and the socket unit `kelva-node-agent.socket` (`PartOf=kelva-node.service`,
+  `RemoveOnStop=yes`, `FileDescriptorName=agent`), made by systemd, never by the node; a connection
+  never starts a stopped node, and a node with no `agent` descriptor runs normally. No node unit names
+  `kelva-assistant.service`; the node cannot start, stop or reach the assistant, and nothing in a node
+  crate depends on the assistant package. A missing or failed assistant build never blocks an update.

@@ -2,7 +2,9 @@
 
 Status: accepted by the owner on 2026-12-20, with all eight owner questions answered as recommended (see Owner decisions). Design only: nothing here is built. Tracked on AIO-548. It extends the configuration and identity note (AIO-17) and changes one of its decisions: site-defined roles move into the first release.
 
-**Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date. So is the rights register's milestone, `v0.3` with sign-in, amended in [api-agent-interface.md](api-agent-interface.md). The [agent experience note](agent-experience.md) (AIO-569, 2026-12-20) added the Connect own agent right for self-serve sponsored agents (its owner question 2), and confirmed that an agent never trips a stop switch, which removed `kelva_stop_agents` from the API note's tools.
+**Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date. So is the rights register's milestone, `v0.4` with sign-in, amended in [api-agent-interface.md](api-agent-interface.md). The [agent experience note](agent-experience.md) (AIO-569, 2026-12-20) added the Connect own agent right for self-serve sponsored agents (its owner question 2), and confirmed that an agent never trips a stop switch, which removed `kelva_stop_agents` from the API note's tools.
+
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Five settings join the register: assistant memory high and memory max (box, Supervision and resources, written into the assistant unit by the updater's `limits` act), run record space and age (box, AI and agents, handed to the assistant in each heartbeat answer), and "Allow plain HTTP to model endpoints on the site network" (site, AI and agents, off by default). Defaults and bounds are in that note.
 
 ## Summary
 
@@ -172,7 +174,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 
 ## Site-defined roles
 
-The six fixed roles still ship. From the first release (`v0.10`), a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
+The six fixed roles still ship. From the first release (`v0.12`), a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
 
 - A site-defined role is a named set of rights from the register, built as a Cedar action group.
 - It never holds a by-name right (Emergency level, Until released, Shelve Critical). A publish-time check refuses a role that names one.
@@ -240,7 +242,7 @@ Agents read and explain every setting, and may fill a draft of settings changes 
 - **Changed from default.** One view lists every setting whose effective value differs from the shipped default, by group and scope, with who changed it and when. It is the first page a handover or an audit reads.
 - **Value history.** Each setting keeps its history like any operated field.
 - **Posture.** The posture view gains one row per group that holds a looser-than-default safety setting.
-- **Settings profiles** (`v0.6`, owner question 8). An integrator's standards (poll classes, alarm philosophy, notification routes, commissioning values) can be exported as a named profile: a partial site directory holding only `settings/`. `kelva site plan` and `apply` bring it into another site as a draft through the normal publish path, so every looser value still needs that site's Administrator. Profiles carry no secrets and no box settings.
+- **Settings profiles** (`v0.8`, owner question 8). An integrator's standards (poll classes, alarm philosophy, notification routes, commissioning values) can be exported as a named profile: a partial site directory holding only `settings/`. `kelva site plan` and `apply` bring it into another site as a draft through the normal publish path, so every looser value still needs that site's Administrator. Profiles carry no secrets and no box settings.
 
 ## Tunables compiled in today
 
@@ -267,21 +269,21 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | 4 | Which roles change which groups? | Decided 2026-12-20: Engineer tunes most groups, Administrator the rest, as recommended |
 | 5 | May agents change settings? | Decided 2026-12-20: no; they read, explain and draft, as recommended |
 | 6 | May a site tighten the shipped bounds? | Decided 2026-12-20: yes, site ranges and locks, as recommended |
-| 7 | Do site-defined roles move into the first release? | Decided 2026-12-20: yes, in `v0.10`, as recommended |
-| 8 | Can settings move between sites as a profile? | Decided 2026-12-20: yes, in `v0.6`, as recommended |
+| 7 | Do site-defined roles move into the first release? | Decided 2026-12-20: yes, in `v0.12`, as recommended |
+| 8 | Can settings move between sites as a profile? | Decided 2026-12-20: yes, in `v0.8`, as recommended |
 
 ## Follow-up work
 
 | Work | Milestone |
 | --- | --- |
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
-| Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.3` |
-| Settings operations (list, explain, change) with direction, bounds and cases 41 to 52 | `v0.3` |
+| Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
+| Settings operations (list, explain, change) with direction, bounds and cases 41 to 52 | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
-| Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.3` to `v0.4` |
-| Site ranges and locks, changed from default, posture rows | `v0.6` |
-| Workspace settings pages and personal preferences, generated from the register | `v0.6` |
-| Settings profiles | `v0.6` |
-| Site-defined roles | `v0.10` |
+| Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |
+| Site ranges and locks, changed from default, posture rows | `v0.8` |
+| Workspace settings pages and personal preferences, generated from the register | `v0.8` |
+| Settings profiles | `v0.8` |
+| Site-defined roles | `v0.12` |
 
 The supervision, node updater, remote administration and certificates notes take their settings groups from this note.

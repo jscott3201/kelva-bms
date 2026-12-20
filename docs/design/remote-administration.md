@@ -5,6 +5,8 @@ questions answered (see Owner decisions). Design only: nothing here is built or 
 on AIO-560. Where this note and an earlier accepted note differ, this note wins, and the earlier
 note carries a line that points here.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The origin table gains a row: site network, road `local-agent`, the agent socket on the box. Only agent principals arrive there, the road binds their credentials, and an agent is never local, so no local-only act opens to it.
+
 ## Summary
 
 Remote administration is one origin, **remote**, with one set of rules, whatever road a person
@@ -57,6 +59,7 @@ needs no screen recording to be fully auditable.
 | --- | --- | --- |
 | Console | The console socket | `kelva` at the box |
 | Site network | A management interface, from an address outside every declared remote range | A laptop in the plant room; a phone on the building Wi-Fi |
+| Site network, road `local-agent` | The agent socket on the box ([assistant-process.md](assistant-process.md)) | The assistant; only agent principals arrive here, and they are never local |
 | Remote, road `host-vpn` | An interface whose role is remote | A mesh VPN or tunnel interface on the node's host |
 | Remote, road `site-vpn` | A management interface, from an address inside a declared remote range | The site router's VPN pool; a jump host |
 | Remote, road `site-link` | The site link listener (after the first release) | A self-hosted or hosted relay |
@@ -67,8 +70,9 @@ needs no screen recording to be fully auditable.
 - **Local** means console or site network. Every rule that says "local" or "on site" in another
   note means exactly this.
 - **Interface roles** become management, field, both, remote or service (decided 2026-12-20, owner
-  questions 1 and 6b). A remote interface serves the HTTPS listener and never BACnet; a request on
-  it has origin remote, road `host-vpn`. A service interface serves no HTTPS and no sign-in at all:
+  questions 1 and 6b). A remote interface serves the HTTPS listener and no BACnet, except the port of
+  an open remote tunnel after the first release ("Remote tunnels"); a request on it has origin
+  remote, road `host-vpn`. A service interface serves no HTTPS and no sign-in at all:
   only the BACnet routing session's network, while one is open. A one-interface box still gives
   its interface both management and field.
 - **Remote ranges** are a list of address ranges per management interface. A request from inside
@@ -200,7 +204,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 | Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files | Yes | Every act as a typed operation |
 | BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
-### Toolbox engineering mode (v0.5 Commission)
+### Toolbox engineering mode (v0.7 Commission)
 
 Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
 
@@ -237,6 +241,30 @@ and the firewall profile keeps every other protocol apart.
   at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
   number, and the field networks it reaches.
 - Every forwarded request is recorded by source, device and service, and every refusal with it.
+- **The tool cannot change routes.** The node's router runs the stack's `Hardened` control policy,
+  and its authorizer refuses every route-changing control that arrives on the service or tunnel
+  port: I-Am-Router-To-Network, I-Could-Be-Router-To-Network, Router-Busy-To-Network,
+  Router-Available-To-Network, Initialize-Routing-Table and Reject-Message-To-Network. A refused
+  control is never learned from and never passed on to another port. What-Is-Network-Number and
+  Network-Number-Is are not route changes: the stack keeps them on their link, and the service and
+  tunnel ports have a configured number, so one arriving there teaches nothing.
+  The driver's client keeps a table of its own, learned on the field port only (driver binding
+  note, "Many devices on one BACnet network"), so the router's table never steers the node's own
+  reads and writes.
+- **The router's own field port.** The router runs only while a session is open. Its field port is a
+  B/IP port of its own on the field interface, at a UDP port apart from the driver's (a site
+  setting), because two B/IP ports cannot share one address and UDP port. On the field side it is
+  a plain station where the driver is one, and registers as its own foreign device where the driver
+  registers as one.
+- **The session's network number.** The service network's number, and a tunnel's, is a site setting
+  with no default. It is checked against every network number configured or learned from a field
+  router, and a session does not open while they conflict. The stack's router announces the
+  networks behind its other ports when it starts, on every port, so the field learns the session's
+  network when a session opens; the conflict check is what makes that harmless. A route to it
+  that field routers keep after the session ends leads to a network with nothing on it.
+- **The node's own device.** Requests from the tool's network to the node's own BACnet device meet
+  that device's refusals (threat model F5: no write, no device control, no reinitialize), whatever
+  the allow list lets through toward the field.
 - **Read-only, always, by an allow list.** From the tool toward the field, the router forwards
   only these services and refuses every other: confirmed ReadProperty, ReadPropertyMultiple,
   ReadRange, AtomicReadFile, GetEventInformation, GetAlarmSummary and GetEnrollmentSummary;
@@ -261,7 +289,10 @@ and the firewall profile keeps every other protocol apart.
   apply; its time box and early close do that work.
 - **Bounds.** Forwarded traffic has its own request budget, separate from the node's polling budget,
   so a tool on the service network cannot starve collection; a request past the budget is dropped and
-  counted. Audit records of forwarded requests are bounded per session: every refused request is
+  counted. The budget counts requests, not what they bring back: one global Who-Is draws an I-Am
+  from every device on site, onto the field links and the MS/TP trunks behind routers. So a
+  broadcast Who-Is or Who-Has from the tool costs the budget as many requests as the node knows
+  devices on the networks it reaches, and a tool that wants a narrow answer gives a range. Audit records of forwarded requests are bounded per session: every refused request is
   kept up to a cap and then counted, and reads are kept up to a cap, then counted by device and
   service.
 - **Stop switches.** A routing session writes nothing, so neither stop switch (Stop agents, Stop
@@ -280,6 +311,64 @@ inside an access window:
 
 Each tunnel session is an audit record: person, window, targets, requests and refusals, start and
 end. The exposure statement and posture view list open tunnels.
+
+#### The tunnel port (design pass, 2026-12-20, AIO-568)
+
+A tunnel is a routing session whose tool side is a foreign-device port instead of a service
+interface. Everything the routing-session section says holds for it: the allow list, the refusal
+in the device's name, the route controls refused, the checked network number, the node's own
+device's refusals, its own request budget, the bounded audit records and the stop switches. These
+rules are added:
+
+- **Who and when.** A person with the Engineer right opens a tunnel over HTTPS on a remote road, and
+  only inside an open access window that names them. They give the IPv4 address of their tool as
+  the remote interface sees it; the stack's foreign-device policy matches addresses, not UDP ports.
+  One routing session exists at a time, local or tunnel. A tunnel ends at the first of: the
+  window's end, its own length (the routing session length, 8 hours by default), the person's grant
+  ending, an early close by them or by an Administrator, no BACnet traffic from the tool for the
+  remote idle limit, the tunnel setting turned off, remote access switched off at the console, or a
+  node restart. Nothing reopens it by itself.
+- **Only on a remote interface.** The port is a B/IP UDP port bound to the address of one interface
+  whose role is remote (road `host-vpn`). It is never opened on a management, field, service or
+  both interface, for a declared remote range, or on the site link. While the tunnel setting is on,
+  every field B/IP port is bound to its own interface address, never the wildcard address, so no
+  field port receives what is sent to the remote interface. The default is 47809, apart from the
+  field ports' usual 47808.
+- **The port drops what it was not opened for.** The port itself, not only the firewall profile,
+  drops every datagram whose source is not the named address, since a site that runs its own
+  firewall turns the profile off and B/IP needs no registration to send. Until a live entry exists,
+  it takes nothing but Register-Foreign-Device. The firewall profile, when on, opens the port only
+  from the named address and only while the tunnel is open.
+- **A foreign-device table of one entry, and no BBMD.** The port answers Register-Foreign-Device
+  under the stack's fail-closed foreign-device policy: the named address only, one entry, a low
+  registration rate, and a time to live no longer than the tunnel has left. A longer one is
+  refused, not shortened. Its broadcast distribution table is empty, so it forwards to and from no
+  other BBMD, and it refuses Read-Broadcast-Distribution-Table, Read-Foreign-Device-Table and
+  Delete-Foreign-Device-Table-Entry. Distribute-Broadcast-To-Network from the registered tool is
+  handed only to the router, which judges it by the allow list (Who-Is and Who-Has pass, every
+  other broadcast is dropped). The port broadcasts nothing on the remote link and forwards nothing
+  to another foreign device. On the field side the node stays a foreign device or a plain station,
+  as "Beside an existing BMS" in the driver binding note says; it never becomes a BBMD there.
+- **Its own network number.** The port is a network of the node's router, with a number of its
+  own, set and checked as the service network's is. A field device sees the tool behind the node's
+  router and nothing else of the remote road.
+- **The end is enforced.** At the end the node deletes the table entry (which also ends the stack's
+  grace period on it), closes the port and drops any answer still on its way to the tool. A
+  registration after the end gets no answer, because the port is closed.
+- **The source is not proof.** UDP sources can be forged, so the remote interface's own peer
+  authentication, the window and the time box are the boundary, as for a routing session. The
+  allow list is what keeps writes out.
+
+The stack's hosted BBMD (`bacnet-transport` `bbmd`, with `ForeignDevicePolicy`) holds the table
+and the policy. When the work is scheduled, these are checked against the stack at Kelva's pin, and
+any it does not meet is an issue in that repository before the build starts: that the BBMD port
+can be a port of the hosted router, beside the admission hook on forwarded requests (GitHub
+#3162); that the table reads can be refused (at f7b6df9 the hosted BBMD answers them
+unconditionally); that Distribute-Broadcast-To-Network can be handed to the router alone, with no
+re-broadcast before a router hook; that the port can drop datagrams from any other source; and
+that the router's startup announcements (Network-Number-Is and I-Am-Router-To-Network, which at
+f7b6df9 it queues on every port when it starts) can be kept off the tunnel port or sent to the
+registered tool alone, so the port still broadcasts nothing on the remote link.
 
 ## Site settings
 
@@ -319,6 +408,12 @@ case 48 of settings-and-rights.md).
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
 | Writes through the site link, after the first release (widens remote reach) | Off | On or off |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
+| Remote BACnet tunnel port, after the first release (any change widens remote reach) | 47809 | A UDP port other than every field port, on remote interfaces only |
+| Service network number, and a tunnel's (any change widens remote reach) | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
+| Routing-session router's field port (any change widens remote reach) | 47810 | A UDP port on the field interface other than the driver's and every other field port |
+
+A port number and a network number have no looser direction, so the register marks every change to
+either as widening remote reach, and `setting.remote_cannot_widen` refuses it from a remote session.
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
 never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote
@@ -338,18 +433,18 @@ something, so no setting undoes them.
 
 | Work | Milestone |
 | --- | --- |
-| Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.4 Command |
-| Remote flag on grants and the remote ceiling in the decision function, with matrix cases | v0.4 Command |
-| Access windows, remote idle limit, sessions and windows on the administration page | v0.6 Operate |
-| Several identity providers marked by party | v0.6 Operate |
-| Toolbox engineering mode | v0.5 Commission |
-| BACnet routing sessions and the service role | v0.10 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
-| Passkeys when reached by a name | v0.10 First release |
+| Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.6 Command |
+| Remote flag on grants and the remote ceiling in the decision function, with matrix cases | v0.6 Command |
+| Access windows, remote idle limit, sessions and windows on the administration page | v0.8 Operate |
+| Several identity providers marked by party | v0.8 Operate |
+| Toolbox engineering mode | v0.7 Commission |
+| BACnet routing sessions and the service role | v0.12 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
+| Passkeys when reached by a name | v0.12 First release |
 | Remote tunnels; the site link | After the first release |
 
-The gaps between these milestones are intended. Until v0.4 the HTTPS listener knows no remote
+The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
-the v0.10 pilot, and the v0.3 Watch node opens no command path. Until v0.6 there are no access
+the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
 windows and identity providers are not marked by party, so outside parties hold no remote flag at
 all: a grant's remote flag is for owner staff only until windows exist.
 
@@ -363,7 +458,7 @@ all: a grant's remote flag is for owner staff only until windows exist.
 | 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
 | 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |
 | 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
-| 6a | Grow the toolbox? | Engineering mode in v0.5 Commission through command authority (as recommended) |
+| 6a | Grow the toolbox? | Engineering mode in v0.7 Commission through command authority (as recommended) |
 | 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
 | 6c | Which remote tunnels, and when? | BACnet, inside an access window, after the first release; the TCP tunnel is left out of v1 (owner, 2026-12-20, on review) |
 | 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode (owner, 2026-12-20, on review) |

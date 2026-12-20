@@ -415,8 +415,8 @@ The design needs nothing new before its first build. Four requests would make la
 
 | Repository | Request | Why | Needed by |
 | --- | --- | --- | --- |
-| Engine | A commissioning entry in `oce-verify` that takes typed columns, beside the CSV byte entry | The node holds trends as typed columns. Printing them to CSV text and parsing them back costs time and adds a rounding question to an exact comparison. | The conformance check (v0.8) |
-| Engine | Confirmation that `oce-replay`’s columnar source and trace are the supported entry for a host, and how their shapes are pinned while leverage crates sit outside the 1.0 freeze | The frame adapter is written against them. Engine issue #1241 already covers leverage crate stability, so this may be a comment there. | Replay over history (v0.8) |
+| Engine | A commissioning entry in `oce-verify` that takes typed columns, beside the CSV byte entry | The node holds trends as typed columns. Printing them to CSV text and parsing them back costs time and adds a rounding question to an exact comparison. | The conformance check (v0.10) |
+| Engine | Confirmation that `oce-replay`’s columnar source and trace are the supported entry for a host, and how their shapes are pinned while leverage crates sit outside the 1.0 freeze | The frame adapter is written against them. Engine issue #1241 already covers leverage crate stability, so this may be a comment there. | Replay over history (v0.10) |
 | rusty-bacnet | Inventory reports each Trend Log’s logged object and property, its interval or change-of-value mode and its buffer size, so the binding can pair a point with its log | `bacnet-ops` reads a log by object id today. Finding which log trends which point is left to the caller. | Device log backfill |
 | rusty-bacnet | A documented meaning for each log record kind the reader returns (value, failure, time change, log interrupted, buffer purged) | The node maps each to a sample or a status mark and must not guess. | Device log backfill |
 
@@ -437,8 +437,8 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | 3 | When the history disk budget is exhausted: stop recording and keep everything, or delete the oldest to keep recording? | Stop and alarm. A site that wants rolling storage writes a retention rule. | Decided 2026-12-19: stop recording and alarm |
 | 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
-| 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.10 with the pilot run, not for v0.3 | Decided 2026-12-19: built for v0.10 |
-| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.4. Haystack pull from a BMS in v0.10. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.4, BMS pull v0.10 |
+| 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.12 with the pilot run, not for v0.5 | Decided 2026-12-19: built for v0.12 |
+| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.6. Haystack pull from a BMS in v0.12. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.6, BMS pull v0.12 |
 | 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket |
 | 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
 
@@ -448,25 +448,25 @@ These are named here and cut in the Site services project once the note is accep
 
 | Milestone | Issue | Outcome |
 | --- | --- | --- |
-| v0.2 Collect | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
-| v0.2 Collect | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
-| v0.2 Collect | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
-| v0.3 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
-| v0.3 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
-| v0.2 Collect | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
-| v0.4 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
-| v0.4 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
-| v0.4 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
-| v0.4 Command | File import with draft and accept | CSV and Parquet import with a mapping file |
-| v0.8 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
-| v0.8 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
-| v0.8 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
-| v0.10 First release | Compaction and retention rules | Monthly files, rule preview and audit |
-| v0.10 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
-| v0.10 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
-| v0.10 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
+| v0.3 Collect | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
+| v0.3 Collect | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
+| v0.3 Collect | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
+| v0.5 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
+| v0.5 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
+| v0.5 Watch | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
+| v0.6 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
+| v0.6 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
+| v0.6 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
+| v0.6 Command | File import with draft and accept | CSV and Parquet import with a mapping file |
+| v0.10 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
+| v0.10 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
+| v0.10 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
+| v0.12 First release | Compaction and retention rules | Monthly files, rule preview and audit |
+| v0.12 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
+| v0.12 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
+| v0.12 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
 
-The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.3, and timed fast capture for commissioning in v0.4.
+The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.5, and timed fast capture for commissioning in v0.6.
 
 ## Amendments after the cross-feature reviews
 

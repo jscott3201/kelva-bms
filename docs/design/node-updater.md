@@ -2,17 +2,23 @@
 
 Status: accepted by the owner on 2026-12-20, from the station and platform split pass (questions 10 to 12 of
 [`node-lifecycle-security.md`](node-lifecycle-security.md), all as recommended). Design only: nothing here is built.
-The build is AIO-571 (units, request channel and the limits act, v0.3 Watch) and AIO-546 (installs, windows,
-return, restore and rollback, v0.10); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
+The build is AIO-571 (units, request channel and the limits act, v0.4 Serve) and AIO-546 (installs, windows,
+return, restore and rollback, v0.12); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
 updater, this note wins.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Each release has a second
-signed release file, `kelva-assistant-<version>`, with its own manifest and the same Sigstore identity. The node fetches it
-only when the root-owned marker `/etc/kelva/assistant.enabled` exists, which the `kelva-assistant` package installs. With the
-marker, the updater stages it into `builds/<version>/assistant/`, runs the assistant's check mode after the node's
-preflight, refuses a switch while it is missing or failed, and stops, switches, returns and rolls back the node and the
-assistant together; without the marker it refuses an assistant release file, and once the marker goes it deletes
-`assistant/` from every kept build. The assistant's unit carries `ConditionPathExists=!/run/kelva-updater/hold`.
+signed release file, `kelva-assistant-<version>`, with its own manifest and the same Sigstore identity, at the inbox's
+fixed name `assistant-release`. The node fetches it only when the root-owned marker `/etc/kelva/assistant.enabled`
+exists, which the `kelva-assistant` package installs; an offline update file for such a box carries both. With the
+marker, `stage` unpacks it into `builds/<version>/assistant/`, and a new act, `stage-assistant`, stages the assistant
+release whose version equals the running build's into `builds/<current>/assistant/` (the first install; equality, not
+newer). Preflight runs the assistant's check mode as `kelva-assistant` with its sandbox, no credentials and no network.
+A missing or failed assistant build never blocks a switch: the node switches and the assistant stays stopped, parked
+with reason `version`. Return and rollback move and restart both. Without the marker an assistant release is refused,
+and once the marker goes the updater deletes `assistant/` from every kept build. The `limits` act also writes the
+assistant unit's drop-in (its memory figures, its interface allow-list and its address deny list), so the updater's
+write access widens to that unit's drop-in directory. The assistant's state never enters `health.json`, the health
+window, the return decision or restricted start.
 
 ## Summary
 
@@ -108,7 +114,7 @@ The node writes `request` with a write to a temporary name and a rename. It is o
 | Field | Values |
 | --- | --- |
 | `id` | A ULID made by the node, used once |
-| `act` | `stage`, `preflight`, `switch`, `restore`, `rollback`, `cancel`, `limits` |
+| `act` | `stage`, `stage-assistant`, `preflight`, `switch`, `restore`, `rollback`, `cancel`, `limits` |
 | `version` | Required for `preflight` and `switch`: a version matching `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[a-z0-9.]{1,32})?$` |
 | `accept_changed` | `switch` only: true when a person read a preflight that was not all "same" and chose to continue |
 | `retry_failed` | `stage` only: true when a person chose to install a version that failed before |
@@ -247,8 +253,8 @@ only, like a restore. Going back
 further, or once `previous` is gone, is a restore of a bundle with the running build.
 
 **Limits.** Decided by the owner on 2026-12-20 (lifecycle note, question 13): the updater also takes this duty, and its
-units, request channel, lock, result and this act ship first, in v0.3 Watch (AIO-571), for the box settings of AIO-553;
-the other acts follow in v0.10 (AIO-546). The node's box settings let a person change the figures of the node's own unit: the watchdog interval, the restart delay and the two memory limits (supervision note; AIO-553). They are changed under the right Administer node, and every change in their Supervision and resources group is an authority change ([the settings and rights note](settings-and-rights.md)); the node records the figures and the updater writes the drop-in. The node is sandboxed and cannot write its unit, so it records the wanted values and sends `limits`. The updater checks each against its bounds again, writes them as one drop-in, `/etc/systemd/system/kelva-node.service.d/50-settings.conf` (the only file it writes outside its own directories), asks the service manager to reload, and the values take effect at the node's next restart. This is the node's own unit, not a host setting: the hardware watchdog (`RuntimeWatchdogSec`) and everything else of the host stay with the host, and the node only shows them.
+units, request channel, lock, result and this act ship first, in v0.4 Serve (AIO-571), for the box settings of AIO-553;
+the other acts follow in v0.12 (AIO-546). The node's box settings let a person change the figures of the node's own unit: the watchdog interval, the restart delay and the two memory limits (supervision note; AIO-553). They are changed under the right Administer node, and every change in their Supervision and resources group is an authority change ([the settings and rights note](settings-and-rights.md)); the node records the figures and the updater writes the drop-in. The node is sandboxed and cannot write its unit, so it records the wanted values and sends `limits`. The updater checks each against its bounds again, writes them as one drop-in, `/etc/systemd/system/kelva-node.service.d/50-settings.conf` (the only file it writes outside its own directories), asks the service manager to reload, and the values take effect at the node's next restart. This is the node's own unit, not a host setting: the hardware watchdog (`RuntimeWatchdogSec`) and everything else of the host stay with the host, and the node only shows them.
 
 **Cancel** abandons a staged or preflighted update and deletes its build directory. It does nothing during a switch
 or a window.

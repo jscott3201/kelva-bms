@@ -6,6 +6,8 @@ builds on the [API and agent interface note](api-agent-interface.md) (AIO-18) an
 2026-07-28 revision of the Model Context Protocol (MCP) and the SDK's defaults overtook, and lands the
 accepted specialist agents note (AIO-345) in the repository.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, road `local-agent`, which binds every agent credential it holds; the socket serves the token endpoint, `/mcp`, the event stream and the two queue operations. A Front desk token lives no longer than its turn, at most 5 minutes. A box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked.
+
 ## Summary
 
 Agent experience (AX) is the quality of the node as an agent sees it. The accepted notes settle the
@@ -19,7 +21,7 @@ that keep AI-off parity true as the catalog grows.
 | --- | --- |
 | Surfaces | Four doors, one catalog: HTTP and JSON, MCP at `/mcp`, the `kelva` tool, the workspace assistant. No door has an operation the HTTP door lacks. |
 | SDK | `rmcp`, server role, Streamable HTTP, stateless for every protocol revision, default features off, exact pin with a two-week ageing rule, only in `kelva-api` and `kelva-cli`. |
-| Agent sign-in | v0.9: an agent credential made in the workspace is a renewal secret the host exchanges for access tokens of at most an hour, with protected resource metadata published. v0.10: browser sign-in for sponsored agents (owner question 1, decided). |
+| Agent sign-in | v0.11: an agent credential made in the workspace is a renewal secret the host exchanges for access tokens of at most an hour, with protected resource metadata published. v0.12: browser sign-in for sponsored agents (owner question 1, decided). |
 | Self-serve | A person holding the Connect own agent right may connect their own agent host as a sponsored agent at Observe; a site setting turns this off (question 2, decided). |
 | Assistant | Conversations are node records; the node never connects to the assistant (question 3, decided). |
 | Laptop hosts | `kelva mcp connect` bridges a stdio host to `/mcp` and holds no tools (question 4, decided). |
@@ -49,10 +51,10 @@ same through every door.
 
 | Door | Who uses it | Transport and sign-in | From |
 | --- | --- | --- | --- |
-| HTTP and JSON, the stream, webhooks | The workspace, scripts, tenant apps, maintenance systems, commercial products | `/api/v0`; a person's session or a service token | v0.1 to v0.4 |
-| MCP at `/mcp` | Agent principals only: the assistant's roles and outside agent hosts | Streamable HTTP, stateless; an agent credential as bearer | v0.9 |
-| The `kelva` tool | People in a terminal, and agent hosts that drive a terminal | An HTTP client of the API; `kelva mcp connect` bridges stdio to `/mcp` | v0.1; bridge v0.9 |
-| The workspace assistant | People in the workspace | The person asks through the API; the assistant answers through MCP as their sponsored agent | v0.9 |
+| HTTP and JSON, the stream, webhooks | The workspace, scripts, tenant apps, maintenance systems, commercial products | `/api/v0`; a person's session or a service token | v0.1 to v0.6 |
+| MCP at `/mcp` | Agent principals only: the assistant's roles and outside agent hosts | Streamable HTTP, stateless; an agent credential as bearer | v0.11 |
+| The `kelva` tool | People in a terminal, and agent hosts that drive a terminal | An HTTP client of the API; `kelva mcp connect` bridges stdio to `/mcp` | v0.1; bridge v0.11 |
+| The workspace assistant | People in the workspace | The person asks through the API; the assistant answers through MCP as their sponsored agent | v0.11 |
 
 1. **The HTTP door is the reference.** An operation reaches MCP or the `kelva` tool only from its
    catalog entry, and no entry is agent-only (check P1).
@@ -86,13 +88,13 @@ since 3.0.0 on 2026-07-28 and three majors in 2026, and it needs Rust 1.88 or la
 | Principal | Resolved by the node's own middleware and handed to the tool through the request parts | One sign-in check for both doors |
 | Load | `/mcp` sits in the last shedding group of [supervision-recovery.md](supervision-recovery.md): under load a call answers `503` with `Retry-After`, except `kelva_release`, which always takes the reserved lane | An agent never crowds out the field |
 
-Not used in v0.9: `subscriptions/listen`, multi round-trip requests, elicitation, the tasks extension,
+Not used in v0.11: `subscriptions/listen`, multi round-trip requests, elicitation, the tasks extension,
 sampling (deprecated), roots and logging (deprecated), and skills. The route advertises cache hints
 and answers `server/discover`, which the SDK supplies.
 
 ### Signing in (owner question 1, decided)
 
-- **v0.9, agent credentials.** An agent record gets a credential when it is made in the workspace,
+- **v0.11, agent credentials.** An agent record gets a credential when it is made in the workspace,
   shown once and stored hashed. It is the renewal secret of AIO-18, never a bearer: the host
   exchanges it at the node's token endpoint (the OAuth client credentials grant) for an access token
   that lasts at most an hour, and sends that token as `Authorization: Bearer`. The secret expires with
@@ -101,14 +103,14 @@ and answers `server/discover`, which the SDK supplies.
 - **Discovery.** The node serves OAuth protected resource metadata (RFC 9728) for `/mcp` and answers
   an unauthenticated call with 401 and `WWW-Authenticate` naming it, as the specification requires of
   a protected HTTP server. A refused right is 403 with the operation's code.
-- **v0.10, browser sign-in for sponsored agents.** The node acts as an OAuth 2.1 authorization server
+- **v0.12, browser sign-in for sponsored agents.** The node acts as an OAuth 2.1 authorization server
   for its own `/mcp` only: authorization code with PKCE, Client ID Metadata Documents, no dynamic
   client registration, the resource indicator checked. The person signs in as they do for the
   workspace and the result is a sponsored agent capped by that person, with no remote flag unless an
   administrator sets it as "Agents off the site network" says. Standalone agents keep
   credentials. A client metadata document is fetched through the S6 egress guard of
   [threat-model.md](threat-model.md): private ranges refused, the address checked at connect time,
-  no redirects, at most 5 seconds and 16 kB. This passes the v0.10 security pass before it ships.
+  no redirects, at most 5 seconds and 16 kB. This passes the v0.12 security pass before it ships.
 - A token the node did not issue is never accepted, and a node token is never passed on.
 
 ### Self-serve sponsored agents (owner question 2, decided)
@@ -141,8 +143,8 @@ remote sign-in; an agent never signs in interactively, so L4 holds for it this w
   to it whatever road it takes.
 
 The assistant beside the node is on the site network. It runs on the node box only and reaches the node on the
-agent socket, whose road binds its renewal secret and every Front desk token
-([assistant-process.md](assistant-process.md), AIO-779).
+agent socket, whose road `local-agent` binds every agent credential it holds: its own renewal secret, each
+role's, and every Front desk token ([assistant-process.md](assistant-process.md), AIO-779).
 
 ## Tool rules
 
@@ -164,7 +166,7 @@ The ten rules of AIO-18 stand. Eight more:
 18. Tool names, descriptions and error codes are English and stable across sites; localisation is
     for people's screens.
 
-Watching points uses `kelva_watch` with a cursor. It is the one way to watch in v0.9. One watch covers
+Watching points uses `kelva_watch` with a cursor. It is the one way to watch in v0.11. One watch covers
 at most 500 points and waits at most 30 seconds for a change before it answers with none; an open
 watch counts against the caller's open-stream cap of AIO-18. Both figures are first guesses for the
 performance budget to confirm.
@@ -209,7 +211,8 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
 - **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
   desk agent, sponsored by the person, capped by their rights at each call and by the Front desk
   level. When the assistant reads the queue, the node makes an access token for that turn, bound to
-  that conversation and lasting at most an hour, and hands it over once, in that response; a later
+  that conversation and lasting at most an hour (and no longer than the turn, at most 5 minutes, by
+  [assistant-process.md](assistant-process.md)), and hands it over once, in that response; a later
   turn gets a new one. A turn read again gets no token; the store keeps only its hash, and it is never written to the turn, the
   transcript, the journal, the audit trail or a backup. The assistant answers through MCP with that
   token. The node refuses a turn
@@ -228,10 +231,10 @@ own agent principal with its own grant, level and budget, and knows nothing else
 
 | Role | Kind | Wakes on | Ceiling | When |
 | --- | --- | --- | --- | --- |
-| Front desk | Sponsored by the signed-in person | A person asks | The person's rights, level 2 by default | v0.9 |
-| Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.10 |
-| Fault analyst | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.10 |
-| Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.10 |
+| Front desk | Sponsored by the signed-in person | A person asks | The person's rights, level 2 by default | v0.11 |
+| Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.12 |
+| Fault analyst | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
+| Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.12 |
 | Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; additive publish if granted | After the first release |
 | Program author | Sponsored | A person's ask, requalification | 4; never promotes | After the first release |
 | Energy steward | Standalone | Hourly, demand state | 3 within schedule agent limits; never starts or ends a shed | After the first release |
@@ -262,8 +265,9 @@ version, quantization or provider requalifies.
 - Each role pins a model and provider and names a qualified fallback; no automatic routing between
   different models.
 - Text marked node-only is stripped before a call to any endpoint that is not on site.
-- With no endpoint configured the assistant is off; with AI off nothing that can call a model is
-  installed.
+- With no endpoint configured the assistant is off. A box that never opted in holds nothing that can
+  call a model; with the assistant package installed and AI off, the assistant is parked and makes no
+  model call ([assistant-process.md](assistant-process.md)).
 - Any MCP host may connect as an outside agent under the sign-in rules above.
 
 ## AI-off parity
@@ -305,15 +309,15 @@ rusty-bacnet.
 
 | Milestone | Work |
 | --- | --- |
-| v0.5 Commission | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
-| v0.9 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
-| v0.10 First release | Browser sign-in for sponsored agents; Alarm watch, Fault analyst and Network doctor |
+| v0.7 Commission | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
+| v0.11 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
+| v0.12 First release | Browser sign-in for sponsored agents; Alarm watch, Fault analyst and Network doctor |
 
 ## Owner questions
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | How does an outside agent host sign in to `/mcp`? | Credentials in v0.9 with protected resource metadata; browser sign-in for sponsored agents in v0.10, the node as authorization server for its own `/mcp` only | Decided 2026-12-20, as recommended |
+| 1 | How does an outside agent host sign in to `/mcp`? | Credentials in v0.11 with protected resource metadata; browser sign-in for sponsored agents in v0.12, the node as authorization server for its own `/mcp` only | Decided 2026-12-20, as recommended |
 | 2 | May a person connect their own agent host without an administrator? | Yes, as a sponsored agent at Observe; a site setting turns it off | Decided 2026-12-20, as recommended |
 | 3 | How does the workspace reach the assistant? | Conversations are node records; the node never connects to the assistant | Decided 2026-12-20, as recommended |
 | 4 | Does the `kelva` tool bridge stdio hosts to `/mcp`? | Yes, `kelva mcp connect`, with no tools of its own | Decided 2026-12-20, as recommended |

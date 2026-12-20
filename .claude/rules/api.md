@@ -22,8 +22,10 @@ decision, the note wins: tell the lead so this file is corrected.
   business rules of its own.
 - Conventions: stable ids as change targets, a value in the point's own unit with the unit's
   identity beside it (convert only when the caller asks), signed cursors, one filter
-  language, `Idempotency-Key`, `If-Match` on drafts, RFC 9457 errors with stable codes, refused,
-  failed and unknown kept apart, device text in an untrusted envelope.
+  language, `Idempotency-Key` on a change that creates a record or reaches a device (kept as long
+  as the record that holds it: a command's key for good in its claim row, others 7 days; none on a
+  release, whose repeat changes nothing), `If-Match` on drafts, RFC 9457 errors with stable
+  codes, refused, failed and unknown kept apart, device text in an untrusted envelope.
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).
@@ -58,12 +60,18 @@ decision, the note wins: tell the lead so this file is corrected.
   a token for that person's Front desk agent, bound to one conversation, handed over only in the
   queue read and stored hashed (never in a turn, transcript, journal, audit or backup); the node
   refuses a turn written with it to any other.
-- The assistant reaches the node only on the agent socket (`/run/kelva/agent.sock`): the peer must be
-  the `kelva-assistant` user; it serves `/mcp` and the two queue operations, nothing else; origin site
-  network, road `local-agent`. Its renewal secret, access tokens and Front desk tokens carry that road
-  and are refused on the HTTPS listener and the site link. With AI off the queue operations answer
-  `ai_off` and `/mcp` is not mounted. The heartbeat is accepted only from the node's own version,
-  stale after 45 s, and written as a health point only on a change of state. No QUIC, no HTTP/3.
+- The assistant reaches the node only on the agent socket (`/run/kelva-agent/agent.sock`): the peer
+  must be the `kelva-assistant` user, looked up at each accept; it serves the token endpoint
+  (`local-agent` credentials only), `/mcp`, the event stream and the two queue operations, nothing
+  else; origin site network, road `local-agent`. Every agent credential the assistant holds (its own,
+  each role's, their access tokens, every Front desk token) carries that road and is refused on the
+  HTTPS listener and the site link. A Front desk token lives no longer than its turn (5 minutes). With
+  AI off the queue operations answer `ai_off`, `/mcp` and the stream are not mounted, and no Front desk
+  token is made; with Stop agents tripped an open long poll answers `stopped` at once. Queue reads,
+  token exchanges and heartbeats are accepted only from the node's own version. The heartbeat is stale
+  after 45 s and written as a health point only on a change of state; the assistant's state never
+  enters `health.json`, the health window, the return decision or restricted start. No QUIC and no
+  HTTP/3 between the assistant and the node.
 - AI-off parity: no catalog entry is agent-only; the node passes with the MCP feature compiled out.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

@@ -94,15 +94,16 @@ else changes.
 
 ## Not drawn yet
 
-- **v0.3 forms:** change a setpoint; set a configured value over a selection, with a plan that shows
+- **v0.6 forms:** change a setpoint; set a configured value over a selection, with a plan that shows
   each row before and after; put equipment in maintenance; take a point out of use; log a comfort
   call; the "changed from commissioned" list and drift report; manual samples in the trend and the
   history; the networks map and the capture viewer.
-- **v0.4 forms:** sharing a value, and the page template editor.
+- **v0.10 forms:** sharing a value, and the page template editor.
 - **The trend chart** still lacks labelled interpolation, a comparison period, live follow under the
   not-live rule, and 23- and 25-hour days.
 - **Labels on the trend**: in the equipment picture "No data" and "Override" sit over the line;
   they need a place that keeps the line readable.
+- **The workspace switch** in the header (AIO-773, owner decision of 2026-12-20): its place beside the person menu, the narrow layout, and the tabs of each workspace.
 - **Phone layouts** beyond the attention list: the equipment page and the alarm detail sheet.
 
 Rule 1 has one known exception in `reference/pages.css`: the status band in print uses plain

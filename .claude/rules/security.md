@@ -29,9 +29,10 @@ corrected.
 
 - A second factor is required by default for Administrator and Engineer; a site may relax it per
   role for local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a
-  fixed floor (L4), on every remote road from v0.4.
+  fixed floor (L4), on every remote road from v0.6.
 - The Debian package ships a host firewall profile generated from the exposure statement, on by
-  default: HTTPS and SSH on management only, BACnet on field only, outbound only to what is
+  default: HTTPS and SSH on management only, BACnet on field only (and, while one is open, on the
+  service interface of a routing session or the tunnel port of a remote tunnel), outbound only to what is
   configured. The host's own outbound traffic named by the install (operating-system updates,
   time sync, DNS) is allowed to its named destinations, as address sets refreshed as DNS answers
   change; the egress guard still checks each address at connect. A site that runs its own
@@ -43,7 +44,7 @@ corrected.
 - Owner, 2026-12-20: a published change of a point's driver binding that changes its target
   device or object voids its write qualification; a new address for the same device instance
   and object keeps it.
-- Owner, 2026-12-20: until v0.4 Command closes, every write to a device that is not on loopback
+- Owner, 2026-12-20: until v0.6 Command closes, every write to a device that is not on loopback
   is refused, with no switch (AIO-536 builds it, AIO-526 lifts it).
 
 ## Remote administration (remote-administration.md, AIO-560)
@@ -72,6 +73,24 @@ corrected.
   source inside a declared remote range cannot use a session. A
   service interface serves no HTTPS. No other traffic crosses from management to field. Remote tunnels do not exist before the first
   release, and no TCP relay to a device exists in v1.
+- The routing-session router runs `Hardened`: route controls from the service or tunnel port
+  (I-Am-Router, I-Could-Be-Router, Router-Busy, Router-Available, Initialize-Routing-Table,
+  Reject-Message-To-Network) are refused, never learned and never passed on. The driver's client
+  learns routes on the field port only and shares no table with that router, whose field port has a
+  UDP port of its own and runs only while a session is open. The session's network number is a site
+  setting checked against every known network before a session opens, since the router announces
+  it toward the field at start. F5 holds for requests from the tool's network to the node's own
+  device.
+- A remote BACnet tunnel (after the first release) is a routing session whose tool side is a
+  foreign-device port bound to one remote interface's address: opened by an Engineer inside an
+  access window naming them; the port itself drops every datagram not from the named IPv4 address
+  and takes only Register-Foreign-Device until a live entry exists; one entry, a longer time to live
+  refused; an empty broadcast distribution table, table reads refused, broadcasts handed to the
+  router only, and no BBMD role on the field side. It ends at the window's end, its own length, the
+  grant ending, an early close, the idle limit, the setting or the console remote access switch
+  turned off, or a restart; the entry is deleted and the port closed. Field B/IP ports bind to their
+  interface address while the setting is on. The allow list keeps writes out; the source address is
+  no proof.
 
 ## Rules from the findings
 
