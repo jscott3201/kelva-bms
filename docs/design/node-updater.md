@@ -4,7 +4,11 @@ Status: accepted by the owner on 2026-12-20, from the station and platform split
 [`node-lifecycle-security.md`](node-lifecycle-security.md), all as recommended). Design only: nothing here is built.
 The build is AIO-571 (units, request channel and the limits act, v0.4 Serve) and AIO-546 (installs, windows,
 return, restore and rollback, v0.12); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
-updater, this note wins.
+updater, this note wins. Amended by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20): the stage
+acts (`stage` and `stage-assistant`) also walk the Sigstore TUF snapshot carried in each release file, by the TUF client
+rules with version floors; each manifest names its `product`, which must match the inbox name it arrived under; the
+release file's layout and bounds and the manifests' fields are defined there; checked trust material is copied to
+`updater-out/trust/` for the node to read.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Each release has a second
 signed release file, `kelva-assistant-<version>`, with its own manifest and the same Sigstore identity, at the inbox's
@@ -53,7 +57,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | Path | Owner and mode | Holds | Written by |
 | --- | --- | --- | --- |
 | `/usr/lib/kelva/kelva-updater` | root, 0755 | The updater | The package manager only |
-| `/usr/share/kelva/sigstore/trusted_root.json` | root, 0644 | The Sigstore trusted root | The package manager only |
+| `/usr/share/kelva/sigstore/trusted_root.json`, `root.json` | root, 0644 | The Sigstore trusted root and the Sigstore TUF root it was taken from; newer ones the updater has checked are kept in `updater/` and copied to `updater-out/trust/` | The package manager only |
 | `/usr/lib/kelva/seed/` | root, 0755 | The release file of the build the package was made with | The package manager only |
 | `/usr/bin/kelva`, `/usr/bin/kelva-node` | root | Links to the tools in `/var/lib/kelva/builds/current/`; the node unit starts `builds/current/kelva-node` | The package manager only |
 | `/var/lib/kelva/` | root, 0755, not writable by `kelva` | The parent of everything below, so the node cannot rename away or replace `builds/`, `updater/` or `updater-out/` | The package |
@@ -61,6 +65,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/builds/current`, `previous` | root | Links to the running and the previous build | The updater only |
 | `/var/lib/kelva/updater/` | root, 0700 | The updater's state record, its lock, staged copies, preflight records, failed versions | The updater only |
 | `/var/lib/kelva/updater-out/result.json` | root, 0644 in a 0755 directory | The result of the last request | The updater only |
+| `/var/lib/kelva/updater-out/trust/` | root, 0755; files 0644 | A copy of the Sigstore trust material the updater last checked (TUF root and its version, targets version, trusted root), read by the node with a size bound; the updater never reads it back | The updater only |
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
@@ -69,18 +74,20 @@ runs as root, and it is built so that it trusts nothing the node writes.
 
 **Why builds are under `/var/lib`.** The package manager owns `/usr` and would not know these files, so builds that
 arrive through the update path live in the node's state tree. The package installs only what changes rarely: the
-updater, its units and the trusted root. Hosts that mount `/var` with `noexec` cannot run a build from there; the
+updater, its units and the Sigstore trust material. Hosts that mount `/var` with `noexec` cannot run a build from there; the
 package's install check refuses with that reason, and the install guide gives the bind mount that fixes it.
 
-**Repairing the updater.** Because the updater and the trusted root are package files, a broken updater or a rotated
-Sigstore root is fixed by installing a newer package with the package manager, which never goes through the updater.
+**Repairing the updater.** Because the updater is a package file, a broken updater is fixed by installing a newer
+package with the package manager, which never goes through the updater. A Sigstore log rotation needs no package: the
+stage act takes newer trust material from the TUF snapshot in the release file; only a snapshot that does not walk
+from the packaged TUF root needs a newer package ([`releases-and-channels.md`](releases-and-channels.md)).
 On install, the package asks the updater to install its seed build only when no build is installed yet; otherwise
 the seed waits for a person to choose it as an ordinary update.
 
 **The updater and the builds move apart.** The package-owned updater changes on the package manager's schedule, while
 builds carry the manifest, `health.json`, the start log's events and the console protocol. Each signed manifest names
 the lowest updater version that can install it, and the updater refuses a release that asks for a newer updater with
-the reason "upgrade the package". The package's own files are the updater, its units, the trusted root, the seed and
+the reason "upgrade the package". The package's own files are the updater, its units, the Sigstore trusted root and TUF root, the seed and
 the links in `/usr/bin`; builds are never the package manager's.
 
 ## Units and sandbox
@@ -138,12 +145,24 @@ is a health point and its failures a node alarm (lifecycle note, health table, r
 
 ## The acts
 
-**Stage.** The updater copies `release` into its own directory while hashing it, then checks only that copy: the
-Sigstore bundle against the packaged trusted root and the release workflow's identity, the manifest's file hashes,
+**Stage.** The updater copies `release` into its own directory while hashing it, then checks only that copy, under the
+release file layout and bounds of [`releases-and-channels.md`](releases-and-channels.md): fixed members in a fixed order,
+each within its bound, before anything is parsed. It walks the Sigstore TUF snapshot first, by the TUF client rules
+(each root version N+1, signed by a threshold of the old and of its own keys; targets checked against the newest
+root and refused below the kept targets version; the trusted root replaced only from a higher targets version),
+keeps the result in `updater/` and copies it to `updater-out/trust/`; a snapshot that fails leaves the current trust
+material in place, and a walk that succeeds is kept even if the release is then refused. Then it verifies the
+manifest and its bundle against the trusted root the walk leaves, so a release logged in a new log shard verifies:
+the manifest's `product` is `node` for `release` (`assistant` for `assistant-release`), its `channel` agrees with its
+version's suffix, it lists a build for the box's architecture, the bundle carries a timestamp authority's
+timestamp, and the identity is exact (the certificate's source ref is `refs/tags/v` and the manifest's version, the
+source digest its commit, the numeric repository and owner identifiers the Kelva repository's, a GitHub-hosted
+runner). Then: every manifest entry of kind `build` for the box's architecture present in the build exactly once
+and nothing else, their hashes,
 the version pattern, the version equal to the manifest's, newer than the running build, and not in its list of
 failed versions unless the request carries `retry_failed`. Unpacking:
 
-- Only regular files that the manifest lists, with the hash it gives. No links, devices, named pipes, set-user or
+- Only regular files that the manifest lists as builds for the box's architecture, with the hash it gives. No links, devices, named pipes, set-user or
   set-group bits, absolute names or `..`. Modes become 0644, or 0755 where the manifest marks a file executable.
 - At most 2,000 entries, 256 MiB a file, 512 MiB in all, and 120 seconds.
 - Free space checked first: twice the unpacked size, plus the store's size for the copy the switch will make.
