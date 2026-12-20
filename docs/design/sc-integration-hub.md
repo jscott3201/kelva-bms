@@ -43,7 +43,7 @@ every network the BMS routes to.
 | Listeners and ports are node settings in `node.toml`, console only; adding a trust anchor is a looser change, local only (case 66) | [settings-and-rights.md](settings-and-rights.md) |
 | The node's own BACnet device refuses every write, DeviceCommunicationControl and ReinitializeDevice (F5); a served Load Control object is off by default (B7) | [threat-model.md](threat-model.md), [demand-response.md](demand-response.md) |
 | Routes are learned on the port and the write gate checks the router MAC it holds | [driver-binding.md](driver-binding.md) |
-| `kelva authority sign` batches, crypto profiles, the key register | `certificate-tooling.md` (open in its own pull request) |
+| `kelva authority sign` batches, crypto profiles, the key register | [certificate-tooling.md](certificate-tooling.md) |
 
 ## What the stack offers
 
@@ -142,11 +142,11 @@ server and client use. Two paths:
 
 - **`kelva certs sc-kit <network>`** exports what the BMS side needs: the hub address and any
   failover, the node's signing request on path A or the issuing CA on path B, and fingerprints to
-  compare. Public material only, never a key. `certificate-tooling.md` defines it, with the
+  compare. Public material only, never a key. [certificate-tooling.md](certificate-tooling.md) defines it, with the
   `sc hub peer` purpose and the crypto profile row for a hosted hub.
 - **Peer pins in the key register.** A digest of a peer's leaf is neither a key (`ky_`) nor a
   certificate (`ce_`), so pins are their own row kind: the enrolment (`pe_`), of the purpose
-  `sc hub peer` that the key register gains in v0.4 Serve (`certificate-tooling.md`).
+  `sc hub peer` that the key register gains in v0.4 Serve ([certificate-tooling.md](certificate-tooling.md)).
   Source: entered by a person, or read from a certificate the person uploads. Life: until removed.
   Rotation: add the successor digest, then remove the old one after the switch. No renewal loop: the
   peer's authority renews its leaf, and the node alarms before the enrolled leaf ends (Ask 5).
@@ -162,12 +162,12 @@ server and client use. Two paths:
 | Item | Where | Right | Change from a remote session |
 | --- | --- | --- | --- |
 | Hub listens, port | `node.toml` | Console | Never (listeners are console only) |
-| Add an enrolment, a digest, or a routed network to one | Store, Certificates and cryptography | Administrator, Manage certificates, people only | Refused: `setting.remote_cannot_widen` (case 74) |
-| Remove an enrolment, a digest or a routed network | Store, Certificates and cryptography | Administrator, Manage certificates | Allowed with a fresh sign-in (case 75) |
+| Add an enrolment, a digest, or a routed network to one | Store, Certificates and cryptography | Administrator, Manage certificates, people only | Refused: `setting.remote_cannot_widen` (case 75) |
+| Remove an enrolment, a digest or a routed network | Store, Certificates and cryptography | Administrator, Manage certificates | Allowed with a fresh sign-in (case 76) |
 | Path A trust anchor | Store, Certificates and cryptography | Administrator, Manage certificates | Refused (case 66) |
-| Client cap, handshake cap, broadcast budget | Store, the BACnet network's settings | Engineer to lower; raising also needs Administer access | Raising refused (case 76) |
-| Absent-peer alarm delay | Store, the BACnet network's settings | Engineer | Allowed |
-| Network number | Store, the BACnet network's settings | Administrator | Refused: it has no safer direction (case 76) |
+| Client cap, handshake cap, broadcast budget | Store, Collection (the hosted network's settings) | Engineer to lower; raising also needs Administer access | Raising refused (case 77) |
+| Absent-peer alarm delay | Store, Collection (the hosted network's settings) | Engineer | Allowed |
+| Network number | Store, Collection (the hosted network's settings) | Administrator | Refused: it has no safer direction (case 77) |
 
 ## Supervision and health
 

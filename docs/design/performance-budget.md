@@ -61,6 +61,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | --- | --: | --: | --: | --- | --- |
 | Node memory, steady (resident) | 1 GB | 4 GB | 12 GB | Derived: the edge sum below, with room | v0.6 Command (AIO-400) |
 | Node memory, peak | 1.5 GB | 6 GB | 16 GB | Derived: steady plus the peak extras below | v0.6 Command (AIO-400) |
+| Assistant memory, resident, when installed ([assistant-process.md](assistant-process.md)) | 512 MB | 512 MB | 512 MB | Chosen: the unit's default ceiling, and on the edge class its highest; a model on the box is refused on the edge class | v0.11 Agents (AIO-779) |
 | Scan threads, all together | 0.5 core | 0.5 core | 1 core | Chosen ([runtime-host.md](runtime-host.md), “Processor budget”) | v0.10 Sequences |
 | Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.6 Command (AIO-400) |
 | Whole node, worst minute (daily seal aside) | 60 % | 60 % | 60 % | Chosen | v0.6 Command (AIO-400) |
@@ -97,7 +98,7 @@ The never-above lateness of a quarter period is the engine’s frame continuity 
 
 ### Edge memory, line by line
 
-The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux and its page cache, which SQLite and the Parquet reads lean on.
+The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux and its page cache, which SQLite and the Parquet reads lean on. With the assistant installed, its 512 MB ceiling leaves 2.5 GB, and its run records (256 MB by default) count in the disk and daily write rows ([assistant-process.md](assistant-process.md)).
 
 | Part | Steady budget | Basis |
 | --- | --: | --- |

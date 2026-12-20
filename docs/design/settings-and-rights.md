@@ -4,6 +4,8 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date. So is the rights register's milestone, `v0.4` with sign-in, amended in [api-agent-interface.md](api-agent-interface.md). The [agent experience note](agent-experience.md) (AIO-569, 2026-12-20) added the Connect own agent right for self-serve sponsored agents (its owner question 2), and confirmed that an agent never trips a stop switch, which removed `kelva_stop_agents` from the API note's tools.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Five settings join the register: assistant memory high and memory max (box, Supervision and resources, written into the assistant unit by the updater's `limits` act), run record space and age (box, AI and agents, handed to the assistant in each heartbeat answer), and "Allow plain HTTP to model endpoints on the site network" (site, AI and agents, off by default). Defaults and bounds are in that note.
+
 ## Summary
 
 Every tunable value in the node comes from **one settings register**, declared once in code, with a shipped default, bounds, the direction that is safer, the scopes where it may be set and the settings group it belongs to. Every right comes from **one rights register** beside it. Cedar's schema, the roles, the workspace settings pages, the API's settings operations and the guide's settings reference are generated from the two registers.
@@ -128,10 +130,10 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
 | Remote access | The remote administration settings | Administrator |
 | Supervision and resources | The supervision note's box settings | Administrator: Administer node is this group's Change settings right |
-| Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, the enrolments of a hosted BACnet/SC hub (Device UUID, VMACs, leaf digests, routed networks; [sc-integration-hub.md](sc-integration-hub.md)), renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin, no `ml-dsa-required` without `hybrid-required` | Administrator |
+| Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, the enrolments of a hosted BACnet/SC hub (Device UUID, VMACs, leaf digests, routed networks; [sc-integration-hub.md](sc-integration-hub.md)), renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)); the certificate source per purpose, ACME servers and their identifiers, the crypto profile name, the hand-renewed choice and ACME's renewal fallback ([certificate-tooling.md](certificate-tooling.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin, no `ml-dsa-required` without `hybrid-required` | Administrator |
 | Platform | Update check and window, chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability; self-serve sponsored agents (on or off); the Front desk level (2 by default, at most 2) ([agent-experience.md](agent-experience.md)) | Administrator |
-| Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
+| Integration | Allowed browser origins, the read-only Haystack and Brick view (one setting for both, off by default; turning it on is a looser change and widens remote reach, AIO-531), demand response programs and reports, the Load Control object | Administrator |
 
 A looser change in any group needs Administer access as well as the group's right, so an Engineer tunes collection, alarms, faults, history and commissioning daily toward the safer side without holding Administrator, and the owner's Administrator keeps everything that loosens safety, access or the node.
 
@@ -164,7 +166,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Administer access | People, agents, roles, grants, limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
-| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor is a looser change, refused from a remote session | Administrator | Never |
+| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, ACME servers (add, remove, renew now, account key rotation) and each purpose's source, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor is a looser change, refused from a remote session | Administrator | Never |
 | Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
 
 **Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note names the Critical shelve right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
@@ -230,9 +232,11 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 68 | Administrator | Import a reply that brings a new issuing CA | Remote session | Install held: the new issuer needs a local trust add |
 | 69 | Agent | Request a signing request or read a private key | Any grant | Refuse: Manage certificates is never held by an agent; no right reads a private key |
 | 70 | Administrator | Turn on BACnet routing sessions | Remote session, fresh sign-in, reason given | Refuse: `setting.remote_cannot_widen` |
-| 74 | Administrator | Add an enrolment, a leaf digest or a routed network to a hosted SC network | Remote session | Refuse: `setting.remote_cannot_widen` ([sc-integration-hub.md](sc-integration-hub.md)) |
-| 75 | Administrator | Remove an enrolment from a hosted SC network | Remote session, fresh sign-in | Allow; the hub restarts and the removed peer is refused |
-| 76 | Administrator | Raise a hosted hub's caps or change its network number | Remote session | Refuse: `setting.remote_cannot_widen` |
+| 71 | Administrator | Add an ACME server for the listener | Remote session, fresh second factor | Refuse: `setting.remote_cannot_widen` (adding an ACME server adds trust; [certificate-tooling.md](certificate-tooling.md)) |
+| 72 | Administrator | Remove the ACME server the listener uses without naming a new source | Any origin | Refuse: `certificate.source_in_use` |
+| 75 | Administrator | Add an enrolment, a leaf digest or a routed network to a hosted SC network | Remote session | Refuse: `setting.remote_cannot_widen` ([sc-integration-hub.md](sc-integration-hub.md)) |
+| 76 | Administrator | Remove an enrolment from a hosted SC network | Remote session, fresh sign-in | Allow; the hub restarts and the removed peer is refused |
+| 77 | Administrator | Raise a hosted hub's caps or change its network number | Remote session | Refuse: `setting.remote_cannot_widen` |
 
 ## Agents
 

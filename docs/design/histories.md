@@ -337,7 +337,7 @@ Export is open and complete: anything the node holds can leave it in a documente
 | CSV, long form | One row per sample: series, time (ISO 8601 with offset), value, status | Spreadsheets, any tool |
 | CSV, wide form | One row per grid instant, one column per series, from the aligned shape | Utility and report templates, and the engine’s commissioning verifier |
 | JSON over the API | The three read shapes, paged | The workspace, agents, integrations |
-| Haystack history read | Served by the node’s API if AIO-18 takes it up | Haystack clients such as analytics tools |
+| Haystack history read | `hisRead` on the read-only Haystack view from v0.8 Operate; every status, gap and overflow mark and the start of each marked-invalid span is an `NA` row (AIO-531) | Haystack clients such as analytics tools |
 
 Every export is logged with who asked and what left. An export of raw samples includes marked-invalid spans with their annotations, so nothing is hidden from the party that owns the data.
 

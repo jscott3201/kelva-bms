@@ -34,7 +34,7 @@ These are settled and are not reopened here.
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
-| Haystack served read-only after the first release; node serves a minimal BACnet device in v1 | AIO-18, AIO-8 | Both are serving surfaces in the egress model |
+| Haystack served read-only on the API listener from v0.8 Operate (owner, 2026-12-20, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
 | No listener beyond HTTPS on the management interface and BACnet/IP on the field interface; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
 | Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
@@ -79,7 +79,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
 | Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key | v0.12 | Designed (AIO-261, AIO-275) |
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
-| Haystack server | Read-only view generated from the site model | Pull | After v1 | Designed (AIO-156) |
+| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.8 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | systemd journal; health as published points | Journal; point table | v0.3 | Designed (AIO-266) |
 | Samples to another system | A live feed to a data platform, a cloud store or an MQTT broker | **None**: only pull through the stream or history export | Not planned | **Gap 7** |
@@ -247,7 +247,7 @@ Everything that leaves the node, other than a field write, is either a serving s
 
 The API and its stream, MCP, the minimal BACnet device, and later the Haystack server, BACnet Load Control objects and a read-only BACnet mirror. Each one:
 
-- **Exposes an exposure list**, not the whole site: a filter over points resolved against the published site revision, as the stream already does (AIO-18).
+- **Exposes an exposure list**, not the whole site: a filter over points resolved against the published site revision, as the stream already does (AIO-18). For the read-only Haystack view the caller's grant is the exposure list: rows it may not read are never served (AIO-531).
 - **Answers from the latest-value table**, never by asking a driver, so serving never adds field traffic.
 - **Turns any write it receives into a claim** by its own service principal at a named level, through plan and commit, or refuses it (gap 8). Load Control requests already work this way through the demand resolver (AIO-58). A Haystack pointWrite or a write to a mirrored BACnet object would follow the same rule if they are ever offered.
 - **Opens no listener the lifecycle note did not allow**: HTTPS on the management interface and BACnet/IP on the field interface (AIO-177). An MQTT broker or an OPC UA server inside the node would each need an owner decision.
