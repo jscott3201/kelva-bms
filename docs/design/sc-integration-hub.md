@@ -88,7 +88,8 @@ rusty-bacnet already has a standalone hub (`bacnet-transport`, `sc_hub`), read a
 6. **Caps.** Default 8 registered clients (ceiling 32) once Ask 7 lands, 1 before it; 16
    handshakes. The stack's per-source share applies only past half the handshake slots, so one source
    can hold 8 of 16. The broadcast budget is on: it drops a flooding peer's broadcasts, never its
-   session. Unicast to the node is bounded by the driver's request budgets and the node's server.
+   session. Unicast from a peer to the node gets its own budget per peer (part of Ask 7), on top of
+   the node server's request limits.
 7. **The node's own port** is attached to its own hub inside the process (Ask 1), never by dialling
    itself over loopback. Its Network Port object then serves the hub function rows. The hosted network
    accepts no direct connections and advertises no direct-connect URIs: a direct connection would
@@ -187,7 +188,7 @@ Added to the threat model as B12 to B17.
 | # | Threat | Answer | Test |
 | --- | --- | --- | --- |
 | B12 | Anyone on the field network opens TLS to the hub | Handshake caps; no enrolment, no registration; no BACnet traffic before Connect-Accept | S2 (Connect-Request and frame parsers), S8 |
-| B13 | An enrolled peer floods broadcasts or requests | Broadcast budget drops broadcasts; driver and server budgets bound unicast; counts per peer | S8 with a flood generator |
+| B13 | An enrolled peer floods broadcasts or requests | Broadcast budget drops broadcasts; a unicast budget per peer toward the node (Ask 7) and the server's request limits; counts per peer | S8 with a flood generator |
 | B14 | A peer answers for networks it was not enrolled for and moves the held router MAC | Routes only from the enrolment that lists the network; alarm otherwise | S8 |
 | B15 | A write, DeviceCommunicationControl or ReinitializeDevice to the node's device over the hosted network, routed or not | Server policy refuses every mutation on that port | S8 |
 | B16 | The node carries frames between two outside systems, such as a write from one peer to a controller another routes | One enrolled peer until Ask 7; then the peer-to-node rule; dropped frames counted per peer | S8 |
@@ -224,7 +225,7 @@ built, one is in an open issue and one is not built. Asks 6 and 7 are new.
 | 4 | A bounded record of refused requests per source (Y23) | The network page lists refused peers and why | Built: a 16-entry ring per source with cause and time |
 | 5 | Session facts with the peer leaf's digest and end date, and the negotiated key exchange group | Renewal alarms; closing an expired peer; the hybrid precondition | Half built: the key exchange group is in `sessions()`; digest and end date are #3177 (0.18.0) |
 | 6 | Replace the certificate bindings of a running hub, closing sessions they no longer allow | An enrolment change without dropping every peer | New |
-| 7 | A relay policy that delivers peers' frames only to one destination (the attached local port) and drops the rest, with counts per peer; the local port's frames still reach every peer | Peer-to-node only (owner question 5 as amended); lifts the one-peer limit | New |
+| 7 | A relay policy that delivers peers' frames only to one destination (the attached local port) and drops the rest, with counts per peer; the local port's frames still reach every peer; and a unicast budget per peer in the peer-to-node direction | Peer-to-node only (owner question 5 as amended); lifts the one-peer limit; B13 | New |
 
 ## Owner questions
 
