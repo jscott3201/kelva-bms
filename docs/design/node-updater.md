@@ -48,6 +48,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
+| `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
 **Why builds are under `/var/lib`.** The package manager owns `/usr` and would not know these files, so builds that
@@ -140,11 +141,18 @@ the check reported it, and the output's digest. The node shows that output to a 
 against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
 with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
-must run the preflight again. So nothing published after a preflight escapes its "not all same" rule.
+must run the preflight again. So nothing published after a preflight escapes its "not all same" rule. That check after the stop is a backstop:
+from an accepted `switch` on, the node refuses to publish (typed refusal "update in progress") until the switch ends
+or is abandoned, and the updater compares the head revision in `health.json` with the preflight record's before it
+asks the node to stop, abandoning with the node still running if it moved. So a publish costs no outage and no agent
+drain, and cannot make a switch repeat.
 
 **Switch.** In order, each step written to the state record first:
 
-1. **Stop for update.** The updater asks the node over the console socket to stop for an update. The node ends
+1. **Stop for update.** The updater writes `/run/kelva-updater/hold` (synced, recorded in its state record), then asks
+   the node over the console socket to stop for an update. The hold keeps the console socket unit and the node unit
+   from starting the node on a connection mid-swap; the updater removes it just before it starts a build in step 5, or
+   when it abandons, and memory clears it at boot, before the recover unit runs. The node ends
    without releasing claims, writes its end line with the cause `update`, and exits. A stop signal (`SIGTERM`, as from `systemctl stop` or a host shutdown) is always a planned shutdown and
    releases claims, paced, as command authority says; the node never reads intent from a signal. Claims are kept only
    when the node ends the process itself after an in-band request: this console stop, or `node.restart` (supervision
@@ -156,7 +164,9 @@ must run the preflight again. So nothing published after a preflight escapes its
    bundle or the conversion is not done within it, the update is abandoned before the swap and the old build starts
    on its untouched store.
 2. **Bundle.** A transient unit runs the old build as `kelva` to take a configuration bundle of the stopped store.
-   The updater checks that the bundle's plain header names this site, the old build and a digest that matches its
+   The updater opens the bundle with the same `openat2` rule as the inbox (`RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS`,
+   regular files only), reads at most 64 KiB of its plain header and parses it with a strict, bounded parser. It checks
+   that the header names this site, the old build and a digest that matches its
    encrypted part. The agent drain the node does before asking is a courtesy to agents: an agent claim it skipped is
    kept and checked at start-up like any other.
 3. **Convert.** A transient unit runs the new build as `kelva` to convert a fresh copy of the stopped store. The copy
@@ -178,7 +188,8 @@ The updater itself never opens the store: every step on node data runs as `kelva
   counts as unhealthy;
 - `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API answered,
   clock trusted, each driver network back to its pre-update link state, each deployment back to its state or the one
-  requalification gave it. A file older than 60 seconds counts as unhealthy.
+  requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
+  60 seconds counts as unhealthy.
 
 The node reports its own readiness, so a node that lies can keep itself installed; it could do the same by behaving,
 so the window protects against failure, not against a node already taken.
@@ -206,7 +217,7 @@ A return, a restore or a rollback only ever activates `current`, `previous` or a
 build is ever installed.
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
-the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. On `restore`, the updater asks the node to stop for a restore, which is a planned shutdown: claims
+the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
 are released, paced, because the restored ledger replaces the running one. A `kelva` step keeps the displaced store
 as `store/displaced/` for 7 days and at least until the next successful bundle, and moves the prepared store into place, and the
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
@@ -214,10 +225,17 @@ update; a failure in it returns to the displaced store and the build that ran it
 
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
-the pre-update store, which is already in that build's layout. Like a restore it is local only, it stops the node as a
+the pre-update store, which is already in that build's layout. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
 planned shutdown that releases claims, it keeps the displaced store as `store/displaced/`, the node starts with
-automation stopped, and it opens a window that returns to the displaced store on failure. Everything recorded since
-the update is in the displaced store and the pre-update bundle's successors, not in the rolled-back node. Going back
+automation stopped, and it opens a window that returns to the displaced store on failure. The rolled-back version
+joins the updater's list of failed versions, so an unattended update window never installs it again; a person may,
+with `retry_failed`. Audit and journal records written since the update are exported from the displaced store by a
+`kelva` step, and one record naming that file and its hash is appended to the rolled-back chain, as a return does.
+Everything else changed since the update (configuration published, settings, cases) is lost from the running node
+and stays only in the displaced store, as a restore loses what came after its bundle (configuration note). The
+`rollback` act was added by the design lead on 2026-12-20, at the build lead's second review, to keep the promise of
+going back; it falls within the owner's updater decision (lifecycle note, question 10) and adds no right: it is local
+only, like a restore. Going back
 further, or once `previous` is gone, is a restore of a bundle with the running build.
 
 **Limits.** Decided by the owner on 2026-12-20 (lifecycle note, question 13): the updater also takes this duty, and its

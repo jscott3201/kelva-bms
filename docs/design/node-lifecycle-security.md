@@ -81,7 +81,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/var/lib/kelva/store/` | The node store: one SQLite file for configuration, ledger, journal and audit (loose ends decision). Beside it, in the same directory, the copies the updater's steps keep: `next/`, `pre-update/`, `failed-<version>/`, `displaced/`, `prepared/` | Yes (the live store only) |
 | `/var/lib/kelva/history/` | Hot history store and sealed files (AIO-55) | Full bundle only |
 | `/var/lib/kelva/keys/` | Wrapped data key, listener and BACnet/SC private keys, encrypted; mode 0700 | Wrapped to the recovery key only |
-| `/var/lib/kelva/updates/` | The node's inbox for the updater: `request`, and at fixed names the offline release file and a restore's prepared store; owner `kelva`, mode `0750` | No |
+| `/var/lib/kelva/updates/` | The node's inbox for the updater: `request`, and at fixed name the offline release file (a restore's prepared store is in `store/prepared/`); owner `kelva`, mode `0750` | No |
 | `/var/lib/kelva/` itself | Owned by root, mode `0755`, not writable by `kelva`, so the node cannot rename away the updater's directories; each subfolder the node writes is its own | No |
 | `/run/kelva/health.json` | The node's readiness for the updater's windows, rewritten every 10 s | No |
 | `/var/lib/kelva/lifecycle/starts.log` | The start log: one line per start and end, read by the node for restricted start and by the updater for the health window (supervision note) | No |
@@ -95,7 +95,7 @@ Logs go to the system journal only. The node writes no log files of its own.
 
 - A `sysusers.d` file in the package creates the system user and group `kelva` and the group `kelva-admin`. That group starts empty. The install guide tells the installer to add the people who may use the console. Root can always connect.
 - A `tmpfiles.d` entry creates `/run/kelva` at boot. The service does not use `RuntimeDirectory=`: systemd removes such a directory when the service stops, and the snapshots in it have to survive a restart of the service. The console group cannot read the snapshots, because their subdirectory belongs to `kelva` alone.
-- A socket unit, `kelva-node-console.socket`, listens on `/run/kelva/console.sock` and hands the open socket to `kelva-node.service`. The node never creates the socket file and needs no extra rights for it.
+- A socket unit, `kelva-node-console.socket`, listens on `/run/kelva/console.sock` and hands the open socket to `kelva-node.service`. The node never creates the socket file and needs no extra rights for it. Both units carry `ConditionPathExists=!/run/kelva-updater/hold`, so a connection cannot start the node while the updater has it stopped for a swap (node updater note).
 - The node reads the connecting process’s user from the socket (`SO_PEERCRED`) and records it in the audit beside the origin “console”. Membership of `kelva-admin`, or being root, is the proof of presence that the configuration and identity note relies on.
 
 ## Listeners and the network exposure statement
@@ -224,7 +224,7 @@ The node installs only a release whose signed metadata checks out against the ro
 
 ### What is signed, and how
 
-Each release is signed in CI with Sigstore’s keyless signing (decided 2026-12-19, owner question 4). The release workflow in the Kelva repository proves its identity to Sigstore with GitHub’s OIDC token and receives a short-lived certificate naming that repository, workflow and tag. It signs the release manifest, which lists every file of the release with its hash, size and version, and the signature is recorded in Sigstore’s public transparency log. No long-lived signing key exists to guard or lose.
+Each release is signed in CI with Sigstore’s keyless signing (decided 2026-12-19, owner question 4). The release workflow in the Kelva repository proves its identity to Sigstore with GitHub’s OIDC token and receives a short-lived certificate naming that repository, workflow and tag. It signs the release manifest, which lists every file of the release with its hash, size and version, and names the lowest updater version that may install it, and the signature is recorded in Sigstore’s public transparency log. No long-lived signing key exists to guard or lose.
 
 The node checks a release with no network call. It ships Sigstore’s trusted root in its package and requires three things of the manifest’s signature bundle: a certificate that chains to that root and was issued to the Kelva release workflow running on a release tag of the Kelva repository; the transparency log’s inclusion proof, carried inside the bundle; and file hashes that match. It also refuses any release older than the one installed, which takes the place of the replay protection a TUF repository would give. `kelva update fetch` on any connected machine writes one file holding the release and its bundle, and the node checks it exactly as it checks a download.
 
