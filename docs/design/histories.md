@@ -97,7 +97,7 @@ A point bound as an input to any deployment, shadow or active, is recorded with 
 1. A driver pushes a sample to the latest-value table in `kelva-points` (AIO-8).
 2. The same push goes to the sample stream. The recorder holds one bounded queue on that stream.
 3. The recorder applies the series policy and hands accepted samples to one writer thread.
-4. The writer commits a batch to the hot store every 2 seconds, or sooner when the batch is full.
+4. The writer commits a batch to the hot store every 10 seconds on the edge and industrial PC classes and every 2 seconds on a server, or sooner when the batch is full ([performance budget](performance-budget.md), finding 2).
 
 The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it.
 
@@ -130,7 +130,7 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | --- | --- |
 | `series` | Series number, source kind and key, value type |
 | `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
-| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Primary key (series, time, sequence number) |
+| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Rows are laid in arrival order with no per-series index on disk; the per-series index is kept in memory and rebuilt at start, so a commit touches few pages ([performance budget](performance-budget.md), finding 2) |
 | `segment` | One row per sealed file: tier, time range, row count, SHA-256, previous digest, state (sealed, superseded, archived) |
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |

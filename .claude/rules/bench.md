@@ -6,7 +6,8 @@ paths:
 # The simulation bench
 
 Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
-the gate plant's physics and the v0.2 fault set). If a rule here disagrees with the note, the note
+the gate plant's physics and the v0.2 fault set) and
+[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393). If a rule here disagrees with the note, the note
 wins: tell the lead so this file is corrected.
 
 - The bench is for tests only. A node crate names a bench crate under `[dev-dependencies]` and
@@ -33,3 +34,16 @@ wins: tell the lead so this file is corrected.
 - A receipt is written by one command an integrator can run for a site's own program (AIO-501).
   A program with a point the plant does not model is refused before the run with a typed error
   that names the point; it never gets a partial receipt.
+
+## Budget runs
+
+- Three hardware classes (edge, industrial PC, server), each with a design load and a budget table
+  in the note. The edge class binds: a 4 GB, 64 GB eMMC box must carry 5,000 points, 100 devices,
+  2,000 fault rules and 200 sequences inside 1 GB resident memory and 1 GB of logical writes a day.
+- Each milestone tag needs a recorded run that meets the rows due by then. A failed row is a
+  finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
+  attached.
+- Until the pilot hardware (AIO-21), runs use containers held to a class's cores and memory and
+  cloud virtual machines; they never claim flash wear, eMMC startup, Arm core timing or heat.
+- Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
+  sample, and check a soak run against the class's budget file in the repository.
