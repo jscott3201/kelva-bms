@@ -38,10 +38,15 @@
 //! [`Limits::longest_probe_wait`]. When the device answers, every point is read once, and each is
 //! current again only with its own new value.
 //!
-//! A device that answers under another identity is lost at once, as [`DeviceState::Replaced`]. It is
-//! back when the one that was configured answers there itself, and not before: the other one may fall
-//! silent, the link may be opened anew and the driver may fail and start again. There is no call yet by
-//! which a person confirms the new one. [`WriteHalf::may_write`] tells whether a write may go.
+//! A device that answers under another identity is lost at once, as [`DeviceState::Replaced`]. Any call
+//! can bring that news: a regular read or a probe, a read of a point now, an inventory, and a scan that
+//! hears an I-Am with another instance from the configured address. A station that announces several
+//! instances at one address looks replaced after such a scan, until the next regular read.
+//!
+//! The device is back when the one that was configured answers a regular read or a probe, and not
+//! before: the other one may fall silent, the link may be opened anew and the driver may fail and start
+//! again. An answer of the right device to any other call ends nothing. There is no call yet by which a
+//! person confirms the new one. [`WriteHalf::may_write`] tells whether a write may go.
 //!
 //! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
 //! [`WriteHalf::may_write`]: crate::contract::WriteHalf::may_write
@@ -88,7 +93,8 @@
 //! A link may be deaf without a sign of it. So while the device is silent, the driver also closes the
 //! link after a probe and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is
 //! counted in [`NetworkHealth::reopened`] and is no failure. It cuts off no other call: the driver waits
-//! until none is under way, and goes on to ask the device over the old link meanwhile.
+//! until none is under way, and goes on to ask the device over the old link meanwhile. New calls may
+//! stand behind that wait. One of command authority never waits there for a call that looks for a fault.
 //!
 //! [`NetworkHealth::reopened`]: crate::contract::NetworkHealth::reopened
 //!
@@ -96,9 +102,10 @@
 //!
 //! The stack sends one request at a time to a device. Scans, inventories and reads of a point now
 //! take turns, one call at a time for each kind of [`Cause`](crate::contract::Cause), so that however
-//! many wait, few of them stand before a regular read. Each runs in a task of its own until it ends or
-//! its caller drops it, so a caller that does not come back for the answer holds up nothing. A device
-//! that is lost is not asked for a point now: the call is refused at once.
+//! many wait, few of them stand before a regular read. Each runs in a task of its own until it ends, its
+//! caller drops it or the driver is stopped, so a caller that does not come back for the answer holds
+//! up nothing, neither the reads nor the port. A device that is lost is not asked for a point now: the
+//! call is refused at once.
 //!
 //! # Why it polls in a loop of its own
 //!

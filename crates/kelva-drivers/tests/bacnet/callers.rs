@@ -191,3 +191,90 @@ async fn a_call_that_is_given_up_sends_nothing_more_and_gives_its_turn_to_the_ne
     bench.pass(POLL).await;
     assert_eq!(bench.device().missed, 0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_call_that_is_kept_ends_with_the_driver_and_sends_nothing_after_it() {
+    for is_dropped in [true, false] {
+        let (bench, device) = Bench::with_device().await;
+        let _updates = bench.watch(&READ);
+        bench.settle().await;
+        // One thing at a time, so that it takes many requests.
+        device.refuse_multiple();
+        device.answer_after(SECOND / 5);
+        let points = [point(1)];
+        let mut inventory = bench.read.inventory(device_id(), person());
+        let mut next = bench.read.inventory(device_id(), person());
+        let mut scan = bench.read.scan(everything(), Cause::CommandAuthority);
+        let mut not_begun = bench.read.inventory(device_id(), person());
+        begin(&mut inventory).await;
+        begin(&mut next).await;
+        begin(&mut scan).await;
+        bench.pass(SECOND).await;
+        let (read, log, link) = (
+            Arc::clone(&bench.read),
+            Arc::clone(&bench.diagnose),
+            bench.link.clone(),
+        );
+        let before = link.sent_by_node().len();
+        bench.pass(SECOND).await;
+        assert!(link.sent_by_node().len() > before + 1);
+
+        if is_dropped {
+            drop(bench.task);
+            // Nobody waits for the end, so a request may still go out beside it.
+            tokio::time::sleep(SECOND / 100).await;
+        } else {
+            bench.task.stop().await;
+        }
+        let sent = link.sent_by_node().len();
+        tokio::time::sleep(300 * SECOND).await;
+        assert_eq!(link.sent_by_node().len(), sent, "{is_dropped}");
+        assert_eq!(read.health().state, NetworkState::Stopped);
+        for call in [&mut inventory, &mut next, &mut not_begun] {
+            assert_eq!(call.await, Err(CallError::NotRunning), "{is_dropped}");
+        }
+        assert_eq!(scan.await, Err(CallError::NotRunning));
+        let late = read.read_now(&points, person()).await;
+        assert_eq!(late, Err(CallError::NotWatched(point(1))));
+        // What was under way is in the log, with what it had cost.
+        let records = log.exchanges(None, usize::MAX).records;
+        let abandoned = records
+            .iter()
+            .filter(|one| one.outcome == Outcome::Abandoned);
+        let mut abandoned: Vec<_> = abandoned.map(|one| one.operation).collect();
+        abandoned.retain(|one| *one != Operation::Poll);
+        abandoned.sort_by_key(|one| *one == Operation::Scan);
+        assert_eq!(abandoned, [Operation::Inventory, Operation::Scan]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_does_not_wait_for_one_who_looks_for_a_fault_when_a_new_link_is_wanted() {
+    let limits = Limits {
+        longest_probe_wait: 10 * SECOND,
+        scan_wait: 60 * SECOND,
+        ..Limits::default()
+    };
+    let (bench, device) = Bench::with_limits(limits).await;
+    let _updates = bench.watch(&READ);
+    device.stop_answering();
+    bench.pass(120 * SECOND).await;
+    let scan = bench.read.scan(everything(), person());
+    let (found, ()) = tokio::join!(scan, async {
+        // Two probes are missed, so the turns are waited for.
+        bench.pass(30 * SECOND).await;
+        let reopened = bench.read.health().reopened;
+        let began = bench.now().monotonic();
+        let command = bench.read.inventory(device_id(), Cause::CommandAuthority);
+        let command = async { (command.await, bench.now().monotonic()) };
+        let ((outcome, ended), ()) = tokio::join!(command, bench.pass(20 * SECOND));
+        assert_eq!(outcome, Err(CallError::NoAnswer));
+        // It may wait for one probe, and then for its own answer.
+        let took = ended.checked_duration_since(began).unwrap();
+        assert!(took <= 7 * SECOND, "{took:?}");
+        assert_eq!(bench.read.health().reopened, reopened);
+        bench.pass(20 * SECOND).await;
+        assert_eq!(bench.read.health().reopened, reopened + 1);
+    });
+    assert_eq!(found, Ok(vec![]));
+}

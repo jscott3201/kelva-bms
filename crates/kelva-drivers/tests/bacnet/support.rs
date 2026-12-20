@@ -4,11 +4,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use bacnet_encoding::apdu::{Apdu, UnconfirmedRequest, encode_apdu};
+use bacnet_encoding::npdu::{Npdu, NpduAddress, encode_npdu};
+use bacnet_services::who_is::IAmRequest;
 use bacnet_transport::port::{ReceivedNpdu, TransportPort};
 use bacnet_types::data_link::DataLink;
-use bacnet_types::enums::ObjectType;
+use bacnet_types::enums::{ObjectType, Segmentation, UnconfirmedServiceChoice};
 use bacnet_types::error::Error;
 use bacnet_types::primitives::ObjectIdentifier;
+use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::{DeviceId, NetworkId, PersonId, PointId};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, Point, SimulatedDevice};
@@ -88,6 +92,32 @@ pub fn inputs(last: u8) -> Vec<PointSource> {
     (1..=last)
         .map(|number| source(number, input(number)))
         .collect()
+}
+
+/// What a device announces of itself, as anyone can send it. `behind` is its address on another network,
+/// if it is behind a router.
+pub fn i_am(instance: u32, max_apdu_length: u32, behind: Option<NpduAddress>) -> Bytes {
+    let announced = IAmRequest {
+        object_identifier: ObjectIdentifier::new(ObjectType::DEVICE, instance).unwrap(),
+        max_apdu_length,
+        segmentation_supported: Segmentation::SEGMENTED_BOTH,
+        vendor_id: 999,
+    };
+    let (mut service_request, mut payload, mut frame) =
+        (BytesMut::new(), BytesMut::new(), BytesMut::new());
+    announced.encode(&mut service_request);
+    let request = Apdu::UnconfirmedRequest(UnconfirmedRequest {
+        service_choice: UnconfirmedServiceChoice::I_AM,
+        service_request: service_request.freeze(),
+    });
+    encode_apdu(&mut payload, &request).unwrap();
+    let npdu = Npdu {
+        source: behind,
+        payload: payload.freeze(),
+        ..Npdu::default()
+    };
+    encode_npdu(&mut frame, &npdu).unwrap();
+    frame.freeze()
 }
 
 pub fn settings(limits: Limits) -> NetworkSettings {

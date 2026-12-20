@@ -1,13 +1,7 @@
 //! Answers that a faulty device gives, or one that means harm.
 
-use bacnet_encoding::apdu::{Apdu, UnconfirmedRequest, encode_apdu};
-use bacnet_encoding::npdu::{Npdu, encode_npdu};
-use bacnet_services::who_is::IAmRequest;
-use bacnet_types::enums::{
-    ErrorClass, ErrorCode, ObjectType, PropertyIdentifier, Segmentation, UnconfirmedServiceChoice,
-};
+use bacnet_types::enums::{ErrorClass, ErrorCode, ObjectType, PropertyIdentifier};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use bytes::{Bytes, BytesMut};
 use kelva_bench_device::{Instead, Point, SimulatedDevice};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
@@ -15,7 +9,9 @@ use kelva_drivers::contract::{
     ReadProblem, Sample, Updates, Value, WatchRefused,
 };
 
-use crate::support::{Bench, INSTANCE, POLL, READ, SECOND, person, point, samples, source, values};
+use crate::support::{
+    Bench, INSTANCE, POLL, READ, SECOND, i_am, person, point, samples, source, values,
+};
 
 const VALUE: PropertyIdentifier = PropertyIdentifier::PRESENT_VALUE;
 
@@ -208,36 +204,12 @@ async fn an_answer_that_does_not_decode_as_a_whole_is_asked_for_again_piece_by_p
     assert_eq!(bench.device().state, DeviceState::Online);
 }
 
-/// What a device announces of itself, as anyone can send it.
-fn i_am(max_apdu_length: u32) -> Bytes {
-    let announced = IAmRequest {
-        object_identifier: ObjectIdentifier::new(ObjectType::DEVICE, INSTANCE).unwrap(),
-        max_apdu_length,
-        segmentation_supported: Segmentation::SEGMENTED_BOTH,
-        vendor_id: 999,
-    };
-    let (mut service_request, mut payload, mut frame) =
-        (BytesMut::new(), BytesMut::new(), BytesMut::new());
-    announced.encode(&mut service_request);
-    let request = Apdu::UnconfirmedRequest(UnconfirmedRequest {
-        service_choice: UnconfirmedServiceChoice::I_AM,
-        service_request: service_request.freeze(),
-    });
-    encode_apdu(&mut payload, &request).unwrap();
-    let npdu = Npdu {
-        payload: payload.freeze(),
-        ..Npdu::default()
-    };
-    encode_npdu(&mut frame, &npdu).unwrap();
-    frame.freeze()
-}
-
 #[tokio::test(start_paused = true)]
 async fn an_announcement_that_the_device_can_take_nothing_costs_one_read_and_no_restart() {
     let (bench, _device, mut updates) = bench().await;
     bench.pass(SECOND).await;
     for octets in [0, 49] {
-        bench.link.hand_to_node(i_am(octets));
+        bench.link.hand_to_node(i_am(INSTANCE, octets, None));
         bench.pass(POLL).await;
         assert_eq!(samples(&mut updates).await, []);
         assert_eq!(bench.device().missed, 1);
@@ -252,7 +224,7 @@ async fn an_announcement_that_the_device_can_take_nothing_costs_one_read_and_no_
         assert_eq!(bench.device().state, DeviceState::Online);
     }
     // The same on the way of a call beside the regular reads.
-    bench.link.hand_to_node(i_am(0));
+    bench.link.hand_to_node(i_am(INSTANCE, 0, None));
     bench.settle().await;
     let refused = bench.read.read_now(&[point(1)], person()).await;
     assert_eq!(refused, Err(CallError::Unreadable));

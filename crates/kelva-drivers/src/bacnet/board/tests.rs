@@ -105,6 +105,7 @@ async fn nothing_that_a_part_of_the_task_still_does_changes_a_board_that_was_sto
     board.missed(&silent, &targets, Blame::Device);
     board.missed(&replaced, &targets, Blame::Device);
     board.proven(&silent, &targets);
+    board.found_another(replaced.at, Some(7));
     board.round_done(true);
     board.stopped();
     assert_eq!(board.health(), stopped);
@@ -169,6 +170,24 @@ fn the_last_silence_of_a_device_that_stops_says_nothing_of_the_size_of_its_calls
             assert_eq!(board.most_points(), MOST_POINTS);
         }
     }
+}
+
+#[test]
+fn a_device_is_not_silent_any_more_when_another_one_is_heard_at_its_address() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let limits = Limits {
+        misses_before_offline: 1,
+        ..Limits::default()
+    };
+    let board = board_with(&clock, limits);
+    board.started();
+    let _updates = board.watch(inputs(1)).unwrap();
+    board.missed(&failed(&board, Why::NoAnswer), &due(&board), Blame::Device);
+    assert!(board.is_silent());
+    // So the link is not at fault, and no new one is wanted.
+    board.found_another(clock.clock().now(), Some(7));
+    assert!(!board.is_silent());
+    assert_eq!(board.lost(), Some(DownReason::Replaced));
 }
 
 #[test]

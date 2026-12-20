@@ -43,7 +43,9 @@ impl fmt::Debug for Driver {
 /// The running task of a driver. Dropping it stops the driver without waiting for it.
 ///
 /// A driver that stops marks every point that it collects down, with the reason
-/// [`DriverStopped`](super::DownReason::DriverStopped), and ends every stream.
+/// [`DriverStopped`](super::DownReason::DriverStopped), and ends every stream. Every call that was made
+/// of it ends with [`CallError::NotRunning`], also one whose caller keeps it and does not ask for the
+/// result, so the link is free for another driver.
 #[derive(Debug)]
 pub struct DriverTask {
     stop: Option<oneshot::Sender<()>>,
@@ -74,9 +76,18 @@ impl Drop for DriverTask {
 }
 
 /// The half that finds and reads. It changes nothing on any device.
+///
+/// Any of its calls may find that another device answers in the place of the one configured. The driver
+/// then takes every point of the device down at once, as after a regular read. The other way round only
+/// a regular read counts: an answer of the right device to one of these calls goes to the caller and
+/// does not end the state [`Replaced`](super::DeviceState::Replaced).
 pub trait ReadHalf: Send + Sync {
     /// Looks for devices in `scope` and sends nothing outside of it. Devices that do not answer are
     /// not in the result, and no result proves that a device is not there.
+    ///
+    /// An answer from the address of a configured device under another identity is taken for its
+    /// replacement when the scan ends. Nothing proves who sent it. If it was not so, the next regular
+    /// read ends it.
     fn scan(
         &self,
         scope: ScanScope,
@@ -85,7 +96,7 @@ pub trait ReadHalf: Send + Sync {
 
     /// Lists what one device offers, with each problem beside the thing it concerns. A device that
     /// falls silent on the way, and a list that takes too long, leave what was read before and the
-    /// reason.
+    /// reason. Which device answers is asked once, at the beginning.
     fn inventory(
         &self,
         device: DeviceId,
@@ -137,12 +148,14 @@ pub trait WriteHalf: Send + Sync {
     ///
     /// This is the one question that counts before every write and every release of one, whoever asked
     /// for it. The state in the [health](super::DeviceHealth::state) is for people to read. The right
-    /// to write needs the device that was configured to have answered a regular read since the driver's
-    /// task last started, and no more than the usual few misses since. So it is refused to a device
-    /// none of whose points is collected, and after another device answered it stays refused until the
-    /// configured one itself answers.
+    /// to write needs a point that is collected now and that the configured device answered for, with no
+    /// more than the usual few misses since. So it is refused while none of its points is collected,
+    /// however their collection ended, and then until a new answer. It is refused as soon as any call
+    /// finds another device at the address, and until the configured one answers a regular read itself.
     ///
-    /// It asks no device, so it knows what the last regular read brought and nothing later.
+    /// It asks no device. **A yes is as old as the last regular read**, which can be a day, and the
+    /// device may have been replaced since. [`apply`](Self::apply) and [`release`](Self::release)
+    /// therefore have to look for themselves.
     ///
     /// # Errors
     ///
@@ -150,9 +163,13 @@ pub trait WriteHalf: Send + Sync {
     fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked>;
 
     /// Writes one approved value and reads it back. A write that times out is never sent again.
+    ///
+    /// A driver that offers it asks the device who it is right before the write, and does not write to
+    /// another one. [`may_write`](Self::may_write) alone is not enough.
     fn apply(&self, order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>>;
 
-    /// Ends one write, if the device still holds what the node wrote, and reads back.
+    /// Ends one write, if the device still holds what the node wrote, and reads back. It asks the device
+    /// who it is first, as [`apply`](Self::apply) does.
     fn release(&self, order: ReleaseOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>>;
 
     /// Reads who holds the point now: the value of every level of the device that is in use.
@@ -252,8 +269,8 @@ impl Error for NotOffered {}
 /// Why a call gave nothing. Its text is the driver's own and quotes no device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallError {
-    /// The driver has no link now: it starts, waits to start again, or was stopped. Nothing was
-    /// sent.
+    /// The driver has no link: it starts, waits to start again, or was stopped. Nothing was sent, unless
+    /// it was stopped while the call was under way.
     NotRunning,
     /// The network has no such device. Nothing was sent.
     UnknownDevice(DeviceId),
@@ -312,8 +329,9 @@ pub enum WriteBlocked {
     NotRunning,
     /// The device is lost for this reason. Who answers at its address when it is back is not known.
     DeviceLost(DownReason),
-    /// The device has not answered since the driver's task last started, so it is not known which one
-    /// is at its address.
+    /// The device has not answered for any of the points that are collected now, since their collection
+    /// began or the driver's task last started. So it is not known which one is at its address. It is
+    /// the same when none is collected.
     NotConfirmed,
 }
 
@@ -324,7 +342,9 @@ impl fmt::Display for WriteBlocked {
             Self::Replaced => f.write_str("another device was found at the device's address"),
             Self::NotRunning => f.write_str("the driver is not running"),
             Self::DeviceLost(reason) => write!(f, "the device is lost: {reason}"),
-            Self::NotConfirmed => f.write_str("the device has not answered yet"),
+            Self::NotConfirmed => {
+                f.write_str("the device has not answered for a point that is collected now")
+            }
         }
     }
 }

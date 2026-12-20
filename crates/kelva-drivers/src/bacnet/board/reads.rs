@@ -10,8 +10,8 @@ use super::state::{Alone, Smaller, State, Target};
 use crate::bacnet::connection::{Answer, Failed, MOST_POINTS, Why};
 use crate::bacnet::settings::{DAY, Limits};
 use crate::contract::{
-    Collected, CollectionState, DeviceIdentity, DeviceState, Down, DownReason, LastError, Reason,
-    Replacement, Update,
+    CallError, Collected, CollectionState, DeviceIdentity, DeviceState, Down, DownReason,
+    LastError, Reason, Replacement, Update,
 };
 
 /// Which of the watched points to read.
@@ -117,7 +117,6 @@ impl Board {
         device.missed = 0;
         device.lost = None;
         device.is_silent = false;
-        device.is_confirmed = true;
         device.is_replaced = false;
         state.device_is(DeviceState::Online, answer.at);
         for (target, sample) in targets.iter().zip(answer.samples) {
@@ -193,6 +192,23 @@ impl Board {
         if let Some(mut state) = self.running() {
             state.doubt(targets, failed, &self.settings.limits);
         }
+    }
+
+    /// A call beside the regular reads found that another device answers at the address, with this
+    /// `instance` if it said so. That is the same news as from a regular read, and it does not wait for
+    /// the next one.
+    ///
+    /// Nothing is told here of such a call that the configured device answered: only a regular read ends
+    /// what a replacement began.
+    pub(in crate::bacnet) fn found_another(&self, at: Moment, instance: Option<u32>) {
+        let Some(mut state) = self.running() else {
+            return;
+        };
+        let text = CallError::WrongDevice.to_string();
+        state.device.last_error = Some(LastError { at, text });
+        state.device.is_silent = false;
+        state.lose(DownReason::Replaced, Why::WrongDevice { instance }, at);
+        state.settle(at);
     }
 
     /// Whether another device is in the place of the one configured and has not said which.

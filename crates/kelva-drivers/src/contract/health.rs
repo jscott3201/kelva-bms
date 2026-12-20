@@ -163,11 +163,12 @@ pub enum DeviceState {
     Online,
     /// It does not answer. Its points are down, and the driver asks now and then whether it is back.
     Offline,
-    /// Another device answered at its address. Its points are down, and no write of anybody goes to the
-    /// address. It lasts until the configured device itself answers there again, also when the other
-    /// one falls silent, when the link is opened anew, and when the driver fails and starts again. There
-    /// is no call yet by which a person confirms the new device. Whoever writes asks
-    /// [`may_write`](super::WriteHalf::may_write) and does not read this.
+    /// Another device answered at its address, to a regular read or to any other call. Its points are
+    /// down, and no write of anybody goes to the address. It lasts until the configured device itself
+    /// answers a regular read there again, also when the other one falls silent, when the link is opened
+    /// anew, and when the driver fails and starts again. There is no call yet by which a person confirms
+    /// the new device. Whoever writes asks [`may_write`](super::WriteHalf::may_write) and does not read
+    /// this.
     Replaced,
 }
 

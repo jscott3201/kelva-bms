@@ -310,6 +310,13 @@ pub(super) enum Identity {
     Withheld(RemoteError),
 }
 
+/// Whether a device says that it does not have the object it was asked for. Said of the Device object,
+/// it makes the device another one.
+pub(super) fn is_unknown_object(error: RemoteError) -> bool {
+    let unknown = (ErrorClass::OBJECT, ErrorCode::UNKNOWN_OBJECT);
+    matches!(error, RemoteError::Error { class, code } if (class, code) == unknown)
+}
+
 /// Reads the device's own name for its Device object out of an answer.
 pub(super) fn identity_of(identity: ObjectIdentifier, readings: &[Reading]) -> Identity {
     let wanted = PropertyRef::new(identity, PropertyIdentifier::OBJECT_IDENTIFIER);
@@ -324,9 +331,7 @@ pub(super) fn identity_of(identity: ObjectIdentifier, readings: &[Reading]) -> I
             },
             _ => Identity::Unclear,
         },
-        Err(PropertyError::Remote(RemoteError::Error { class, code }))
-            if *class == ErrorClass::OBJECT && *code == ErrorCode::UNKNOWN_OBJECT =>
-        {
+        Err(PropertyError::Remote(error)) if is_unknown_object(*error) => {
             Identity::Another { instance: None }
         }
         Err(PropertyError::Remote(error)) => Identity::Withheld(*error),

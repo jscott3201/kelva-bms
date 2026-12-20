@@ -6,6 +6,7 @@
 
 use std::any::Any;
 use std::future::pending;
+use std::mem;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -14,7 +15,7 @@ use bacnet_ops::limits::RequestLimits;
 use bacnet_transport::port::TransportPort;
 use bacnet_types::error::Error;
 use kelva_base::id::PointId;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until};
 
@@ -33,6 +34,8 @@ pub(super) struct Network<T: TransportPort + 'static> {
     /// The pace of all requests. It is kept over a restart, so that one does not buy more of them.
     limits: Arc<RequestLimits>,
     link: Mutex<Link<T>>,
+    /// Sent to when the driver is stopped, for the calls that were made before.
+    end_of_calls: watch::Sender<()>,
 }
 
 /// The link of a network, for whoever makes a call.
@@ -50,7 +53,27 @@ impl<T: TransportPort + 'static> Network<T> {
             board,
             limits: Arc::new(RequestLimits::new(per_second)),
             link: Mutex::new(Link::Closed),
+            end_of_calls: watch::Sender::new(()),
         }
+    }
+
+    /// Ends the driver for good: the board stays as it is, no link is opened any more, and every call
+    /// that was made for a caller ends. Gives the link that was open, for whoever can wait until it is
+    /// closed. It closes by itself when the last call has let go of it.
+    fn end(&self) -> Option<Arc<Connection<T>>> {
+        self.board.stopped();
+        let link = mem::replace(&mut *self.link(), Link::Ended);
+        self.end_of_calls.send_replace(());
+        match link {
+            Link::Open(connection) => Some(connection),
+            Link::Closed | Link::Ended => None,
+        }
+    }
+
+    /// What tells a call that is made now when the driver is stopped. A call that is made after that
+    /// hears nothing, and finds no link.
+    pub(super) fn end_of_calls(&self) -> watch::Receiver<()> {
+        self.end_of_calls.subscribe()
     }
 
     /// The open link, if there is one.
@@ -116,7 +139,9 @@ pub(super) async fn supervise<T, C>(
             biased;
             _ = &mut stop => {
                 task.shutdown().await;
-                network.close().await;
+                if let Some(connection) = network.end() {
+                    connection.close().await;
+                }
                 return;
             }
             ended = task.join_next() => ended,
@@ -143,15 +168,13 @@ pub(super) async fn supervise<T, C>(
     }
 }
 
-/// Leaves the board as a network that was stopped, however its task ended. The task that reads may
-/// still run for a moment on another thread when the supervisor is dropped. Nothing that it does then
-/// changes the board or opens a link.
+/// Ends the driver however its task ends. The task that reads may still run for a moment on another
+/// thread when the supervisor is dropped. Nothing that it does then changes the board or opens a link.
 struct End<'a, T: TransportPort + 'static>(&'a Network<T>);
 
 impl<T: TransportPort + 'static> Drop for End<'_, T> {
     fn drop(&mut self) {
-        self.0.board.stopped();
-        *self.0.link() = Link::Ended;
+        self.0.end();
     }
 }
 
@@ -270,18 +293,20 @@ async fn collect<'a, T: TransportPort + 'static>(
         read_round(board, connection, which, began + limits.poll_interval).await?;
         let now = Instant::now();
         if board.lost().is_some() {
-            if !was_lost {
-                plan.probe_wait = limits.poll_interval;
-            } else if is_due {
+            if was_lost && is_due {
                 plan.probe_wait = (plan.probe_wait * 2).min(limits.longest_probe_wait);
             }
             plan.next = now + plan.probe_wait;
-        } else if was_lost {
-            plan.next = now + limits.poll_interval;
-        } else if is_due {
-            let planned = plan.next + limits.poll_interval;
-            board.round_done(planned < now);
-            plan.next = planned.max(now);
+        } else {
+            // For the next loss, which may be found between two rounds by a call of another kind.
+            plan.probe_wait = limits.poll_interval;
+            if was_lost {
+                plan.next = now + limits.poll_interval;
+            } else if is_due {
+                let planned = plan.next + limits.poll_interval;
+                board.round_done(planned < now);
+                plan.next = planned.max(now);
+            }
         }
         let is_old = opened.elapsed() >= limits.longest_probe_wait;
         if !(was_lost && is_old && board.is_silent()) {

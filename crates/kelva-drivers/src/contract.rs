@@ -32,10 +32,11 @@
 //! A driver finds out whether the device that answers is the one that was configured, where the
 //! protocol lets it. If it is another one, every point goes down at once with
 //! [`DownReason::Replaced`], the [health](DeviceHealth::last_replacement) names both, and no write of
-//! anybody goes there. It ends when the configured device answers again, and for no other reason: not
-//! when the other one falls silent, and not when the driver opens its link anew. There is no call yet
-//! by which a person confirms the new device. Whether a write may go is asked with
-//! [`WriteHalf::may_write`], and of nothing else.
+//! anybody goes there. It does not matter which call found it. It ends when the configured device
+//! answers a regular read again, and for no other reason: not when the other one falls silent, and not
+//! when the driver opens its link anew. There is no call yet by which a person confirms the new device.
+//! Whether a write may go is asked with [`WriteHalf::may_write`], and of nothing else. The driver has
+//! that from its regular reads, so whatever writes asks the device who it is once more.
 //!
 //! # Every request has a cause
 //!

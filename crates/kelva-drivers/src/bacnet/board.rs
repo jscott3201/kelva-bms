@@ -193,7 +193,7 @@ impl Board {
             Err(WriteBlocked::NotRunning)
         } else if let Some(reason) = device.lost {
             Err(WriteBlocked::DeviceLost(reason))
-        } else if !device.is_confirmed {
+        } else if !state.is_confirmed() {
             Err(WriteBlocked::NotConfirmed)
         } else {
             Ok(())
@@ -236,7 +236,6 @@ impl Board {
         state.network_is(NetworkState::Down { next_start }, at);
         state.late = false;
         state.device.missed = 0;
-        state.device.is_confirmed = false;
         if !state.device.is_replaced {
             state.device.lost = None;
             state.device_is(DeviceState::NotAsked, at);

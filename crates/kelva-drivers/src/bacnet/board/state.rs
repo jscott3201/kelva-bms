@@ -43,8 +43,6 @@ pub(super) struct Device {
     pub(super) lost: Option<DownReason>,
     /// The last call to it brought no answer of any kind.
     pub(super) is_silent: bool,
-    /// It answered a regular read since the task last started.
-    pub(super) is_confirmed: bool,
     pub(super) replacements: u64,
     pub(super) last_replacement: Option<Replacement>,
     /// Another device answered at its address, and it has not answered itself since.
@@ -116,7 +114,6 @@ impl Device {
             last_error: None,
             lost: None,
             is_silent: false,
-            is_confirmed: false,
             replacements: 0,
             last_replacement: None,
             is_replaced: false,
@@ -136,6 +133,20 @@ impl Device {
 }
 
 impl State {
+    /// Whether the device that was configured answers at its address, by what is known from the points.
+    ///
+    /// A point that is collected has to have an answer of it, and none of these since: the device was
+    /// lost, the driver failed, or the collection of the point ended or began anew. While no point is
+    /// collected nothing asks who is there, so nothing is confirmed then either.
+    pub(super) fn is_confirmed(&self) -> bool {
+        let is_collected = |one: &Watched| {
+            let stream = self.streams.get(&one.stream);
+            stream.is_some_and(|stream| stream.sink.has_reader())
+        };
+        let mut points = self.points.values();
+        points.any(|one| one.is_read && is_collected(one))
+    }
+
     /// The point to ask for when the answer, or none, decides whether the device is there.
     ///
     /// The device may be there and leave this one point unanswered. So it is the one that speaks for

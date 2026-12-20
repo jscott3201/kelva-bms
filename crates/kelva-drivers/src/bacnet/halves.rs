@@ -9,6 +9,7 @@ use bacnet_transport::port::TransportPort;
 use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::ObjectIdentifier;
+use kelva_base::clock::Moment;
 use kelva_base::id::{DeviceId, PointId};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
@@ -17,7 +18,7 @@ use super::board::Turn;
 use super::connection::{Connection, MOST_POINTS, Why, answered};
 use super::network::Network;
 use super::settings::station_address;
-use super::values::{Identity, identity_of, problem_of, reading_of};
+use super::values::{Identity, identity_of, is_unknown_object, problem_of, reading_of};
 use crate::contract::{
     CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
     DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
@@ -42,38 +43,13 @@ impl<T: TransportPort + 'static> Clone for Reader<T> {
     }
 }
 
-/// Runs `call` in a task of its own from the first poll on, and ends it when the result is not wanted
-/// any more.
-///
-/// A call holds its turn, and while a request of it is under way also the stack's one place for a
-/// request to the device. The regular reads wait for both. Whoever made the call may poll it once and
-/// then keep it, so it must not be their polling that lets go of them.
-fn apart<V, F>(call: F) -> Pending<'static, Result<V, CallError>>
-where
-    V: Send + 'static,
-    F: Future<Output = Result<V, CallError>> + Send + 'static,
-{
-    Box::pin(async move {
-        let mut task = JoinSet::new();
-        task.spawn(call);
-        match task.join_next().await {
-            Some(Ok(result)) => result,
-            // A defect of the driver shows where the call was made.
-            Some(Err(error)) if error.is_panic() => resume_unwind(error.into_panic()),
-            // The runtime is shutting down.
-            Some(Err(_)) | None => Err(CallError::NotRunning),
-        }
-    })
-}
-
 impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
     fn scan(
         &self,
         scope: ScanScope,
         cause: Cause,
     ) -> Pending<'_, Result<Vec<FoundDevice>, CallError>> {
-        let reader = self.clone();
-        apart(async move { reader.scan(scope, cause).await })
+        self.apart(|reader| async move { reader.scan(scope, cause).await })
     }
 
     fn inventory(
@@ -81,8 +57,7 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
         device: DeviceId,
         cause: Cause,
     ) -> Pending<'_, Result<Inventory, CallError>> {
-        let reader = self.clone();
-        apart(async move { reader.inventory(device, cause).await })
+        self.apart(|reader| async move { reader.inventory(device, cause).await })
     }
 
     fn watch(&self, points: Vec<PointSource>) -> Result<Updates, WatchRefused> {
@@ -98,8 +73,8 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
         points: &[PointId],
         cause: Cause,
     ) -> Pending<'_, Result<Vec<Sample>, CallError>> {
-        let (reader, points) = (self.clone(), points.to_vec());
-        apart(async move { reader.read_now(&points, cause).await })
+        let points = points.to_vec();
+        self.apart(|reader| async move { reader.read_now(&points, cause).await })
     }
 
     fn health(&self) -> NetworkHealth {
@@ -112,6 +87,49 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
 }
 
 impl<T: TransportPort + 'static> Reader<T> {
+    /// Runs `call` in a task of its own from the first poll on, and ends it when the result is not
+    /// wanted any more or the driver is stopped.
+    ///
+    /// A call holds its turn and the link, and while a request of it is under way also the stack's one
+    /// place for a request to the device. The regular reads wait for the turn and the place, and a new
+    /// driver for the port. Whoever made the call may poll it once and then keep it, so it must not be
+    /// their polling that lets go of them.
+    fn apart<V, F>(&self, call: impl FnOnce(Self) -> F) -> Pending<'static, Result<V, CallError>>
+    where
+        V: Send + 'static,
+        F: Future<Output = Result<V, CallError>> + Send + 'static,
+    {
+        let mut end = self.0.end_of_calls();
+        let call = call(self.clone());
+        let call = async move {
+            tokio::select! {
+                biased;
+                _ = end.changed() => Err(CallError::NotRunning),
+                result = call => result,
+            }
+        };
+        Box::pin(async move {
+            let mut task = JoinSet::new();
+            task.spawn(call);
+            match task.join_next().await {
+                Some(Ok(result)) => result,
+                // A defect of the driver shows where the call was made.
+                Some(Err(error)) if error.is_panic() => resume_unwind(error.into_panic()),
+                // The runtime is shutting down.
+                Some(Err(_)) | None => Err(CallError::NotRunning),
+            }
+        })
+    }
+
+    /// What the caller gets of a call that ended at `at` with nothing usable. When that is because
+    /// another device answered, the board hears of it first.
+    fn failed(&self, at: Moment, why: Why) -> CallError {
+        if let Why::WrongDevice { instance } = why {
+            self.0.board.found_another(at, instance);
+        }
+        why.into()
+    }
+
     /// Waits for the turn of a call for `cause`, and gives the link that is open then. The link is
     /// not closed for a new one as long as the turn is kept.
     async fn turn(&self, cause: Cause) -> Result<(Turn<'_>, Arc<Connection<T>>), CallError> {
@@ -145,6 +163,14 @@ impl<T: TransportPort + 'static> Reader<T> {
                 return Err(error);
             }
         };
+        let configured = &board.settings;
+        let another = found.iter().find(|found| {
+            found.address == configured.address
+                && found.instance != configured.identity.instance_number()
+        });
+        if let Some(another) = another {
+            board.found_another(ended, Some(another.instance));
+        }
         let is_ip = connection.client.low_level().transport().data_link() == Some(DataLink::Bip);
         let devices: Vec<_> = found
             .into_iter()
@@ -187,7 +213,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             };
             let call = board.begin(Some(board.settings.device), cause, Operation::ReadNow);
             let read = connection.read(board, call, &part).await;
-            let read = read.map_err(|failed| failed.why)?;
+            let read = read.map_err(|read| self.failed(read.at, read.why))?;
             samples.extend(read.samples.into_iter().map(|one| (one.point, one)));
             rest.retain(|target| !samples.contains_key(&target.point));
         }
@@ -253,7 +279,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             Ok(readings) => readings,
             Err(why) => {
                 call.end(ended, why.outcome(), Vec::new());
-                return Err(why.into());
+                return Err(self.failed(ended, why));
             }
         };
         let longest = board.settings.limits.longest_text;
@@ -289,9 +315,14 @@ impl<T: TransportPort + 'static> Reader<T> {
                 Ok(objects)
             }
             Err(error) => {
-                let why = connection.why(&error).await;
+                // The list is a property of the Device object, which only another device does not know.
+                let why = if error.remote().is_some_and(is_unknown_object) {
+                    Why::WrongDevice { instance: None }
+                } else {
+                    connection.why(&error).await
+                };
                 call.end(ended, why.outcome(), Vec::new());
-                Err(why.into())
+                Err(self.failed(ended, why))
             }
         }
     }
