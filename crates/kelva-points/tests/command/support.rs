@@ -1,6 +1,6 @@
 //! A building with one device, a node that comes and goes, and the node's file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::future::pending;
 use std::path::PathBuf;
@@ -31,7 +31,8 @@ use rusqlite::Connection;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
-use crate::wire::{Cable, INSTANCE, Wire, Writers};
+use crate::turns::{May, Turns};
+use crate::wire::{Cable, INSTANCE, Told, Wire, Writers};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 pub const MINUTE: Duration = Duration::from_secs(60);
@@ -160,6 +161,17 @@ impl Folder {
         self.0.join("node.db")
     }
 
+    /// How many changes the log of the file holds. The last page of each says how large the file is then.
+    fn changes(&self) -> usize {
+        let log = fs::read(self.0.join("node.db-wal")).unwrap();
+        let number = |at: usize| u32::from_be_bytes(log[at..at + 4].try_into().unwrap());
+        let length = 24 + usize::try_from(number(8)).unwrap();
+        let pages = (32..log.len()).step_by(length);
+        // What is left of an older log has other numbers.
+        let pages = pages.filter(|page| log[page + 8..page + 16] == log[16..24]);
+        pages.filter(|page| number(page + 4) > 0).count()
+    }
+
     /// Moves the file and what belongs to it away, or back.
     fn carry(&self, is_back: bool) {
         for name in ["node.db", "node.db-wal", "node.db-shm"] {
@@ -285,22 +297,36 @@ impl Site {
         let halt = Arc::new(Mutex::new(None));
         let more_losses = Arc::new(AtomicU64::new(0));
         let read_backs = Arc::new(Mutex::new(ReadBacks::default()));
+        let released = Arc::new(Mutex::new(BTreeSet::new()));
+        let turns = Turns::default();
+        let points = settings.allowed.iter().map(|point| point.id).collect();
         let device = Halting {
             device: write,
             halt: Arc::clone(&halt),
             more_losses: Arc::clone(&more_losses),
             clock: self.clock.clock(),
             read_backs: Arc::clone(&read_backs),
+            wire: Arc::clone(&self.wire),
+            released: Arc::clone(&released),
+            turns: turns.clone(),
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
         let (path, commands) =
             CommandPath::open(settings, Box::new(device), &store, self.clock.clock())?;
         self.wire.read_ledger(&file);
+        let told = Arc::clone(&read_backs.lock().unwrap().told);
+        self.wire.node_is_told(told);
+        turns.node_runs(commands.clone(), points);
         let path = tokio::spawn(async move {
             path.run().await;
         });
         let node = Node {
+            releaser: Releaser {
+                commands: commands.clone(),
+                released,
+                turns,
+            },
             commands,
             read,
             more_losses,
@@ -379,7 +405,12 @@ impl Site {
     }
 
     pub async fn release(&self, node: &Node, claim: ClaimId) -> Result<Claim, ReleaseRefused> {
-        self.finish(node.commands.release(end_of(claim))).await
+        self.finish(node.release(claim)).await
+    }
+
+    /// How many changes of its file the node has made since it was opened for the first time.
+    pub fn changes(&self) -> usize {
+        self.folder.changes()
     }
 
     /// The claim as it is now.
@@ -493,13 +524,48 @@ pub struct Node {
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,
     read_backs: Arc<Mutex<ReadBacks>>,
+    /// Who asks for releases, in a way that the test device knows of them.
+    pub releaser: Releaser,
     halt: Arc<Mutex<Option<Halt>>>,
     path: JoinHandle<()>,
     driver: DriverTask,
     is_dead: Arc<AtomicBool>,
 }
 
+#[derive(Clone)]
+pub struct Releaser {
+    commands: Commands,
+    released: Arc<Mutex<BTreeSet<ClaimId>>>,
+    turns: Turns,
+}
+
+impl Releaser {
+    /// Asks for the release of `claim`. From now on its end is in the ledger before the device is asked for
+    /// anything new, and it has its turn.
+    pub fn release(
+        &self,
+        claim: ClaimId,
+    ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
+        self.released.lock().unwrap().insert(claim);
+        let asked = self.turns.release_is_asked(claim);
+        let answer = self.commands.release(end_of(claim));
+        async move {
+            let answer = answer.await;
+            asked.answer_came();
+            answer
+        }
+    }
+}
+
 impl Node {
+    /// Asks for the release of `claim`.
+    pub fn release(
+        &self,
+        claim: ClaimId,
+    ) -> impl Future<Output = Result<Claim, ReleaseRefused>> + Send + use<> {
+        self.releaser.release(claim)
+    }
+
     /// Lets the command path go no further than `halt`. A crash comes next.
     pub fn halt(&self, halt: Halt) {
         *self.halt.lock().unwrap() = Some(halt);
@@ -513,7 +579,8 @@ impl Node {
     /// Whether the driver has told the node what the device made of the value of `claim`, and that was `made`.
     pub fn was_told(&self, claim: &str, made: f64) -> bool {
         let made = Some(DeviceValue::Number(made));
-        self.read_backs.lock().unwrap().told.get(claim) == Some(&made)
+        let read_backs = self.read_backs.lock().unwrap();
+        read_backs.told.lock().unwrap().get(claim) == Some(&made)
     }
 
     /// Takes the power from the node: nothing of it is sent or stored any more.
@@ -527,7 +594,8 @@ impl Node {
 
     /// The node without anybody who could ask for something.
     pub fn without_callers(self) -> DriverTask {
-        drop(self.commands);
+        self.releaser.turns.nobody_asks();
+        drop((self.commands, self.releaser));
         self.driver
     }
 }
@@ -547,8 +615,7 @@ pub enum Halt {
 /// what the device made of the value, if it was asked for in time and the device was not lost in between.
 #[derive(Default)]
 struct ReadBacks {
-    /// What was in the slot of a claim by that read, unless it was there before.
-    told: BTreeMap<String, Option<DeviceValue>>,
+    told: Told,
     /// The writes of which nothing was read since: by place the claim, what was there before, and until when.
     waiting: BTreeMap<String, (String, Option<DeviceValue>, MonotonicTime)>,
     losses: u64,
@@ -559,7 +626,7 @@ impl ReadBacks {
         if let Some((claim, before, until)) = self.waiting.remove(place) {
             let made = held_in(levels).filter(|made| Some(made) != before.as_ref());
             if levels.read.monotonic() < until {
-                self.told.insert(claim, made);
+                self.told.lock().unwrap().insert(claim, made);
             }
         }
     }
@@ -578,9 +645,34 @@ struct Halting {
     more_losses: Arc<AtomicU64>,
     clock: Clock,
     read_backs: Arc<Mutex<ReadBacks>>,
+    wire: Arc<Wire>,
+    /// The claims that somebody has asked to release.
+    released: Arc<Mutex<BTreeSet<ClaimId>>>,
+    turns: Turns,
 }
 
 impl Halting {
+    fn asks_anew(&self, own: Option<ClaimId>) {
+        self.wire.asks_anew(&self.released.lock().unwrap(), own);
+    }
+
+    /// A call for the slot at `place` begins that writes no value.
+    fn begins(&self, place: &str, released: Option<ClaimId>) {
+        let may = |place: &str| {
+            let place = self.device.place_named(place).ok();
+            let place = place.filter(|place| self.device.may_release(place).is_ok());
+            let may_write = |place: &WritePlace| self.device.may_write(place.device);
+            let is_lost = |why| matches!(why, Err(WriteBlocked::DeviceLost(_)));
+            May {
+                release: place.is_some(),
+                look: place.is_some_and(|place| !is_lost(may_write(&place))),
+            }
+        };
+        let now = self.clock.now().monotonic();
+        let wrong = self.turns.begins(place, released, now, may);
+        self.wire.is_wrong(wrong);
+    }
+
     /// What is read of a device that was away says nothing of the writes from before.
     fn is_away(&self, is_away: bool) {
         if is_away {
@@ -613,6 +705,7 @@ impl WriteHalf for Halting {
     fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
         let may_write = self.device.may_write(device);
         self.is_away(may_write.is_err());
+        self.turns.may_write(may_write.is_ok());
         may_write
     }
 
@@ -626,6 +719,9 @@ impl WriteHalf for Halting {
         let losses = self.device.losses() + self.more_losses.load(Ordering::Relaxed);
         let before = std::mem::replace(&mut self.read_backs.lock().unwrap().losses, losses);
         self.is_away(losses != before);
+        if losses != before {
+            self.turns.device_was_lost();
+        }
         losses
     }
 
@@ -644,18 +740,23 @@ impl WriteHalf for Halting {
     }
 
     fn as_sent(&self, point: PointId, value: &DeviceValue) -> Result<DeviceValue, NotSent> {
+        self.turns.write_begins(point);
         self.device.as_sent(point, value)
     }
 
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
+        self.asks_anew(Some(order.claim));
+        self.turns.write_goes_out();
         let (claim, place) = (order.claim.to_string(), order.place.to_string());
         let call = self.around(Halt::BeforeWrite, Halt::AfterWrite, || {
             self.device.apply(order)
         });
         let (clock, until) = (self.clock.clone(), self.in_flight());
         let read_backs = Arc::clone(&self.read_backs);
+        let turns = self.turns.clone();
         Box::pin(async move {
             let result = call.await;
+            turns.ends(&place, clock.now().monotonic());
             if let Ok(report) = &result
                 && report.answer == WriteAnswer::Accepted
             {
@@ -672,13 +773,17 @@ impl WriteHalf for Halting {
     }
 
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {
+        self.asks_anew(None);
         let place = order.place.to_string();
+        self.begins(&place, Some(order.claim));
         let call = self.around(Halt::BeforeRelease, Halt::AfterRelease, || {
             self.device.release(order)
         });
         let read_backs = Arc::clone(&self.read_backs);
+        let (turns, clock) = (self.turns.clone(), self.clock.clone());
         Box::pin(async move {
             let result = call.await;
+            turns.ends(&place, clock.now().monotonic());
             let levels = match &result {
                 Ok(report) => Some(&report.before),
                 Err(why) => why.levels(),
@@ -691,11 +796,16 @@ impl WriteHalf for Halting {
     }
 
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
+        self.asks_anew(None);
         let name = place.to_string();
+        self.begins(&name, None);
         let call = self.device.inspect(place);
         let read_backs = Arc::clone(&self.read_backs);
+        let (turns, clock) = (self.turns.clone(), self.clock.clone());
         Box::pin(async move {
-            let levels = call.await?;
+            let levels = call.await;
+            turns.ends(&name, clock.now().monotonic());
+            let levels = levels?;
             read_backs.lock().unwrap().read(&name, &levels);
             Ok(levels)
         })

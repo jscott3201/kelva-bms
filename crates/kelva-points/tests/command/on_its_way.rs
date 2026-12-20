@@ -27,7 +27,83 @@ async fn refused_for_seconds(site: &Site, node: &Node, key: &str) -> u64 {
     };
     assert_eq!(why.rule.code(), "earlier_claim_open");
     let (_, again) = why.text.split_once("try again in ").expect(&why.text);
-    again.split_once(" s").expect(again).0.parse().unwrap()
+    let seconds = again.split_once(" s").expect(again).0.parse().unwrap();
+    assert_eq!(why.try_again_in, Some(Duration::from_secs(seconds)));
+    seconds
+}
+
+/// The time counts from the answer, so nobody finds it in the ledger later.
+#[tokio::test(start_paused = true)]
+async fn after_the_time_that_a_refusal_names_the_same_request_goes_through() {
+    let (site, node) = Site::with_node().await;
+    site.wire.round_to(Some(0.5));
+    site.claim(&node, set("a", 21.25)).await;
+    site.pass(SECOND * 13 / 10).await;
+    let refused = site.write(&node, set("b", 24.0)).await;
+    let Outcome::Refused(why) = &refused.outcome else {
+        panic!("{refused:?}");
+    };
+    let wait = why.try_again_in.unwrap();
+    // It was less, and a part of a second counts as one.
+    assert_eq!(wait, 5 * SECOND);
+    let claim = refused.claim.unwrap();
+    assert_eq!(claim.outcome, refused.outcome);
+    let stored = site.look_up(&node, claim.id).await;
+    let again = site.write(&node, set("b", 24.0)).await;
+    assert_eq!(again.claim, Some(stored.clone()));
+    let Outcome::Refused(later) = &stored.outcome else {
+        panic!("{stored:?}");
+    };
+    assert_eq!((later.rule, &later.text), (why.rule, &why.text));
+    assert_eq!(later.try_again_in, None);
+    // Also not while the disk does not take it.
+    site.take_file_away();
+    let refused = site.write(&node, set("kept", 24.0)).await;
+    let Outcome::Refused(why) = &refused.outcome else {
+        panic!("{refused:?}");
+    };
+    assert!(why.try_again_in.is_some(), "{why:?}");
+    let kept = site.look_up(&node, refused.claim.unwrap().id).await;
+    assert!(!kept.is_recorded);
+    assert!(
+        matches!(&kept.outcome, Outcome::Refused(why) if why.try_again_in.is_none()),
+        "{kept:?}"
+    );
+    site.bring_file_back(Some(&node)).await;
+
+    site.pass(wait).await;
+    let next = site.claim(&node, set("c", 24.0)).await;
+    assert_eq!(next.state, ClaimState::Applied);
+}
+
+/// Nobody knows when a device that is silent answers again, so no time is named for that.
+#[tokio::test(start_paused = true)]
+async fn when_only_an_answer_of_the_device_is_missing_a_refusal_says_so_and_names_no_time() {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await;
+    site.wire.writes_are(Fate::Lost);
+    let ending = site.release(&node, claim.id).await.unwrap();
+    assert_eq!(ending.state, ENDING);
+    assert_eq!(refused_for_seconds(&site, &node, "b").await, 6);
+    // From now on the device is asked in vain what is in the slot, and the time passes.
+    site.device.stop_answering();
+    let left = refused_for_seconds(&site, &node, "c").await;
+    assert!((1..6).contains(&left), "{left}");
+    let refused = site.write(&node, set("d", 24.0)).await;
+    let Outcome::Refused(why) = &refused.outcome else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(why.rule.code(), "earlier_claim_open");
+    assert_eq!(why.try_again_in, None);
+    assert!(
+        why.text.ends_with(": the device has to answer first"),
+        "{why:?}"
+    );
+    // It does, and that was all.
+    site.device.resume_answering();
+    site.wire.writes_are(Fate::Arrives);
+    let next = site.claim(&node, set("e", 24.0)).await;
+    assert_eq!(next.state, ClaimState::Applied, "{next:?}");
 }
 
 #[tokio::test(start_paused = true)]

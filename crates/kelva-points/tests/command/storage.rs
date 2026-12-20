@@ -135,6 +135,8 @@ async fn an_outcome_that_cannot_be_stored_is_told_with_a_sign_and_stored_later()
         node.crash(&site).await;
         site.bring_file_back(None).await;
         node = site.start_node(boot("first", false)).await;
+        // The slot of the other point may be read first.
+        site.pass(SECOND).await;
         let now = site.look_up(&node, claim.id).await;
         assert_eq!(now.state, ClaimState::Applied);
         // What was only in its memory is gone with it, and has to be told again.

@@ -366,7 +366,11 @@ fn any_claim() -> impl Strategy<Value = Claim> {
     let rule = proptest::sample::select(Refusal::ALL.to_vec());
     let outcome_and_state = prop_oneof![
         (rule, any::<String>()).prop_map(|(rule, text)| {
-            let refused = Outcome::Refused(Refused { rule, text });
+            let refused = Outcome::Refused(Refused {
+                rule,
+                text,
+                try_again_in: None,
+            });
             (refused, ClaimState::Refused)
         }),
         (cause(), any::<String>(), cause()).prop_map(|(cause, text, over)| {

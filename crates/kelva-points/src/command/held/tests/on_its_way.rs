@@ -333,13 +333,24 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
     assert!(held.end_earlier(claim(3).id, person(), None, now).is_none());
     assert!(held.end_earlier(claim(2).id, person(), None, now).is_none());
     let (ending, row) = held.end_earlier(earlier.id, person(), None, now).unwrap();
+    let row = row.unwrap();
     assert!(matches!(ending.state, ClaimState::Ending { .. }));
     assert_eq!(row.state, ClaimState::Over(EndCause::Replaced));
     assert_eq!(row.ending, ending.ending);
     assert_eq!(ending.ending.as_ref().unwrap().by, Some(person()));
     // Whoever comes second changes nothing.
     let again = held.end_earlier(earlier.id, person(), None, after(13 * MINUTE));
-    assert_eq!(again, Some((ending.clone(), row.clone())));
+    assert_eq!(again, Some((ending.clone(), None)));
+    // An end that a start without a clock has decided is not in the ledger before somebody asks for it.
+    for (kept, is_stored) in [(earlier.clone(), false), (row.clone(), true)] {
+        let boot = boot("second", false);
+        let mut held = Held::resumed(held.claim.clone(), Some(kept), &boot, IN_FLIGHT, now);
+        let (ending, row) = held.end_earlier(earlier.id, person(), None, now).unwrap();
+        assert_eq!(row.is_none(), is_stored);
+        assert!(row.is_none_or(|row| row.ending == ending.ending));
+        let (_, again) = held.end_earlier(earlier.id, person(), None, now).unwrap();
+        assert_eq!(again, None);
+    }
 
     let before = levels(&[(SLOT, Some(18.0))]);
     let restarted = Held::resumed(

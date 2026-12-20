@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
@@ -27,8 +28,7 @@ use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
 use crate::support::{
-    FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, fan, lasting, set, setpoint,
-    turn,
+    FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, fan, lasting, set, setpoint, turn,
 };
 use crate::wire::{Fate, IN_FLIGHT, INSTANCE, READ_COUNTS_FOR, Writers};
 
@@ -77,6 +77,8 @@ enum Event {
     Again(u8),
     /// Releases one of the claims that were made.
     Release(u8),
+    /// Releases every claim that is open, so many times, and the one that was made last.
+    ReleaseAll(u8),
     /// Lets time pass.
     Pass(Duration),
     /// What becomes of the requests that write a value from now on, and of those that release.
@@ -160,6 +162,7 @@ fn any_event() -> impl Strategy<Value = Event> {
             .prop_map(|(lasts, is_released)| Event::Renew { lasts, is_released }),
         1 => any::<u8>().prop_map(Event::Again),
         3 => any::<u8>().prop_map(Event::Release),
+        2 => (1..4_u8).prop_map(Event::ReleaseAll),
         6 => time.prop_map(Event::Pass),
         4 => (any_fate(), any_fate())
             .prop_map(|(values, releases)| Event::Writes(values, releases)),
@@ -190,12 +193,16 @@ struct World {
     node: Option<Node>,
     boots: u32,
     requests: Vec<(Ask, u16)>,
-    /// What was asked of the node and not answered yet, the oldest first. The answers come in this order too.
-    calls: Vec<JoinHandle<Told>>,
+    /// What was asked of the node and not answered yet. Each answer comes with its number in the order in which
+    /// they come.
+    calls: Vec<JoinHandle<(usize, Told)>>,
+    answers: Arc<AtomicUsize>,
     /// Every claim that the node has ever told of, with its end when that came.
     told: BTreeMap<String, Claim>,
     /// The claims that a person has ended, as the node has told that person.
     ended: BTreeSet<String>,
+    /// The claims that are not open, as the node that runs now has told.
+    gone: BTreeSet<String>,
     answer: Answers,
     /// The device that is not at the address now, and whether the right one is.
     other: Option<(Arc<SimulatedDevice>, Writers)>,
@@ -214,8 +221,10 @@ impl World {
             boots: 0,
             requests: Vec::new(),
             calls: Vec::new(),
+            answers: Arc::default(),
             told: BTreeMap::new(),
             ended: BTreeSet::new(),
+            gone: BTreeSet::new(),
             answer: Answers::Promptly,
             other: None,
             is_right: true,
@@ -233,14 +242,20 @@ impl World {
         let length = Duration::from_secs(lasts.into());
         let request = lasting(length, ask.request(number));
         let answer = self.node().commands.write(request);
-        let call = tokio::spawn(async move { Told::Write(answer.await) });
-        self.calls.push(call);
+        self.call(async move { Told::Write(answer.await) });
     }
 
     fn release(&mut self, claim: &Claim) {
-        let answer = self.node().commands.release(end_of(claim.id));
-        let call = tokio::spawn(async move { Told::Release(answer.await) });
-        self.calls.push(call);
+        let answer = self.node().release(claim.id);
+        self.call(async move { Told::Release(answer.await) });
+    }
+
+    fn call(&mut self, call: impl Future<Output = Told> + Send + 'static) {
+        let answers = Arc::clone(&self.answers);
+        self.calls.push(tokio::spawn(async move {
+            let told = call.await;
+            (answers.fetch_add(1, Ordering::Relaxed), told)
+        }));
     }
 
     /// Releases the claim of the request with this number as soon as there is one, however the write goes.
@@ -280,6 +295,16 @@ impl World {
                 let number = usize::from(number) % self.told.len().max(1);
                 if let Some(claim) = self.told.values().nth(number).cloned() {
                     self.release(&claim);
+                }
+            }
+            Event::ReleaseAll(times) => {
+                let open = self.node().commands.open_claims().into_iter();
+                let last = self.told.values().next_back().cloned();
+                let claims: Vec<_> = open.chain(last).collect();
+                for _ in 0..times {
+                    for claim in &claims {
+                        self.release(claim);
+                    }
                 }
             }
             Event::Pass(time) => self.site.pass(time).await,
@@ -328,6 +353,7 @@ impl World {
                 self.calls.clear();
                 // What was only in its memory is gone with it, such as an end that the disk did not take.
                 self.told.retain(|_, claim| claim.is_recorded);
+                self.gone.clear();
                 self.set_disk(true).await;
                 self.site.pass(Duration::from_secs(seconds.into())).await;
                 self.boots += u32::from(!is_same_boot);
@@ -396,9 +422,10 @@ impl World {
     async fn check(&mut self) {
         self.site.wire.check();
         // What was answered is older than what is open now.
-        let answers = finished(&mut self.calls).await;
+        let mut answers = finished(&mut self.calls).await;
+        answers.sort_by_key(|(number, _)| *number);
         let (open, on_disk) = self.open().await;
-        for answer in answers {
+        for (_, answer) in answers {
             self.take_answer(answer);
         }
         for claim in open.iter().cloned() {
@@ -430,8 +457,13 @@ impl World {
                 claim
             }
             Told::Release(answer) => {
-                let Ok(claim) = answer else {
-                    return;
+                let claim = match answer {
+                    Ok(claim) => claim,
+                    Err(ReleaseRefused::NotOpen(claim)) => {
+                        self.gone.insert(claim.to_string());
+                        return;
+                    }
+                    Err(_) => return,
                 };
                 let is_in_force = !matches!(
                     claim.state,
@@ -548,6 +580,7 @@ impl World {
     /// Compares a claim with what was told of it before, and with what was sent for it.
     fn take(&mut self, claim: Claim) {
         let id = claim.id.to_string();
+        assert!(!(claim.is_open() && self.gone.contains(&id)), "{claim:?}");
         if self.ended.contains(&id) {
             let is_in_force = claim.is_open() && !matches!(claim.state, ClaimState::Ending { .. });
             assert!(!is_in_force, "somebody has ended it: {claim:?}");
@@ -680,6 +713,49 @@ const fn is_seen(claim: &Claim) -> bool {
     )
 }
 
+async fn all_goes_well(events: Vec<Event>) {
+    let mut world = World::new().await;
+    for event in events {
+        world.happen(event).await;
+        world.check().await;
+    }
+    world.settle().await;
+}
+
+/// Somebody else writes right after the node, and its first read takes that for what the device made of its own
+/// value. So it releases it, whether it could store what it read or not.
+#[tokio::test(start_paused = true)]
+async fn what_the_first_read_found_counts_also_while_the_disk_fails() {
+    let write = |degrees| Event::Write {
+        ask: Ask::Degrees(degrees),
+        lasts: 5,
+    };
+    let read_back_is_lost = || Event::Writes(Fate::ReadBackLost, Fate::Arrives);
+    let a_moment = || Event::Pass(Duration::from_millis(100));
+    let foreign = || Event::Foreign(Ask::Degrees(26));
+    all_goes_well(vec![
+        read_back_is_lost(),
+        write(18),
+        a_moment(),
+        foreign(),
+        Event::Disk(false),
+        Event::Pass(Duration::from_millis(4200)),
+    ])
+    .await;
+    all_goes_well(vec![
+        write(18),
+        write(24),
+        write(24),
+        read_back_is_lost(),
+        write(18),
+        a_moment(),
+        Event::Disk(false),
+        foreign(),
+        Event::Pass(5 * SECOND),
+    ])
+    .await;
+}
+
 /// The gate runs few cases, so that it stays fast. `PROPTEST_CASES` asks for more.
 fn cases() -> u32 {
     let cases = std::env::var("PROPTEST_CASES").ok();
@@ -701,13 +777,6 @@ proptest! {
             .start_paused(true)
             .build()
             .unwrap();
-        runtime.block_on(async {
-            let mut world = World::new().await;
-            for event in events {
-                world.happen(event).await;
-                world.check().await;
-            }
-            world.settle().await;
-        });
+        runtime.block_on(all_goes_well(events));
     }
 }

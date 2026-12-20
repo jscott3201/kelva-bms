@@ -142,7 +142,7 @@ async fn what_was_committed_is_there_after_a_crash_and_what_was_refused_is_not()
 
     let (mut ledger, found) = open(&folder);
     assert_eq!(found, [claim(1, 1)]);
-    assert_eq!(ledger.by_id(claim(3, 2).id).await, Ok(None));
+    assert_eq!(ledger.view().claim(claim(3, 2).id), Ok(None));
     // One takes the place of the other in one step.
     let rows = vec![claim(2, 1), over(claim(1, 1))];
     ledger.commit(rows).await.unwrap();
@@ -225,8 +225,8 @@ async fn a_disk_that_is_full_refuses_claims_and_loses_no_end() {
     folder.1.advance(LONGEST_PAUSE);
     ledger.retry().await;
     drop(ledger);
-    let (mut ledger, _) = open(&folder);
-    assert_eq!(ledger.by_id(now.id).await, Ok(Some(now)));
+    let (ledger, _) = open(&folder);
+    assert_eq!(ledger.view().claim(now.id), Ok(Some(now)));
 }
 
 #[tokio::test]
@@ -278,7 +278,7 @@ async fn a_key_that_somebody_else_stored_meanwhile_keeps_a_claim_from_being_made
     let is_not_stored = matches!(refused, Err(ChangeError::NotStored(StoreError::Sqlite(_))));
     assert!(is_not_stored, "{refused:?}");
     for id in [second.id, claim(3, 3).id] {
-        assert_eq!(one.by_id(id).await, Ok(None));
+        assert_eq!(one.view().claim(id), Ok(None));
     }
 }
 
@@ -334,6 +334,6 @@ async fn a_claim_of_which_nobody_knows_gives_its_key_back_whether_it_was_stored_
         let (mut ledger, found) = open(&folder);
         assert_eq!(found, from_ref(&again));
         assert_eq!(ledger.by_key(&key).await, Ok(Some(again)));
-        assert_eq!(ledger.by_id(refused.id).await, Ok(Some(refused)));
+        assert_eq!(ledger.view().claim(refused.id), Ok(Some(refused)));
     }
 }

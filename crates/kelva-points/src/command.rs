@@ -53,6 +53,12 @@
 //! **An end that waits for the disk.** An end is stored before anything is sent for it, and waits a second for
 //! that at most. While the disk fails, is busy or never answers, claims end from memory and no claim is made.
 //!
+//! **An end that waits for a device.** Right before each call to the device, every release that waits is decided
+//! and stored, all in one change. So it waits for one call at most, however many requests wait, and a node that
+//! stops after that goes on with it when it starts again. The first try for a release that somebody waits for, the
+//! tries for other claims that are to end and the reads of slots take turns at the device. So none of the three
+//! keeps another away, however much people write and release.
+//!
 //! **An outcome that says more than was read back.** Applied and shadowed are said only when the value was
 //! read in the slot after the write. Without an answer, or when the slot does not show a write that the device
 //! accepted, the outcome stays unknown until the slot was read at a time when the write cannot land any more.

@@ -189,35 +189,20 @@ impl Ledger {
         if shown.is_some() {
             return Ok(shown);
         }
-        let found = self
-            .read(row::SELECT_BY_KEY, key.as_str().to_owned())
-            .await?;
+        let found = self.read(key.as_str().to_owned()).await?;
         // The disk may have a claim that gave its key back since: it was never known whether it was stored.
         Ok(found.filter(|claim| self.view.shown(claim.id).is_none_or(|newer| has_it(&newer))))
     }
 
-    /// The claim with `id`.
-    pub(super) async fn by_id(&mut self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
-        let shown = self.view.shown(id);
-        if shown.is_some() {
-            return Ok(shown);
-        }
-        self.read(row::SELECT_BY_ID, id.to_string()).await
-    }
-
-    /// Reads one row, also in a pause: a disk that takes nothing may still be read.
-    async fn read(
-        &mut self,
-        statement: &'static str,
-        wanted: String,
-    ) -> Result<Option<Claim>, LedgerError> {
+    /// Reads the row with `key`, also in a pause: a disk that takes nothing may still be read.
+    async fn read(&mut self, key: String) -> Result<Option<Claim>, LedgerError> {
         self.take_up().await;
         if !self.disk.is_free() {
             let known = self.view.storage_error();
             return Err(LedgerError::Store(known.unwrap_or_else(disk::no_answer)));
         }
         let find = move |writer: &mut Writer| {
-            let found = writer.read(|moment| find(moment, statement, &wanted));
+            let found = writer.read(|moment| find(moment, row::SELECT_BY_KEY, &key));
             Done::Found(Box::new(found))
         };
         match self.disk.call(find).await {
