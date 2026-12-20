@@ -161,7 +161,7 @@ Three ways exist to give the HTTPS listener a certificate a browser accepts.
 | Issued by the site’s own authority, through a signing request | Yes | None on the site’s managed devices; a personal phone needs the site’s authority installed once | Sites with an IT department |
 | ACME, for example Let’s Encrypt, with a DNS challenge | No: needs outbound access and DNS provider credentials | None anywhere | Sites with a public DNS name and outbound access |
 
-Decided 2026-12-19 (owner question 2): at first boot the node makes a small authority of its own, limited by name constraints to its host name and addresses, and issues its listener certificate from it. It prints the authority’s SHA-256 fingerprint beside the setup code on the console and in the journal, and puts it on the recovery sheet, so the first sign-in is safe without trust on first use. The setup page then offers the authority as a download and a QR code. A technician installs it on a phone once (on an iPhone, a profile and then full trust in settings; on Android, a certificate in security settings) and sees no warning after that. This matters because point checkout in v0.3 runs from a technician’s phone over the site network (AIO-176).
+Decided 2026-12-19 (owner question 2): at first boot the node makes a small authority of its own, limited by name constraints to its host name and addresses, and issues its listener certificate from it. It prints the authority’s SHA-256 fingerprint beside the setup code on the console and in the journal, and puts it on the recovery sheet, so the first sign-in is safe without trust on first use. The setup page then offers the authority as a download and a QR code. A technician installs it on a phone once (on an iPhone, a profile and then full trust in settings; on Android, a certificate in security settings) and sees no warning after that. This matters because point checkout in v0.4 runs from a technician’s phone over the site network (AIO-176).
 
 The node’s authority signs nothing but the node’s own listener certificate. A site with its own authority replaces it: from the workspace or the `kelva` tool, an administrator asks the node for a signing request, takes it to the site’s authority, and uploads the issued chain. The node checks that the chain matches its key and names, swaps it in without a restart, and audits the change. ACME with a DNS challenge follows after the first release, because it adds outbound access and a stored DNS credential.
 
@@ -177,7 +177,7 @@ rusty-bacnet builds its BACnet/SC configuration from certificate and key bytes i
 
 ## BACnet/SC in the first release
 
-Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.6, with the node as an SC node that joins a hub the site already runs, primary and failover. The node runs no hub and opens no direct-connect listener until after the first release.
+Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.10, with the node as an SC node that joins a hub the site already runs, primary and failover. The node runs no hub and opens no direct-connect listener until after the first release.
 
 **Why in.** The stack already does the hard part. rusty-bacnet 0.16.0 implements SC nodes, direct connections and a hub over TLS 1.3, with hybrid post-quantum key exchange preferred by default and the standard’s required P-256 profile kept (checked in its README and transport crate). At least one BMS product supports SC as hub or node ([vendor data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/2022-0005-BACnetSC-Data-Sheet.pdf)), so a site with a BMS can already have a hub for the node to join. Most of the node’s own work is certificate handling, which the listener certificate needs anyway.
 
@@ -191,7 +191,7 @@ Decided 2026-12-19 (owner question 3): BACnet/SC is in the first release, at v0.
 4. Before expiry the node raises an alarm and offers a new signing request. A new certificate builds a new configuration and the network reconnects; the binding layer treats the short gap like any link loss (hold, per AIO-7).
 5. The SC network waits for a trusted clock before it dials, because certificate checks depend on it.
 
-For sites with no SC authority at all, the `kelva` tool gets an offline authority command that runs on a laptop, never on the node. The bench gets a rusty-bacnet hub so v0.6 can be tested without field hardware. Field adoption of SC is still small; that is working knowledge, not a count.
+For sites with no SC authority at all, the `kelva` tool gets an offline authority command that runs on a laptop, never on the node. The bench gets a rusty-bacnet hub so v0.10 can be tested without field hardware. Field adoption of SC is still small; that is working knowledge, not a count.
 
 ## Keys and the secrets table
 
@@ -385,13 +385,13 @@ Nothing new needs filing now.
 
 ## Owner decisions needed
 
-Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.3 people-writes depend on them. Each answer is recorded on AIO-177 and in this table.
+Nine questions, brought one at a time as decision cards in this order: listeners, certificate and BACnet/SC first, because v0.2 first boot and v0.4 people-writes depend on them. Each answer is recorded on AIO-177 and in this table.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Where does the HTTPS listener open on a box with a management and a field interface? | Management only; BACnet only on field; one interface takes both roles | Decided 2026-12-19, as recommended |
 | 2 | How does the listener get its certificate? | Issued at first boot by a name-constrained authority the node makes for itself, fingerprint beside the setup code, trusted on a phone once by QR code; the site’s own authority may replace it; ACME later | Decided 2026-12-19, as recommended |
-| 3 | Is BACnet/SC in the first release? | Yes, at v0.6, as a node joining the site’s hub; no hub or direct listener in v1 | Decided 2026-12-19, as recommended |
+| 3 | Is BACnet/SC in the first release? | Yes, at v0.10, as a node joining the site’s hub; no hub or direct listener in v1 | Decided 2026-12-19, as recommended |
 | 4 | Who holds the update signing keys? | The maintainers, TUF root offline on two hardware keys; an optional site approval key | Decided 2026-12-19: keyless signing in CI with Sigstore. Not as recommended |
 | 5 | Does a failed update return to the previous build by itself? | Yes, only inside the 15-minute health window, to the untouched pre-update store; after that, a person restores | Decided 2026-12-19, as recommended |
 | 6 | What protects the key of the secrets table? | Sealed to the TPM where present, else a root-only key file; no boot passphrase | Decided 2026-12-19, as recommended |
@@ -418,13 +418,13 @@ Nine questions, brought one at a time as decision cards in this order: listeners
 
 ## Follow-up work
 
-Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.3), AIO-271 (v0.4), AIO-272 (v0.5, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.6), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
+Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (v0.2), AIO-267 to AIO-270 (v0.4), AIO-271 (v0.8), AIO-272 (v0.9, in Points and commands), AIO-273 to AIO-276 and AIO-278 (v0.10), and AIO-277 (BACnet/SC, in Kelva drivers). By milestone:
 
-- **v0.2 Watch:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
-- **v0.3 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
-- **v0.4 Sequences:** the update path with preflight, start-up grace and health window, cut with the AIO-64 build issue after the loose ends card on shadow periods.
-- **v0.5 Agents:** the agent drain on update, with AIO-157.
-- **v0.6 First release:** keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
+- **v0.2 Collect:** the Debian package, archive, service unit and file layout; interface roles and the HTTPS listener with the first-boot certificate and fingerprint (beside AIO-112 first boot); the data key, TPM sealing and key file (OpenID Connect needs the secrets table at v0.2); health points and node alarms; structured logs with redaction; clock trust from the operating system’s sync state (AIO-83, a comment there); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391).
+- **v0.4 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113); audit retention and pruning with export.
+- **v0.8 Sequences:** the update path with preflight, start-up grace and health window, cut with the AIO-64 build issue after the loose ends card on shadow periods.
+- **v0.9 Agents:** the agent drain on update, with AIO-157.
+- **v0.10 First release:** keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
 
 Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed once this note is accepted.
 
