@@ -140,7 +140,17 @@ seconds; releasing first would drop every override in the building and rewrite i
 systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartSteps` and `RestartMaxDelaySec`
 (systemd 254 and later). It never gives up: no start limit leaves the node down.
 
-**Restricted start** (owner, 2026-12-20, question 2). At start the node reads its crash records. After three unclean ends in
+**The start log.** Beside the crash record in the store, every start and end is one line in
+`/var/lib/kelva/lifecycle/starts.log`: append-only, one JSON object per line, the last 512 kept, with `time` (UTC,
+RFC 3339), `boot` (kernel boot id), `build` (version), `event` (`start` or `end`), `clean` (on an end) and `cause`
+(short text). The node writes the start line before it opens the store; the unit's `ExecStopPost=` writes the end line
+from the exit status systemd passes, so a killed node still gets one. Restart counting reads this file and never opens
+the store, so an update helper outside the node, if the platform split pass adopts one, can read the same counts. An
+unclean end inside a post-update health window belongs to that window: it returns to the previous build and is not
+counted below; the count runs on a committed build, starts afresh after a return, and a return that also fails the
+window counts.
+
+**Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends in
 30 minutes it starts restricted: the core reads, alarms and history run, the API and the workspace serve, people's
 claims are honoured, and Stop all automation is tripped by the node itself, recorded as such, with a High node alarm
 that names the crashes. A person who has read the cause clears the stop in the usual way. One crash never leads to a
