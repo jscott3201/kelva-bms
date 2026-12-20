@@ -86,11 +86,44 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   listener, no keys; [`node-updater.md`](../../docs/design/node-updater.md)) writes installed builds under
   `/var/lib/kelva/builds/`, moves the build links and writes the node unit's settings drop-in. Every step on node
   data runs as `kelva`. The node asks through `/var/lib/kelva/updates/request`, whose grammar names no path, and
-  reads the result as untrusted text. Stops, one row per reason: `node.restart` and a console stop for an update keep claims;
-  a console stop for a return releases those placed since that start; one for a restore or a rollback releases all;
-  a stop signal is always a planned shutdown that releases. `/var/lib/kelva` is root-owned; the updater's limits act
+  reads the result as untrusted text. Which stop keeps claims, one row per reason, is under "Supervising the parts" below.
+  `/var/lib/kelva` is root-owned; the updater's limits act
   (v0.3) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
   addresses, time servers and SSH stay with the host.
+
+## Supervising the parts
+
+Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537).
+
+- Every running part is a child of the one supervisor in `kelva-node`, declared with its class
+  (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
+  The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
+  setting with bounds, listed in the note's "Settings" table, read at each decision. A child marks progress on its heartbeat; a silent child is
+  stalled.
+- A core fault ends the process with a crash record and keeps every claim; the next start checks
+  them. A service fault restarts the service in place; past its limit it is parked and the core
+  runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+- Claims are kept only when the node ends the process itself after an in-band request:
+  `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
+  update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a
+  planned shutdown: release automation claims, list operator overrides. Never read intent from
+  the signal. One `end` line per start: the node writes it when it exits itself, else
+  `ExecStopPost=`.
+- A lease renewal never writes the store.
+- Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
+  the node. In a restricted start, record the stop and run the release sweep with only the driver
+  write half running, before collection, the scan threads and the services; no start-up grace. The
+  unit never gives up restarting. The start log is hostile input to its root reader.
+- Core and services run on two Tokio runtimes; the console socket and the watchdog ping are on the
+  core one. The ping goes out only while every core child shows progress.
+- Release builds unwind: never set `panic = "abort"`. Change shared state only in steps that cannot
+  panic halfway; never hold a lock across an await.
+- A service never runs its own code inside a store transaction: it hands the writer a prepared
+  change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
+  Every change checks its writer's generation, so an abandoned writer cannot commit.
+- A core write that would raise authority fails with a typed busy error when the lock is taken;
+  a release goes ahead from memory.
+- The node heartbeat object advances only when the watchdog ping goes out.
 
 ## Repository tooling
 
