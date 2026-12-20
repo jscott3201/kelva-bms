@@ -47,3 +47,4 @@ piece of work differs from its issue's milestone in Linear, the issue's mileston
 | [Threat model and security test plan](threat-model.md) | AIO-409 | every crate, the workspace, the bench, the guide and the gate: findings F1 to F10, suites S1 to S12, release gates |
 | [Performance budget per hardware class](performance-budget.md) | AIO-393 | every crate's memory, flash writes and timing; the bench's budget runs (`kelva-field`, `kelva-control`) |
 | [Units, locale and time](units-locale-time.md) | AIO-408 | `kelva-points` (unit register), `kelva-base` (clock port), `kelva-api` (units on values), `kelva-schedules` and `kelva-history` (zone rules), `web/` (locale) |
+| [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | the bench's Haystack lane (`kelva-field`) |
