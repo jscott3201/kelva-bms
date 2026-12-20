@@ -23,7 +23,7 @@ layers restate the parts of the others that bind them.
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [AI-optional control](ai-optional-control.md) | AIO-6 | AI is an optional client of the node, never part of the control loop: every building runs, alarms and is fully operable with AI off |
-| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, fourteen service patterns and the term ledger |
+| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, fifteen service patterns and the term ledger |
 | [Configuration and identity](configuration-identity.md) | AIO-17 | One revisioned site configuration in the node's store, ids that never change, and the files, the backup bundle and the running node checked against each other by digest |
 | [Settings and rights](settings-and-rights.md) | AIO-548 | One settings register and one rights register declared in code: every tunable's default, bounds, safer direction and scopes; who changes each settings group; which rights an agent may never hold; how settings meet Cedar |
 | [Threat model and security test plan](threat-model.md) | AIO-409 | Who attacks the node and how, findings F1 to F10, suites S1 to S12, and the security gate each milestone must pass |
