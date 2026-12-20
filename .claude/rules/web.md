@@ -16,6 +16,9 @@ decision, the note wins: tell the lead so this file is corrected.
   through the generated API client.
 - Organised by place (site, building, space, equipment, point) with a Now home page; services are
   lists scoped to the place.
+- Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
+  header; each has its own fixed section tabs, and the header's safety parts, the place rail and the
+  side panel are shared (AIO-773).
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
 - Writes show the plan first and wait for the node; no optimistic updates.
