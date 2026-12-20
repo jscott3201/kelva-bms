@@ -30,23 +30,32 @@ corrected.
 
 - One SQLite file, opened with the shared settings; a crate writes only its own tables, named
   `<crate>_<thing>`, `STRICT`, with no foreign key to another crate's table. Writes use
-  `BEGIN IMMEDIATE`; a write transaction holds the lock for at most 50 ms at the design load, and
-  bulk work commits in chunks.
-- Columns: `id` as the canonical text id; civil instants `_utc_us`; monotonic or engine time `_ns`
-  beside its session; enumerations as one snake_case word with a `CHECK`; digests as a 32-byte
+  `BEGIN IMMEDIATE`; a write transaction should hold the lock for at most 50 ms at the design load
+  (the design lead's budget, measured in AIO-110), and bulk work commits in chunks.
+- Columns: `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE` inline (the
+  shape check cannot see an automatic index); a ledger may key on `sequence` and keep its id in a
+  column named for the kind. Civil instants `_utc_us`; monotonic time `_ns` beside the boot id,
+  engine time `_ns` beside the instance's restart count; the start counter (AIO-457) orders
+  records and is never the boot id; a point's value as tagged text with `unit` and `scale`; enumerations as one snake_case word with a `CHECK`; digests as a 32-byte
   `BLOB`; JSON only for a whole document with its own schema.
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
-- A change, its journal entry and any outbox row it causes are one transaction.
+- A change, its journal entry and any outbox row it causes are one transaction. A change is
+  stored, not stored or not known; nothing goes to equipment unless it is stored.
+- What raises authority is committed first. What lowers it goes ahead from memory if storage
+  fails, and is recorded when storage returns.
+- Error and reason codes are snake_case words of one shared enumeration.
 
 ## A new crate's first pull request
 
 - The `//!` header names the design note and lists the crate's record kinds.
-- Ports are traits taken at construction; no global state; time only from the clock port.
-- Every change someone else must see writes a journal kind with a schema.
+- Ports (the clock, the store, a sibling's trait) are taken at construction; no global state. The
+  clock port decides ages, deadlines and leases; runtime timers only wait.
+- Once the journal exists (AIO-79), every change someone else must see writes a journal kind with
+  a schema.
 - Every queue has a cap and a dropped count; every input is bounded before it is parsed.
 - Tests on a simulated clock cover restart, a clock step, a full queue, a store of another shape and,
   where records are exported, the export round trip.
-- A table that reaches a graph, an export or an agent names its term in its issue, and the term is
-  in the term ledger. Kelva mints no term for a building concept; its own terms use
+- A table that reaches a graph, an export or an agent names its term in its issue, and once the
+  term ledger exists the term is in it. Kelva mints no term for a building concept; its own terms use
   `https://w3id.org/kelva/vocab#`.

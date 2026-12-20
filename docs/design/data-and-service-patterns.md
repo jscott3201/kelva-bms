@@ -4,11 +4,11 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Accepted by the owner on 2026-12-19. Design only: nothing here is built or measured.
 
-**Since acceptance.** The branches this note cites (AIO-68, AIO-70) have merged, and the shared store opener it proposes is now in `kelva-base` behind the feature `store` (kelva pull request 38). Where a sentence below says “on the branch” or “moves to `kelva-base`”, read it as done; the conventions themselves are unchanged.
+**Since acceptance.** The branches this note cites (AIO-68, AIO-70) have merged, and the shared store opener it proposes is now in `kelva-base` behind the feature `store` (kelva pull request 38). Where a sentence below says “on the branch”, “in progress” or “moves to `kelva-base`”, read it as done. The build lead’s review of 20 December corrected this file against the built code: the primary id convention, the start counter and the boot id, the error codes, the value of a point and the clock rule. The proposals marked “Proposed” below (the identity rule, the 50 ms lock budget, the journal envelope, the 16 KB body cap and the others) are adopted as the design lead’s call and change by pull request; D14 is decided.
 
 ## Summary and recommendation
 
-Kelva’s data design is already decided, but it is spread across 21 accepted notes. This note gathers it into one map, adds the rules no single note owns, and fixes the points where the notes and the open issues disagree. It is written before the first SQLite table lands (AIO-70 is in progress, AIO-79 and AIO-110 follow at v0.2), so each service starts from the same pattern.
+Kelva’s data design is already decided, but it is spread across 21 accepted notes. This note gathers it into one map, adds the rules no single note owns, and fixes the points where the notes and the open issues disagree. It is written before the first SQLite table lands (AIO-70 has since merged; AIO-79 and AIO-110 follow at v0.2), so each service starts from the same pattern.
 
 It decides nothing an accepted note decided. Where it proposes, it says so. Status: design only, nothing built or measured.
 
@@ -29,7 +29,7 @@ The node keeps its data in five homes. Each has one job, one writer pattern and 
 
 | Home | Holds | Written by | Survives | In the site export | In the bundle | Settled in |
 | --- | --- | --- | --- | --- | --- | --- |
-| Node settings file | One small TOML file per box: data directory, listeners, interfaces, certificate paths, log level | The box’s administrator, checked by `kelva-node check` | Everything; read at start | No | Reference copy | AIO-17 |
+| Node settings file | One small TOML file per box: data directory, listeners, interfaces, certificate paths, log level. In v0.1 it also names the points and bindings, until the site model takes them | The box’s administrator, checked by `kelva-node check` | Everything; read at start | No | Reference copy | AIO-17 |
 | Node store | One SQLite file: every crate’s configured and operated tables, the claim ledger, the journal, the secrets table, flash-tier snapshots | Each crate through its own connection, its own tables only | Power cut, from the last committed transaction | Configured and operated rows, as canonical JSON | Yes, by SQLite online backup; snapshots left out | AIO-17, AIO-79, loose ends (AIO-180), the build lead’s answers (D1) |
 | History store | A second SQLite file (hot samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
 | Memory | Latest values, instance state, sample stream, alarm evaluation state, open streams | The one owner of each (the intake for latest values, the scan thread for an instance) | Nothing; rebuilt from the stores and fresh samples | No | No | AIO-8, AIO-7 |
@@ -69,7 +69,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 
 **The rule (proposed).** Pick the first that fits:
 
-1. **Immutable content** is named by the SHA-256 of its canonical bytes: a program revision, a site revision’s sections, a bundle, a report, a factor set, a sealed history file.
+1. **Immutable content** is named by the SHA-256 of its canonical bytes, except where the content is assembled from parts and needs an id that other records cite before it is complete (the binding revision `bn_`): a program revision, a site revision’s sections, a bundle, a report, a factor set, a sealed history file.
 2. **Anything another crate, the API, a URL, an export or the journal names** gets a minted prefix id, registered in `kelva-base` by the issue that builds it.
 3. **A row reached only through its parent** is keyed by the parent’s id and an ordinal (`fc_…/3` for a case’s third episode). It is shown that way in the API and the journal, and gets no prefix.
 4. **A surrogate integer key** is allowed inside one crate’s own tables when size matters (the history store’s series number). It never leaves the crate: the API, the journal and every file use the id.
@@ -107,46 +107,50 @@ The settled base (the design lead’s answers to the build lead, 2026-12-19, D1)
 | `journal_mode` | `WAL` | Readers never block the writer; many crates read while one writes |
 | `synchronous` | `FULL` | In WAL mode `NORMAL` can lose the last commits on a power cut. A claim must be durable before any device traffic (AIO-15 step 7), so the node store pays one sync per commit. The history store keeps `NORMAL`: its start-up gap mark already covers lost samples |
 | `foreign_keys` | `ON` | Off by default and per connection, so it is set on every open |
-| `busy_timeout` | 5 s, a setting | A writer waits for the lock instead of failing; a wait past it is a typed error and a node health event |
-| `application_id` | One fixed Kelva number | `kelva-node` refuses a file that is not a Kelva store |
+| `busy_timeout` | 5 s, a constant | A writer waits for the lock instead of failing; a wait past it is a typed error and a node health event |
+| `application_id` | One fixed Kelva number | `Store::open` in `kelva-base` refuses a file that is not a Kelva store |
 | Transactions that write | `BEGIN IMMEDIATE` | Takes the write lock at the start. A deferred transaction that reads and then writes can fail in WAL mode in a way the busy timeout does not retry |
 | Tables | `STRICT` | A column holds only its declared type |
 | SQLite itself | The copy bundled with `rusqlite`, at the version in `Cargo.lock` | Every box and the bench run the same SQLite |
 
 ### One writer per crate, short transactions
 
-- Each crate has one write connection, owned by one thread of its own, fed by a bounded queue. Readers use their own connections. No scan thread, driver I/O task or API request handler touches the disk directly (the runtime’s state writer is the model).
+- Each crate has one write connection, and its writes run one at a time (`Writer::change` runs each on a blocking task, one call at a time). Readers use their own connections. No scan thread, driver I/O task or API request handler touches the disk directly (the runtime’s state writer is the model).
 - SQLite allows one writer at a time in the whole file. So a long transaction in any crate delays a person’s override in another. Proposed bound: a write transaction holds the lock for at most 50 ms at the design load. Bulk work that need not be atomic (a scan import, a history import, a journal export) commits in chunks. A site publish must be atomic; its lock time is measured in AIO-110 and the claim commit latency beside it in the boundary runs (B7).
 - A change, its journal entry and any outbox row it causes are one transaction (decided, AIO-79). The journal append takes the caller’s open transaction (next section).
+- A change has three outcomes, as `configuration-identity.md` gives them: stored, not stored and not known. `Writer::change` returns them as such. Nothing goes to equipment on a change whose outcome is not stored or not known.
+- What raises authority is committed before it takes effect; what lowers it (a release, an expiry, a stop) proceeds from memory if storage fails and is recorded when storage returns (pattern 10).
 
 ### Names and types
 
 | Thing | Convention | Example |
 | --- | --- | --- |
 | Table | `<crate>_<thing>`, the crate without `kelva-` | `faults_event`, `points_claim`, `model_equipment`, `base_journal` |
-| Primary id | Column `id`, `TEXT`, the canonical 29-byte id | `eq_01arz3ndektsv4rrffq69g5fav` |
+| Primary id | Column `id`, `TEXT NOT NULL`, the canonical 29-byte id, with a named unique index. Never `PRIMARY KEY` or `UNIQUE` inline on it: SQLite then makes an automatic index with no `CREATE` text, and the shape check refuses the store. A ledger or log table may key on `sequence` and carry its id in a column named for the kind, as `points_claim.claim` does | `eq_01arz3ndektsv4rrffq69g5fav` |
 | Reference | Named for its role, `TEXT` holding the id; a foreign key only inside one crate | `equipment`, `point`, `writer` |
 | Civil instant | Suffix `_utc_us`; `INTEGER` microseconds since 1970 UTC from the clock port | `read_utc_us` |
-| Monotonic or engine time | Suffix `_ns`; `INTEGER` nanoseconds, only beside the session or boot number it belongs to | `due_ns` with `session` |
+| Monotonic time | Suffix `_ns`; `INTEGER` nanoseconds of the boot clock, always beside the boot id it belongs to | `ends_ns` with `ends_in_boot` |
+| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s restart it belongs to | `due_ns` with `session` |
 | Duration | Suffix for its unit, `_ms` or `_ns` | `stale_after_ms` |
-| Number | `REAL`, always in the point’s own unit; the unit stored as its register code and scale | `value`, `unit`, `unit_scale` |
+| Value of a point | `TEXT`, tagged, one schema shared with the API (`number:21.5`, `boolean:true`, `state:3`, `bits:<hex>`), so a number is exact and a value that is not a finite number can still be stored; always in the point’s own unit, with the unit as its register code and scale | `value`, `unit`, `scale` |
+| Other number | `REAL` where the value is always finite; SQLite stores NaN as NULL | `deadband` |
 | Enumeration | `TEXT`, one snake\_case word per case, from one table in the code that the store, the API and the exports share; a `CHECK` lists them | `answer IN ('fault','clear','not_evaluated')` |
 | Boolean | `INTEGER` with `CHECK (x IN (0, 1))` | `continuous` |
 | Digest | `BLOB`, 32 bytes, with a length check; printed as 64 lower-case hex digits | `program_key` |
 | Document | `TEXT`, JSON, only for a value with its own schema that is stored and read back whole; never searched with JSON functions on a hot path | frame `inputs`, binder request |
 | Text from the field or a person | `TEXT`, cleaned and capped as `FieldText` does | `name` |
 
-The API’s error codes stay as the API note set them (`out-of-bounds`): they are problem types, not stored values.
+Codes are the snake_case word of the shared enumeration (`out_of_range`, `not_finite`, `wrong_unit`), the same in the store, the code and the API; the API’s problem `type` is the code as an address. Several are stored, such as `points_claim.outcome_code` and `faults_event.reason`.
 
 The one exception is the history store’s sample row, where status, origin and time source are packed small integers, because it holds billions of rows (AIO-55).
 
 ### Layout check instead of version numbers
 
-Formats stay at revision 1 until 1.0, so a layout cannot be told apart by a number. The AIO-70 code already shows the way: at open it compares the exact `CREATE` text SQLite keeps for its table and index with the text compiled into the crate, and refuses any difference before anything is written.
+Formats stay at revision 1 until 1.0, so a layout cannot be told apart by a number. The `faults_event` code showed the way: at open it compares the exact `CREATE` text SQLite keeps for its table and index with the text compiled into the crate, and refuses any difference before anything is written.
 
-- The shared opener in `kelva-base` takes each crate’s list of statements and does that check for every crate, so a crate cannot skip it. A refusal is a typed error naming the crate and the table.
+- The shared opener in `kelva-base` takes each crate’s list of statements and does that check for every crate, so a crate cannot skip it. A refusal is a typed error (`OtherShape`); naming the crate and the table in it is a small follow-up in `kelva-base`.
 - Before the first real site the remedy is to recreate the store (bench and developers), as agreed there. Nothing is converted and nothing is deleted by the node.
-- From the first real site (v0.6, AIO-17 question 7) the updater converts the store release by release. A digest of each crate’s statements names the layout it converts from and to; the running node still reads only its own layout.
+- From the first real site (owner question 7 of [configuration-identity.md](configuration-identity.md), decided 2026-12-19) the updater converts the store release by release. A digest of each crate’s statements names the layout it converts from and to; the running node still reads only its own layout.
 
 ### References across crates
 
@@ -160,14 +164,15 @@ A handful of types cross every crate. Most exist already; three are missing and 
 | --- | --- | --- | --- |
 | `Id<K>`, `EntityId`, the register | Minted ids, typed by kind | `kelva-base` | Merged (PR 11) |
 | `Clock`, `Moment` | A monotonic and a civil time read together | `kelva-base` | Merged (PR 16) |
-| Start number | Which start of the node a monotonic time belongs to | `kelva-base` | Proposed: one counter for the node, kept in the store. AIO-70 has its own `session` column; it becomes this number when the opener moves |
-| `Digest` | A SHA-256, stored as 32 bytes, printed as hex | `kelva-base` | Proposed: the hash chain needs it. `ProgramKey` (runtime, on the AIO-70 branch) wraps it |
+| Start counter | Which start of the node a record belongs to: orders records and restarts across the node’s life | `kelva-base` | AIO-457. Used by the journal (`start`), history receive stamps and the API’s sample field. Until it lands, the node uses time of day as a stand-in; the field now called `boot` is renamed when it does |
+| `BootId` | Which run of the operating system’s boot clock a monotonic time belongs to | `kelva-node`, then `kelva-base` | Merged. The claim ledger stores deadlines beside it (`made_in_boot`, `ends_in_boot`), so a lease stays valid across a node restart in the same boot. Never folded into the start counter, which would void every lease at every restart |
+| `Digest` | A SHA-256, stored as 32 bytes, printed as hex | `kelva-base` | Proposed: the hash chain needs it. `ProgramKey` (runtime, merged) wraps it |
 | `Actor` | Who acted: principal id, display name at the time, sponsor for an agent, session or token, origin, and whether the name was signed in or only given by the caller (the build lead’s answers, D7) | `kelva-base` | Proposed, with AIO-79 |
 | `SiteRevisionRef` | A site revision number and the digest of the section relied on | `kelva-base` | Proposed: cited by bindings, history epochs, the stream and the journal |
-| Driver `Sample`, `Value`, `DeviceText` | What a device sent, unjudged | `kelva-drivers` | On the AIO-68 branch |
+| Driver `Sample`, `Value`, `DeviceText` | What a device sent, unjudged | `kelva-drivers` | Merged (AIO-68) |
 | `Observation`, `Value`, `Quality`, `DeviceFlags`, `FieldText` | The node’s judged value, quality kept apart from the device’s flags | `kelva-points` | Merged (PR 22); the collection code converts driver samples into it |
 | Unit register (`Unit`, `Scale`) | QUDT code, difference flag, engine spelling, protocol codes | `kelva-points` | One unit merged; the register as accepted in the units note |
-| `ProgramKey` | SHA-256 of a program’s CXF source | `kelva-runtime` | On the AIO-70 branch |
+| `ProgramKey` | SHA-256 of a program’s CXF source | `kelva-runtime` | Merged (AIO-70) |
 
 The split between the driver’s `Value` and the point layer’s `Value` is deliberate and is the pattern for every edge: raw and unjudged where it enters, judged once at one intake, and only the judged type inside.
 
@@ -178,14 +183,14 @@ AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit r
 | Field | From | Note |
 | --- | --- | --- |
 | `sequence` | Both | One sequence for the node, assigned inside the writer’s transaction |
-| `previous_hash`, `hash` | Both | SHA-256 over the canonical bytes of every other field |
-| `at_utc_us` | Both | The node’s civil time. Order is by `sequence`, never by time |
-| `start`, `boot_ns` | AIO-17 | The start number and boot-clock reading, so a gap or a clock step is measurable |
+| `previous_hash`, `hash` | Both | SHA-256 over the stored bytes of every other field, so a body schema changed in place before 1.0 leaves old entries verifiable. A store conversion from the first real site never rewrites entries: it appends one entry that names the layouts converted from and to, and the chain runs on through it |
+| `at_utc_us` | Both | The node’s civil time when the act happened. Order is by `sequence`, never by time. An act recorded late (a release made from memory while storage failed) gets a later `sequence`, keeps the time it happened and is marked as recorded late |
+| `start`, `boot`, `boot_ns` | AIO-17 | The start counter, the boot id and the boot-clock reading, so a gap or a clock step is measurable |
 | `source_utc_us` | AIO-79 | The device’s or sender’s own time, where there is one; never used for order |
 | `kind` | AIO-79 | `<crate>.<thing>.<what happened>`, such as `points.claim.placed`, from a closed list per crate |
 | `operation` | AIO-17 | The API catalog name when a call caused it; empty for the node’s own acts |
 | Actor fields | Both, widened | The `Actor` type above |
-| `subject` and `base_journal_subject` rows | Both | The main id in the entry, and every other id it touched in a side table, so “everything about `eq_…`” is an indexed read |
+| `subject` and `base_journal_subject` rows | Both | The main reference in the entry (an id, or a parent id and ordinal such as `fc_…/3`, stored as text with its kind), and every other id it touched in a side table, so “everything about `eq_…`” is an indexed read |
 | `outcome`, `reason` | AIO-17 | For acts that can be refused: applied, shadowed, refused, failed, unknown, with the stable reason code |
 | `body` | Both | JSON, one schema per kind, capped in size (proposed 16 KB); a bigger record is stored by its owner and cited by id |
 
@@ -212,7 +217,7 @@ Fourteen patterns recur across the notes and the merged code. A new service foll
 | 11 | Bounded everything | Every queue, buffer, page and document has a cap. A full queue drops and counts, or disconnects a reader, and the gap is written down. Input is bounded before it is parsed, and refused with a typed error, never a panic | Frame queue; history gap marks; hostile input rule |
 | 12 | Typed outcomes, never one error | A crate returns typed errors with stable snake\_case codes that the API maps to problem types. Refused, failed and unknown stay apart from the store up to the API | Command authority, API note, `faults_event` reasons |
 | 13 | Start knows nothing | After any start a service loads its stored state, treats every live condition as unknown until fresh evidence, journals that it started, and never raises authority on its own | Alarms restart rules; runtime start-up; claim grace |
-| 14 | Time from the port only | Monotonic time for ages, deadlines and leases; civil time for labels; order by sequence. No `SystemTime::now` or `Instant::now` outside the clock | Clock port; units, locale and time note |
+| 14 | Time from the port only | The clock port decides ages, deadlines and leases; civil time is for labels; order is by sequence. Runtime timers (an API heartbeat, a connection timeout) only wait and decide nothing | Clock port; units, locale and time note |
 
 ### A new crate’s first pull request
 
@@ -295,13 +300,13 @@ Two gaps the check found, both asked of the ontology lead:
 
 ## Findings and where they go
 
-Fourteen findings. None needs the owner except D14. Each finding is recorded on the Linear issue its row names; the two asks of the ontology go to its lead.
+Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is recorded on the Linear issue its row names; the two asks of the ontology go to its lead.
 
 | Id | Finding | Fix | Where | When |
 | --- | --- | --- | --- | --- |
 | D1 | AIO-79’s journal entry has seven fields; AIO-17’s audit envelope, decided to be the same table, has more | The merged envelope, append through the caller’s transaction, a subject side table, kinds with schemas checked by the gate | AIO-79 description | Before AIO-79 starts, v0.2 |
-| D2 | The store opener is written per crate (AIO-70 has its own, and says it is temporary) | One opener in `kelva-base`: settings, per-crate shape check, start number. `kelva-base` gains `rusqlite`, only through AIO-79 | AIO-79 | v0.2 |
-| D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by every crate and the journal | AIO-79, then a change in place in `faults_event` | v0.2 |
+| D2 | The store opener is written per crate (AIO-70 has its own, and says it is temporary) | One opener in `kelva-base`: settings, per-crate shape check (done, kelva pull request 38); the start counter is AIO-457. `kelva-base` gains `rusqlite`, only through AIO-79 | AIO-79 | v0.2 |
+| D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by the journal, history stamps and the API; `faults_event.session` stays a per-rule count of an instance’s restarts, and monotonic deadlines stay beside the boot id | AIO-457 | v0.2 |
 | D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.3 |
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
 | D6 | Nine records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-224 (`vw_`), AIO-227 (`fp_`), the commissioning issues (`cj_`, `ck_`, `tr_`), the notification issues (`ds_`, `ro_`) | As each is built |
