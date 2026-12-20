@@ -141,7 +141,7 @@ Everything else moves into site configuration, so it is revisioned, exported and
 | `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |
 | `services` | Configured: alarm classes and the fault rule gate. Operated, kept here but never moving a revision: alarm rules and routes, recording policy, schedule and calendar content, snoozes and exclusions. Fault rule tuning belongs to the control section, through its deployment | AIO-10, AIO-55, AIO-16, AIO-56 |
 | `access` | People and their identity links, agents, applications, roles, grants, policies, sign-in settings | This note |
-| `node` | Site-wide settings that are not per box: site name, time zone, units of display, backup schedule | This note |
+| `node` | Site-wide settings that are not per box: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency, backup schedule ([units-locale-time.md](units-locale-time.md)) | This note |
 
 ### Configured or operated
 

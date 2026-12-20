@@ -37,7 +37,7 @@ Not checked: the text of ASHRAE 135 (clause numbers are taken from rusty-bacnet�
 3. **A schedule states intent, not equipment action.** An occupancy schedule says when people need the space. When a fan starts to meet that is the job of a sequence or of the controller.
 4. **Only people and bounded requests change a schedule.** Automation above it acts at its own command level and leaves the schedule as written.
 5. **The model is no richer than BACnet’s.** Anything the node lets a person express must fit a field controller’s Schedule object, so a schedule can move between the node and a controller.
-6. **Time is the site’s civil time.** A schedule is written in local wall time and means what a person standing in the building reads on a clock.
+6. **Time is the site’s local time.** A schedule is written in local wall time and means what a person standing in the building reads on a clock.
 7. **A schedule with an untrusted clock does not run.** A wrong clock is the most common cause of a wrong schedule, so the node checks its own clock and each controller’s.
 
 ## The schedule model
@@ -86,7 +86,7 @@ Schedules that reference other schedules, per-schedule time zones, sunrise and s
 
 ## Time
 
-**Zone.** The site record in the site model carries one IANA time zone, for example `America/Chicago`. Every schedule on the node is read in it. A site spanning two zones is two sites. The zone rules come from the newer of two sources: the operating system’s zone files and the copy bundled with the node release (the `jiff` crate is the candidate). The version in use is shown in the workspace and recorded in each evaluation record. New zone rules arrive with an operating system update or a node update, whichever comes first (decided 2026-12-19, the units, locale and time note).
+**Zone.** The site record in the site model carries one IANA time zone, which is also the `node` settings section’s time zone ([units-locale-time.md](units-locale-time.md)), for example `America/Chicago`. Every schedule on the node is read in it. A site spanning two zones is two sites. The zone rules come from the newer of two sources: the operating system’s zone files and the copy bundled with the node release (the `jiff` crate is the candidate). The version in use is shown in the workspace and recorded in each evaluation record. New zone rules arrive with an operating system update or a node update, whichever comes first (decided 2026-12-19, the units, locale and time note).
 
 **Daylight saving.** The value is looked up by local date and local time, with no memory of earlier lookups. Two cases follow:
 
@@ -214,7 +214,7 @@ Every imported field schedule starts as observed. A person with the manage right
 ### What does not map
 
 - **Time zone.** A controller runs on its own local clock. The node reads the device’s local date and time, UTC\_Offset and Daylight\_Savings\_Status at each check, and raises an alarm when the device’s clock is more than 2 minutes from site time. The node sends BACnet time synchronisation only to devices a person has opted in (owner decision, 2026-12-19); the send is recorded in the command ledger.
-- **Units.** Schedule values carry no unit in BACnet. A managed numeric schedule records the unit the device expects, and the node converts on write. A node schedule stores numeric values in its target points’ own unit, with the unit recorded; display units convert only at the API and the workspace.
+- **Units.** Schedule values carry no unit in BACnet. A managed numeric schedule records the unit the device expects, and the node converts on write. A node schedule stores numeric values in its target points’ own unit, with the unit recorded; display units convert only in the workspace, or at the API when the caller asks ([units-locale-time.md](units-locale-time.md), owner question 1).
 - **Device limits.** The number of time values per day and of exceptions a controller accepts is not readable. The node learns a limit only when a write is refused, reports it against the device profile, and makes no trial writes.
 - **Wildcard times.** A schedule read with unspecified time fields is observed only.
 - **Expired one-off changes.** The node removes them from the controller a set time after they pass, so the exception list does not fill up.

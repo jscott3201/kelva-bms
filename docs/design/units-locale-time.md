@@ -6,11 +6,11 @@ Kelva stores every number in the unit the point has and every time as a UTC inst
 
 **Already decided and kept:** the site’s units of display with a per-person override, English first with every string in a catalogue, one IANA time zone per site, every time shown in site time, storage in UTC, rollups in local time with 23 and 25 hour days, schedules looked up by local time, frames on the monotonic clock, one clock trust gate.
 
-**New in this note:** one unit register shared with the engine’s spellings and QUDT identities; a difference flag, because QUDT has no temperature difference unit; a site locale setting beside units; fixed, unlocalised export formats; the workspace takes zone offsets from the node, not from the browser; a clock port built on a clock that counts suspend time, which also finds a hypervisor’s pause (AIO-361); leap seconds smeared by chrony and never seen by Kelva.
+**New in this note:** one unit register shared with the engine’s spellings and QUDT identities; a difference flag, because QUDT has no temperature difference unit; a site locale setting beside units; fixed, unlocalised export formats; the workspace takes zone offsets from the node, not from the browser; a clock port built on a clock that counts suspend time, which with the wall clock also finds a virtual machine’s pause (AIO-361); leap seconds smeared by chrony and never seen by Kelva.
 
 **Owner questions:** five, all decided on 19 December as recommended, listed at the end. The owner accepted the note on 19 December. Design only: nothing is built.
 
-**Since acceptance.** The lost-time rule for a paused virtual machine was refined after this note, with the note on engine time and outages: [runtime-host.md](runtime-host.md) (“Lost time”) and the command authority rules now hold it, and where they differ from the section below on leases and deadlines, they win. The clock port (AIO-244) has merged on the boot clock. Lost-time handling and the virtual machine refusal (AIO-361, AIO-405, AIO-406) moved to v0.6 on 2026-12-20 (owner), because real equipment is first written at the pilot.
+**Since acceptance.** The lost-time rule for a paused virtual machine was refined after this note, with the note on engine time and outages. [runtime-host.md](runtime-host.md) (“Lost time”) and [command-authority.md](command-authority.md) (which clock a lease runs on) now hold it, and this note keeps only what is its own: detecting lost time by the wall clock against the boot clock, and the default 2 s limit. The sentences that restated the old lease rule are replaced by pointers. The clock port (AIO-244) has merged on the boot clock; it calls UTC `Moment::civil()`, so this note’s clock table now says “Wall (the port’s civil time)” and “Local (site) time”. Lost-time handling and the virtual machine refusal (AIO-361, AIO-405, AIO-406) moved to v0.6 on 2026-12-20 (owner), because real equipment is first written at the pilot. The build lead’s review of 20 December also corrected the driver’s part in units, the write-path rules (with AIO-535), a unit change on a point, the zone rules and four passages in older notes, amended in this change.
 
 ## Units
 
@@ -30,22 +30,22 @@ A value is held in the unit its point has, with that unit recorded, and is conve
 | Quantity kind | Temperature, or TemperatureDifference | The site model’s point meaning and history series (AIO-291) |
 | Display symbol and precision | °F, 0.1 | The workspace |
 
-A point whose class is a difference (a setpoint adjustment, a deadband, an approach) gets the difference flag from its meaning in the site model. A device unit code alone never sets it.
+A point whose class is a difference (a setpoint adjustment, a deadband, an approach) gets the difference flag from its meaning in the site model. A device unit code alone never sets it: a delta unit code is evidence, checked against the point’s meaning and never a silent override, and a mismatch is shown to a person. A point whose meaning is only proposed, not confirmed, is refused for conversion and for writes until a person confirms it, because a wrongly flagged absolute setpoint is a 32-degree error on display and on write.
 
 ### Conversion rules
 
-1. **Same numbers as the engine.** Conversions run in `f64` with the constants and order of the engine’s `units/v1` table (NIST SP 811 and SP 330 sources, divide rather than multiply by a reciprocal). Every pair both tables hold has a golden test that the results are bit-identical, so a commissioning comparison in the engine and a reading in the node never disagree in the last digit.
+1. **Same numbers as the engine.** Conversions run in `f64` with the operations exactly as the engine’s `units/v1` table writes them (NIST SP 811 and SP 330 sources; for example `x * (5.0 / 9.0)`). Every pair both tables hold has a golden test that the results are bit-identical, so a commissioning comparison in the engine and a reading in the node never disagree in the last digit. The engine table runs one way, from device to program. The reverse (a typed display value, or a program output in K going to a °F point) uses the same constant, and has no engine golden; a round-trip property test holds it instead: a typed value, converted and displayed at the unit’s precision, gives back the typed text.
 2. **Kelva’s register is a superset.** It adds what buildings report and the engine table lacks: Btu/h, tons of refrigeration, kWh, therms, gallons, psi, ft/min, ppm and so on. An unlisted pair is refused with a typed error, never passed through.
 3. **Absolute and difference never convert into each other.** 2 °F as a reading is 256.48 K; 2 °F as a difference is 1.11 K. Every deadband, deviation limit, setpoint adjustment, hysteresis and rate of change is stored as a difference, in the difference counterpart of its point’s unit.
 4. **Percent to fraction is a conversion.** Devices report 0 to 100 %; library routines take a fraction from 0 to 1 at every Real boundary (library schema rule RB-3). The binding names the `% → 1` step like any other, and a binding without it is refused by the unit check.
-5. **Stored values are never rounded.** A value a person types in display units is converted to the point’s unit before the node plans the write, and the plan shows both. The write goes out in the device’s type (a BACnet REAL is 32-bit), so the read-back check compares within that type’s rounding.
-6. **Missing stays missing.** A NaN or a missing value passes through unchanged; a finite value whose conversion is not finite is refused.
+5. **Stored values are never rounded.** A value a person types in display units is converted to the point’s unit before the node plans the write, and the plan shows both. The write goes out in the device’s type (a BACnet REAL is 32-bit). A write’s range applies to the value as the device will hold it: the driver owns the number type and gives the held form as a pure function; the check narrows the value and the range bounds the same way and compares the narrowed forms, so 21.1 at a maximum of 21.1 passes; the claim records the held value; and the read-back is compared exactly with that held value (AIO-535, v0.4 Command).
+6. **Missing stays missing.** A missing value stays missing. A conversion of NaN returns NaN and its callers refuse it: the intake refuses a non-finite number and a write is refused as `not_finite`. A finite value whose conversion is not finite is refused.
 
 ### Where conversion happens
 
 | Layer | What it does with units |
 | --- | --- |
-| Driver | Maps the protocol’s unit code to a register entry. Never converts a value. Modbus units come from the device profile |
+| Driver | Reports the protocol’s unit code as read (`DeviceUnit`), unjudged. `kelva-points` maps it to a register entry at the intake. The driver never converts between units; decoding a Modbus register’s scale and offset is decoding, not a unit conversion. Modbus units come from the profile |
 | Point and latest-value table | Holds the value in the point’s own unit |
 | Binding to a program | Converts point unit to the program’s declared unit (`K`, `Pa`, `m3/s`, `1`). The engine reads no unit at run time and converts nothing; CDL programs are in SI base units |
 | History | Stores in the point’s unit. A unit change on the point starts a new series epoch (histories note) |
@@ -53,6 +53,8 @@ A point whose class is a difference (a setpoint adjustment, a deadband, an appro
 | API and agents | Values in the point’s unit with the unit’s identity beside them; a display conversion only when the caller asks for it (decided, owner question 1) |
 | Workspace | Converts to the person’s display system for showing, and back for typing |
 | Exports and reports | Each column states its unit; converted to a display system only when the request asks |
+
+**A unit change on a point** suspends every stored number tied to the point: alarm limits and deadbands, node-held writable ranges, schedule values, allow-list limits and agent bounds. Writes to the point are refused until a named person reconfirms or converts each one. A range of 50 to 90 °F re-read as °C would otherwise allow commanding 90 °C. The binding is suspended too ([driver-binding.md](driver-binding.md)). A test holds that a write inside the old range is refused after a unit change.
 
 ### Display systems
 
@@ -79,7 +81,7 @@ The first release ships in English, with every workspace string in a catalogue s
 | Currency (ISO 4217) | Set at install | No | New |
 | Language | English | Yes, once a second catalogue exists | Workspace note |
 
-These live in the `node` settings section of the configuration note (AIO-17), which today lists site name, time zone, units of display and backup schedule.
+These live in the `node` settings section of the configuration note (AIO-17), amended in this change to list them. The time zone is a site setting there and on the site record of the site model, the same value.
 
 ### Formats in the workspace
 
@@ -95,11 +97,11 @@ The node returns data and stable codes, not sentences, so a client can word them
 - API errors carry a stable code and an English detail (RFC 9457, API note). Clients translate the code.
 - Reports and the journal summary are typed documents; the workspace words them.
 - What the node must word itself (an email, a phone notification, the subject line of an alarm) is rendered per recipient: that person’s language, units and clock, in site time with the zone named. Webhooks and work items carry JSON fields and no locale.
-- Text from the site and from devices is shown as written. BACnet strings are decoded from their declared character set into UTF-8; bytes that do not decode are replaced and the point is flagged, never dropped.
+- Text from the site and from devices is not translated: it is shown as the node cleaned it at intake (`FieldText`), marked untrusted. BACnet strings are decoded from their declared character set into UTF-8; bytes that do not decode are replaced and the point is flagged, never dropped.
 
 ### Exports
 
-CSV and JSON exports have one fixed format whatever the locale: a full stop for the decimal, no thousands separator, UTF-8, RFC 3339 times with their offset plus a UTC column, the unit in each column header and the zone and zone data version in the file’s header lines. A file that a script reads must not change shape with the reader’s language. A spreadsheet export formatted for a locale is later work.
+CSV and JSON exports have one fixed format whatever the locale: a full stop for the decimal, no thousands separator, UTF-8, RFC 3339 times with their offset plus a UTC column, the unit in each column header and the zone and zone data version in the file’s header lines. A file that a script reads must not change shape with the reader’s language. A CSV cell that begins with `=`, `+`, `-` or `@` is prefixed with an apostrophe, because device text reaches exports and a spreadsheet would run it as a formula. A spreadsheet export formatted for a locale is later work.
 
 ### The guide, the CLI and the terminal screens
 
@@ -107,23 +109,28 @@ The guide stays English in the first release. Its Starlight configuration names 
 
 ## Time
 
-Kelva records one timeline, UTC instants in POSIX seconds, and times its own work on a monotonic clock that keeps counting while the machine sleeps. Local time is worked out from those two at the edge, by the node, from one zone database, and is never the only record of when something happened.
+Kelva records one timeline, UTC instants (microseconds in the store, RFC 3339 in the API), and times its own work on a monotonic clock that keeps counting while the machine sleeps. Local time is worked out from those two at the edge, by the node, from one zone database, and is never the only record of when something happened.
 
 ### Three clocks
 
 | Clock | What it is | Used for |
 | --- | --- | --- |
 | Monotonic | Linux `CLOCK_BOOTTIME`: never steps, and counts time the machine spent suspended. Rust’s `std::time::Instant` does not count suspend on Linux or macOS, so the clock port must not be built on it (engine lead, 19 December) | Frames, alarm delays, command leases, override and shelve durations, timeouts, sample age, heartbeats |
-| Wall | UTC as the operating system keeps it, disciplined by chrony; read with the boot counter and a sequence number | Stamps on samples, journal records, alarms, events, claims and demand events |
-| Civil | Site local time: wall time plus the zone rules of the site’s IANA zone | Schedule lookups, day, week, month and billing buckets, report periods, everything shown to a person |
+| Wall (the port’s civil time) | UTC as the operating system keeps it, disciplined by chrony; `Moment::civil()` in the clock port, and the `_utc_us` columns; read with the start counter and a sequence number | Stamps on samples, journal records, alarms, events, claims and demand events |
+| Local (site) time | Wall time plus the zone rules of the site’s IANA zone | Schedule lookups, day, week, month and billing buckets, report periods, everything shown to a person |
 
-The clock port (AIO-244, in progress) gives monotonic and wall time from one sample. It gives no local time: local time comes from a zone value (site zone plus rules version) that services receive at construction, so the bench can run a site in any zone. A daylight saving change is not a clock jump; in the port’s terms nothing happens at all.
+The clock port (AIO-244, merged) gives monotonic and wall time from one sample. It gives no local time: local time comes from a zone value (site zone plus rules version) that services receive at construction, so the bench can run a site in any zone. A daylight saving change is not a clock jump; in the port’s terms nothing happens at all.
 
 The engine lead’s frame timing work (engine PR #1256) adds three rules for the runtime host: start a new continuity tracker after every restart, so the first frame reads “not continuous”; use the boot clock above; after a detected clock loss, read the time again before using it.
 
 ### Zone rules
 
-One zone database answers for the whole node, and its version is recorded in every schedule evaluation record, report header and export. The current IANA release is 2026f, published 27 October 2026; it changed Cuba’s rules five days before a fall-back that no longer happens. Short notice like that is normal, so at start the node uses whichever is newer, the operating system’s zone files or the copy bundled in the Kelva release, and records which (decided, owner question 3).
+One zone database answers for the whole node, and its version is recorded in every schedule evaluation record, report header and export. IANA release 2026f, the newest when this note was written, was published 27 October 2026; it changed Cuba’s rules five days before a fall-back that no longer happens. Short notice like that is normal, so at start the node uses whichever is newer, the operating system’s zone files or the copy bundled in the Kelva release, and records which (decided, owner question 3).
+
+- **Which is newer** is decided by the IANA release name (`2026f`) each source declares. An operating-system copy that declares no version counts as older than the bundled copy.
+- **The operating system’s zone files are parsed input:** each is bounded in size before it is read, and if it fails to parse the node falls back to the bundled copy, never to UTC, and journals it.
+- **A change of the rules version between starts** is journaled with both versions, because it can move schedule transitions.
+- **A change of the site’s zone** moves every schedule, so it is an authority-class change: it is journaled like one and schedule claims are resolved again at once. Leases are unaffected, since they run on the boot clock.
 
 The workspace never uses the browser’s own zone data for a time it shows. A browser may carry older rules than the node, and the screen would then disagree with the schedule that runs the building. The node sends the UTC offset (or the transitions within the window a chart shows) with each response, and the browser’s `Intl` formats only the digits and words. Abbreviations come from the node too, with the offset on hover, since “CST” names more than one zone.
 
@@ -150,29 +157,29 @@ Field devices keep their own local clocks. BACnet Trend Log records carry the de
 
 ### Leap seconds
 
-Kelva never sees a leap second. Its wall time is POSIX, where every day has 86,400 seconds, and the install guide sets chrony to slew a leap second away (`leapsecmode slew`, about 12 seconds of correction on Linux) instead of stepping or repeating a second. The monotonic clock is never touched. Every parser of outside time (RFC 3339, OpenADR, device dates) accepts a second of 60 and reads it as the last instant of second 59, with a test for each; a negative leap second, which skips 23:59:59, needs nothing further.
+Kelva never sees a leap second. Its wall time is POSIX, where every day has 86,400 seconds, and the install guide sets chrony to slew a leap second away (`leapsecmode slew`, about 12 seconds of correction on Linux) instead of stepping or repeating a second. The monotonic clock is never touched. Every parser of outside time (RFC 3339, OpenADR, device dates) accepts a second of 60 only at 23:59:60 UTC, reads it as the last instant of second 59 and refuses it anywhere else with a typed error, with a test for each; a negative leap second, which skips 23:59:59, needs nothing further.
 
-The risk is shrinking anyway. TAI−UTC has been 37 s since 1 January 2017, IERS Bulletin C 72 (6 July 2026) announced none for the end of December 2026, and the 2026f zone release says leap second tables no longer expire because no more will be added. A report that the 2026 CGPM fixed continuous UTC from 2027 comes from a secondary source and was not checked against BIPM; the design does not depend on it.
+The risk is shrinking anyway. TAI−UTC has been 37 s since 1 January 2017, IERS Bulletin C 72 (6 July 2026) announced none for the end of December 2026, and the 2026f zone release says leap second tables no longer expire because no more will be added. A secondary report says the 2026 CGPM fixed continuous UTC from 2027; it was not checked against BIPM, and the design does not depend on it.
 
 ### Clock trust and steps
 
-Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from the operating system’s sync state; chrony with authenticated time (NTS) where the source offers it; schedules hold 60 minutes and then release when the clock is untrusted; leased claims release at a restart with an untrusted clock, Schedule claims excepted; a backward step over 2 seconds is a recorded clock event; sequence numbers, not wall times, order records. The boot clock adds one case: a suspended or paused machine resumes with its leases and delays already counted down by the time it was away, instead of extending them.
+Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from the operating system’s sync state; chrony with authenticated time (NTS) where the source offers it; a backward step over 2 seconds is a recorded clock event; sequence numbers, not wall times, order records. What an untrusted clock, a restart or a suspend does to schedules, leases and claims is in [command-authority.md](command-authority.md) (“What happens when things fail”, and which clock a lease runs on): within one boot the boot clock decides, so a suspend the operating system makes counts down leases and delays by the time away.
 
 ### A paused virtual machine (AIO-361)
 
-The runtime host note says a suspended virtual machine is seen as a gap. That holds when the guest’s own operating system suspends, because the boot clock counts it. It does not hold when the hypervisor pauses the guest: no guest clock runs. In the build lead’s test a QEMU guest’s boot clock counted 3 seconds while 23 passed on the host. After an hour’s pause, old values would read as fresh, leases would not have lapsed and no frame would be missed.
+The runtime host note said a suspended virtual machine is seen as a gap. That holds when the guest’s own operating system suspends, because the boot clock counts it. It does not hold when the hypervisor pauses the guest: no guest clock runs. In the build lead’s test a virtual machine’s boot clock counted 3 seconds while 23 passed on the host. After an hour’s pause, old values would read as fresh, leases would not have lapsed and no frame would be missed.
 
 The design settles it in three parts.
 
 1. **Lost time is found by the wall clock.** The clock port compares each sample’s wall and boot clock advance. When wall time moves forward by more than a limit (default 2 seconds, a site setting) that the boot clock did not see, the port reports *time lost* with the amount. A person setting the clock forward triggers it too, which errs on the safe side. This is the build lead’s suggested answer, taken as is.
-2. **Lost time is treated as a gap everywhere.** Every value in the latest-value table becomes stale until it is read again, since its age can no longer be known; an unknown age means a value is not usable (the build lead’s rule for AIO-67). Every frame tracker reads “not continuous”, and an instance starts fresh when the loss is longer than its fresh-start limit. Each lease and timed override also carries a wall-clock deadline beside its boot clock deadline, and ends at whichever comes first, so a pause shortens a lease and never lengthens it. Alarm delays restart from the next read. The journal records a clock event with the amount.
-3. **A virtual machine must be able to tell.** The wall clock is corrected after a pause only if something corrects it at once. The install guide’s profile for a virtual machine adds a host time reference (the KVM PTP clock as a chrony reference clock, or the hypervisor’s guest time service) and chrony’s `makestep 1 -1`, which steps any offset over a second at any time instead of slewing it for hours. The node detects that it runs in a virtual machine and checks for that profile at start. Without one it refuses automation writes and raises a High node alarm; reading and a person’s writes go on, and a site setting may relax the refusal with a named approver (decided, owner question 5).
+2. **What lost time does** is in [runtime-host.md](runtime-host.md) (“Lost time”, its two degrees) and [command-authority.md](command-authority.md). In short: values read before a confirmed loss are unusable until read again, frame trackers are told, and leases lose the confirmed amount; a possible loss, such as a cold boot’s first time sync, ends nothing. This note does not restate those rules.
+3. **A virtual machine must be able to tell.** The wall clock is corrected after a pause only if something corrects it at once. The install guide’s profile for a virtual machine adds a host time reference (the hypervisor’s PTP clock as a chrony reference clock, or its guest time service) and chrony’s `makestep 1 -1`, which steps any offset over a second at any time instead of slewing it for hours. Without the profile, automation writes are refused and a High node alarm is raised; reading and a person’s writes go on, and a site setting may relax the refusal with a named approver (decided, owner question 5). When and how often the profile is checked is in runtime-host.md (at start, every 60 s and after any loss).
 
 Two facts from the review go to AIO-361 itself: the release check must inspect the artefact that is shipped, because a test build links the simulated clock into the binaries; and a test in a Linux time namespace, where boot and ordinary monotonic clocks can differ, must guard the choice of clock.
 
 ## Gaps and conflicts
 
-Fifteen findings, checked against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. The most urgent are U11, since AIO-244 is being built now, and T6, which must be settled before v0.3 writes to real equipment.
+Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. The most urgent are U11, since AIO-244 is being built now, and T6, which must be settled before v0.3 writes to real equipment.
 
 | # | Finding | Kind | Resolution and where it lands |
 | --- | --- | --- | --- |
@@ -212,10 +219,10 @@ These lines were written onto the issues in the AIO team; the milestones below a
 
 | Issue | What it gets | When |
 | --- | --- | --- |
-| AIO-244 (in progress) | Boot clock, not `std::time::Instant`; the port gives UTC only; reword the daylight saving test | Now, before it merges |
-| AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.2 |
+| AIO-244 (merged) | Boot clock, not `std::time::Instant`; the port gives UTC only; reword the daylight saving test | Now, before it merges |
+| AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.6 (moved 2026-12-20) |
 | AIO-7 note amendment | Runtime host note: replace the suspended virtual machine sentence and add a paused row to the failure table | With AIO-361 |
-| AIO-67 (Ready) | The point’s unit field holds a register identity and a difference flag | v0.1 |
+| AIO-67 (merged) | The point’s unit field holds a register identity and a difference flag | v0.1 |
 | AIO-179, AIO-201 | The unit register, engine goldens, percent to fraction, difference flag from the point’s meaning | v0.2 |
 | AIO-81, AIO-117 | Deadbands, deviations and rates stored as differences | v0.2, v0.4 |
 | AIO-139, AIO-224, AIO-228 | API units (question 1); site locale settings; zone offsets from the node; locale number parsing; pseudo-locale test | v0.2 |
@@ -233,7 +240,6 @@ Relayed, not written by Kelva: the library’s mixed `unit` spellings (U3) go to
 - [IANA Time Zone Database releases](https://www.iana.org/time-zones/releases) and [release 2026f](https://www.iana.org/time-zones/releases/2026f)
 - [IERS Bulletin C 72, forwarded on the tz list](https://lists.iana.org/hyperkitty/list/tz@iana.org/thread/QXCI2R2IOCR6XHSWBBTYXXE4WT2LEY3R/) and [leap-seconds.list](https://ftp.iana.org/tz/code/leap-seconds.list)
 - [chrony.conf manual](https://man.archlinux.org/man/chrony.conf.5): `leapsecmode`, `smoothtime`
-- [Secondary report of a 2026 CGPM resolution](https://braindetox.kr/en/posts/utc_leap_second_suspension_2027.html), not checked against BIPM
 - [QUDT 3.3.0 unit vocabulary](https://github.com/qudt/qudt-public-repo/tree/v3.3.0), read for temperature difference units
 - Repositories read on 19 December 2026: engine `docs/host-responsibilities.md` and `oce-verify` `units/v1`; library point dictionaries and `SCHEMA.md`; rusty-bacnet `bacnet-types` units and `bacnet-device-core` clock; Kelva’s accepted design notes
 - crates.io and npm, 19 December 2026: `jiff` 1.1.1, `jiff-tzdb` 1.0.0, `@lingui/core` 6.13.0, `@astrojs/starlight` 0.43.3, `react-aria-components` 1.23.0

@@ -345,7 +345,7 @@ Frame periods come from a closed set of 1, 2, 5, 10, 15, 30 and 60 s, plus 150, 
 
 ### Units
 
-The closed unit list and its conversion table live in `kelva-points`, since every consumer of a point needs them. A conversion is applied at the binding, at the API and in the workspace, never in the driver and never to the stored value. Absolute and difference temperatures do not convert into each other. Every stored number tied to a point (a sample, an alarm limit, a gate threshold, a node-held range, a schedule value) is stored in the point’s unit with the unit recorded; display units convert only at the API and the workspace.
+The closed unit list and its conversion table live in `kelva-points`, since every consumer of a point needs them. A conversion is applied at the binding and in the workspace, and at the API only when the caller asks for a display value (decided in [units-locale-time.md](units-locale-time.md), owner question 1), never in the driver and never to the stored value. Absolute and difference temperatures do not convert into each other. Every stored number tied to a point (a sample, an alarm limit, a gate threshold, a node-held range, a schedule value) is stored in the point’s unit with the unit recorded; display units convert only at the API and the workspace.
 
 ### The site model
 
