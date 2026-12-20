@@ -221,12 +221,15 @@ async fn a_subscriber_hears_of_each_change_unless_what_the_device_sends_is_lost(
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_device_that_lost_its_fan_fails_every_later_action() {
+async fn a_device_that_lost_its_fan_ends_by_itself_and_fails_every_later_action() {
     let (device, client) = start(DeviceOptions::default()).await;
+    let running = timeout(Duration::from_secs(3600), device.ended()).await;
+    assert!(running.is_err(), "a running device has not ended");
     let fan = Point::SupplyFanCommand.object();
     let delete = client.bacnet.delete_object(&client.device_mac, fan);
     delete.await.unwrap();
-    sleep(ONE_SCAN).await;
+    let ended = timeout(ONE_SCAN * 2, device.ended()).await;
+    assert!(ended.is_ok(), "the device has not ended within two scans");
 
     let action = device.hold_fan_status_off().await;
     assert!(matches!(action, Err(DeviceError::Stopped)), "{action:?}");
