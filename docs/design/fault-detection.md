@@ -519,7 +519,7 @@ The node’s Demand, Agent, Request, Sequence and Schedule claims never count. S
 
 The thin slice drives the fail-to-start direction, whose 15 s does not change with the split. Its tests assert on the frame answer, not on severity or the stop timer, and its event stores `yFailToStart` and `yUnexpectedRun` as values (AIO-70).
 
-**Amendment after the engine lead’s closing hand-off (2026-12-20).** A daily rule restored after an orderly stop, with no slot missed, keeps that day’s close when its own day records were saved with the snapshot, its inputs are read again and the clock is trusted, and the engine version and parameters are those of the snapshot (runtime host note, “Continue or start fresh”). The warm-up span is computed by arrival time, and 13 rules with no time-only figure keep the handling named in the runtime host note (AIO-70, AIO-196, AIO-198).
+**Amendment after the engine lead’s closing hand-off (2026-12-20).** A daily rule restored after an orderly stop, with no slot missed, keeps that day’s close when its own day records were saved with the snapshot, its inputs are read again and the clock is trusted, and the engine version and parameters are those of the snapshot (runtime host note, “Continue or start fresh”). The warm-up span is computed by arrival time, and 13 rules with no time-only figure keep the handling named in the runtime host note, which also names three rules for which this is open (AIO-70, AIO-196, AIO-198).
 
 ## What was and was not verified
 
