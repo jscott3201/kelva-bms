@@ -130,6 +130,49 @@ fn another_device_counts_from_when_it_was_found_and_not_from_when_its_call_began
 }
 
 #[test]
+fn no_point_goes_down_from_before_the_last_answer_that_counted() {
+    type Tells = fn(&Board, &Failed, &[Target]);
+    let tells: [(&str, Tells); 3] = [
+        ("by a call beside the reads", |board, found, _| {
+            board.found_another(found.ended, Some(7));
+        }),
+        ("by a regular read", |board, found, targets| {
+            board.missed(found, targets, Blame::Either);
+        }),
+        ("alone", |board, found, targets| {
+            let silent = Failed {
+                why: Why::NoAnswer,
+                text: String::new(),
+                ..*found
+            };
+            let (proof, part) = (targets[1], &targets[..1]);
+            let verdict = board.missed(&silent, part, Blame::Points);
+            assert_eq!(verdict, Verdict::Unproven);
+            assert!(board.proven(answer(board), proof, &silent, part));
+        }),
+    ];
+    for (name, tell) in tells {
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+        let (board, mut streams) = read_once(&clock, lost_after(1));
+        let targets = due(&board);
+        let answered = poll(&board);
+        let found = failed(&board, Why::WrongDevice { instance: Some(7) });
+        clock.advance(SECOND);
+        assert!(board.answered(values(&board, answered, &targets), &targets));
+        let Some(Update::Sample(sample)) = next(&mut streams[0]) else {
+            panic!("no sample");
+        };
+        clock.advance(SECOND);
+        tell(&board, &found, &targets);
+        let Some(Update::Down(down)) = next(&mut streams[0]) else {
+            panic!("no down mark, told {name}");
+        };
+        let earlier = sample.arrived.monotonic();
+        assert!(down.at.monotonic() >= earlier, "{name}");
+    }
+}
+
+#[test]
 fn a_miss_after_another_device_was_found_does_not_make_that_older() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
     let (board, _streams) = read_once(&clock, Limits::default());

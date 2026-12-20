@@ -603,7 +603,10 @@ version = "0.1.0"
 name = "kelva-points"
 version = "0.1.0"
 dependencies = [
+ "bacnet-encoding",
+ "bacnet-services",
  "bacnet-types",
+ "bytes",
  "kelva-base",
  "kelva-bench-device",
  "kelva-drivers",

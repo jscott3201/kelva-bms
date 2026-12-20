@@ -66,7 +66,8 @@ pub struct Limits {
     pub request_timeout: Duration,
     /// How long one read of some points may take in all, with every request it needs, every part of
     /// the answers and every wait for the request rate: from the request timeout to 10 minutes. 15
-    /// seconds by default. A device that needs longer counts as one that did not answer.
+    /// seconds by default. A device that needs longer counts as one that did not answer. It is also how
+    /// long a scan may take beside [`scan_wait`](Self::scan_wait), to send its question.
     pub longest_call: Duration,
     /// How many requests the network may carry in one second, from 1 to 1,000. 10 by default.
     /// Whoever looks for a fault gets a quarter of it, and at least one.

@@ -1,29 +1,44 @@
 //! The question who is there, and what is heard while it waits for answers.
 
 use std::pin::pin;
+use std::time::Duration;
 
 use bacnet_client::client::{DeviceEvent, DeviceEventKind};
 use bacnet_ops::device::Discovered;
 use bacnet_ops::{DeviceAddress, Discover, OpsError};
 use bacnet_transport::port::TransportPort;
 use tokio::sync::broadcast::Receiver;
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use tokio::time::timeout;
 
 use super::board::{Board, Call};
-use super::connection::Connection;
+use super::connection::{Connection, Why};
+use crate::contract::{CallError, Outcome};
 
-/// Asks `question` as a part of `call`. The board hears of another device at the configured address as
-/// [`listen`] tells.
+/// Asks `question` as a part of `call`, for `longest` at the most. The board hears of another device at
+/// the configured address as [`listen`] tells.
+///
+/// # Errors
+///
+/// How the call ended, and what its caller is told.
 pub(super) async fn discover<T: TransportPort + 'static>(
     board: &Board,
     connection: &Connection<T>,
     call: &Call<'_>,
     question: Discover,
-) -> Result<Vec<Discovered>, OpsError> {
+    longest: Duration,
+) -> Result<Vec<Discovered>, (Outcome, CallError)> {
     let client = &connection.client;
     let events = client.device_events();
     let own_network = || client.low_level().network_number();
-    let question = call.charge(client.discover(question));
+    let question = async {
+        let found = timeout(longest, call.charge(client.discover(question))).await;
+        let found = found.map_err(|_| (Outcome::Abandoned, CallError::TookTooLong))?;
+        found.map_err(|error: OpsError| {
+            let why = Why::of(&error);
+            (why.outcome(), why.into())
+        })
+    };
     listen(board, events, own_network, question).await
 }
 
@@ -31,13 +46,16 @@ pub(super) async fn discover<T: TransportPort + 'static>(
 /// as soon as one of `events` is of it. It does not wait for the result with that: by then the configured
 /// device may have answered a regular read, which is newer.
 ///
+/// The result comes before any event, so that a flood of announcements, which anyone can send, does not
+/// keep the scan from its end. What waits then is still heard, and no more than that.
+///
 /// `own_network` gives the number of the local network, if it is known.
-async fn listen(
+async fn listen<E>(
     board: &Board,
     mut events: Receiver<DeviceEvent>,
     own_network: impl Fn() -> Option<u16>,
-    question: impl Future<Output = Result<Vec<Discovered>, OpsError>>,
-) -> Result<Vec<Discovered>, OpsError> {
+    question: impl Future<Output = Result<Vec<Discovered>, E>>,
+) -> Result<Vec<Discovered>, E> {
     let configured = &board.settings;
     let is_another = |address: &DeviceAddress, instance| {
         *address == configured.address && instance != configured.identity.instance_number()
@@ -57,18 +75,23 @@ async fn listen(
     let found = loop {
         let event = tokio::select! {
             biased;
+            found = &mut question => break found,
             event = events.recv() => event,
-            found = &mut question => break found?,
         };
         match event {
             Ok(event) => hear(&event),
             Err(RecvError::Lagged(_)) => missed = Some(board.mark()),
-            Err(RecvError::Closed) => break question.await?,
+            Err(RecvError::Closed) => break question.await,
         }
     };
-    if !events.is_empty() {
-        missed = Some(board.mark());
+    for _ in 0..events.len() {
+        match events.try_recv() {
+            Ok(event) => hear(&event),
+            Err(TryRecvError::Lagged(_)) => missed = Some(board.mark()),
+            Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+        }
     }
+    let found = found?;
     // Whatever was missed is in the result.
     let mut all = found.iter();
     let another = all.find(|found| is_another(&found.address, found.instance));
@@ -82,13 +105,14 @@ async fn listen(
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::UNIX_EPOCH;
 
     use bacnet_client::discovery::DiscoveredDevice;
     use bacnet_types::enums::{ObjectType, Segmentation};
     use bacnet_types::primitives::ObjectIdentifier;
     use kelva_base::clock::SimulatedClock;
-    use tokio::sync::broadcast;
+    use tokio::sync::{broadcast, oneshot};
     use tokio::task::yield_now;
 
     use super::*;
@@ -96,6 +120,9 @@ mod tests {
     use crate::contract::DownReason;
 
     const REPLACED: Option<DownReason> = Some(DownReason::Replaced);
+
+    /// What a scan here comes to. None of them fails.
+    type Found = Result<Vec<Discovered>, CallError>;
 
     /// An announcement of the device `instance`, from the configured address or from a neighbour.
     fn announced(board: &Board, instance: u32, is_neighbour: bool) -> DeviceEvent {
@@ -141,7 +168,7 @@ mod tests {
             assert!(board.answered(answer(&board), &[]));
             stack.send(announced(&board, 7, true)).unwrap();
             yield_now().await;
-            Ok(found(announced(&board, 7, false)))
+            Found::Ok(found(announced(&board, 7, false)))
         };
         let result = listen(&board, events, || None, question).await.unwrap();
         assert_eq!(result.len(), 1);
@@ -165,7 +192,7 @@ mod tests {
                     assert!(board.answered(answer(&board), &[]));
                 }
                 yield_now().await;
-                Ok(found(announced(&board, 7, false)))
+                Found::Ok(found(announced(&board, 7, false)))
             };
             listen(&board, events, || None, question).await.unwrap();
             let expected = if is_answered_since { None } else { REPLACED };
@@ -179,9 +206,44 @@ mod tests {
         let (stack, events) = broadcast::channel(2);
         let question = async {
             stack.send(announced(&board, 7, false)).unwrap();
-            Ok(found(announced(&board, 7, false)))
+            Found::Ok(found(announced(&board, 7, false)))
         };
         listen(&board, events, || None, question).await.unwrap();
+        assert_eq!(board.lost(), REPLACED);
+    }
+
+    #[tokio::test]
+    async fn a_flood_of_announcements_does_not_keep_a_scan_from_its_end() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let (stack, events) = broadcast::channel(4);
+        // Each announcement that is heard brings the next.
+        let heard = AtomicUsize::new(0);
+        let flood = || {
+            let count = heard.fetch_add(1, Ordering::Relaxed);
+            assert!(count < 10_000, "the scan does not end");
+            stack.send(announced(&board, 7, false)).unwrap();
+            None
+        };
+        flood();
+        // What ends a scan is a timer, which takes its part of what a task may do at a time.
+        let (ends, end) = oneshot::channel();
+        ends.send(found(announced(&board, 7, false))).unwrap();
+        let question = async { Found::Ok(end.await.unwrap()) };
+        let result = listen(&board, events, flood, question).await;
+        assert_eq!(result.unwrap().len(), 1);
+        assert_eq!(board.lost(), REPLACED);
+    }
+
+    #[tokio::test]
+    async fn a_scan_that_fails_still_tells_of_what_it_heard() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let (stack, events) = broadcast::channel(2);
+        let question = async {
+            stack.send(announced(&board, 7, false)).unwrap();
+            Found::Err(CallError::TookTooLong)
+        };
+        let result = listen(&board, events, || None, question).await;
+        assert_eq!(result.unwrap_err(), CallError::TookTooLong);
         assert_eq!(board.lost(), REPLACED);
     }
 
@@ -196,7 +258,7 @@ mod tests {
             let question = async {
                 stack.send(event).unwrap();
                 yield_now().await;
-                Ok(Vec::new())
+                Found::Ok(Vec::new())
             };
             listen(&board, events, || own, question).await.unwrap();
             assert_eq!(board.lost(), expected, "{own:?}");
@@ -214,7 +276,7 @@ mod tests {
             yield_now().await;
             drop(stack);
             yield_now().await;
-            Ok(Vec::new())
+            Found::Ok(Vec::new())
         };
         listen(&board, events, || None, question).await.unwrap();
         assert_eq!(board.lost(), None);
