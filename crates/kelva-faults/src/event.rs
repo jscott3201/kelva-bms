@@ -25,10 +25,13 @@ pub struct StoredEvent {
 /// there. While such an event waits for the disk the next one takes its count over, so a disk that stalls
 /// again and again leaves one of them each time that it recovers.
 ///
-/// Every frame that was recorded between an event and the next one of the same rule and equipment said the
-/// same. That is not to say that it held until then. When the next event is of another
-/// [`session`](Self::session) the node was down between the two, and nobody knows from when on. When the next
-/// event says that something is lost before it, nobody knows what the rule said in that.
+/// Every frame that was recorded between an event and the next one of the same rule, equipment and
+/// [`session`](Self::session) said the same. That is not to say that it held until then: when the next event
+/// says that something is lost before it, nobody knows what the rule said in that.
+///
+/// When the next event is of another session, nobody knows what the rule said between the two, or for how long
+/// the node was down. A node that was killed took with it the frames in the queue and the events that waited
+/// for the disk, and no count of them is left: [`lost`](Self::lost) is zero in the first event of a session.
 ///
 /// A run in which the engine took no frame is no event by itself. A rule that the engine refuses begins a
 /// new run in every frame, and would fill the disk: [`refused`](Self::refused) counts those frames.
@@ -118,7 +121,10 @@ pub struct Evaluated {
     pub not_since: Option<SystemTime>,
 }
 
-/// What is missing between an event and the one before it.
+/// What is known to be missing between an event and the one before it in the same session.
+///
+/// In the first event of a session zero means that nobody knows, and not that nothing is missing: see
+/// [`AnswerEvent`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lost {
     /// How many frames came due since the event before and reached no record, because the queue was full.
