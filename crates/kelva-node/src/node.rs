@@ -37,6 +37,12 @@
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.
 //!
+//! # A part that ends by itself
+//!
+//! Nothing is started again in place. [`Node::until_it_is_to_stop`] tells of the first part that ended without
+//! being asked, and then the node has to be stopped like any other time. What is left of it would show old values,
+//! find no fault, or let a command stand for longer than it may.
+//!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and the command authority note,
 //! `docs/design/command-authority.md` (AIO-8).
 
@@ -44,6 +50,7 @@ pub mod claims;
 mod lock;
 mod parts;
 mod start;
+mod watching;
 
 use std::error::Error;
 use std::fmt;
@@ -59,7 +66,9 @@ use kelva_points::command::{BootId, StartRefused};
 use kelva_points::table::InvalidPoint;
 use kelva_runtime::binding::BindingError;
 use tokio::net::TcpSocket;
+use tokio::select;
 use tokio::sync::watch;
+use tracing::error;
 
 pub use self::claims::ClaimLeft;
 pub use self::lock::NotLocked;
@@ -152,6 +161,15 @@ impl fmt::Display for Ended {
     }
 }
 
+/// Why a node is to stop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// Somebody asked for it.
+    Asked,
+    /// A part ended without being asked.
+    Ended(Ended),
+}
+
 /// A node that runs: every part of it was started.
 ///
 /// [Stop](Self::stop) it before the process ends. To drop it is the same as a loss of power: claims stay in the
@@ -191,10 +209,18 @@ impl Node {
         }
     }
 
-    /// Waits until somebody asks the node to stop.
-    pub async fn until_it_is_to_stop(&mut self) {
-        // Without its sender nobody could ask for it any more.
-        let _ = self.asked.wait_for(|asked| *asked).await;
+    /// Waits until the node is to stop: somebody asks for it, or a part ends without being asked.
+    /// [Stop](Self::stop) it then in either case.
+    pub async fn until_it_is_to_stop(&mut self) -> Why {
+        let ended = select! {
+            // Without its sender nobody could ask for it any more.
+            _ = self.asked.wait_for(|asked| *asked) => return Why::Asked,
+            ended = self.parts.until_one_ends() => ended,
+        };
+        let Ended { part, cause } = &ended;
+        error!(%part, cause, "a part ended without being asked, and the node stops");
+        self.parts.ended = Some(ended.clone());
+        Why::Ended(ended)
     }
 
     /// Stops every part in [order](self), and says how that went. It takes a minute at most.

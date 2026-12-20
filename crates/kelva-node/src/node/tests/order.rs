@@ -75,7 +75,7 @@ async fn events_that_cannot_be_stored_make_the_stop_one_that_is_not_in_order() {
     let (building, node) = Building::with_node().await;
     building.take_store_away();
     building.device.stop_answering();
-    let rule = node.node.parts.recording.as_ref().unwrap().monitor();
+    let rule = node.node.parts.recording.as_ref().unwrap().monitor.clone();
     until("an event waits", || rule.status().events_waiting > 0).await;
     let stopped = node.node.stop().await;
     let unstored = stopped.events.unwrap().unstored;

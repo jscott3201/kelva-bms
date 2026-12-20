@@ -1,18 +1,35 @@
-//! When a node that runs is to stop.
+//! What makes a node stop that runs.
 
+use std::num::NonZeroUsize;
+use std::time::Duration;
+
+use kelva_bench_device::Point as Simulated;
+use kelva_faults::recorder::Recorder;
+use kelva_points::table::Intake;
+use kelva_runtime::frame::Frame;
+use kelva_runtime::instance::Instance;
+use kelva_runtime::scan::ScanThread;
+use kelva_runtime::sink::{FrameSink, frame_queue};
 use tokio::time::timeout;
 
-use super::building::{Building, SECOND};
+use super::building::{Building, Log, ON, Running, SECOND, until};
+use crate::node::parts::{Parts, Recorded};
+use crate::node::{Ended, Part, StepEnd, Stopped, Why};
+
+const FAN: Simulated = Simulated::SupplyFanCommand;
+
+/// How long a part that is gone may stay unnoticed.
+const SOON: Duration = Duration::from_secs(3);
 
 #[tokio::test(start_paused = true)]
 async fn a_node_runs_until_somebody_asks_it_to_stop() {
     let (_building, mut node) = Building::with_node().await;
     let running = timeout(600 * SECOND, node.node.until_it_is_to_stop()).await;
-    assert!(running.is_err(), "it is to stop, and nobody asked");
+    assert!(running.is_err(), "{running:?}, and nobody asked");
     node.ask.send_replace(true);
-    let asked = timeout(SECOND, node.node.until_it_is_to_stop()).await;
-    assert!(asked.is_ok());
-    let _ = node.node.stop().await;
+    let why = timeout(SECOND, node.node.until_it_is_to_stop()).await;
+    assert_eq!(why, Ok(Why::Asked));
+    assert!(node.node.stop().await.is_in_order());
 }
 
 /// Nobody could stop it any more, and a node that cannot be stopped would keep its claims.
@@ -20,7 +37,154 @@ async fn a_node_runs_until_somebody_asks_it_to_stop() {
 async fn a_node_is_to_stop_when_whoever_could_ask_for_it_is_gone() {
     let (_building, mut node) = Building::with_node().await;
     drop(node.ask);
-    let asked = timeout(SECOND, node.node.until_it_is_to_stop()).await;
-    assert!(asked.is_ok());
+    let why = timeout(SECOND, node.node.until_it_is_to_stop()).await;
+    assert_eq!(why, Ok(Why::Asked));
     let _ = node.node.stop().await;
+}
+
+/// Takes `part` away from a node that holds the fan, and stops the node when it notices. Gives the building and how
+/// the stop went.
+async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Building, Stopped) {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let Running { mut node, api, ask } = node;
+    take(&building, &mut node.parts).await;
+
+    let why = timeout(SOON, node.until_it_is_to_stop()).await;
+    let Ok(Why::Ended(ended)) = why else {
+        panic!("{why:?}, and the {part} is gone");
+    };
+    assert_eq!(ended.part, part);
+    let Ended { cause, .. } = ended;
+    let told = log.with("ended without being asked");
+    assert_eq!(told.len(), 1, "{told:?}");
+    let words = format!("part={part} cause=\"{cause}\"");
+    assert!(
+        told[0].starts_with("ERROR") && told[0].contains(&words),
+        "{told:?}"
+    );
+
+    let stopped = node.stop().await;
+    assert!(!stopped.is_in_order());
+    // Every part is there, and the one that is gone is the only one that did not end as it was asked to.
+    let steps = stopped.steps.iter();
+    let died: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
+    assert_eq!(died, [&(part, StepEnd::Died(cause))]);
+    assert_eq!(stopped.steps.len(), 7);
+    assert!(!api.is_open().await);
+    drop(ask);
+    (building, stopped)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_api_is_gone_stops_and_releases_its_claims() {
+    let cut_off =
+        async |_: &Building, parts: &mut Parts| parts.api.as_ref().unwrap().task.cut_off();
+    let (building, stopped) = lose(Part::Api, cut_off).await;
+    assert_eq!(stopped.claims, []);
+    assert_eq!(building.slot(FAN).await, None);
+}
+
+/// Only the command path releases anything, so the claim is left and the next start finds it in the ledger.
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_command_path_is_gone_stops_and_lists_its_claims() {
+    let cut_off = async |_: &Building, parts: &mut Parts| {
+        let path = &parts.authority.as_ref().unwrap().path;
+        path.as_ref().unwrap().cut_off();
+    };
+    let (building, stopped) = lose(Part::Commands, cut_off).await;
+    assert_eq!(stopped.claims.len(), 1);
+    assert_eq!(building.slot(FAN).await, Some(ON));
+    drop(stopped);
+
+    let node = building.start("second").await;
+    building.until_slot(FAN, None).await;
+    assert!(node.node.stop().await.is_in_order());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_collection_is_gone_stops_and_releases_its_claims() {
+    let cut_off =
+        async |_: &Building, parts: &mut Parts| parts.collection.as_ref().unwrap().cut_off();
+    let (building, stopped) = lose(Part::Collection, cut_off).await;
+    assert_eq!(stopped.claims, []);
+    assert_eq!(building.slot(FAN).await, None);
+}
+
+/// Nothing reaches the device any more. The end of the claim is recorded, and the next start releases it.
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_driver_is_gone_stops_and_records_its_claims() {
+    let exchange = async |building: &Building, parts: &mut Parts| {
+        // The task of another driver takes the place, because a driver's own one is cut off when it is dropped.
+        let settings = building.configuration().network().clone();
+        let other = building.connect()(settings, building.clock.clock()).unwrap();
+        parts.driver.as_mut().unwrap().task = other.task;
+    };
+    let (building, stopped) = lose(Part::Driver, exchange).await;
+    assert_eq!(building.slot(FAN).await, Some(ON));
+    let recorded: Vec<_> = stopped.claims.iter().map(|it| it.is_recorded).collect();
+    assert_eq!(recorded, [true]);
+    drop(stopped);
+    assert_eq!(building.ledger(), ["ending released kelva-node -"]);
+
+    let node = building.start("first").await;
+    building.until_slot(FAN, None).await;
+    assert!(node.node.stop().await.is_in_order());
+}
+
+/// A frame that comes here ends its thread.
+struct Broken;
+
+impl FrameSink for Broken {
+    fn deliver(&mut self, _: Frame) {
+        panic!("nothing can take a frame");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_scan_thread_is_gone_stops_and_releases_its_claims() {
+    let exchange = async |building: &Building, parts: &mut Parts| {
+        let configuration = building.configuration();
+        let points = configuration.points().iter().map(|it| it.point.clone());
+        let clock = building.clock.clock();
+        let table = Intake::new(points, clock.clone(), 1).unwrap();
+        let latest = table.latest_values();
+        let bound = { configuration.rule() }
+            .bind(configuration.inputs().iter().cloned(), &latest)
+            .unwrap();
+        let instance = Instance::start(bound, clock.now());
+        let dying = ScanThread::start(instance, latest, clock, Broken).unwrap();
+        // The old one is stopped, and the recorder sees that nobody sends any frames.
+        let old = parts.scan.replace(dying).unwrap();
+        old.stop().unwrap();
+        until("the scan thread died", || {
+            parts.scan.as_ref().unwrap().has_ended()
+        })
+        .await;
+    };
+    let (building, stopped) = lose(Part::Scan, exchange).await;
+    assert_eq!(stopped.claims, []);
+    assert_eq!(building.slot(FAN).await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_recorder_is_gone_stops_and_releases_its_claims() {
+    let exchange = async |building: &Building, parts: &mut Parts| {
+        let configuration = building.configuration();
+        let store = parts.store.as_ref().unwrap();
+        let other = Recorder::open(store, configuration.rule(), configuration.equipment());
+        let (queue, frames) = frame_queue(NonZeroUsize::MIN);
+        let other = other.unwrap().start(frames, building.clock.clock());
+        let Recorded { recording, monitor } = parts.recording.take().unwrap();
+        let _ = recording.stop().unwrap();
+        parts.recording = Some(Recorded {
+            recording: other.unwrap(),
+            monitor,
+        });
+        drop(queue);
+    };
+    let (building, stopped) = lose(Part::Recorder, exchange).await;
+    assert_eq!(stopped.claims, []);
+    assert_eq!(building.slot(FAN).await, None);
 }

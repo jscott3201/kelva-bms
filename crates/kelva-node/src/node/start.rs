@@ -25,7 +25,7 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use super::lock::StoreLock;
-use super::parts::{Api, Authority, Parts, RunningDriver, Task, cause_of};
+use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
 use super::{Ended, Outside, Part, StartFailed, claims};
 use crate::configuration::Configuration;
 
@@ -117,7 +117,10 @@ where
     let updates = read.watch(sources.collect());
     let mut updates = updates.map_err(StartFailed::Watch)?;
     let collector = Collector::new(intake);
-    let collection = async move { collector.run(&mut updates).await };
+    let collection = async move {
+        collector.run(&mut updates).await;
+        Ok(())
+    };
     parts.collection = Some(Task::spawn(collection));
     started(Part::Collection);
     authority.path = Some(Task::spawn(async move { match path.run().await {} }));
@@ -131,7 +134,10 @@ where
     let recording = recorder.start(frames, clock.clone());
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
     let monitor = recording.monitor();
-    parts.recording = Some(recording);
+    parts.recording = Some(Recorded {
+        recording,
+        monitor: monitor.clone(),
+    });
     started(Part::Recorder);
     let instance = Instance::start(bound, clock.now());
     let scan = ScanThread::start(instance, latest.clone(), clock.clone(), queue);
@@ -160,9 +166,13 @@ where
         // It is told to stop, or nobody can tell it any more.
         let _ = stopped.await;
     };
+    let api = async move {
+        let ended = serve(listener, state, stopped).await;
+        ended.map_err(|error| error.to_string())
+    };
     parts.api = Some(Api {
         stop,
-        task: Task::spawn(serve(listener, state, stopped)),
+        task: Task::spawn(api),
     });
     started(Part::Api);
     Ok(())

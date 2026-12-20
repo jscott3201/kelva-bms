@@ -4,10 +4,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_api::ServeError;
 use kelva_base::store::Store;
 use kelva_drivers::contract::{DriverTask, ReadHalf};
-use kelva_faults::recorder::{self, Recording};
+use kelva_faults::recorder::{self, Monitor, Recording};
 use kelva_points::command::{Commands, Writer};
 use kelva_runtime::scan::ScanThread;
 use tokio::sync::oneshot;
@@ -17,7 +16,7 @@ use tracing::{error, info, warn};
 
 use super::claims::{ClaimLeft, PathEnded, release_all};
 use super::lock::StoreLock;
-use super::{Part, StepEnd, Stopped};
+use super::{Ended, Part, StepEnd, Stopped};
 
 const fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
@@ -57,10 +56,12 @@ pub(super) struct Parts {
     pub(super) store: Option<Store>,
     pub(super) driver: Option<RunningDriver>,
     pub(super) authority: Option<Authority>,
-    pub(super) collection: Option<Task<()>>,
-    pub(super) recording: Option<Recording>,
+    pub(super) collection: Option<Task>,
+    pub(super) recording: Option<Recorded>,
     pub(super) scan: Option<ScanThread>,
     pub(super) api: Option<Api>,
+    /// The part that ended without being asked, if one did.
+    pub(super) ended: Option<Ended>,
 }
 
 /// The driver.
@@ -75,39 +76,53 @@ pub(super) struct Authority {
     /// Who releases the claims at the stop.
     pub(super) by: Writer,
     /// The one command path. It never ends by itself. `None` until it runs.
-    pub(super) path: Option<Task<()>>,
+    pub(super) path: Option<Task>,
+}
+
+/// The recorder, and what it says about the rule.
+pub(super) struct Recorded {
+    pub(super) recording: Recording,
+    pub(super) monitor: Monitor,
 }
 
 /// The API.
 pub(super) struct Api {
     pub(super) stop: oneshot::Sender<()>,
-    pub(super) task: Task<Result<(), ServeError>>,
+    pub(super) task: Task,
 }
 
 /// A task of a part. It is cut off when this is dropped, so nothing of a node goes on without it.
 #[derive(Debug)]
-pub(super) struct Task<T>(JoinHandle<T>);
-
-impl<T: Send + 'static> Task<T> {
-    pub(super) fn spawn(work: impl Future<Output = T> + Send + 'static) -> Self {
-        Self(tokio::spawn(work))
-    }
+pub(super) struct Task {
+    running: JoinHandle<Result<(), String>>,
+    ended: Option<Result<(), String>>,
 }
 
-impl<T> Task<T> {
-    /// Waits for the end of the task. An error says why it did not come to its own end. Do not ask again after
-    /// that.
-    pub(super) async fn end(&mut self) -> Result<T, String> {
-        (&mut self.0).await.map_err(cause_of)
+impl Task {
+    pub(super) fn spawn(work: impl Future<Output = Result<(), String>> + Send + 'static) -> Self {
+        Self {
+            running: tokio::spawn(work),
+            ended: None,
+        }
+    }
+
+    /// Waits for the end of the task, and says the same each time that it is asked. An error says why the task did
+    /// not come to its own end, or what it ended with.
+    pub(super) async fn end(&mut self) -> Result<(), String> {
+        if self.ended.is_none() {
+            let ended = (&mut self.running).await;
+            self.ended = Some(ended.map_err(cause_of).flatten());
+        }
+        self.ended.clone().unwrap_or(Ok(()))
     }
 
     /// Ends the task wherever it is.
     pub(super) fn cut_off(&self) {
-        self.0.abort();
+        self.running.abort();
     }
 }
 
-impl<T> Drop for Task<T> {
+impl Drop for Task {
     fn drop(&mut self) {
         self.cut_off();
     }
@@ -124,19 +139,19 @@ impl Parts {
     pub(super) async fn stop(self) -> Stopped {
         let mut stopping = Stopping {
             until: Instant::now() + WHOLE,
+            ended: self.ended,
             steps: Vec::new(),
         };
         let mut stopped = Stopped::default();
         if let Some(Api { stop, mut task }) = self.api {
             let _ = stop.send(());
-            let end = async { api_end(task.end().await) };
-            stopping.step(Part::Api, API, end).await;
+            stopping.step(Part::Api, API, task.end()).await;
         }
         if let Some(scan) = self.scan {
             let stop = move || scan.stop().map_err(|died| died.to_string());
             stopping.thread(Part::Scan, SCAN, stop).await;
         }
-        if let Some(recording) = self.recording {
+        if let Some(Recorded { recording, .. }) = self.recording {
             let stop = move || recording.stop().map_err(|died| died.to_string());
             stopped.events = stopping.thread(Part::Recorder, RECORDER, stop).await;
             tell_of_lost_events(stopped.events);
@@ -170,11 +185,6 @@ impl Parts {
     }
 }
 
-/// How the API ended.
-fn api_end(ended: Result<Result<(), ServeError>, String>) -> Result<(), String> {
-    ended?.map_err(|error| error.to_string())
-}
-
 /// Says what is missing in the store at the end. The next start cannot know of it.
 fn tell_of_lost_events(events: Option<recorder::Stopped>) {
     let recorder::Stopped {
@@ -193,6 +203,8 @@ fn tell_of_lost_events(events: Option<recorder::Stopped>) {
 struct Stopping {
     /// When it has to be over.
     until: Instant,
+    /// The part that had ended before. Some parts do not say so themselves.
+    ended: Option<Ended>,
     steps: Vec<(Part, StepEnd)>,
 }
 
@@ -210,6 +222,10 @@ impl Stopping {
             Ok(Ok(done)) => (StepEnd::InOrder, Some(done)),
             Ok(Err(why)) => (StepEnd::Died(why), None),
             Err(_) => (StepEnd::TookTooLong, None),
+        };
+        let end = match &self.ended {
+            Some(ended) if ended.part == part => StepEnd::Died(ended.cause.clone()),
+            _ => end,
         };
         match &end {
             StepEnd::InOrder => info!(%part, "stopped"),
@@ -255,7 +271,7 @@ impl Stopping {
         let end = async {
             let ended = path.end().await;
             match released {
-                Ok(Err(PathEnded)) => Err(ended.err().unwrap_or_else(|| ENDED.to_owned())),
+                Ok(Err(PathEnded)) => ended.and(Err(ENDED.to_owned())),
                 _ => Ok(()),
             }
         };
@@ -277,7 +293,7 @@ impl Stopping {
     }
 }
 
-/// The cause of a part whose task came back without an error, although it never does.
+/// The cause of a part that ended without an error, although it never does.
 pub(super) const ENDED: &str = "it ended by itself";
 
 /// Why a task did not come to its own end.
