@@ -154,8 +154,9 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 - The toolchain is the highest channel among the pinned dependencies.
 - `deny.toml` is widened only under an issue. A failing gate is fixed at its cause.
 - The node package ships the `kelva-agent` group, the `tmpfiles.d` entry for `/run/kelva-agent/`
-  (`kelva:kelva-agent 0750`) and the socket unit `kelva-node-agent.socket` (`PartOf=kelva-node.service`,
-  `RemoveOnStop=yes`, `FileDescriptorName=agent`), made by systemd, never by the node; a connection
+  (`kelva:kelva-agent 0750`) and the socket unit `kelva-node-agent.socket` (`Service=kelva-node.service`,
+  `PartOf=kelva-node.service`, `RemoveOnStop=yes`, `FileDescriptorName=agent`; the node unit names it
+  in `Sockets=`), made by systemd, never by the node; a connection
   never starts a stopped node, and a node with no `agent` descriptor runs normally. No node unit names
   `kelva-assistant.service`; the node cannot start, stop or reach the assistant, and nothing in a node
   crate depends on the assistant package. A missing or failed assistant build never blocks an update.

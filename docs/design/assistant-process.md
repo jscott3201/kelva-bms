@@ -114,8 +114,11 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
   A `tmpfiles.d` entry makes `/run/kelva-agent/` at boot, owner `kelva`, group `kelva-agent`, mode
   `0750`, and the socket is `/run/kelva-agent/agent.sock`, owner `kelva`, group `kelva-agent`, mode
   `0660`.
-- **No socket activation.** `kelva-node-agent.socket` carries `PartOf=kelva-node.service` and
-  `RemoveOnStop=yes`, and the node unit names it in `Wants=` and `After=`. Starting the node starts the
+- **No socket activation.** `kelva-node-agent.socket` carries `Service=kelva-node.service`, so its
+  descriptor goes to the node (without it systemd looks for a `kelva-node-agent.service` and refuses
+  the socket), `PartOf=kelva-node.service` and `RemoveOnStop=yes`, and the node unit names it in
+  `Sockets=`, `Wants=` and `After=`. A test checks that a started node holds the `agent` descriptor, since a
+  node without it runs normally and the failure would be silent. Starting the node starts the
   socket; stopping the node, by a person or the updater, stops the socket and removes the file, so the
   assistant's reconnect loop can never start a stopped node. A test stops the node, connects in a loop
   for two minutes and checks that the node stays stopped. The unit also carries
@@ -152,14 +155,14 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
 | Type | `Type=notify`, `WatchdogSec=30s` | A hung runner restarts without involving the node |
 | Restart | On failure, after 5 s doubling to 5 minutes, no start limit | The node unit's shape |
 | Order | `After=kelva-node.service`; no `Requires=` and no `BindsTo=` | A node restart does not restart the assistant; it reconnects. No node unit names the assistant |
-| Hold | `ConditionPathExists=!/run/kelva-updater/hold` | Never started mid-swap |
+| Hold and binary | `ConditionPathExists=!/run/kelva-updater/hold` and `ConditionPathExists=` the assistant binary in `builds/current/assistant/` | Never started mid-swap, and never retried in a loop when the current build has no assistant |
 | CPU and IO | `CPUWeight=20` against the node's 100; `IOWeight=20`, best effort | Under CPU contention the node gets five times the share. IO weights need the iocost controller or BFQ, which default Debian on eMMC and NVMe does not enable |
 | Memory | `MemoryHigh` and `MemoryMax`, box settings (below), 384 MB and 512 MB by default | A leak ends the assistant, not the node |
 | Kill order | `OOMScoreAdjust=500` | The kernel picks the assistant before the node |
-| Binding | `SocketBindDeny=any` | It binds no address. A socket bound implicitly is not covered: the host firewall profile drops inbound traffic to the unit's cgroup as a second layer, and the bench checks both |
+| Binding | `SocketBindDeny=any` | It binds no address. A socket bound implicitly is not covered: the host firewall profile, generated from the exposure statement and on by default (threat model F3), gains a rule that drops inbound traffic to the unit's cgroup as a second layer, and the bench checks both. The unit joins the `systemd-analyze security` list of threat model S12 |
 | Address families | Unix and IP only | It reads no interface list; the node hands it addresses |
 | Field fence | `RestrictNetworkInterfaces=` as an allow-list: `lo` and the management-role interfaces | An interface added later (a USB adapter, a VLAN, a rename) is closed until listed |
-| Field addresses | `IPAddressDeny=` the field ranges and the box's own field addresses | Covers a "both" interface, where one subnet holds field devices, and the node's own BACnet/IP port reached over `lo` |
+| Field addresses | `IPAddressDeny=` the field ranges and the box's own field addresses; `IPAddressAllow=` the configured DNS resolvers and any named proxy, which win over the deny | Covers a "both" interface, where one subnet holds field devices, and the node's own BACnet/IP port reached over `lo`, while the site's resolver and proxy on that subnet stay reachable |
 | Devices | `PrivateDevices=yes` | No serial port, so no MS/TP trunk |
 | Files | Read-only system; writes only to `/var/lib/kelva-assistant/` | Run records and its queue cursor |
 
@@ -167,7 +170,7 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
   node's interface roles and box settings, which the node cannot write into a unit. The updater's
   `limits` act writes them, as it does the node unit's figures: the node records the wanted values and
   asks, and the updater checks each against its bounds and grammar (interface names, address ranges,
-  whole numbers) and writes the assistant unit's drop-in. The posture view flags a drop-in that
+  whole numbers; the request fields are below) and writes the assistant unit's drop-in. The posture view flags a drop-in that
   disagrees with the current roles.
 - **Secrets.** Every renewal secret and each role's model key is a systemd encrypted credential
   (`LoadCredentialEncrypted=`), sealed to the TPM where the box has one, else to the host key, and
@@ -182,14 +185,21 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
 
 ### The assistant's settings
 
-Each is one row of the settings register.
+Each is one row of the settings register. The four box settings sit in Supervision and resources, changed under Administer node like every box setting; the site setting sits in AI and agents. The memory figures are written into the unit by the updater's `limits` act, with these request fields beside the node's four:
+
+| Request field | Grammar and bounds |
+| --- | --- |
+| `assistant_memory_high_mib`, `assistant_memory_max_mib` | Whole numbers within the bounds below, high below max |
+| `assistant_interfaces` | At most 16 interface names, each matching `^[a-zA-Z0-9_.:-]{1,15}$`; `lo` is always added |
+| `assistant_deny` | At most 64 CIDR ranges, IPv4 or IPv6 |
+| `assistant_allow` | At most 8 single addresses (resolvers and a proxy) |
 
 | Setting | Default | Bounds | Safer | Group |
 | --- | --- | --- | --- | --- |
-| Assistant memory high | 384 MiB | 128 to 4,096 MiB | Lower | Supervision and resources (box) |
-| Assistant memory max | 512 MiB | 192 to 6,144 MiB, above memory high | Lower | Supervision and resources (box) |
-| Run record space | 256 MiB | 16 to 4,096 MiB | Lower | AI and agents (box) |
-| Run record age | 30 days | 1 to 365 days | Lower | AI and agents (box) |
+| Assistant memory high | 384 MiB | 128 MiB to below memory max | Lower | Supervision and resources (box) |
+| Assistant memory max | 512 MiB | 192 MiB to 512 MiB on the edge class, to 2,048 MiB on the industrial PC and 6,144 MiB on the server class; above memory high | Lower | Supervision and resources (box) |
+| Run record space | 256 MiB | 16 to 4,096 MiB | Lower | Supervision and resources (box) |
+| Run record age | 30 days | 1 to 365 days | Lower | Supervision and resources (box) |
 | Allow plain HTTP to model endpoints on the site network | Off | Off, on | Off | AI and agents (site) |
 
 ## On, off, parked and absent
@@ -212,7 +222,7 @@ at runtime means the node refuses and the assistant parks.
 
 - **The heartbeat** carries the assistant's version, state and reason, each role's provider status
   and endpoint host, and its queue depth. The endpoint hosts feed the exposure statement's model
-  provider row. The answer carries the box's own addresses, the field ranges and the run record caps.
+  provider row. The answer carries the box's own addresses, the field ranges, the resolvers and proxy allowed through them, and the run record caps.
   Heartbeats are 15 s apart and stale after 45 s, the site link's keepalive and idle figures. The node
   keeps the last one in memory and writes the health point only when the state changes, so heartbeats
   never wear the store.
@@ -236,8 +246,8 @@ package manager, so an assistant updated by the package manager would drift from
 
 - **Opting in is installing a package.** The `kelva-assistant` package holds only what changes rarely:
   the assistant unit, the `sysusers.d` entry for the `kelva-assistant` user and its membership of
-  `kelva-agent`, the root-owned marker `/etc/kelva/assistant.enabled` (mode 0644, readable by the
-  node), and the seed assistant release of its version. Installing it needs root at the box. A box that
+  `kelva-agent`, the root-owned marker `/usr/lib/kelva/assistant.enabled` (mode 0644, readable by the
+  node; under `/usr/lib`, not `/etc`, because a file under `/etc` is a conffile kept on a plain remove), and the seed assistant release of its version. Installing it needs root at the box. A box that
   never opted in holds nothing that can call a model; with the package installed and AI off, the
   assistant is parked and makes no model call.
 - **Two release files per version.** The release workflow signs `kelva-<version>`, the node as today,
@@ -258,10 +268,10 @@ package manager, so an assistant updated by the package manager would drift from
 | Stage | Both files checked as the updater note says; the assistant unpacked into `builds/<version>/assistant/` | The node only; an `assistant-release` file is refused |
 | Stage-assistant | The assistant release of the running version, into `builds/<current>/assistant/`, then the assistant unit is started | Refused |
 | Preflight | The node's check; then the assistant's check mode, as `kelva-assistant`, in a transient unit with the assistant's sandbox, with no credentials and no network | The node only |
-| Switch | Stops both, moves `current`, starts both. A missing or failed assistant build never blocks the switch: the node switches, the assistant stays stopped, and the node shows the assistant parked with reason `version` on the posture view | The node only |
+| Switch | Stops both, moves `current`, starts both. A missing or failed assistant build never blocks the switch: the node switches, the assistant stays stopped, and the node, reading the updater's result rather than a missing heartbeat, shows the assistant parked with reason `version` instead of absent | The node only |
 | Return and rollback | Both move together, because the assistant lives inside the build directory; the assistant unit is restarted | The node only |
 | Restore | The store goes back to the backup: open turns end (their token hashes are not in a backup); a renewal secret rotated since the backup is refused, the assistant parks with reason `credential`, and an administrator issues a new one | Nothing more |
-| Package removed | The package's removal deletes its run records and credentials; the marker goes; the node, seeing it gone, disables the assistant's agent principal and every role principal (an audited system act); the next updater act deletes `assistant/` from every kept build | Nothing |
+| Package removed | The package's `postrm` deletes its run records and credentials on remove, not only on purge; the marker goes with the package's files; the node, seeing it gone, disables the assistant's agent principal and every role principal (an audited system act); the next updater act deletes `assistant/` from every kept build | Nothing |
 | Limits | The node unit's figures, and the assistant unit's memory figures, field fence and address deny list | The node unit's figures |
 
 - **Versions match exactly.** The node accepts a heartbeat, a queue read or a token exchange only from
