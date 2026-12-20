@@ -1,12 +1,12 @@
 # Design note: certificate setup and renewal tooling (AIO-785)
 
-Status: proposed on 2026-12-20; the five owner questions are open (see Owner decisions). Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. It builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and changes none of its decisions: the offline site authority, the separate BACnet/SC issuing CA, 90-day lives, revocation lists, the key register and the origin rules stand. It adds the tooling that carries them, and it shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`, designed beside it.
+Status: proposed on 2026-12-20; owner question 1 is decided, the rest are open (see Owner decisions). Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. It builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and changes none of its decisions: the offline site authority, the separate BACnet/SC issuing CA, 90-day lives, revocation lists, the key register and the origin rules stand. It adds the tooling that carries them, and it shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`, designed beside it.
 
 ## Summary
 
 Certificates get easy when a person makes three choices once and the tools carry them from then on: where each certificate comes from, which crypto profile the site follows, and who renews.
 
-1. **The node is an ACME client for its listener** (RFC 8555, with renewal information from RFC 9773), against any ACME server, on the site or hosted. It answers `tls-alpn-01` on its own HTTPS port, so it needs no port 80 and no DNS credential (owner question 1). Public names by DNS challenge stay after the first release, as decided.
+1. **The node is an ACME client for its listener** (RFC 8555, with renewal information from RFC 9773), against any ACME server, on the site or hosted, from v0.12. It answers `tls-alpn-01` on its own HTTPS port, so it needs no port 80 and no DNS credential (owner question 1, decided 2026-12-20). Public names by DNS challenge stay after the first release, as decided.
 2. **Named crypto profiles align post-quantum settings across a deployment:** `Standard` and `Post-quantum strict`. The authority signs the profile into each enrolment, setup applies it as a settings draft, and the posture view shows every value that differs and what still stops strict (owner question 2).
 3. **A hand-renewed choice** for sites with no network path to any issuer: one-year authority-issued lives, kept visible on the posture view. The default stays 90 days (owner question 3).
 4. **`kelva authority` gets a terminal console on the laptop** that holds many sites, each with its own root, and runs a renewal round across the nodes an integrator looks after (owner question 4).
@@ -143,7 +143,7 @@ Nothing new beyond the source and the ACME server. Manage certificates covers ad
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| 1 | Should the node renew its listener certificate by ACME from the first release? | Yes, against any ACME server, `tls-alpn-01`, renewal information; adding a server is local only | Open |
+| 1 | Should the node renew its listener certificate by ACME from the first release? | Yes, against any ACME server, `tls-alpn-01`, renewal information; adding a server is local only | Decided 2026-12-20, as recommended |
 | 2 | Should named crypto profiles carry post-quantum settings across a deployment? | Yes: `Standard` and `Post-quantum strict`, signed into enrolment, applied as a draft, drift on the posture view, not a floor | Open |
 | 3 | Should setup offer a one-year life for sites renewed by hand? | Yes, as a named choice with a posture row; the default stays 90 days | Open |
 | 4 | Should one `kelva authority` install manage many sites? | Yes: one directory and one root per site, one console, renewal rounds | Open |
