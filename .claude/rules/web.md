@@ -29,3 +29,5 @@ decision, the note wins: tell the lead so this file is corrected.
   `reference/` and `prototypes/`. Where a picture and a note disagree, the note wins.
 - Colour is never the only signal: priorities have shapes, states have words. Every page opens in
   the Simple view.
+- Red is for stopping, failing and deleting. Release is a plain button: lowering authority is the
+  safe direction and is never held back.

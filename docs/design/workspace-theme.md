@@ -21,9 +21,10 @@ note disagree, the note wins and the theme is corrected.
 | [`prototypes/`](workspace-theme/prototypes/) | The nine screens, rendered from the reference code with sample data | Layout and wording to review against, not a specification |
 
 `reference/primitives.jsx` imports an `icons.js` that is not copied: the Lucide icons it held come
-from the `lucide-react` package, and Kelva's own glyphs (equipment kinds and the stop switch) are in
+from the `lucide-react` package, and Kelva's equipment glyphs are in
 [`equipment-icons.js`](workspace-theme/reference/equipment-icons.js), with the list of Lucide names
-the parts use. The Now picture says "the BMS" where the design tool's copy named a product.
+the parts use. The stop-switch mark there is Lucide's octagon (ISC) with a square in it, so the build
+can draw it from `lucide-react`'s `octagon` instead. The Now picture says "the BMS" where the design tool's copy named a product.
 
 ## How `web/` builds it
 
@@ -66,7 +67,11 @@ These were checked in review and stay true in the build.
    Detailed always show who is in control.
 6. **Chart colours belong to the thing.** Series take `chart-1` to `chart-5` in a fixed order by
    entity, so a point keeps its colour when others are filtered out.
-7. **Plain words.** No exclamation marks, no emoji, no marketing voice: "Not live since 09:42 EST",
+7. **Red is for stopping, failing and deleting.** Releasing an override lowers authority, is never
+   held back, and is the node's own fail-safe ([command authority](command-authority.md)), so
+   Release is a plain button. The equipment picture and `reference/parts.jsx` still draw it red; the
+   build follows this rule, not the picture.
+8. **Plain words.** No exclamation marks, no emoji, no marketing voice: "Not live since 09:42 EST",
    not "Connection lost!".
 
 ## The prototypes and the issues they inform
@@ -96,7 +101,12 @@ else changes.
 - **v0.4 forms:** sharing a value, and the page template editor.
 - **The trend chart** still lacks labelled interpolation, a comparison period, live follow under the
   not-live rule, and 23- and 25-hour days.
+- **Labels on the trend**: in the equipment picture "No data" and "Override" sit over the line;
+  they need a place that keeps the line readable.
 - **Phone layouts** beyond the attention list: the equipment page and the alarm detail sheet.
+
+Rule 1 has one known exception in `reference/pages.css`: the status band in print uses plain
+`#000`, which the build replaces with a token.
 
 Each is drawn before its issue is made Ready, and lands in this folder and the issue in the same way.
 

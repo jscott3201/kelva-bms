@@ -1,4 +1,4 @@
-// Kelva's own glyphs (equipment kinds and the stop switch), drawn on
+// Kelva's equipment glyphs, and the stop-switch mark (Lucide's octagon, ISC, with a square), drawn on
 // Lucide's 24px grid with a 2px round stroke. Copied from the design tool's export of
 // 2026-12-19; the Lucide icons the parts use are named in ICON_GROUPS and come from the
 // lucide-react package, not from this file.
