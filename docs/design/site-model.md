@@ -370,7 +370,7 @@ Nothing the node needs to run depends on the graph path. If Oxigraph fails to lo
 
 Live values are in neither path. The API joins them by point id from the point layer’s latest-value table.
 
-The Turtle export of a published revision is on neither path (amended 2026-12-20, AIO-531). The same generator writes it from the typed tables on the first request after a publish, into the node’s cache directory: never backed up, removed at the next publish or a node update, so the rule that the graph is rebuilt and never backed up still holds. It needs neither Oxigraph nor the graph path. If the revision’s generated graph failed the SHACL check at publish, the last revision that passed is served and marked stale; where no check ran because the graph path is off, it is marked unchecked. The API note, “Haystack as an external interface”, has the operation (`model.graph`) and its bounds.
+The Turtle export of a published revision is on neither path (amended 2026-12-20, AIO-531). The same generator writes it from the typed tables on the first request after a publish, into the node’s cache directory: never backed up, removed at the next publish or a node update, so the rule that the graph is rebuilt and never backed up still holds. It needs neither Oxigraph nor the graph path. If the revision’s generated graph failed the SHACL check at publish, the last revision that passed is served and marked stale; its file is kept until a newer revision passes, since the typed tables cannot rebuild it, and if it is gone no graph is served; where no check ran because the graph path is off, it is marked unchecked. The API note, “Haystack as an external interface”, has the operation (`model.graph`) and its bounds.
 
 ### Navigation
 

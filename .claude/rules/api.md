@@ -66,9 +66,10 @@ decision, the note wins: tell the lead so this file is corrected.
   a node-made 256-bit secret (salt, iterations >= 4,096, stored and server keys under the data key;
   never the secret). SCRAM: refused on a remote road; 64 open handshakes, 4 per source, 30 s, single
   use; stable fake salt for unknown names; its own failure counts until AIO-155 (10 failed proofs
-  per source address or 5 per application in 15 min refuse SCRAM there for 15 min; tokens keep
-  working); PLAINTEXT, BASIC, SHA-512 refused; its token only on
-  `/haystack/*`, hashed, one hour; `close` revokes only that token.
+  per source or 5 per application in 15 min refuse SCRAM there for 15 min; a source is an IPv4
+  address or IPv6 /64; at most 4,096 tracked, a full table refuses new sources with 429 and drops
+  no count; tokens keep working); unknown-name salt by HMAC under the view's salt key; PLAINTEXT, BASIC, SHA-512 refused; its token only on
+  `/haystack/*` and the site network, hashed, one hour; `close` revokes only that token.
 - Served (Haystack 4.0): `about`, `ops`, `filetypes`, `read`, `nav`, `hisRead`, `close`; never
   `formats`, `defs`, `libs`, watches or writes. Read by ids keeps order with all-null rows for
   unknown and unreadable ids; read by filter leaves them out. Filter: 2,048 bytes, 64 terms, `->`
@@ -80,6 +81,8 @@ decision, the note wins: tell the lead so this file is corrected.
   across the call, `NA` for not-ok samples, every mark and each invalid span start.
 - `model.graph`: whole-site model read only; Turtle from the cache file written on first request
   after a publish (never backed up), no site tags, at most 256 MiB, quoted byte digest as `ETag`;
-  stale or unchecked graph said in a header. No Oxigraph, no SPARQL.
+  stale or unchecked graph said in a header. One writer, temp file renamed into place. The last
+  passing revision's file is kept until a newer one passes; if gone, 503, never a failed graph.
+  No Oxigraph, no SPARQL.
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

@@ -92,6 +92,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/run/kelva/health.json` | The node's readiness for the updater's windows, rewritten every 10 s | No |
 | `/var/lib/kelva/lifecycle/starts.log` | The start log: one line per start and end, read by the node for restricted start and by the updater for the health window (supervision note) | No |
 | `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
+| `/var/lib/kelva/cache/graph/` | The Brick view's Turtle files (AIO-531): the current revision's and the last that passed its check, at most 256 MiB each; owner `kelva`, mode `0750`; safe to delete, since the current one is rewritten on request | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
 | `/run/kelva/`, a file system in memory | Made at boot by `tmpfiles.d`; owner `kelva`, group `kelva-admin`, mode `0750`. The memory tier of the instance snapshots (AIO-196) is a subdirectory with mode `0700` | No |
 

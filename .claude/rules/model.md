@@ -32,5 +32,6 @@ wins: tell the lead so this file is corrected.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
   Haystack clients from v0.8 Operate (AIO-531); it shows accepted facts only, never site tags.
   The Turtle export of a revision is on neither query path: written on first request after a
-  publish into the cache directory, never backed up, removed at the next publish or node update.
+  publish into the cache directory, never backed up, removed at the next publish or node update;
+  the last revision that passed its check keeps its file until a newer one passes.
 - Generated output is deterministic: the same revision gives the same bytes and digest.
