@@ -4,6 +4,7 @@
 //! - [`sample`]: what is known about one value. How it came, when, and what the device says of it.
 //! - [`table`]: the latest sample of every point in memory, the one intake that fills it, and what
 //!   a reader gets.
+//! - [`collection`]: from a driver's stream into the table.
 //! - [`text`]: text that came from the field, made safe to keep.
 //!
 //! The command claim ledger is not here yet (AIO-71).
@@ -12,6 +13,7 @@
 //! ledger the command authority note, `docs/design/command-authority.md` (AIO-15). Nothing here is
 //! a stable surface before 1.0.
 
+pub mod collection;
 pub mod point;
 pub mod sample;
 pub mod table;

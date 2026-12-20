@@ -4,6 +4,7 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bacnet_objects::clock::ClockReader;
 use bacnet_objects::device_identity::{DeviceIdentity, build_database_with_extra};
@@ -14,11 +15,13 @@ use bacnet_transport::bvll::decode_bip_mac;
 use bacnet_transport::loopback::LoopbackTransport;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::Error;
-use bacnet_types::primitives::PropertyValue;
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::answers::{Answers, Instead, Segments};
 use crate::controller::{Controller, Reply, Request};
+use crate::line::InMemoryLink;
 use crate::link::{ScriptedLink, Traffic};
 use crate::point::Point;
 
@@ -59,6 +62,7 @@ pub struct SimulatedDevice {
     requests: mpsc::Sender<Request>,
     controller: JoinHandle<Result<(), Error>>,
     traffic: watch::Sender<Traffic>,
+    answers: watch::Sender<Answers>,
     mac: Vec<u8>,
 }
 
@@ -74,6 +78,20 @@ impl SimulatedDevice {
     ) -> Result<(Self, LoopbackTransport), DeviceError> {
         let (client, device) = LoopbackTransport::pair(&CLIENT_MAC[..], &DEVICE_MAC[..]);
         Ok((Self::start(options, device).await?, client))
+    }
+
+    /// Starts the device at the device's end of `link`. It takes the place of the device there, if
+    /// any: the same one after a restart, or another one at the same address.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the stack refuses `options`.
+    pub async fn start_on(
+        link: &InMemoryLink,
+        options: DeviceOptions,
+    ) -> Result<Self, DeviceError> {
+        let device = link.attach_device().await?;
+        Self::start(options, device).await
     }
 
     /// Starts the device on UDP at 127.0.0.1, on a free port that [`Self::udp_address`] gives.
@@ -101,7 +119,8 @@ impl SimulatedDevice {
             ..ServerConfig::default()
         };
         let (traffic, link_traffic) = watch::channel(Traffic::Both);
-        let link = ScriptedLink::new(transport, link_traffic);
+        let (answers, link_answers) = watch::channel(Answers::default());
+        let link = ScriptedLink::new(transport, link_traffic, link_answers);
         // The server's own clock would be the system's, so it starts without one and takes the
         // test's. No client knows the device's address yet.
         let server = BACnetServer::start_clockless(config, database, link)
@@ -120,6 +139,7 @@ impl SimulatedDevice {
             requests,
             controller,
             traffic,
+            answers,
             mac,
         })
     }
@@ -255,6 +275,63 @@ impl SimulatedDevice {
     /// request that the link had not taken up yet arrives.
     pub fn resume_answering(&self) {
         self.traffic.send_replace(Traffic::Both);
+    }
+
+    /// Puts `instead` in the place of what the device answers for one property, in every answer to a
+    /// ReadPropertyMultiple from now on. The object need not be one the device has. An answer to a
+    /// ReadProperty stays as it is.
+    pub fn answer_with(
+        &self,
+        object: ObjectIdentifier,
+        property: PropertyIdentifier,
+        instead: Instead,
+    ) {
+        self.answers.send_modify(|answers| {
+            answers.instead.insert((object, property), instead);
+        });
+    }
+
+    /// Makes the device wait for `delay` before it looks at each request. Requests that come in the
+    /// meantime wait for their turn.
+    pub fn answer_after(&self, delay: Duration) {
+        self.answers.send_modify(|answers| answers.delay = delay);
+    }
+
+    /// Makes the device reject every ReadPropertyMultiple as a service it does not know, as many
+    /// small controllers do.
+    pub fn refuse_multiple(&self) {
+        self.answers
+            .send_modify(|answers| answers.refuses_multiple = true);
+    }
+
+    /// Makes the device lose every read that names `object`, alone or with others, as a controller
+    /// does that fails over one of its own objects. It answers everything else.
+    pub fn ignore(&self, object: ObjectIdentifier) {
+        self.answers.send_modify(|answers| {
+            answers.ignored.insert(object);
+        });
+    }
+
+    /// Makes the device lose every read that names more than `most` objects.
+    pub fn ignore_more_objects_than(&self, most: usize) {
+        self.answers
+            .send_modify(|answers| answers.most_objects = Some(most));
+    }
+
+    /// Makes the device divide each answer to a ReadPropertyMultiple into `count` segments and wait
+    /// for `pause` between one and the next. It does not wait for the node to acknowledge them.
+    ///
+    /// [`Self::stop_answering`] and [`Self::lose_answers`] end an answer that is on its way.
+    pub fn answer_in_segments(&self, count: u8, pause: Duration) {
+        let count = count.max(1);
+        self.answers
+            .send_modify(|answers| answers.segments = Some(Segments { count, pause }));
+    }
+
+    /// Ends everything that changes the device's answers, from [`Self::answer_with`] to
+    /// [`Self::answer_in_segments`].
+    pub fn answer_truly(&self) {
+        self.answers.send_replace(Answers::default());
     }
 
     /// Stops the device and waits until it has let go of its link.
