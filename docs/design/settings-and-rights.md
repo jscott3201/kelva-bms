@@ -126,7 +126,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Device actions | Each device action enabled per network or device | Administrator |
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
 | Remote access | The remote administration settings | Administrator |
-| Supervision and resources | The supervision note's settings | Administrator, through Administer node |
+| Supervision and resources | The supervision note's box settings | Administrator: Administer node is this group's Change settings right |
 | Platform | Update check and window, chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability | Administrator |
 | Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
@@ -156,13 +156,13 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Accept, Promote | Accept a class; promote a deployment | Engineer and up | Never |
 | Engineer alarms | Alarm rules, classes, routes, testing a rule | Engineer and up | Never; an agent proposes |
 | Change settings, one per group | That group's settings, toward the safer side or where no direction exists | As the groups table says | Never; an agent drafts |
-| Administer node | Box settings; parts operations (park, unpark, restart a part), each with a fresh sign-in | Administrator | Never |
+| Administer node | The Supervision and resources group's Change settings right (box settings); restart, park and unpark a part; restart the node (`node.restart`), which alone needs a fresh sign-in | Administrator | Never |
 | Administer access | People, agents, roles, grants, limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
 | Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
 
-**Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note asked for it "by name"; this note records it as its own register entry so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
+**Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note names the Critical shelve right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
 
 **Proposals.** Where the agent column says never, an agent may still raise a proposal (AIO-158) that a person with the right approves. For an operated setting the proposal names key, scope, value and reason, and the approving person's rights decide.
 
@@ -250,7 +250,7 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | --- | --- | --- |
 | 1 | Do settings come from one register declared in code? | Decided 2026-12-20: yes, as recommended |
 | 2 | Where do per-box settings live? | Decided 2026-12-20: in the store, changed live under Administer node; the file keeps only what is needed before the store opens, as recommended |
-| 3 | Who may make a setting less safe? | Decided 2026-12-20: Administrator with a fresh sign-in and a reason; safer or neutral changes need the group's right, as recommended |
+| 3 | Who may make a setting less safe? | Decided 2026-12-20: Administrator with a fresh sign-in and a reason; safer or neutral changes need the group's right, as recommended. Amended 2026-12-20 (build lead review): every change in a safety group is an authority change, whatever its direction, as `command-authority.md` already requires for limits and the level table |
 | 4 | Which roles change which groups? | Decided 2026-12-20: Engineer tunes most groups, Administrator the rest, as recommended |
 | 5 | May agents change settings? | Decided 2026-12-20: no; they read, explain and draft, as recommended |
 | 6 | May a site tighten the shipped bounds? | Decided 2026-12-20: yes, site ranges and locks, as recommended |

@@ -439,7 +439,7 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Read audit | Read the audit trail and sign-in history |
 | Manage secrets | Write a secret. No right reads one back |
 | Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
-| Administer node | Change box settings; park, unpark and restart parts, each with a fresh sign-in |
+| Administer node | The Supervision and resources group's Change settings right, for box settings; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
 
 Every right, including those other notes name, is declared once in the rights register of [settings-and-rights.md](settings-and-rights.md).
 
@@ -668,8 +668,8 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 Implementation issues are cut only after the owner’s answers. Expected, by milestone:
 
 - `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
-- `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; first boot, local accounts, OpenID Connect sign-in and sessions; the audit envelope; drift findings.
-- `v0.2`, added by owner decision of 2026-12-19 (roles ship with sign-in): grants, roles and the one decision function on Cedar, with fresh sign-in (AIO-113). The confirm window is AIO-470.
+- `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; the audit envelope; drift findings.
+- `v0.3` (Watch, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` before): first boot, local accounts, OpenID Connect sign-in and sessions (AIO-112); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The confirm window is AIO-470.
 - `v0.9`: agent principals, sponsors and tokens.
 - `v0.10`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
 
