@@ -53,7 +53,8 @@ pub struct Claim {
     pub state: ClaimState,
     /// What is known of the write.
     pub write: Attempt,
-    /// Why it ends, once that is decided.
+    /// Why it ends, once that is decided. A claim that is over because a later one took its place has this when
+    /// somebody has ended it since: it is released, and not in force again, if the later one never landed.
     pub ending: Option<Ending>,
     /// What is known of its release.
     pub release: Attempt,
@@ -178,12 +179,14 @@ pub enum ClaimState {
         /// The strongest slot in use.
         by: u8,
     },
-    /// It is not known what its slot holds: the device was lost or replaced, the node started anew, or the
-    /// device did not answer to the write. A write without an answer may still be on its way, so a slot that
-    /// does not hold the value is read a second time before the claim counts as failed. The slot is read as
-    /// soon as the device is there. The claim counts as in force until then, and ends at its time.
+    /// It is not known what its slot holds: the device was lost or replaced, the node started anew, the device
+    /// did not answer to the write, or it accepted the write and the slot does not show it yet. The write may
+    /// still land, so a slot that does not hold the value is read a second time before the claim counts as
+    /// failed. The slot is read as soon as the device is there. The claim counts as in force until then, and
+    /// ends at its time.
     Unconfirmed,
-    /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet.
+    /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet, or a
+    /// request that was sent for it may still land.
     Ending {
         /// Whether the node has tried for a day. A person should look at it. The node goes on trying. The day
         /// begins again when the node starts anew.
@@ -237,11 +240,15 @@ pub enum EndCause {
     /// A later claim took its place. Its slot was not released in between.
     Replaced,
     /// Its slot holds a value that is not the node's. Nothing was written over it.
+    ///
+    /// It may be the node's after all in one case: the device made another number of the one that it was sent,
+    /// and no read told the node so in time, because the device was lost or the node stopped right after the
+    /// write. The slot is then [listed](Orphan) for a person.
     ReplacedByAnotherWriter,
     /// Its slot was found empty although nobody ended the claim: the device started anew, or somebody
     /// emptied it. The value is not written again.
     Lost,
-    /// The device refused the write, or took it and did not keep it.
+    /// The device refused the write, or it took it and the slot does not show it, also some time after the write.
     WriteFailed,
     /// Nothing says that the write ever reached the device, and its slot does not hold the value: it is
     /// empty, or as it was before, also some time after the write.
@@ -302,8 +309,8 @@ pub struct Ending {
 /// It says no more than was read back from the device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// It is not known: the device was not asked yet, it did not answer after the write, or it did not answer
-    /// to it and the write may still land. The claim is in force until the slot was read and says so.
+    /// It is not known: the device was not asked yet, it did not answer after the write, or the slot does not
+    /// show the write and it may still land. The claim is in force until the slot was read and says so.
     Unknown,
     /// The value was read in its slot, and no stronger slot was in use then.
     Applied,
@@ -388,7 +395,8 @@ pub enum Refusal {
     AnotherDevice,
     /// The device cannot be asked now, or it did not answer when its slot was to be read.
     DeviceUnreachable,
-    /// An earlier claim on the point is still open, and it is not known yet what it left in its slot.
+    /// An earlier claim on the point is still open, and it is not known yet what it left in its slot. Or
+    /// something that was sent for it may still land and come over a new value. The text says for how long.
     EarlierClaimOpen,
     /// The device has the point in another unit than the node.
     DeviceUnitDiffers,

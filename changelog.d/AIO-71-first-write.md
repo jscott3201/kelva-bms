@@ -9,8 +9,11 @@ section: Added
   released, a write without an answer is never sent again, and another device at the address gets neither a
   write nor a release. What came of a write is what was read back: applied, shadowed by a stronger slot,
   refused, failed, or not known yet. A write ends by itself after four hours, or after the time that was
-  asked for and seven days at most, by a clock that no time sync moves. After a restart every claim that is
-  not over is compared with its slot before anything new is written. Values in the node's slots without a
-  claim are listed and left alone. An order has the device for itself from its first step to its last, and
-  waits for one call of the regular reads or of an inventory at most. Nothing offers this to a person yet:
-  the API and the settings file follow (AIO-71).
+  asked for and seven days at most, by a clock that no time sync moves. It is over only once its slot was read
+  without its value and nothing that was sent for it can still land. An end waits for the disk for one second
+  at most. After a restart every claim that is not over is compared with its slot before anything new is
+  written to it. One claim in the ledger that cannot be read keeps no other from its end: it is listed for a
+  person, and nothing new is written to its point. Values in the node's slots without a claim are listed and
+  left alone. An order has the device for itself from its first step to its last, and waits for one call of the
+  regular reads or of an inventory at most. Nothing offers this to a person yet: the API and the settings file
+  follow (AIO-71).

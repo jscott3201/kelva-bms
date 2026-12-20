@@ -96,8 +96,13 @@ impl Commands {
     }
 
     /// Ends a claim. The end is decided when this answers, and the claim says whether its slot was seen
-    /// without the value already: it is [over](super::ClaimState::Over) then, and
-    /// [ending](super::ClaimState::Ending) else. The command path goes on trying by itself.
+    /// without the value already and nothing that was sent for it can still land: it is
+    /// [over](super::ClaimState::Over) then, and [ending](super::ClaimState::Ending) else. The command path goes
+    /// on trying by itself.
+    ///
+    /// A claim that a later one took the place of can be ended too, while it is not known whether the later one
+    /// is in the slot. It is given as ending. If the later one never landed, the claim is released and not in
+    /// force again.
     ///
     /// A claim that is over is given as it is, and nothing is sent. So this can be asked as often as you
     /// like.

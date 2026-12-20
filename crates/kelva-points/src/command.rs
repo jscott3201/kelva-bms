@@ -34,25 +34,42 @@
 //! goes to the [place](Hold::place) that the claim was written to, wherever its point is now.
 //!
 //! **A release that empties a slot with somebody else's value.** Each try reads the slot first, and is sent
-//! only when the slot holds exactly what the device reported after the node's write, or what was sent when
-//! it did not report. A slot without a claim is [listed](Commands::orphans) and left alone.
+//! only when the slot holds exactly the value that was sent or what the device reported after it. Until the
+//! claim was seen in its slot, the values of the claim before are the node's as well. A slot without a claim is
+//! [listed](Commands::orphans) and left alone.
+//!
+//! **A value of the node that stays without a claim.** A request may be carried out late, for as long as the
+//! driver [says](kelva_drivers::contract::WriteHalf::in_flight). So a claim is over only once its slot was read
+//! without a value of the node at a time when neither its write nor a release of it can land any more. Until
+//! then nothing new is written to the slot. Whoever ends a claim in whose place a later one may be ends it for
+//! good: it does not come back when the later one never landed.
 //!
 //! **A claim in force that the node does not know of, or one that the ledger does not have, without a sign.**
-//! Every claim that is not over is taken up at the start, and one that cannot be read keeps the command path
-//! from starting. A later claim takes the place of the one before in one transaction. A state that is not on
-//! the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why.
+//! Every claim that is not over is taken up at the start. One that cannot be read is
+//! [listed](Commands::unreadable_claims) and left to a person, and nothing new is written to its point. A later
+//! claim takes the place of the one before in one transaction, and only in the same slot at the same place. A
+//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why.
+//!
+//! **An end that waits for the disk.** An end is stored before anything is sent for it, and waits a second for
+//! that at most. While the disk fails, is busy or never answers, claims end from memory and no claim is made.
 //!
 //! **An outcome that says more than was read back.** Applied and shadowed are said only when the value was
-//! read in the slot after the write. Without an answer the outcome stays unknown, until the slot was read at
-//! a time when the write cannot land any more.
+//! read in the slot after the write. Without an answer, or when the slot does not show a write that the device
+//! accepted, the outcome stays unknown until the slot was read at a time when the write cannot land any more.
 //!
 //! # What nobody can rule out
 //!
 //! A device has no way to change a slot only if it still holds a certain value. So the node cannot see what
 //! somebody does between its last read and its request, which is a few seconds at most. It cannot tell its
 //! own value from the same value of somebody else either. A request that a network holds back for longer than
-//! the driver [expects](kelva_drivers::contract::WriteHalf::in_flight) lands after its claim is over: a value
-//! is then listed as one without a claim, and an emptied slot shows as a claim that was lost.
+//! the driver expects lands after its claim is over: a value is then listed as one without a claim, and an
+//! emptied slot shows as a claim that was lost.
+//!
+//! A device may store another number than it was sent. The first read after its answer tells which, if that read
+//! comes in time. If none does, because the device was lost or the node stopped, nobody can tell that number
+//! from one of another system. The claim ends as
+//! [replaced by another writer](EndCause::ReplacedByAnotherWriter), and the slot is listed as one without a
+//! claim.
 //!
 //! The design is the command authority note, `docs/design/command-authority.md` (AIO-15).
 
