@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use bacnet_objects::clock::ClockReader;
 use bacnet_objects::device_identity::{DeviceIdentity, build_database_with_extra};
+use bacnet_objects::multistate::MultiStateValueObject;
+use bacnet_objects::traits::BACnetObject;
 use bacnet_server::server::{BACnetServer, ServerConfig};
 use bacnet_transport::any::AnyTransport;
 use bacnet_transport::bip::BipTransport;
@@ -231,6 +233,25 @@ impl SimulatedDevice {
         .await
     }
 
+    /// Gives the device a mode selector with the states 1 to 4: a multi-state value, commandable, in state 1
+    /// until something writes it. It is no [`Point`], because the fan controller works without it. A write
+    /// of a state that it does not have is refused.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Stopped`] when the device no longer runs.
+    pub async fn add_mode_selector(&self) -> Result<ObjectIdentifier, DeviceError> {
+        let selector = MultiStateValueObject::new(1, "Mode selector", 4)?;
+        let object = selector.object_identifier();
+        let selector = Box::new(selector);
+        self.ask(|reply| Request::Add {
+            object: selector,
+            reply,
+        })
+        .await?;
+        Ok(object)
+    }
+
     /// The 16 slots of a point's priority array, priority 1 first. An empty slot is
     /// [`PropertyValue::Null`].
     ///
@@ -302,6 +323,20 @@ impl SimulatedDevice {
     pub fn refuse_multiple(&self) {
         self.answers
             .send_modify(|answers| answers.refuses_multiple = true);
+    }
+
+    /// Makes the device answer a ReadPropertyMultiple for more than `properties` with an abort, as a device
+    /// does whose messages are short.
+    pub fn answer_at_most(&self, properties: usize) {
+        self.answers
+            .send_modify(|answers| answers.most_properties = Some(properties));
+    }
+
+    /// Makes the device answer a ReadProperty of the whole list of its objects with an abort, as a device does
+    /// whose list is too long for one answer. It gives each element of the list.
+    pub fn withhold_whole_list(&self) {
+        self.answers
+            .send_modify(|answers| answers.withholds_whole_list = true);
     }
 
     /// Makes the device lose every read that names `object`, alone or with others, as a controller
