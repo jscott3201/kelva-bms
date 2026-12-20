@@ -8,7 +8,7 @@ releases stay signed keylessly with Sigstore, the node updater does the check th
 installs, and the assistant arrives as its own release file beside the node's. Where this note and those differ on
 the release workflow, the manifests, the index, channels or the update screens, this note wins; on the updater's
 acts, the updater note wins. The certificate tooling that shares the `kelva` tool with it is in
-`certificate-tooling.md` (pull request 95).
+[`certificate-tooling.md`](certificate-tooling.md).
 
 ## Summary
 
@@ -272,7 +272,7 @@ The version is chosen before anything reaches the box.
 4. **Install.** Copy to the box and `apt install ./kelva_<version>_<arch>.deb`. The package asks the updater to
    install its seed build, which the updater verifies again before anything runs. A box that opts in to the
    assistant installs `kelva-assistant` too, and the node then asks for `stage-assistant` as that note says.
-5. **`kelva setup`** at the box: interface roles, **Version**, certificates (`certificate-tooling.md`), then the
+5. **`kelva setup`** at the box: interface roles, **Version**, certificates ([`certificate-tooling.md`](certificate-tooling.md)), then the
    address, setup code, fingerprint and QR code.
 
 A box with internet can run `kelva release fetch` itself, as an ordinary user, with the same checks.
@@ -355,7 +355,7 @@ stable release lands on its channel. It runs inside the update window with the d
 release always waits for a person, because the engine or library inside it can change sequence behaviour. Turning
 automatic apply on, or changing the channel, from a remote session needs an owner Administrator with a fresh second
 factor, as a remote apply does, and as the site's remote update apply setting widens it
-([`settings-and-rights.md`](settings-and-rights.md), cases 71 and 72).
+([`settings-and-rights.md`](settings-and-rights.md), cases 73 and 74).
 
 ## The package
 
@@ -369,7 +369,7 @@ signing key for its package index; it may follow after the first release, signin
 ## Shared with the certificate tooling
 
 Agreed with the certificate tooling pass on 2026-12-20. There is one `kelva` binary, also built for laptops; this
-note owns `kelva release` and `kelva update`, and `certificate-tooling.md` owns `kelva authority`. `kelva setup` has
+note owns `kelva release` and `kelva update`, and [`certificate-tooling.md`](certificate-tooling.md) owns `kelva authority`. `kelva setup` has
 the Version step before the certificates step; `kelva console` has the Updates and Certificates panes side by side.
 The terminal rules are unchanged except rule 1's one exception, the Version step. The updater never holds a TLS key or reads a
 certificate, and the release verifier has no certificate store.
