@@ -238,6 +238,23 @@ and the firewall profile keeps every other protocol apart.
   at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
   number, and the field networks it reaches.
 - Every forwarded request is recorded by source, device and service, and every refusal with it.
+- **The tool cannot change routes.** The node's router runs the stack's `Hardened` control policy,
+  and its authorizer refuses every route-changing control that arrives on the service or tunnel
+  port: I-Am-Router-To-Network, I-Could-Be-Router-To-Network, Router-Busy-To-Network,
+  Router-Available-To-Network, Initialize-Routing-Table, Reject-Message-To-Network and
+  Network-Number-Is. A refused control is never learned from and never passed on to another port.
+  The driver's client keeps a table of its own, learned on the field port only (driver binding
+  note, "Many devices on one BACnet network"), so the router's table never steers the node's own
+  reads and writes.
+- **The session's network number.** The service network's number, and a tunnel's, is a site setting
+  with no default. It is checked against every network number configured or learned from a field
+  router, and a session does not open while they conflict. Toward the field the router announces
+  that network only while a session is open, and only in answer to a Who-Is-Router-To-Network that
+  names it; it sends no announcement of its own, so a field router that needs the way back to the
+  tool asks for it.
+- **The node's own device.** Requests from the tool's network to the node's own BACnet device meet
+  that device's refusals (threat model F5: no write, no device control, no reinitialize), whatever
+  the allow list lets through toward the field.
 - **Read-only, always, by an allow list.** From the tool toward the field, the router forwards
   only these services and refuses every other: confirmed ReadProperty, ReadPropertyMultiple,
   ReadRange, AtomicReadFile, GetEventInformation, GetAlarmSummary and GetEnrollmentSummary;
@@ -286,41 +303,56 @@ end. The exposure statement and posture view list open tunnels.
 
 A tunnel is a routing session whose tool side is a foreign-device port instead of a service
 interface. Everything the routing-session section says holds for it: the allow list, the refusal
-in the device's name, its own request budget, the bounded audit records and the stop switches.
-These rules are added:
+in the device's name, the route controls refused, the checked network number, the node's own
+device's refusals, its own request budget, the bounded audit records and the stop switches. These
+rules are added:
 
 - **Who and when.** A person with the Engineer right opens a tunnel over HTTPS on a remote road, and
-  only inside an open access window that names them. They give the source address of their tool as
-  the remote interface sees it. One routing session exists at a time, local or tunnel. A tunnel
-  ends at the first of: the window's end, its own length (the routing session length, 8 hours by
-  default), the person's grant ending, an early close by them or by an Administrator, no BACnet
-  traffic from the tool for the remote idle limit, or a node restart. Nothing reopens it by itself.
-- **Only on a remote interface.** The port is a B/IP UDP port bound to one interface whose role is
-  remote (road `host-vpn`). It is never opened on a management, field, service or both interface,
-  for a declared remote range, or on the site link. The firewall profile opens it only while the
-  tunnel is open, and only from the named source address.
+  only inside an open access window that names them. They give the IPv4 address of their tool as
+  the remote interface sees it; the stack's foreign-device policy matches addresses, not UDP ports.
+  One routing session exists at a time, local or tunnel. A tunnel ends at the first of: the
+  window's end, its own length (the routing session length, 8 hours by default), the person's grant
+  ending, an early close by them or by an Administrator, no BACnet traffic from the tool for the
+  remote idle limit, the tunnel setting turned off, remote access switched off at the console, or a
+  node restart. Nothing reopens it by itself.
+- **Only on a remote interface.** The port is a B/IP UDP port bound to the address of one interface
+  whose role is remote (road `host-vpn`). It is never opened on a management, field, service or
+  both interface, for a declared remote range, or on the site link. While the tunnel setting is on,
+  every field B/IP port is bound to its own interface address, never the wildcard address, so no
+  field port receives what is sent to the remote interface. The default is 47809, apart from the
+  field ports' usual 47808.
+- **The port drops what it was not opened for.** The port itself, not only the firewall profile,
+  drops every datagram whose source is not the named address, since a site that runs its own
+  firewall turns the profile off and B/IP needs no registration to send. Until a live entry exists,
+  it takes nothing but Register-Foreign-Device. The firewall profile, when on, opens the port only
+  from the named address and only while the tunnel is open.
 - **A foreign-device table of one entry, and no BBMD.** The port answers Register-Foreign-Device
-  under the stack's fail-closed foreign-device policy: the named source address only, one entry,
-  a time to live no longer than the tunnel has left, a low registration rate. Its broadcast
-  distribution table is empty, so it forwards to and from no other BBMD, and it refuses
-  Read-Broadcast-Distribution-Table, Read-Foreign-Device-Table and
+  under the stack's fail-closed foreign-device policy: the named address only, one entry, a low
+  registration rate, and a time to live no longer than the tunnel has left. A longer one is
+  refused, not shortened. Its broadcast distribution table is empty, so it forwards to and from no
+  other BBMD, and it refuses Read-Broadcast-Distribution-Table, Read-Foreign-Device-Table and
   Delete-Foreign-Device-Table-Entry. Distribute-Broadcast-To-Network from the registered tool is
-  taken as a request from the tool and judged by the allow list: Who-Is and Who-Has pass, every
-  other broadcast is dropped. On the field side the node stays a foreign device or a plain
-  station, as "Beside an existing BMS" in the driver binding note says; it never becomes a BBMD there.
-- **Its own network number.** The port is a network of the node's router, with a number of its own,
-  as the service network is. A field device sees the tool behind the node's router and nothing
-  else of the remote road.
-- **The end is enforced.** At the end the node deletes the table entry, closes the port, and drops
-  any answer still on its way to the tool. A registration after the end is refused with a NAK.
+  handed only to the router, which judges it by the allow list (Who-Is and Who-Has pass, every
+  other broadcast is dropped). The port broadcasts nothing on the remote link and forwards nothing
+  to another foreign device. On the field side the node stays a foreign device or a plain station,
+  as "Beside an existing BMS" in the driver binding note says; it never becomes a BBMD there.
+- **Its own network number.** The port is a network of the node's router, with a number of its
+  own, set and checked as the service network's is. A field device sees the tool behind the node's
+  router and nothing else of the remote road.
+- **The end is enforced.** At the end the node deletes the table entry (which also ends the stack's
+  grace period on it), closes the port and drops any answer still on its way to the tool. A
+  registration after the end gets no answer, because the port is closed.
 - **The source is not proof.** UDP sources can be forged, so the remote interface's own peer
   authentication, the window and the time box are the boundary, as for a routing session. The
   allow list is what keeps writes out.
 
 The stack's hosted BBMD (`bacnet-transport` `bbmd`, with `ForeignDevicePolicy`) holds the table
-and the policy. Whether its port can be a port of the hosted router, beside the admission hook on
-forwarded requests (GitHub #3162), is checked when the work is scheduled; if not, it is an issue
-in that repository before the build starts.
+and the policy. When the work is scheduled, these are checked against the stack at Kelva's pin, and
+any it does not meet is an issue in that repository before the build starts: that the BBMD port
+can be a port of the hosted router, beside the admission hook on forwarded requests (GitHub
+#3162); that the table reads can be refused (at f7b6df9 the hosted BBMD answers them
+unconditionally); that Distribute-Broadcast-To-Network can be handed to the router alone, with no
+re-broadcast before a router hook; and that the port can drop datagrams from any other source.
 
 ## Site settings
 
@@ -360,7 +392,8 @@ case 48 of settings-and-rights.md).
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
 | Writes through the site link, after the first release (widens remote reach) | Off | On or off |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
-| Remote BACnet tunnel port, after the first release (widens remote reach) | 47808 | A UDP port, on remote interfaces only |
+| Remote BACnet tunnel port, after the first release | 47809 | A UDP port other than every field port, on remote interfaces only |
+| Service network number, and a tunnel's | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
 never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote

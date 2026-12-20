@@ -31,7 +31,8 @@ corrected.
   role for local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a
   fixed floor (L4), on every remote road from v0.4.
 - The Debian package ships a host firewall profile generated from the exposure statement, on by
-  default: HTTPS and SSH on management only, BACnet on field only, outbound only to what is
+  default: HTTPS and SSH on management only, BACnet on field only (and, while one is open, on the
+  service interface of a routing session or the tunnel port of a remote tunnel), outbound only to what is
   configured. The host's own outbound traffic named by the install (operating-system updates,
   time sync, DNS) is allowed to its named destinations, as address sets refreshed as DNS answers
   change; the egress guard still checks each address at connect. A site that runs its own
@@ -72,11 +73,23 @@ corrected.
   source inside a declared remote range cannot use a session. A
   service interface serves no HTTPS. No other traffic crosses from management to field. Remote tunnels do not exist before the first
   release, and no TCP relay to a device exists in v1.
+- The routing-session router runs `Hardened`: route controls from the service or tunnel port
+  (I-Am-Router, I-Could-Be-Router, Router-Busy, Router-Available, Initialize-Routing-Table,
+  Reject-Message-To-Network, Network-Number-Is) are refused, never learned and never passed on. The
+  driver's client learns routes on the field port only and shares no table with that router. The
+  session's network number is a site setting checked against every known network, announced toward
+  the field only in answer to a Who-Is-Router-To-Network naming it. F5 holds for requests from the
+  tool's network to the node's own device.
 - A remote BACnet tunnel (after the first release) is a routing session whose tool side is a
-  foreign-device port on a remote interface: opened by an Engineer inside an access window naming
-  them, one foreign-device entry for the named source only, no BBMD table and no BBMD role on the
-  field side, its own network number, closed and its entry deleted at the window's end, its own
-  length, the idle limit or a restart. The allow list keeps writes out; the source address is no proof.
+  foreign-device port bound to one remote interface's address: opened by an Engineer inside an
+  access window naming them; the port itself drops every datagram not from the named IPv4 address
+  and takes only Register-Foreign-Device until a live entry exists; one entry, a longer time to live
+  refused; an empty broadcast distribution table, table reads refused, broadcasts handed to the
+  router only, and no BBMD role on the field side. It ends at the window's end, its own length, the
+  grant ending, an early close, the idle limit, the setting or the console remote access switch
+  turned off, or a restart; the entry is deleted and the port closed. Field B/IP ports bind to their
+  interface address while the setting is on. The allow list keeps writes out; the source address is
+  no proof.
 
 ## Rules from the findings
 
