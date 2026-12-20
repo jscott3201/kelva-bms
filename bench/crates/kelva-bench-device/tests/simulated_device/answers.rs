@@ -5,13 +5,15 @@ use std::time::Duration;
 use bacnet_encoding::primitives::decode_application_value;
 use bacnet_services::rpm::{ReadAccessResult, ReadResultElement};
 use bacnet_types::constructed::{PropertyReference, ReadAccessSpecification};
-use bacnet_types::enums::{ErrorClass, ErrorCode, ObjectType, PropertyIdentifier, RejectReason};
+use bacnet_types::enums::{
+    AbortReason, ErrorClass, ErrorCode, ObjectType, PropertyIdentifier, RejectReason,
+};
 use bacnet_types::error::{Error, RemoteError};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_bench_device::{DeviceOptions, Instead, Point, SimulatedDevice};
 use tokio::time::Instant;
 
-use crate::support::{Client, start, went_unanswered};
+use crate::support::{Client, device_object, start, went_unanswered};
 
 const VALUE: PropertyIdentifier = PropertyIdentifier::PRESENT_VALUE;
 const FLAGS: PropertyIdentifier = PropertyIdentifier::STATUS_FLAGS;
@@ -141,6 +143,41 @@ async fn a_device_that_refuses_multiple_reads_still_answers_single_ones() {
     );
     let value = client.read(Point::SupplyAirTemperature).await.unwrap();
     assert_eq!(value, PropertyValue::Real(13.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_with_too_long_a_list_of_objects_gives_its_elements_only() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    device.withhold_whole_list();
+    let object = device_object(&DeviceOptions::default());
+    let list = PropertyIdentifier::OBJECT_LIST;
+    let whole = client.read_all(object, list).await;
+    let too_long = AbortReason::SEGMENTATION_NOT_SUPPORTED;
+    assert!(
+        matches!(&whole, Err(Error::Remote(RemoteError::Abort { reason })) if *reason == too_long),
+        "{whole:?}"
+    );
+    let count = client
+        .bacnet
+        .read_property(&client.device_mac, object, list, Some(0))
+        .await
+        .unwrap();
+    let (count, _) = decode_application_value(&count.property_value, 0).unwrap();
+    // The device itself is one of them.
+    assert_eq!(count, PropertyValue::Unsigned(6));
+    client.read(Point::Freezestat).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_with_short_messages_refuses_to_answer_for_more_properties_than_fit() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let objects = Point::ALL.map(Point::object);
+    read_multiple(&client, &objects).await.unwrap();
+    // It asks for two properties of each object.
+    device.answer_at_most(2 * objects.len() - 1);
+    let refused = read_multiple(&client, &objects).await;
+    assert!(refused.is_err(), "{refused:?}");
+    read_multiple(&client, &objects[1..]).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]

@@ -5,16 +5,16 @@ use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use kelva_base::clock::MonotonicTime;
-use kelva_base::id::{ClaimId, DeviceId, PointId};
+use kelva_base::id::{DeviceId, PointId};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use super::address::PointSource;
+use super::command::WriteHalf;
 use super::exchange::{Cause, ExchangeId, ExchangePage, Principal};
 use super::health::{CollectionState, NetworkHealth};
 use super::inventory::{FoundDevice, Inventory, ScanScope};
-use super::sample::{ProtocolError, Sample, Value};
+use super::sample::{ProtocolError, Sample};
 use super::updates::{DownReason, Updates};
 
 /// What a half gives for a call that waits for a device.
@@ -97,6 +97,8 @@ pub trait ReadHalf: Send + Sync {
     /// Lists what one device offers, with each problem beside the thing it concerns. A device that
     /// falls silent on the way, and a list that takes too long, leave what was read before and the
     /// reason. Which device answers is asked once, at the beginning.
+    ///
+    /// It is read in parts, and an order to write goes between two of them.
     fn inventory(
         &self,
         device: DeviceId,
@@ -136,48 +138,6 @@ pub trait ReadHalf: Send + Sync {
     fn collection(&self, point: PointId) -> Option<CollectionState>;
 }
 
-/// The half that changes a device. Command authority holds it and nothing else does.
-///
-/// No write of anybody, and no release of one, goes to a device while another one answers in its place:
-/// what was approved for the one could move something else on the other. [`may_write`] tells.
-///
-/// No driver offers to write yet: the calls are here so that their holder is settled from the start.
-///
-/// [`may_write`]: Self::may_write
-pub trait WriteHalf: Send + Sync {
-    /// Whether something may be written to `device` now.
-    ///
-    /// This is the one question that counts before every write and every release of one, whoever asked
-    /// for it. The state in the [health](super::DeviceHealth::state) is for people to read. The right
-    /// to write needs a point that is collected now and that the configured device answered for, with no
-    /// more than the usual few misses since. So it is refused while none of its points is collected,
-    /// however their collection ended, and then until a new answer. It is refused as soon as any call
-    /// finds another device at the address, and until the configured one answers a regular read itself
-    /// that began after that.
-    ///
-    /// It asks no device. **A yes is as old as the last regular read**, which can be a day, and the
-    /// device may have been replaced since. [`apply`](Self::apply) and [`release`](Self::release)
-    /// therefore have to look for themselves.
-    ///
-    /// # Errors
-    ///
-    /// [`WriteBlocked`]. Nothing may be sent then.
-    fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked>;
-
-    /// Writes one approved value and reads it back. A write that times out is never sent again.
-    ///
-    /// A driver that offers it asks the device who it is right before the write, and does not write to
-    /// another one. [`may_write`](Self::may_write) alone is not enough.
-    fn apply(&self, order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>>;
-
-    /// Ends one write, if the device still holds what the node wrote, and reads back. It asks the device
-    /// who it is first, as [`apply`](Self::apply) does.
-    fn release(&self, order: ReleaseOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>>;
-
-    /// Reads who holds the point now: the value of every level of the device that is in use.
-    fn inspect(&self, point: PointId) -> Pending<'_, Result<Vec<(u8, Value)>, NotOffered>>;
-}
-
 /// The half that helps to find a fault. It never writes to a device.
 pub trait DiagnoseHalf: Send + Sync {
     /// The exchange log: up to `at_most` records that follow `after`, or the oldest that are left
@@ -210,48 +170,6 @@ pub enum ToolReport {}
 /// The frames of a network as they pass. No driver has a tap yet, so there is no value of this type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameTap {}
-
-/// One approved write.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WriteOrder {
-    /// The claim that it carries out.
-    pub claim: ClaimId,
-    /// The point to write.
-    pub point: PointId,
-    /// The value, in the device's own unit.
-    pub value: Value,
-    /// The device's level to write at, such as a BACnet priority. `None` for a device without.
-    pub level: Option<u8>,
-    /// When it must be done. After that it is not sent any more.
-    pub deadline: MonotonicTime,
-}
-
-/// The end of one write.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReleaseOrder {
-    /// The claim that ends.
-    pub claim: ClaimId,
-    /// The point that was written.
-    pub point: PointId,
-    /// The value that the node wrote. Another one at the level is not the node's and stays.
-    pub written: Value,
-    /// The device's level that it was written at.
-    pub level: Option<u8>,
-}
-
-/// What came of a write or of its release.
-#[derive(Clone, Debug, PartialEq)]
-pub enum WriteOutcome {
-    /// It is done, and this was read back.
-    Applied(Sample),
-    /// It is done, but a stronger level of the device decides the value. This was read back.
-    Shadowed(Sample),
-    /// The device refused.
-    Refused(ProtocolError),
-    /// It is not known whether it was done: no answer came, and none to the read after it. That is
-    /// not the same as failed.
-    Unknown,
-}
 
 /// A call that this driver does not offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -319,39 +237,6 @@ impl fmt::Display for CallError {
 }
 
 impl Error for CallError {}
-
-/// Why nothing may be written to a device now. Its text is the driver's own and quotes no device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum WriteBlocked {
-    /// The network has no such device.
-    UnknownDevice(DeviceId),
-    /// Another device answered at the device's address, and the one configured has not answered since.
-    Replaced,
-    /// The driver has no link now: it starts, waits to start again, or was stopped.
-    NotRunning,
-    /// The device is lost for this reason. Who answers at its address when it is back is not known.
-    DeviceLost(DownReason),
-    /// The device has not answered for any of the points that are collected now, since their collection
-    /// began or the driver's task last started. So it is not known which one is at its address. It is
-    /// the same when none is collected.
-    NotConfirmed,
-}
-
-impl fmt::Display for WriteBlocked {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownDevice(device) => write!(f, "the network has no device {device}"),
-            Self::Replaced => f.write_str("another device was found at the device's address"),
-            Self::NotRunning => f.write_str("the driver is not running"),
-            Self::DeviceLost(reason) => write!(f, "the device is lost: {reason}"),
-            Self::NotConfirmed => {
-                f.write_str("the device has not answered for a point that is collected now")
-            }
-        }
-    }
-}
-
-impl Error for WriteBlocked {}
 
 /// Why points cannot be watched. None of those in the call are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
