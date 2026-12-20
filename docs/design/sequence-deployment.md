@@ -366,7 +366,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 **Device flags at the input gate (2026-12-19, design lead).** The input table gained the device fault and out of service rows. The runtime host note has the rule.
 
-**Engine time and restarts (2026-12-19, design lead and owner).** Each instance counts its own time from zero, and an outage is not elapsed time. The time anchor that survived a fresh start is withdrawn. Promotion of a sequence that starts compressors or burners needs the confirmation in step 6; the node works out which ones these are from the site model (owner). Optimal start uses a variant of the published block whose daily sample is triggered by an input, the local day change from the schedule service, because engine time cannot tell it when midnight is (design lead; AIO-198).
+**Engine time and restarts (2026-12-19, design lead and owner).** Each instance counts its own time from zero, and an outage is not elapsed time. The time anchor that survived a fresh start is withdrawn. Promotion of a sequence that starts compressors or burners needs the confirmation in step 6; the node works out which ones these are from the site model (owner). Optimal start uses a variant of the published block whose daily sample is triggered by an input, a once-a-day pulse from the schedule service, because engine time cannot tell it the time of day (design lead; AIO-198). The demand response note says when the pulse comes: at a quiet hour, not at midnight.
 
 ### Amendments after the engine team’s review
 
