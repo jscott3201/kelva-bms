@@ -16,6 +16,12 @@ wins: tell the lead so this file is corrected.
 - The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half
   (apply, release, inspect). Only command authority holds the write half; a driver never offers a
   write that goes around it.
+- Write models: slotted (BACnet, Haystack: write at the slot, inspect returns every slot, the
+  relinquish default and each slot's writer where reported), virtual array (Modbus, OPC UA, KNX,
+  Sparkplug, MQTT with a state topic, a BACnet property with no array: write the value command authority
+  resolved, only if the device holds one of the node's values), none. A point is exactly its
+  registers or bits: refuse a block write that touches one off the allow list; packed bits by mask
+  write. The priority array itself lives in `kelva-points`, never in a driver (AIO-780).
 - Drivers push samples to the latest-value table; the runtime pulls at frame start and never calls
   a driver. The binding sets stale-after, may only tighten max age, and is refused when the driver
   cannot meet the freshness it asks for.

@@ -4,6 +4,8 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date. So is the rights register's milestone, `v0.4` with sign-in, amended in [api-agent-interface.md](api-agent-interface.md). The [agent experience note](agent-experience.md) (AIO-569, 2026-12-20) added the Connect own agent right for self-serve sponsored agents (its owner question 2), and confirmed that an agent never trips a stop switch, which removed `kelva_stop_agents` from the API note's tools.
 
+**Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Five settings join the register: assistant memory high and memory max (box, Supervision and resources, written into the assistant unit by the updater's `limits` act), run record space and age (box, AI and agents, handed to the assistant in each heartbeat answer), and "Allow plain HTTP to model endpoints on the site network" (site, AI and agents, off by default). Defaults and bounds are in that note.
+
 ## Summary
 
 Every tunable value in the node comes from **one settings register**, declared once in code, with a shipped default, bounds, the direction that is safer, the scopes where it may be set and the settings group it belongs to. Every right comes from **one rights register** beside it. Cedar's schema, the roles, the workspace settings pages, the API's settings operations and the guide's settings reference are generated from the two registers.
@@ -131,7 +133,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin, no `ml-dsa-required` without `hybrid-required` | Administrator |
 | Platform | Update check and window, release channel, get automatically, apply automatically in the window (at most security patch releases of the running minor version; [releases-and-channels.md](releases-and-channels.md)), chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability; self-serve sponsored agents (on or off); the Front desk level (2 by default, at most 2) ([agent-experience.md](agent-experience.md)) | Administrator |
-| Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
+| Integration | Allowed browser origins, the read-only Haystack and Brick view (one setting for both, off by default; turning it on is a looser change and widens remote reach, AIO-531), demand response programs and reports, the Load Control object | Administrator |
 
 A looser change in any group needs Administer access as well as the group's right, so an Engineer tunes collection, alarms, faults, history and commissioning daily toward the safer side without holding Administrator, and the owner's Administrator keeps everything that loosens safety, access or the node.
 
@@ -153,6 +155,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Diagnose | Passive toolbox tools, traces, probes | Technician and up | Under a grant ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)) |
 | Capture | Start a frame capture or a survey | Technician and up | Never: surveys and captures need a person |
 | Test write and commissioning | Test writes, stroke runs, checkout | Technician and up | Never |
+| Set configured value | Set the relinquish default of a virtual array, or mark it shared or fixed, as the configured value act; also needs Write on the point ([command-authority.md](command-authority.md), AIO-293, AIO-780) | Engineer and up | Never: an agent proposes |
 | Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write | None by default; one right each | Never ([threat-model.md](threat-model.md), W9) |
 | Edit drafts, Publish | Draft and publish configuration, binding and deployment work | Engineer and up | Edit drafts under a grant; Publish of label and additive changes only, never a settings row |
 | Accept, Promote | Accept a class; promote a deployment | Engineer and up | Never |

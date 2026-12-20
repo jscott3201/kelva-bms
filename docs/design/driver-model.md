@@ -15,7 +15,7 @@ The recommendation, in nine points:
 1. **One intake.** Every value enters the point table as a sample from a network of some driver kind. A new network kind, the API-fed network, lets an outside system (a weather service, an IoT gateway, a protocol with no driver yet) push samples with the same quality, staleness and health as a field point. Today the API has no way to do this.
 2. **Core calls plus declared capabilities.** Every driver answers the same core calls: the read half and write half of AIO-8, and a new diagnose half. Anything beyond points (controller alarms, trend logs, schedules, the device clock, device actions, serving) is a typed capability the driver declares. Services ask for a capability, never for a protocol by name.
 3. **A manifest for every driver.** Compiled in or a plugin, a driver describes itself: address and settings schemas, capabilities, write model, collection modes, how silence is detected, request costs, how its status maps to quality, diagnostic tools and its simulator. For compiled-in drivers it is generated at build time, so the API catalog, workspace forms, device profiles and CSV import serve a new protocol with no new screens.
-4. **Three write models.** Slotted (BACnet priorities, Haystack levels), single value with a checked restore (Modbus, KNX, OPC UA), and no read back. A point with no read back is never commanded by automation or agents.
+4. **Three write models.** Slotted (BACnet priorities, Haystack levels), virtual array (Modbus, KNX, OPC UA, Sparkplug: the node keeps the priority array and the driver writes the resolved value with a checked write), and no read back. A point with no read back is never commanded by automation or agents.
 5. **Silence must be detectable.** Every way of collecting declares how a device that stopped talking is told apart from a steady value: a check read, a keep-alive, a death message, or a declared longest silence.
 6. **Diagnostics in the contract**, agreed with the integrator toolbox thread: health with closed reason lists, an exchange log, a frame tap, typed tools on the diagnose half, and every request tagged with its cause and principal.
 7. **One egress model.** What leaves the node is either pulled from a serving surface (the API, its stream, MCP, later Haystack and more BACnet objects) or pushed through one durable outbox (webhooks, alarm email, the archive, OpenADR reports, later MQTT). A write arriving through any serving protocol becomes a claim in command authority, never a device write.
@@ -34,7 +34,7 @@ These are settled and are not reopened here.
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
-| Haystack served read-only after the first release; node serves a minimal BACnet device in v1 | AIO-18, AIO-8 | Both are serving surfaces in the egress model |
+| Haystack served read-only on the API listener from v0.8 Operate (owner, 2026-12-20, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
 | No listener beyond HTTPS on the management interface and BACnet/IP on the field interface; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
 | Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
@@ -79,7 +79,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
 | Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key | v0.12 | Designed (AIO-261, AIO-275) |
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
-| Haystack server | Read-only view generated from the site model | Pull | After v1 | Designed (AIO-156) |
+| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.8 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | systemd journal; health as published points | Journal; point table | v0.3 | Designed (AIO-266) |
 | Samples to another system | A live feed to a data platform, a cloud store or an MQTT broker | **None**: only pull through the stream or history export | Not planned | **Gap 7** |
@@ -97,7 +97,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 3 | Diagnostics are only health counters | The toolbox would reach around the contract or run a second stack on the box | A diagnose half, an exchange log and a frame tap, agreed with the toolbox thread |
 | 4 | Nothing describes a driver to the rest of the node. Addresses live in per-protocol typed tables known only to code | Every protocol needs its own import screen, profile reader, CSV columns and API shapes | A driver manifest, generated from Rust types for compiled-in drivers |
 | 5 | Status mapping is implicit: BACnet reliability, Haystack curStatus, Modbus exception codes and OPC UA status codes each have to land in one quality set, or in a device flag | Two drivers can call the same situation by different qualities | The manifest carries a mapping table; the conformance kit holds a golden per protocol |
-| 6 | Write semantics assume a priority array or a restorable register | KNX group writes and plain MQTT command topics have no read back and no slots | Three write models; a point with no read back is never commanded by automation or agents |
+| 6 | Write semantics assume a priority array | KNX group writes and plain MQTT command topics have no read back and no slots | Three write models (slotted, virtual array, none); a point with no read back is never commanded by anyone |
 | 7 | No push of samples out. Webhooks carry events only, and four features design their own durable delivery: webhooks, alarm routes, the archive, OpenADR reports | Sending data to a cloud store or broker needs a custom client; four outboxes to build and test | One egress model and one outbox |
 | 8 | No rule for writes that arrive through a serving surface. Load Control requests are designed; Haystack pointWrite and writes to a future BACnet mirror are not | A later serving protocol could create a second write path | Every write arriving through a serving surface becomes a claim by that surface’s principal at a named level, or is refused |
 | 9 | Silence detection is written for BACnet (the check read). Protocols that only send on change have nothing to poll | A dead MQTT or KNX device would look steady forever | Each collection mode declares its silence rule; the conformance kit tests it |
@@ -162,7 +162,7 @@ Every driver describes itself in one manifest. A compiled-in driver’s manifest
 | Settings schema | Network, device and point settings with defaults | Workspace forms, configuration checks |
 | Discovery | The scan scopes it supports and what each sends | Import review, the rules for a site with a BMS |
 | Collection modes | Poll, subscribe with lease, unsolicited, each with its silence rule | Point service, health |
-| Write model | Slotted, single value with checked restore, or none; the slot or level set | Command authority, level table |
+| Write model | Slotted, virtual array, or none; the slot or level set | Command authority, level table |
 | Status mapping | Protocol status to quality and device flags | Intake; conformance goldens |
 | Unit mapping | Protocol unit codes to the closed unit list | Import, binding checks |
 | Request costs | Request kinds, their weight, outstanding requests per device | Budgets, the enable-time plan check |
@@ -198,10 +198,10 @@ Every collection mode states how a device that stopped talking is told apart fro
 | Model | Protocols | Apply | Release | Inspect |
 | --- | --- | --- | --- | --- |
 | Slotted | BACnet priority array, Haystack write levels | Write at the claim’s slot | Write null only if the slot still holds the node’s value | Read every slot |
-| Single value, checked restore | Modbus registers and coils, OPC UA variables, KNX group objects that can be read, Sparkplug metrics echoed after a command | Record the prior value, write, read back | Restore the prior value only if the device still holds the node’s value | Read the value |
+| Virtual array | Modbus registers and coils, BACnet properties with no priority array, OPC UA variables, KNX group objects that can be read, MQTT points with a state topic, Sparkplug metrics echoed after a command | Write the value the node’s virtual array resolved to, only if the device holds one of the node’s values, then read back | The same: the next slot or the relinquish default is the new resolved value | Read the value; command authority adds its virtual array |
 | None | API-fed points, KNX objects that cannot be read, MQTT command topics with no state topic | Not offered | Not offered | Not offered |
 
-Command authority already requires an on-site test write with a read back before automation or an agent commands a point (AIO-15). A point with write model “none” cannot pass it, so only a person could ever command it, and the first release does not offer even that. Single-value devices cannot tell the node’s value from another writer’s identical value; the restore check is best effort and the inspect call says so.
+Command authority already requires an on-site test write with a read back before automation or an agent commands a point (AIO-15). A point with write model “none” cannot pass it, and no one may command it. Single-value devices cannot tell the node’s value from another writer’s identical value; the check before a write is best effort and the inspect call says so. Every slotted and virtual array point is shown to the rest of the node as one sixteen-slot priority array with a relinquish default; a point with write model “none” has none (command authority, “One priority array for every point”; AIO-780, owner, 2026-12-20).
 
 ### Requests, budgets and time
 
@@ -247,7 +247,7 @@ Everything that leaves the node, other than a field write, is either a serving s
 
 The API and its stream, MCP, the minimal BACnet device, and later the Haystack server, BACnet Load Control objects and a read-only BACnet mirror. Each one:
 
-- **Exposes an exposure list**, not the whole site: a filter over points resolved against the published site revision, as the stream already does (AIO-18).
+- **Exposes an exposure list**, not the whole site: a filter over points resolved against the published site revision, as the stream already does (AIO-18). For the read-only Haystack view the caller's grant is the exposure list: rows it may not read are never served (AIO-531).
 - **Answers from the latest-value table**, never by asking a driver, so serving never adds field traffic.
 - **Turns any write it receives into a claim** by its own service principal at a named level, through plan and commit, or refuses it (gap 8). Load Control requests already work this way through the demand resolver (AIO-58). A Haystack pointWrite or a write to a mirrored BACnet object would follow the same rule if they are ever offered.
 - **Opens no listener the lifecycle note did not allow**: HTTPS on the management interface and BACnet/IP on the field interface (AIO-177). An MQTT broker or an OPC UA server inside the node would each need an owner decision.
@@ -319,11 +319,11 @@ Stacks as read on crates.io on 2026-12-19; nothing was compiled or tried.
 
 | Protocol | Network / device / point | Collection and silence | Write model | Discovery | Rust stack | Route |
 | --- | --- | --- | --- | --- | --- | --- |
-| Modbus TCP and RTU | Gateway or serial line / unit id / register map entry | Poll; three missed refreshes | Single value, checked restore | Probe a range of unit ids; register map in a profile | rusty-modbus 0.1.1 (own); needs typed decoding (#152) | Compiled in, second implementation, after the stack refresh |
-| MQTT with Sparkplug B | Broker connection / edge node and device / metric | Unsolicited; death certificates, and a rebirth request after a gap | Single value where the device echoes the metric after a command; else none | Birth messages list metrics and types | rumqttc 0.25.1 (Apache-2.0); sparkplug-rs 0.5.1 for the payloads, licence not checked | Compiled in, first new protocol after the first release |
-| MQTT with plain topics | Broker connection / topic prefix / topic and a JSON path | Unsolicited; last will, else declared longest silence | None unless a state topic is declared | None; profile required | rumqttc | Same driver, profile-driven |
-| OPC UA | Endpoint session / server / node id | Monitored items with keep-alive; poll fallback | Single value, checked restore | Browse | async-opcua 0.20.0, MPL-2.0 (file-level copyleft: needs a `cargo deny` decision) | After a licence decision |
-| KNX IP | Tunnel or router / individual address / group address and datapoint type | Unsolicited group telegrams; a read request where the object can be read | Single value if readable, else none | None on the bus; an ETS project export as the profile source | knxkit 0.1.3 is EPL-2.0 or GPL-3.0, so not usable; the frame codec is small enough to write | Own codec, later |
+| Modbus TCP and RTU | Gateway or serial line / unit id / register map entry | Poll; three missed refreshes | Virtual array | Probe a range of unit ids; register map in a profile | rusty-modbus 0.1.1 (own); needs typed decoding (#152) | Compiled in, second implementation, after the stack refresh |
+| MQTT with Sparkplug B | Broker connection / edge node and device / metric | Unsolicited; death certificates, and a rebirth request after a gap | Virtual array where the device echoes the metric after a command; else none | Birth messages list metrics and types | rumqttc 0.25.1 (Apache-2.0); sparkplug-rs 0.5.1 for the payloads, licence not checked | Compiled in, first new protocol after the first release |
+| MQTT with plain topics | Broker connection / topic prefix / topic and a JSON path | Unsolicited; last will, else declared longest silence | Virtual array where a state topic is declared; else none | None; profile required | rumqttc | Same driver, profile-driven |
+| OPC UA | Endpoint session / server / node id | Monitored items with keep-alive; poll fallback | Virtual array | Browse | async-opcua 0.20.0, MPL-2.0 (file-level copyleft: needs a `cargo deny` decision) | After a licence decision |
+| KNX IP | Tunnel or router / individual address / group address and datapoint type | Unsolicited group telegrams; a read request where the object can be read | Virtual array if readable, else none | None on the bus; an ETS project export as the profile source | knxkit 0.1.3 is EPL-2.0 or GPL-3.0, so not usable; the frame codec is small enough to write | Own codec, later |
 | LonWorks | Through a gateway that serves BACnet, Modbus or OPC UA | As that protocol | As that protocol | As that protocol | No Rust stack searched for | Gateways only |
 | LoRaWAN, EnOcean, cloud IoT | Through the network server or gateway’s MQTT or HTTP output | API-fed or MQTT | None | Profile | None needed | API-fed network or the MQTT driver |
 
@@ -338,7 +338,7 @@ rusty-bacnet already fits nearly every part of the model; rusty-haystack fits be
 | Discovery | Who-Is by scope, router discovery, Device::inventory | Filter read, nav | CLI discover only; no library discovery |
 | Collection | Watch hub: COV with poll fallback; each sample says how it came (notification or poll) and a reader sees how many it dropped | watchSub, watchPoll, watchUnsub; WebSocket watch push | Pipelined client; no poll grouping (#152) |
 | Silence | Check read asked for (RB-3124) | Lease renewal is the caller’s job | Poll only |
-| Write model and inspect | Slotted: write, relinquish, priority\_array; value source asked for (RB-3123) | Slotted: point\_write; reading the write array not checked | Single value: function codes typed; restore check is the node’s |
+| Write model and inspect | Slotted: write, relinquish, priority\_array; value source asked for (RB-3123) | Slotted: point\_write; reading the write array not checked | Virtual array: function codes typed; the check before a write is the node’s |
 | Status mapping | Status flags and reliability in the inventory record | curStatus not checked | Exception codes typed |
 | Diagnostics | bacnet-ops-core decodes B/IP, B/IPv6, SC and MS/TP frames into a field tree with octet ranges, and builds for WebAssembly; BBMD survey and SC report exist; per-caller accounts in the request limits | haystack-mcp and haystack-cli exist; no frame decoder needed over HTTP | rusty-modbus-cli has a shell and dashboard; codec decodes every public function code |
 | Exchange records | A search of bacnet-client and bacnet-ops found no observer per request; the client’s Source Audit path (Clause 19.6 audit reporting) is a different feature | The op-level Transport trait is a natural hook | Transaction ids exist in the client; no hook checked |

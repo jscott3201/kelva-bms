@@ -2,6 +2,8 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
+**Since acceptance.** Amended on 2026-12-20 by the scheduling-across-the-system design pass, with three owner decisions taken that day (questions 7 to 9 below): following schedules (a site, building and zone layer, flattened at save), one time vocabulary for the whole node (state schedules, windows and jobs), and one shipped occupancy mode set. The pass also states BACnet's date and schedule types at full fidelity and how a value is encoded at each kind of target. New sections: “Following schedules”, “BACnet types and value encoding”, “Time across the node” and “Brick, Haystack and 223P”. Words: the 1 to 16 on an exception is its *exception priority* (BACnet's eventPriority); the Schedule level and its slot are command priority, a different thing.
+
 ## Summary
 
 Accepted by the owner on 2026-12-19 as the baseline for the schedule service. Design only: nothing is built or measured. All six owner decisions were answered on 2026-12-19; see “Owner decisions needed”.
@@ -65,7 +67,7 @@ One deliberate difference: a BACnet Schedule outside its effective period keeps 
 
 ### Calendars
 
-A calendar is a named list of date entries, shared by any number of schedules: “Public holidays”, “Term dates”, “Plant shutdown”. An entry is one of BACnet’s three forms: a date (with wildcards, such as every 25 December), a date range, or a week-and-day pattern (such as the last Monday of May). A calendar is true on a day that matches any entry.
+A calendar is a named list of date entries, shared by any number of schedules: “Public holidays”, “Term dates”, “Plant shutdown”. An entry is one of BACnet’s three forms: a date pattern (with any field unspecified, such as every 25 December, and the special values for odd or even months and for the last, odd or even day of a month), a date range, or a week-and-day pattern (such as the last Monday of May, or any day in the last seven days of a month). Every form a controller can hold is accepted; see “BACnet types and value encoding”. A calendar is true on a day that matches any entry.
 
 Holidays are just a calendar that exceptions point at. The node ships no holiday data. A person enters dates, or imports an iCalendar file that the node expands into plain date entries at import.
 
@@ -78,11 +80,11 @@ Two kinds of exception get first-class handling in the workspace and API, though
 - **Holiday and event days**, usually by calendar reference, entered ahead of time.
 - **One-off changes**: “stay open until 21:00 tonight”, “closed on Friday”. Each has an end, is created in one step, and is removed from the schedule a set time after it has passed (kept in the revision history).
 
-Priorities 1 to 16 are grouped into named bands so operators do not pick numbers. Candidate default: 1 to 4 one-off changes, 5 to 10 events, 11 to 16 holidays.
+Exception priorities 1 to 16 are grouped into named bands so operators do not pick numbers. Candidate default: 1 to 4 one-off changes, 5 to 10 events, 11 to 16 holidays.
 
 ### What is left out
 
-Schedules that reference other schedules, per-schedule time zones, sunrise and sunset offsets, and one-shot actions. Sunrise and sunset belong with lighting (FS-31), which is after the first release.
+Schedules that reference other schedules at run time (a schedule may follow a parent when it is written; see “Following schedules”), per-schedule time zones, sunrise and sunset offsets, and one-shot actions. Sunrise and sunset belong with lighting (FS-31), which is after the first release.
 
 ## Time
 
@@ -149,16 +151,18 @@ A point still has to pass command authority’s own gates: on the allow list, en
 
 ## Command authority
 
-This section uses the accepted command authority design and changes nothing in it, except for one request noted at the end.
+This section follows the command authority design, including its priority array model (“One priority array for every point”, AIO-780): every target, device array or virtual array, is commanded through the one path and resolved by its sixteen slots and relinquish default. It adds nothing to that design except the one request noted at the end, and where a rule below differs by array kind, command authority’s rule is the one that holds.
 
 **Level.** Node schedules command at the Schedule level, the lowest of the seven named levels (BACnet priority 15 in the shipped default table). Everything else outranks a schedule: Sequence, Request, Agent, Demand, Operator, Emergency.
 
 **Claims.** The schedule service is one writer. It holds one claim per target point, owned by the schedule; the revision is an attribute of the claim, so a new revision takes over without a gap. This is the same shape the sequence deployment note agreed for sequences.
 
 - A change of value updates the claim, and command authority writes the device on change only.
-- “No value” releases the claim: the slot is set to NULL only if it is still the node’s, then read back.
+- “No value” releases the claim, as command authority releases any claim. On a device array the slot is relinquished only if it is still the node’s, then read back. On a virtual array the point falls to the next node claim or the relinquish default; with no relinquish default nothing is written and the point shows “left at” the schedule’s last value.
 - The claim has a short lease that the evaluator renews in memory at each 60 s re-check. Proposed lease: 5 minutes.
-- A slot found changed by something else is rewritten only if it is empty, and never fought, as already decided for sequences.
+- A change by something else follows command authority’s rule for a standing claim, as decided for sequences. On a device array an emptied slot is written again, paced, and a foreign value in the slot is never fought. On a virtual array there is no empty slot: a value that is not one of the node’s is an outside value, the point is marked contested, the schedule’s claim stays in shadow, and the node writes again only where the device restarted into the point’s declared power-up value.
+- **Paced points.** On a binary or multistate virtual point every write waits the point’s minimum interval since the last. Entries closer together than that interval collapse: when the interval ends the node writes the value in effect then. The repeated hour when clocks go back is paced the same way.
+- **No relinquish default.** A schedule is automation, so it claims a point with no relinquish default only where the point’s behaviour on loss is Hold or Safe value. A query match that fails this is listed in the resolved list as “no relinquish default”, as a match with no point is listed as “no target”, and is not commanded.
 
 **Overrides.** An operator override is a claim at the Operator level on one point, with the end date the owner already decided on. While it stands, the schedule’s claim stays in the ledger as shadowed and keeps tracking the schedule. When the override ends, the point takes the schedule’s value for that moment, with no catch-up. The workspace shows scheduled value and effective value side by side for every target, and which level is winning.
 
@@ -170,7 +174,7 @@ A person who wants to change what the schedule does for everything it governs ad
 
 Three things stop a node schedule from evaluating: the evaluator has failed, the clock is not trusted, or the stored revision fails its digest check.
 
-Decided by the owner on 2026-12-19, following the decision already made for a failed active sequence: hold the last commanded values for a per-schedule limit (proposed default 60 minutes), raise an alarm at once, then release. The schedule releases by letting its leases lapse, so each point follows its one behaviour-on-loss field (AIO-15); for the usual setting, release, the point falls to whatever the controller does without the node. A person can release sooner or extend the hold. The schedule points go to quality `bad` at once, not after the limit.
+Decided by the owner on 2026-12-19, following the decision already made for a failed active sequence: hold the last commanded values for a per-schedule limit (proposed default 60 minutes), raise an alarm at once, then release. The schedule releases by letting its leases lapse, so each point follows its one behaviour-on-loss field (AIO-15); for the usual setting, release, a device array falls to whatever the controller does without the node, and a virtual array falls to its next node claim or its relinquish default, as command authority’s “Fixed or following” rule says for the end of the last claim, on a fixed or a shared point. A person can release sooner or extend the hold. The schedule points go to quality `bad` at once, not after the limit.
 
 The case that cannot be held is a restart with an untrusted clock: the node does not know whether the values in the slots are right. It keeps what is in the devices for the same limit, then releases. Schedule claims are therefore exempt from command authority’s release of leased claims after a reboot; a sequence whose gap spans the reboot starts fresh, and demand response treats the untrusted clock as cannot tell (AIO-83).
 
@@ -191,11 +195,17 @@ Field schedules are the less common case. The usual arrangement is a node schedu
 | Observed | Reads it, shows it in the same editor (read only), publishes its schedule points, and reports when it changes | The controller |
 | Managed | Holds the schedule as a node revision, writes it to the controller, reads it back, and checks it on a slow cycle | The node |
 
+**The slot a field schedule writes.** A field schedule writes each of its references at its Priority\_For\_Writing. On a point it references, that slot of the point’s priority array is shown as held by the field schedule, observed or managed, as command authority’s slot table says. Three rules follow:
+
+- A node schedule on a point that a field schedule references is a second schedule on the point, refused at save or publish and naming the field schedule (“One schedule per point”). A field copy of the node schedule is the way to serve that point.
+- The node never writes a slot a field schedule holds, at any level, and command authority’s takeover does not apply to it: the field schedule would write its slot again at its next transition, so a takeover would be a fight. A person edits a managed schedule instead, or for an observed one claims at another level or asks the owner of the system that wrote it. Where the Priority\_For\_Writing is the slot of one of the site’s levels (15, the Schedule level, by default), claims at that level on that point are refused as held by another writer, and the point is listed for a person, as the slot survey lists a slot used by another system (bms-coexistence.md, rule 4).
+- A field schedule with references the node does not know is shown with them unmapped; its slots are not read as the node’s.
+
 Every imported field schedule starts as observed. A person with the manage right switches it to managed; the node’s first revision is then the controller’s content as read, so nothing changes in the building at the switch.
 
 **Drift.** The node keeps a digest of what it last read or wrote. A check read (proposed: every 6 hours, and on demand) that finds different content raises an event. For an observed schedule the node takes the new content as a new observed revision. For a managed one it marks the schedule “diverged” and writes nothing; a person chooses to adopt the controller’s content or push the node’s. The node never fights another writer.
 
-**One node schedule, many controllers.** A managed field schedule can be a *copy* of a node schedule. “Floor 3 occupancy” on the node can then be delivered two ways at once: as copies in the controllers that have a Schedule object for it, and as node commands to the points of controllers that do not. The target list shows which way each target is served. Copies are an option for sites that want a schedule to survive a node outage, not the default.
+**One node schedule, many controllers.** A managed field schedule can be a *copy* of a node schedule. “Floor 3 occupancy” on the node can then be delivered two ways at once: as copies in the controllers that have a Schedule object for it, and as node commands to the points of controllers that do not. The target list shows which way each target is served, and why. A Schedule object writes one value to every reference, so a copy, and any managed field schedule, is allowed only where all its references take the same encoding: for an enumerated schedule one state map shared by every Multi-state reference, and for a Boolean schedule aimed at Binary objects time values held as Enumerated BACnetBinaryPV, not Boolean, with one active value for all. A target that does not share the encoding is served by node commands, and the target list names the difference. Copies are an option for sites that want a schedule to survive a node outage, not the default.
 
 ### Property mapping
 
@@ -207,8 +217,8 @@ Every imported field schedule starts as observed. A person with the manage right
 | Weekly table | Weekly\_Schedule | Monday first in both |
 | Default | Schedule\_Default |  |
 | No value | NULL |  |
-| Value type | One primitive datatype | Recorded per field schedule: Boolean, Enumerated, Unsigned or Real |
-| Targets | List\_Of\_Object\_Property\_References, Priority\_For\_Writing | Read and shown; mapped to node points where the node knows them. Not edited by the node in the first release |
+| Value type | One primitive datatype | Recorded per field schedule: Boolean, Enumerated, Unsigned or Real; for an enumerated schedule, the one state map its Multi-state references share, and for Binary references the BACnetBinaryPV encoding and active value (“BACnet types and value encoding”) |
+| Targets | List\_Of\_Object\_Property\_References, Priority\_For\_Writing | Read and shown; mapped to node points where the node knows them, and each mapped point’s slot at Priority\_For\_Writing shown as held by the field schedule (“Field schedules”). Not edited by the node in the first release |
 | Health | Reliability, Out\_Of\_Service, Status\_Flags | Shown, and kept as the schedule point’s device flags, which the input gate reads. They do not change its quality |
 
 ### What does not map
@@ -224,6 +234,107 @@ Every imported field schedule starts as observed. A person with the manage right
 - **Serving Schedule objects from the node’s own BACnet device.** The owner decided the first release serves a minimal device only. rusty-bacnet’s server already has both objects with the full calculation, so this is cheap to add with the point mirror later.
 - **Schedules of an existing BMS.** A BMS can push its schedules into controllers. Where it does, a field schedule the node manages would diverge at every push. Those stay observed until a person turns the BMS’s push off for that schedule. How the BMS does this was not checked and goes to the coexistence note (AIO-19).
 - **Haystack and Modbus.** Schedule values held as points are read like any point. No schedule editing over either protocol.
+
+## Following schedules
+
+Added on 2026-12-20 (owner decision, question 7). People think about schedules by place: the site's holidays, a building's hours, a tenant floor that opens earlier. Without layers, a building with three tenant floors needs three full copies of the building's week and holidays, which drift apart. A schedule may therefore **follow** a parent schedule of the same value type, and store only what differs:
+
+- **Offsets**, for Boolean and enumerated schedules: start earlier or later and end earlier or later, in minutes. A start offset moves each change from unoccupied (false) to any other value; an end offset moves each change back to unoccupied. Changes between occupied and standby do not move. Offsets apply to the parent's weekly periods and to the periods of its exceptions alike. They are wall-clock minutes applied before the local lookup, so on the day clocks go forward a period moved into the skipped hour starts at the first instant after it, as the parent's own entry would.
+- **Days of its own**: any weekday may replace the parent's day outright.
+- **Exceptions of its own**, in the site's named bands like any schedule. In the flattened Exception\_Schedule the follower's own exceptions come first and the parent's after, so at equal exception priority the follower wins the tie.
+- **Targets of its own.** The parent's resolved target list drops every point a follower names, and the preview shows the move. Each point still has one schedule. A point that moves between a parent and a follower moves its claim in one ledger transaction, as a new revision does: nothing is released in between, so the point never drops to the slot beneath or its default.
+
+Number schedules may follow with no offsets: a copy of the parent plus their own exceptions.
+
+**Flattened at save.** When a parent or a follower is saved, the node computes each follower's full document (effective period, weekly table, exceptions, default) in this note's model and stores it as a new revision of the follower, citing the parent's revision. A parent revision with a future start gives each follower a revision with the same future start. A site model publish that changes a follower's own targets changes its parent's resolved list too, so the two are resolved together. The evaluator, the schedule points, the preview and field copies read only flattened documents, so nothing that evaluates or delivers a schedule knows about parents, and principle 5 holds for every document a controller sees. Calendar references stay references. A follower's field copy runs its old content until the node's property write lands, and the target list shows it as pending. A refused push (a device limit on exceptions is likelier once exceptions are inherited) leaves the copy diverged, shown as such, with the node's revision kept.
+
+**One save.** Saving a parent is one action across the parent and every follower it changes: all get their new revision, or none does. The preview covers each of them, with the points that change now in each.
+
+**Refused at save, with the cause named:**
+
+- more than three levels (site, building, zone), or a cycle;
+- a start offset that would pass the shifted end of its period;
+- an offset that would carry a period across midnight (a shifted exception falls on a date pattern, and the day after a pattern cannot always be written as a BACnet date);
+- a parent's change that puts a follower outside the follower's own limits (never clipped);
+- a missing right on any follower that would get a new revision.
+
+These refusals apply only to raising or adding content. A removal re-flattens the followers and is never refused for a follower's rights or limits: the agent stop switch removing agent-made one-offs, a one-off reaching its end, or a person removing a one-off. Lowering authority is never blocked (command authority). A follower that a removal leaves outside its own limits is saved as flattened and marked “outside limits” for a person with the manage right; it is never clipped.
+
+| Scope | Holds | Edited on |
+| --- | --- | --- |
+| Site | Calendars; site hours if the site keeps one; working hours for alarms and notifications | The site's schedules list |
+| Building | Its hours, following site hours or standing alone; it may name calendars of its own | The same list, filtered to the building |
+| Zone, tenant or group | A follower of its building, or a schedule of its own, with targets by query | The same list, indented under its parent |
+| Device | No schedule logic. How each schedule reaches the device (node commands, or a field copy of the flattened content), the device's own Schedule and Calendar objects, and its clock | The device's page |
+
+## BACnet types and value encoding
+
+Added on 2026-12-20. Kelva uses BACnet's date, time and schedule types as its own, by name, in the store, the API and the editor, so a schedule read from any controller can be shown, edited and written back without loss. Brick, Haystack and 223P define no schedule model, so BACnet is the one complete vocabulary. Clause numbers come from rusty-bacnet's sources at `f7b6df9`; the text of the standard was not read.
+
+| BACnet type | Clause | Kelva JSON | Note |
+| --- | --- | --- | --- |
+| Date, as a pattern | 20.2.12 | `year`: a year or `any`; `month`: 1 to 12, `odd`, `even` or `any`; `day`: 1 to 31, `last`, `odd`, `even` or `any`; `weekday`: `mon` to `sun` or `any` | Month 13 and 14 on the wire are odd and even; day 32, 33 and 34 are last, odd and even |
+| Time | 20.2.13 | `"07:30:00"`; hundredths only in a field schedule's copy, kept as read so a write back is exact | Node schedules store whole seconds and the editor works in minutes; a time with unspecified fields is observed only |
+| DateRange | 21 | `start` and `end`, each a date or null | null is an unspecified date: that side is open |
+| WeekNDay | 21 | `month` as above; `week`: 1 to 5, `last`, `second_last`, `third_last`, `fourth_last` or `any`; `weekday` | Weeks 6 to 9 on the wire are the last seven days of the month and the three seven-day blocks before them |
+| CalendarEntry | 21 | one of `date`, `range`, `week_n_day` | A Calendar's Date_List |
+| TimeValue, DailySchedule | 21 | `time` and `value` (null is no value); a day is a list of them | |
+| SpecialEvent | 21 | `period` (an `entry` or a `calendar` id), `time_values`, `priority` 1 to 16 | The label, band, author and end Kelva keeps beside it stay in the node |
+| Device clock | 21, Device object | DateTime, UTC_Offset, Daylight_Savings_Status | UTC_Offset counts minutes west of UTC, the opposite sign to ISO 8601; the driver converts it at the edge |
+| Timer states | 12.57 | `idle`, `running`, `expired` | The state names of every window (“Time across the node”) |
+
+The API names document fields as the BACnet object does (`effective_period`, `weekly_schedule`, `exception_schedule`, `schedule_default`, `date_list`, `priority_for_writing`). A Kelva-only field (limits, bands, target rules, the parent and its offsets) uses a name BACnet does not, so a reader can tell what would reach a controller.
+
+**Values at the target.** A value is encoded as the primitive the target's Present_Value takes:
+
+| Kelva value type | Binary Value or Output | Multi-state Value or Output | Analog Value or Output |
+| --- | --- | --- | --- |
+| Boolean | Enumerated BACnetBinaryPV, inactive 0 or active 1, by the target's active value | Refused | Refused |
+| Enumerated | Refused unless the set has two values and the target records which is active | Unsigned state number 1 to N, from the target's state map | Refused |
+| Number with a unit | Refused | Refused | Real, in the target's unit |
+
+**Active value.** A Binary target records which schedule value is written as active: for an occupied command, true or occupied; for an unoccupied command, false or unoccupied. This is Kelva's own field, accepted by a person with the target. BACnet's Polarity property is applied inside the device, between the physical state and Present\_Value, so the node writes the logical Present\_Value and never reads Polarity for this; applying it as well would invert a reversed point twice.
+
+**State maps.** An enumerated schedule records, for each Multi-state target, which state number each value takes. The map is proposed from the object's State_Text at commissioning and accepted by a person. A target with no map is not commanded and is listed as “no state map”, as a match with no point is listed as “no target”. A map can go stale when firmware or configuration reorders State\_Text or changes Number\_Of\_States, and the node would then write a number that means something else. The node reads both with the point’s check read and at every inspect, and keeps the values the map was accepted against. Any change voids the map: the schedule’s claim on the target is released through command authority, an event is raised, and the target shows “no state map” until a person accepts a map again, as command authority treats a changed write model.
+
+**Occupancy modes** (owner decision, question 9). Kelva ships one mode set with fixed names: occupied, standby, unoccupied. Haystack's `occ`, `standby` and `unocc` markers and Brick's `Occupied_Mode_Status` and `Unoccupied_Mode_Status` map onto it; Brick's point names already use Occupied, Standby and Unoccupied. A site may add values but cannot rename the three, so library content and sequences can rely on them.
+
+- **Where a mode applies.** A mode states the scheduled use of a place: a space, a zone or a group of them (principle 3). Written to equipment, it is that equipment's commanded occupancy mode for the places it serves. The terms therefore apply to both spaces and equipment, and a schedule point carries the mode of the places its targets serve.
+- **Guideline 36 group modes.** The library's routines take one of six group modes (occupied, cool-down, setup, warm-up, setback, unoccupied; library #211), and none of them is standby. A schedule never writes a group mode. Occupied maps to occupied. Unoccupied leaves the sequence to choose among unoccupied, setback, setup, warm-up and cool-down from the zone conditions and the time to next occupied. Standby has no group mode, so the routine that derives the group mode decides how a zone in standby is served. That mapping is library content, and Kelva adds none (standing rule 7).
+- **223P** describes sensed occupancy, not a scheduled mode. Unoccupied can be written there as Occupied false, and standby has no match, so 223P links only as a close match in the ontology's optional alignment graph.
+
+## Time across the node
+
+Added on 2026-12-20 (owner decision, question 8). Every timed feature in the node takes one of three shapes, with one type each and one evaluator.
+
+| Shape | What it is | Used by |
+| --- | --- | --- |
+| State schedule | This note's schedule: a value at every instant, never replayed | Equipment schedules, working hours, class quiet hours, tariff windows and the demand target, the optimal start daily sample, and personal quiet hours, which become the person's Boolean schedule with no targets, edited in the same week editor. Only the person and the notification service read and change their own quiet hours; they need none of the schedule rights, are not rows on the site timeline and are not returned by reads by place |
+| Window | A start and an end, shown in site time, in state idle, running or expired. A window that ends a claim keeps the claim's clock (below); every other window stores UTC instants | Overrides with an end, occupant requests, shelves, maintenance marks, out-of-use reviews, remote access windows, demand events, one-off changes |
+| Job | Housekeeping at set local times, with its next run from the schedule evaluator | Backups, field schedule check reads, digests and the morning brief, monthly reports, removal of expired one-offs from controllers, certificate renewal checks |
+
+- **A window is absolute.** A 4 hour maintenance mark set just before clocks go back lasts 4 real hours. Every window has an end, as a UTC instant or as a duration on the boot clock.
+- **A window that ends a claim is a view of the claim.** For overrides with an end, occupant requests and demand events, command authority's clock rules decide: the end runs on the boot clock, a wall-clock end exists only if the clock was trusted when the claim was made, and an end set while the clock was untrusted is a duration that does not outlive its boot. The window shows that duration counting down, with no UTC end.
+- **Outside the window shape.** An until-released override has no end and is not a window; it stays in the override register with its review date, and the review date is a reminder in the register, not an entry in Ending soon.
+- **One list of what ends soon.** The “Ending soon” view of the alarm handling note reads every window kind through one query.
+- **A one-off change stays a special event.** It must reach a controller, so it is stored in local wall time inside its schedule, and shown as a window with its end and time left.
+- **A job catches up once.** A job missed during an outage runs once at the next start and is recorded as late. A job due at a local time in a skipped or repeated hour runs once for that local date, at the first instant after a skipped hour. Jobs wait for a trusted clock. A missed schedule change is still never replayed: a job is housekeeping, not equipment intent.
+- **A job never writes by itself.** Removing expired one-offs from a controller is a job that asks command authority for a property write, after it checks the field schedule's drift digest; a diverged schedule gets no write. The job timer lives in `kelva-node` and reads next-run instants from `kelva-schedules`.
+
+## Brick, Haystack and 223P
+
+Added on 2026-12-20. None of the three models a schedule or a calendar; they name what a schedule writes. Kelva maps its outputs to them and keeps the schedule itself as node data.
+
+| Kelva concept | Brick 1.5.0 | Haystack 4.0 | 223P |
+| --- | --- | --- | --- |
+| A schedule, a calendar | none | none: a schedule is an `sp` point | none |
+| Commanded occupancy | `Occupancy_Command` | `occ` or `unocc` | Occupancy enumeration, sensed rather than scheduled (Occupied true or false); close match only |
+| Occupancy mode | `Occupied_Mode_Status`, `Unoccupied_Mode_Status`, `Occupancy_Status` | `occ`, `standby`, `unocc` (readiness modes of a space) | no standby; close match only |
+| A one-off occupied period | `Temporary_Occupancy_Status` | none | none |
+| A scheduled setpoint | `Schedule_Temperature_Setpoint`, the `Occupied_` and `Unoccupied_` setpoint classes | `effective sp` | none |
+| Time to next occupied; scheduled against effective occupancy | none (asked in ontology #36) | `effective` marks the value in effect | none |
+
+Ontology #36 is to gain the three occupancy mode terms in its core module, in Brick's wording, applying to spaces and equipment, with their relation to the library's six group modes stated in their definitions. 223P links only as a close match in the optional alignment graph (the Open Control lead's note on #36, 2026-12-20).
 
 ## Engine, sequences and fault rules
 
@@ -302,6 +413,10 @@ Each schedule carries limits set by a person with the manage right:
 
 An edit outside a limit is refused with the limit named. It is never clipped to fit.
 
+### In the workspace
+
+Decided by the owner on 2026-12-20 (AIO-107): the Schedules section opens on a site timeline. Every site schedule is a row on one day or week axis, with followers nested under their parents, field schedules marked as observed or managed, and now marked. A row opens the week editor. Calendars have a month view. The rows come from the reads of schedules by place with their source and the preview across a parent and its followers (AIO-105).
+
 ### Revisions
 
 Every save creates a new numbered, immutable revision of the schedule or calendar: a canonical document with a digest, its author, the time, a reason, and the revision it replaced. Before saving, the editor shows a preview of the next 14 days, old against new, and how many points change value right now.
@@ -357,6 +472,9 @@ Every refusal names the limit or right that caused it, so an agent can correct i
 - Zone tables: forward and backward transitions, a half-hour daylight saving zone, a southern hemisphere zone, a zone with no daylight saving, 29 February, wildcard dates, week-and-day patterns at month ends.
 - Clock: untrusted at start, step forward, step back, restart on a transition instant.
 - Delivery: release on “no value”, shadowed under an override and return, foreign value in the slot, lease expiry with the evaluator stopped.
+- Delivery to a virtual array: release falls to the next claim, the relinquish default or “left at”; an outside value marks the point contested and nothing is written; entries closer than the minimum interval collapse on a binary point; a target with no relinquish default and behaviour on loss Release is not commanded.
+- Encoding: a reordered State\_Text voids the map and stops commands; a field copy over two differently numbered Multi-state targets is refused; a reversed Binary point is written its logical value; a field schedule's Priority\_For\_Writing at slot 15 refuses the Schedule level on its points.
+- Following: a tie at equal exception priority goes to the follower; an agent stop removal re-flattens a follower that lacks the right; a target moved from parent to follower never drops to its default.
 - Field: round trip of every mapped property, refused write, drift in both modes, a calendar copy out of step, a device clock an hour off.
 - Targets: resolution change at a site model publish, two schedules on one point, a match with no point.
 
@@ -374,6 +492,9 @@ Asked one at a time as decision cards, in this order.
 | 4 | May the node correct controller clocks? | It always checks and alarms on drift. It sends time synchronisation only to devices a person has opted in. The alternatives are never, or always. | Decided 2026-12-19: opt-in per device |
 | 5 | What may an agent do to a schedule? | Add bounded one-off changes directly, inside agent limits; propose everything else for a person to save. The alternative is propose only. | Decided 2026-12-19: bounded one-off changes |
 | 6 | File the requests in the next section publicly now? | Yes: two in RB, two in OCL. Technical content only. | Decided 2026-12-19: the two OCL requests only |
+| 7 | Build following schedules (site, building, zone), flattened at save? | Yes, in v0.8 Operate | Decided 2026-12-20: yes, in v0.8 Operate |
+| 8 | One time vocabulary: personal quiet hours as a schedule, every time limit a window with one Ending soon list? | Yes | Decided 2026-12-20: one vocabulary |
+| 9 | Ship one occupancy mode set (occupied, standby, unoccupied) with fixed names, state numbers mapped per target? | Yes | Decided 2026-12-20: ship the three modes |
 
 Settled without a card, because each follows a decision already made: a diverged field schedule is never overwritten without a person (never fight); a schedule’s claim is rewritten only into an empty slot; the first release serves no Schedule objects from the node’s own device.
 
@@ -437,3 +558,8 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.10 |
 | 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.11 |
 | 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.8 |
+| 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
+| 18 | AIO-783 One window record and the Ending soon query across window kinds | Site services | v0.8 |
+| 19 | AIO-784 One job timer: next run from the evaluator, catch up once, recorded | Node platform | v0.8 |
+
+Rows 17 to 19 were added on 2026-12-20. The same pass changes AIO-82 (full date forms, BACnet field names, state maps, follower fields), AIO-87 (pattern tests at month ends, job next-run), AIO-84 (decode every form, State_Text, UTC_Offset sign), AIO-94 (no state map means observed only), AIO-96 (followers take points from their parent), AIO-105 (reads of schedules by place with their source, and a preview across a parent and its followers), AIO-107 and AIO-522 (followers in the editor, Ending soon), AIO-86 (patterns and differently numbered Multi-state Values on the bench) and AIO-430 (personal quiet hours stored as a schedule).
