@@ -179,7 +179,7 @@ Two facts from the review go to AIO-361 itself: the release check must inspect t
 
 ## Gaps and conflicts
 
-Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. When it was written the most urgent were U11 (AIO-244, since built with the fix) and T6, which must be settled before the node first writes to real equipment (v0.6 Operate).
+Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. When it was written the most urgent were U11 (AIO-244, since built with the fix) and T6, which must be settled before the node first writes to real equipment, at the pilot (v0.10 First release).
 
 | # | Finding | Kind | Resolution and where it lands |
 | --- | --- | --- | --- |
