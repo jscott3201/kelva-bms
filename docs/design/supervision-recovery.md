@@ -1,7 +1,7 @@
 # Kelva design note: supervision, restart and recovery of the node's parts (AIO-537)
 
 Design note for AIO-537, written on 2026-12-20 from the design pass of that day. Status: proposed. Owner questions 1
-to 3 are decided; questions 4 and 5 carry the recommendation until the owner answers, and each answer is marked here when it
+to 4 are decided; question 5 carries the recommendation until the owner answers, and each answer is marked here when it
 comes. Design only: nothing here is built or measured. Facts about the node as built were read in kelva `development`
 at `53858fb` (v0.1).
 
@@ -42,6 +42,8 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 1): a self-restart after a core fault keeps the claims | See "Restarting the process" |
 | Decided 2026-12-20 (owner, question 2): a restart loop ends in a restricted start, and the node is never left down | See "Restarting the process" |
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
+| Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.3 | See "Untrusted heavy work" |
+| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a setting ("Settings") |
 
 ## Failure classes
 
@@ -194,7 +196,37 @@ site is the field controller: when the node goes, its leases lapse and each cont
 
 Parsing an imported BMS export and decoding an uploaded floor plan meet hostile input that a bound in code does not
 always catch. They run in a short-lived child process of the same binary, with a memory and time limit and no network,
-from v0.3 (question 4, recommended). Nothing else leaves the process.
+from v0.3 (owner, 2026-12-20, question 4). Nothing else leaves the process.
+
+## Settings
+
+Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
+and administrators to work off them). Each is a node setting, changed by a person with node administration, journaled,
+and shown on the node page beside its default. A setting has a floor or a ceiling where going past it would let a
+fault reach the equipment or hide one; a value outside it is refused with the reason, never clamped. Which role may
+change which setting, and how settings map to Cedar actions, belongs to the settings and roles design pass.
+
+| Setting | Default | Bounds | Per part |
+| --- | --- | --- | --- |
+| Restart limit of a service | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes |
+| Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s | Yes |
+| Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes |
+| Stall limit of a service | 30 s, or three of its periods | 5 to 600 s | Yes |
+| Stop limit of a service | 5 s | 1 to 60 s | Yes |
+| Stall limit of a core child | Its own figure in the supervisor | Narrower only; never wider than the systemd watchdog allows | Yes |
+| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's 5 s busy timeout | Yes |
+| Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No |
+| What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No |
+| systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No |
+| systemd restart delay | 1 s doubling to 60 s | First 1 to 30 s; ceiling 10 to 600 s; never a limit that leaves the node down | No |
+| Hardware watchdog (`RuntimeWatchdogSec`) | 30 s on the reference image | Off, or 10 to 300 s | No |
+| Runtime sizes | Core 2 workers; services the rest, at least 2 | Core 1 to 4; services at least 2 | No |
+| Overload limit for the API | Service runtime late by 250 ms | 50 ms to 5 s; the reserved lane cannot be turned off | No |
+| `MemoryHigh`, `MemoryMax` | From the hardware class (performance budget) | `MemoryHigh` below `MemoryMax` | No |
+| Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser |
+
+A part parked by a person stays parked across a restart of the node; a part parked by the supervisor gets a fresh
+start, because the restart is its new chance.
 
 ## Proving it
 
@@ -210,7 +242,7 @@ stated time with claims kept; and that a restart loop ends in a restricted start
 | 1 | When the node restarts itself after a core fault, what happens to the claims? | Keep them for the start-up check | Decided 2026-12-20: keep |
 | 2 | What happens when the node keeps crashing? | Restricted start after 3 unclean ends in 30 minutes | Decided 2026-12-20: restricted start |
 | 3 | May an agent restart or park a service? | No: read and recommend | Decided 2026-12-20: read and recommend only |
-| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 | Open |
+| 4 | Do parsers of untrusted files run in a child process? | Yes, imports and uploads, from v0.3 | Decided 2026-12-20: yes |
 | 5 | Does the node publish a heartbeat object on BACnet? | Yes, in v0.4 | Open |
 
 ## Options rejected
