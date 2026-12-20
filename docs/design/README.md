@@ -112,6 +112,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
+| [Agent experience and the MCP surface](agent-experience.md) | AIO-569 | The four doors (HTTP, MCP, the `kelva` tool, the assistant), how agent hosts sign in and reach `/mcp`, tool rules 11 to 18, the specialist roles and the checks that keep AI-off parity |
 
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
 

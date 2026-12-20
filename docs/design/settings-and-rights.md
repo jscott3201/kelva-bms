@@ -2,7 +2,7 @@
 
 Status: accepted by the owner on 2026-12-20, with all eight owner questions answered as recommended (see Owner decisions). Design only: nothing here is built. Tracked on AIO-548. It extends the configuration and identity note (AIO-17) and changes one of its decisions: site-defined roles move into the first release.
 
-**Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date. So is the rights register's milestone, `v0.3` with sign-in, amended in [api-agent-interface.md](api-agent-interface.md).
+**Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date. So is the rights register's milestone, `v0.3` with sign-in, amended in [api-agent-interface.md](api-agent-interface.md). The [agent experience note](agent-experience.md) (AIO-569, 2026-12-20) added the Connect own agent right for self-serve sponsored agents (its owner question 2), and confirmed that an agent never trips a stop switch, which removed `kelva_stop_agents` from the API note's tools.
 
 ## Summary
 
@@ -159,6 +159,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Engineer alarms | Alarm rules, classes, routes, testing a rule | Engineer and up | Never; an agent proposes |
 | Change settings, one per group | That group's settings, toward the safer side or where no direction exists | As the groups table says | Never; an agent drafts |
 | Administer node | The Supervision and resources group's Change settings right (box settings); restart, park and unpark a part; restart the node (`node.restart`), which alone needs a fresh sign-in | Administrator | Never |
+| Connect own agent | Make one sponsored agent for oneself at Observe, 30 days at most, without the remote flag ([agent-experience.md](agent-experience.md), owner question 2) | Every starter role for which AI is on; the AI and agents group's self-serve setting turns it off for the site | Never |
 | Administer access | People, agents, roles, grants, limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |

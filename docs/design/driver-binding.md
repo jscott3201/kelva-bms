@@ -468,6 +468,7 @@ For a replaced and for a changed device, bindings and automation writes are susp
 ### The node’s own failures
 
 - **Driver task crash.** The supervisor restarts it. Its points become stale by time, not by a signal the crash might fail to send.
+- **The link stops receiving.** When the BACnet stack says its receive side ended and nobody asked for it (the link failed, or the client's own task ended; RB-3147), the supervisor rebuilds the network's client with the same backoff as a crash. Open requests fail at once instead of waiting out their timeouts, and the points go stale by time. An end the node asked for is not a failure: stopping or disabling a network, or closing a router or link the node owns, starts no rebuild.
 - **Node restart.** Every point starts as never read. Nothing is restored from disk as a current value. A point whose device does not answer goes from never read to down, with the reason and no value.
 - **Clock change.** Ages use the monotonic clock, so stepping the wall clock never makes a value look fresh. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is possible lost time, as after a hypervisor pause: every age is then unknown, and every point is stale until it is read again, by a read made after the loss was reported (AIO-405; the runtime host note, “Late and missed frames”).
 - **Overload.** When the request budget cannot carry the plan, the slow class is stretched first and the network reads degraded, with the shortfall in numbers.
