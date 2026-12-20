@@ -263,7 +263,7 @@ The node reports on itself through the same machinery it uses for a building: he
 
 | Area | Points | Node alarm by default |
 | --- | --- | --- |
-| Process | Uptime, restarts in 24 h, watchdog restarts, build version | Any watchdog restart |
+| Process | Uptime, restarts in 24 h, watchdog restarts, build version | Any watchdog restart; three restarts of any kind in an hour, since a restart loop hides faults (performance budget, finding 5) |
 | Resources | CPU, resident memory, free disk for store and history, store and history size; flash life (the eMMC life estimates and pre-end-of-life flag from the kernel’s `life_time` and `pre_eol_info` attributes, or an NVMe drive’s percentage used) and bytes written a day per writer (performance budget, finding 6) | Free disk under 10 %; flash at its pre-end-of-life warning |
 | Runtime | Load per scan thread, overruns, shed instances (AIO-7) | Any active sequence shed (cannot happen by decision, so it means a defect) |
 | Drivers | Link state per network, request error rate, subscriptions in use | Network down (already in AIO-8 and AIO-10) |
