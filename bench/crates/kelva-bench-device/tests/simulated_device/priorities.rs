@@ -87,6 +87,23 @@ async fn a_slot_write_the_point_cannot_take_is_refused_and_changes_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_mode_selector_takes_the_states_that_it_has_and_refuses_the_others() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let selector = device.add_mode_selector().await.unwrap();
+    let state = PropertyIdentifier::PRESENT_VALUE;
+    let write = |value| client.write_property(selector, state, value, Some(8));
+    write(PropertyValue::Unsigned(3)).await.unwrap();
+    for other in [0, 5] {
+        assert!(write(PropertyValue::Unsigned(other)).await.is_err());
+    }
+    let held = client.read_all(selector, state).await.unwrap();
+    assert_eq!(held, [PropertyValue::Unsigned(3)]);
+    write(PropertyValue::Null).await.unwrap();
+    let held = client.read_all(selector, state).await.unwrap();
+    assert_eq!(held, [PropertyValue::Unsigned(1)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_input_has_no_slots_to_read_or_write() {
     let (device, client) = start(DeviceOptions::default()).await;
     for point in [

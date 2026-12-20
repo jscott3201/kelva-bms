@@ -136,7 +136,8 @@ impl Moment {
 /// An instant on a clock's monotonic time.
 ///
 /// It means something only beside another instant of the same clock, in the same run of the node.
-/// It has no text and no number, so that none is stored and read back after a restart.
+/// It has no text, so that none is stored and read back after a restart by mistake. Whoever does store
+/// one uses [`since_origin`](Self::since_origin), and keeps beside it what names the run of the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MonotonicTime(Duration);
 
@@ -159,6 +160,24 @@ impl MonotonicTime {
     #[must_use]
     pub const fn saturating_add(self, duration: Duration) -> Self {
         Self(self.0.saturating_add(duration))
+    }
+
+    /// How long after the clock's origin this instant is, for a record that outlives the process.
+    ///
+    /// On Linux the origin is the start of the operating system, so the number means the same to every
+    /// process until the next one. Elsewhere it is the first reading in this process. **Store what names
+    /// that run of the clock beside it**, such as the operating system's boot id, and compare the names
+    /// before anything else.
+    #[must_use]
+    pub const fn since_origin(self) -> Duration {
+        self.0
+    }
+
+    /// The instant that was stored as [`since_origin`](Self::since_origin) in this same run of the
+    /// clock. One of another run gives an instant that has nothing to do with it.
+    #[must_use]
+    pub const fn from_origin(since: Duration) -> Self {
+        Self(since)
     }
 }
 

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use bacnet_device_core::write::local::LocalCommandSource;
+use bacnet_objects::traits::BACnetObject;
 use bacnet_server::server::BACnetServer;
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use bacnet_types::error::Error;
@@ -36,6 +37,11 @@ pub(crate) enum Request {
         point: Point,
         priority: u8,
         value: PropertyValue,
+        reply: Reply<()>,
+    },
+    /// Give the device one more object.
+    Add {
+        object: Box<dyn BACnetObject>,
         reply: Reply<()>,
     },
     /// Read one property of a point as the device holds it.
@@ -128,6 +134,9 @@ impl Controller {
                     self.server
                         .write_local(&object, property, None, value, Some(priority), source);
                 let _ = reply.send(write.await);
+            }
+            Request::Add { object, reply } => {
+                let _ = reply.send(self.server.database().write().await.add(object));
             }
             Request::Read {
                 point,

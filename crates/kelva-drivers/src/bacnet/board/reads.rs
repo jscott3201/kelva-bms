@@ -273,9 +273,11 @@ impl State {
     /// right to write.
     fn lose(&mut self, reason: DownReason, why: Why, at: Moment) {
         let device = &mut self.device;
+        let is_another = matches!(why, Why::WrongDevice { .. }) && !device.is_replaced;
+        device.losses += u64::from(device.lost.is_none() || is_another);
         if let Why::WrongDevice { instance } = why {
             let by = instance.map(DeviceIdentity::Bacnet);
-            if !device.is_replaced {
+            if is_another {
                 device.is_replaced = true;
                 device.replacements += 1;
                 device.last_replacement = Some(Replacement { at, by });

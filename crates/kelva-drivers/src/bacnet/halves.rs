@@ -1,19 +1,20 @@
-//! The halves of the BACnet driver.
+//! The halves of the BACnet driver that change nothing on a device.
 
 use std::collections::BTreeMap;
 use std::panic::resume_unwind;
 use std::sync::Arc;
 
-use bacnet_ops::{Discover, InventoryOptions, PointRecord, PropertyRef, Reading};
+use bacnet_ops::client::MAX_OBJECTS;
+use bacnet_ops::{Discover, InventoryOptions, PointRecord, PropertyError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
 use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
-use bacnet_types::primitives::ObjectIdentifier;
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::id::{DeviceId, PointId};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 
-use super::board::{Mark, Turn};
+use super::board::{Call, InLine, Mark, Turn, Wants};
 use super::connection::{Connection, MOST_POINTS, Why, answered};
 use super::network::Network;
 use super::scanning::discover;
@@ -23,8 +24,8 @@ use crate::contract::{
     CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
     DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
     NetworkHealth, NotOffered, Operation, Outcome, Pending, PointAddress, PointSource, Principal,
-    PropertyProblem, ReadHalf, ReadProblem, ReleaseOrder, Sample, ScanScope, ToolReport,
-    UnreadObject, Updates, Value, WatchRefused, WriteBlocked, WriteHalf, WriteOrder, WriteOutcome,
+    PropertyProblem, ReadHalf, ReadProblem, Sample, ScanScope, ToolReport, UnreadObject, Updates,
+    WatchRefused,
 };
 
 /// What an inventory asks the device about itself.
@@ -100,11 +101,13 @@ impl<T: TransportPort + 'static> Reader<T> {
         F: Future<Output = Result<V, CallError>> + Send + 'static,
     {
         let mut end = self.0.end_of_calls();
+        // A call that is made after the end finds out by itself what it cannot do.
+        let is_running = !end.is_here();
         let call = call(self.clone());
         let call = async move {
             tokio::select! {
                 biased;
-                _ = end.changed() => Err(CallError::NotRunning),
+                () = end.came(), if is_running => Err(CallError::NotRunning),
                 result = call => result,
             }
         };
@@ -138,6 +141,15 @@ impl<T: TransportPort + 'static> Reader<T> {
         Ok((turn, connection))
     }
 
+    /// Waits until the device may be asked. That lasts for as long as the place is kept: until the board
+    /// has heard what the answer says of the device.
+    async fn place(&self) -> InLine {
+        let place = self.0.board.line.stand(Wants::ToRead);
+        place.turn().await;
+        place
+    }
+
+    /// A scan asks everybody and not the device, so it has no place in the line before it.
     async fn scan(&self, scope: ScanScope, cause: Cause) -> Result<Vec<FoundDevice>, CallError> {
         let ScanScope::BacnetInstances(instances) = scope;
         let last = ObjectIdentifier::MAX_ADDRESSABLE_INSTANCE;
@@ -197,6 +209,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             // have had it for long.
             is_there()?;
             let (_turn, connection) = self.turn(cause).await?;
+            let _place = self.place().await;
             is_there()?;
             let Some(part) = connection.calls(&rest, MOST_POINTS).into_iter().next() else {
                 break;
@@ -228,15 +241,26 @@ impl<T: TransportPort + 'static> Reader<T> {
             unread: Vec::new(),
             stopped: None,
         };
-        let mut read = 0;
+        let (mut read, mut at_once) = (0, most);
         while read < most && inventory.stopped.is_none() {
-            let rest = &objects[read..most];
-            let (points, stopped) = self.page(deadline, rest, cause).await;
-            read += points.len();
-            inventory.points.extend(points);
-            inventory.stopped = stopped;
+            let rest = &objects[read..most.min(read + at_once)];
+            match self.page(deadline, rest, cause).await {
+                Page::Read(points, stopped) => {
+                    read += points.len();
+                    inventory.points.extend(points);
+                    inventory.stopped = stopped;
+                }
+                // It stays so for the objects after these, so that the device is not found slow again and
+                // again.
+                Page::TooLong { asked_for } if asked_for > 1 => at_once = asked_for / 2,
+                Page::TooLong { .. } => {
+                    inventory.unread.push(unread(objects[read]));
+                    read += 1;
+                }
+            }
         }
-        inventory.unread = objects[read..].iter().copied().map(unread).collect();
+        let rest = objects[read..].iter().copied().map(unread);
+        inventory.unread.extend(rest);
         Ok(inventory)
     }
 
@@ -244,26 +268,20 @@ impl<T: TransportPort + 'static> Reader<T> {
     async fn facts(&self, deadline: Instant, cause: Cause) -> Result<DeviceFacts, CallError> {
         let board = &self.0.board;
         let identity = board.settings.identity;
-        let about = |property| PropertyRef::new(identity, property);
-        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
-        let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        // A call that is cut off here is recorded as abandoned.
-        let wanted = FACTS.map(about).into_iter();
-        let read = in_time(deadline, connection.ask(&call, None, wanted)).await?;
-        let ended = board.mark();
-        let readings = match read {
-            Ok(readings) => readings,
-            Err((why, _)) => {
-                call.end(ended.at, why.outcome(), Vec::new());
-                return Err(self.failed(ended, why));
+        let wanted = FACTS.map(|property| PropertyRef::new(identity, property));
+        let readings = match self.ask(deadline, cause, &wanted).await {
+            Err(CallError::TookTooLong) => {
+                let mut readings = Vec::new();
+                for one in wanted {
+                    readings.extend(self.ask(deadline, cause, &[one]).await?);
+                }
+                readings
             }
+            read => read?,
         };
         let longest = board.settings.limits.longest_text;
         let [name, vendor, model, firmware] =
-            FACTS.map(|property| text_of(reading_of(about(property), &readings), longest));
-        let facts = [&name, &vendor, &model, &firmware];
-        let problems = facts.iter().filter(|fact| fact.is_err()).count();
-        call.end(ended.at, answered(problems), Vec::new());
+            wanted.map(|property| text_of(reading_of(property, &readings), longest));
         Ok(DeviceFacts {
             name,
             vendor,
@@ -272,7 +290,49 @@ impl<T: TransportPort + 'static> Reader<T> {
         })
     }
 
+    /// Reads `wanted` with one place in the line, which it gives up after the longest time for a call.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::TookTooLong`] when that time or `deadline` comes first.
+    async fn ask(
+        &self,
+        deadline: Instant,
+        cause: Cause,
+        wanted: &[PropertyRef],
+    ) -> Result<Vec<Reading>, CallError> {
+        let board = &self.0.board;
+        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
+        let _place = in_time(deadline, self.place()).await?;
+        let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
+        // A call that is cut off here is recorded as abandoned.
+        let asked = connection.ask(&call, None, wanted.iter().copied());
+        let read = in_time(self.one_call(deadline), asked).await?;
+        let ended = board.mark();
+        match read {
+            Ok(readings) => {
+                let problems = readings.iter().filter(|one| one.value.is_err()).count();
+                call.end(ended.at, answered(problems), Vec::new());
+                Ok(readings)
+            }
+            Err((why, _)) => {
+                call.end(ended.at, why.outcome(), Vec::new());
+                Err(self.failed(ended, why))
+            }
+        }
+    }
+
+    /// When a call that begins now gives up its place in the line: not after `deadline`, and not after the
+    /// [longest time](super::Limits::longest_call) for one call. An order may stand behind it.
+    fn one_call(&self, deadline: Instant) -> Instant {
+        let longest = self.0.board.settings.limits.longest_call;
+        deadline.min(Instant::now() + longest)
+    }
+
     /// The device's list of its objects, without the Device object itself.
+    ///
+    /// Many devices cannot send the whole list in one answer. It is then read element by element, which can
+    /// take minutes. So each request has a place of its own in the line before the device.
     async fn objects(
         &self,
         deadline: Instant,
@@ -281,52 +341,111 @@ impl<T: TransportPort + 'static> Reader<T> {
         let board = &self.0.board;
         let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        let list = call.charge(connection.device.list_objects_whole());
-        let list = in_time(deadline, list).await?;
-        let ended = board.mark();
+        let list = in_time(deadline, self.list(&connection, &call)).await?;
+        let ended = board.clock.now();
         match list {
             Ok(mut objects) => {
-                call.end(ended.at, Outcome::Answered, Vec::new());
+                call.end(ended, Outcome::Answered, Vec::new());
                 objects.retain(|object| *object != board.settings.identity);
                 Ok(objects)
             }
-            Err(error) => {
-                // The list is a property of the Device object, which only another device does not know.
-                let why = if error.remote().is_some_and(is_unknown_object) {
-                    Why::WrongDevice { instance: None }
-                } else {
-                    connection.why(&error).await
-                };
-                call.end(ended.at, why.outcome(), Vec::new());
-                Err(self.failed(ended, why))
+            Err(why) => {
+                call.end(ended, why.outcome(), Vec::new());
+                Err(why.into())
             }
         }
     }
 
-    /// The records of the first of `objects`, as many as fit in one request, and why there are fewer
-    /// if there are.
-    async fn page(
+    /// The whole list, in one answer or element by element.
+    async fn list(
         &self,
-        deadline: Instant,
-        objects: &[ObjectIdentifier],
-        cause: Cause,
-    ) -> (Vec<FoundPoint>, Option<CallError>) {
+        connection: &Connection<T>,
+        call: &Call<'_>,
+    ) -> Result<Vec<ObjectIdentifier>, Why> {
+        let is_object = |value| match value {
+            PropertyValue::ObjectIdentifier(object) => Some(object),
+            _ => None,
+        };
+        let whole = match self.element(connection, call, None).await? {
+            Ok(PropertyValue::List(objects)) => {
+                return Ok(objects.into_iter().filter_map(is_object).collect());
+            }
+            Ok(one) => return Ok(is_object(one).into_iter().collect()),
+            Err(why) => why,
+        };
+        // Element 0 is the number of the others.
+        let Ok(Ok(PropertyValue::Unsigned(count))) = self.element(connection, call, Some(0)).await
+        else {
+            return Err(whole);
+        };
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        if count > MAX_OBJECTS {
+            return Err(Why::Unreadable);
+        }
+        let mut objects = Vec::new();
+        for index in 1..=count {
+            let element = self.element(connection, call, Some(index)).await??;
+            objects.extend(is_object(element));
+        }
+        Ok(objects)
+    }
+
+    /// The list of objects or one element of it, in one request with a place of its own in the line. The
+    /// inner error is what the device said instead.
+    async fn element(
+        &self,
+        connection: &Connection<T>,
+        call: &Call<'_>,
+        index: Option<u32>,
+    ) -> Result<Result<PropertyValue, Why>, Why> {
+        let board = &self.0.board;
+        let identity = board.settings.identity;
+        let list = PropertyRef {
+            index,
+            ..PropertyRef::new(identity, PropertyIdentifier::OBJECT_LIST)
+        };
+        let _place = self.place().await;
+        let read = connection.one(call, list).await;
+        match read.map_err(|(why, _)| why)?.value {
+            Ok(value) => Ok(value.decode().map_err(|_| Why::Unreadable)),
+            // The list is a property of the Device object, which only another device does not know.
+            Err(PropertyError::Remote(error)) if is_unknown_object(error) => {
+                board.found_another(board.mark(), None);
+                Err(Why::WrongDevice { instance: None })
+            }
+            Err(PropertyError::Remote(error)) => Ok(Err(Why::refused(error))),
+            Err(_) => Ok(Err(Why::Unreadable)),
+        }
+    }
+
+    /// The records of the first of `objects`, as many as fit in one request.
+    ///
+    /// A device that cannot answer that request may be asked for each property of each object by itself,
+    /// which can take a minute. So it ends after the longest time for one call, with nothing.
+    async fn page(&self, deadline: Instant, objects: &[ObjectIdentifier], cause: Cause) -> Page {
         let board = &self.0.board;
         let (_turn, connection) = match in_time(deadline, self.turn(cause)).await {
             Ok(Ok(turn)) => turn,
-            Ok(Err(error)) | Err(error) => return (Vec::new(), Some(error)),
+            Ok(Err(error)) | Err(error) => return Page::Read(Vec::new(), Some(error)),
+        };
+        let _place = match in_time(deadline, self.place()).await {
+            Ok(place) => place,
+            Err(error) => return Page::Read(Vec::new(), Some(error)),
         };
         let options = InventoryOptions::new();
         let device = &connection.device;
         let batch = device
             .point_batch(objects, &options)
             .clamp(1, objects.len());
+        let asked_for = batch;
         let batch = objects[..batch].iter().copied();
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         let read = call.charge(device.point_records(batch, &options));
-        let read = match in_time(deadline, read).await {
+        let until = self.one_call(deadline);
+        let read = match in_time(until, read).await {
             Ok(read) => read,
-            Err(error) => return (Vec::new(), Some(error)),
+            Err(_) if until < deadline => return Page::TooLong { asked_for },
+            Err(error) => return Page::Read(Vec::new(), Some(error)),
         };
         let ended = board.clock.now();
         let (records, stopped) = match read {
@@ -346,8 +465,16 @@ impl<T: TransportPort + 'static> Reader<T> {
         let problems = points.iter().filter(|point| !point.problems.is_empty());
         let outcome = why.map_or_else(|| answered(problems.count()), Why::outcome);
         call.end(ended, outcome, Vec::new());
-        (points, why.map(CallError::from))
+        Page::Read(points, why.map(CallError::from))
     }
+}
+
+/// A part of an inventory that was read with one place in the line.
+enum Page {
+    /// What was read, and why there is no more if there is not.
+    Read(Vec<FoundPoint>, Option<CallError>),
+    /// So many objects took longer than one call may. Nothing of them is known.
+    TooLong { asked_for: usize },
 }
 
 /// What `part` gives, unless `deadline` comes first. The part is dropped then.
@@ -399,27 +526,6 @@ fn text_of(reading: Option<&Reading>, longest: usize) -> Result<DeviceText, Read
     let found = "something other than text";
     let text = value.as_str().ok_or(ReadProblem::WrongType { found })?;
     Ok(DeviceText::new(text, longest))
-}
-
-/// The write half, which writes nothing yet (AIO-71).
-pub(super) struct Writer<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);
-
-impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
-    fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
-        self.0.board.may_write(device)
-    }
-
-    fn apply(&self, _order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>> {
-        not_offered("apply")
-    }
-
-    fn release(&self, _order: ReleaseOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>> {
-        not_offered("release")
-    }
-
-    fn inspect(&self, _point: PointId) -> Pending<'_, Result<Vec<(u8, Value)>, NotOffered>> {
-        not_offered("inspect")
-    }
 }
 
 pub(super) struct Diagnoser<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);

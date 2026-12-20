@@ -222,6 +222,44 @@ fn a_device_is_not_silent_any_more_when_another_one_is_heard_at_its_address() {
 }
 
 #[test]
+fn a_release_is_held_back_by_another_device_and_by_a_driver_that_stands_still_and_by_no_silence() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let limits = Limits {
+        misses_before_offline: 1,
+        ..Limits::default()
+    };
+    let board = board_with(&clock, limits);
+    let device = board.settings.device;
+    let stands_still = Err(WriteBlocked::NotRunning);
+    assert_eq!(board.may_release(device, None), stands_still);
+    board.started();
+    assert_eq!(board.may_release(device, None), Ok(()));
+    assert_eq!(board.may_write(device), Err(WriteBlocked::NotConfirmed));
+
+    let updates = board.watch(inputs(1)).unwrap();
+    board.missed(&failed(&board, Why::NoAnswer), &due(&board), Blame::Device);
+    let blocked = board.may_write(device);
+    assert!(matches!(blocked, Err(WriteBlocked::DeviceLost(_))));
+    assert_eq!(board.may_release(device, None), Ok(()));
+
+    let before = board.mark().place;
+    board.found_another(board.mark(), Some(7));
+    let after = board.mark().place;
+    let is_another = Err(WriteBlocked::Replaced);
+    for since in [None, Some(before), Some(after)] {
+        assert_eq!(board.may_release(device, since), is_another);
+    }
+    // No regular read comes any more that could end this. So it counts what the release found itself.
+    drop(updates);
+    assert_eq!(board.may_release(device, None), Ok(()));
+    assert_eq!(board.may_release(device, Some(after)), Ok(()));
+    assert_eq!(board.may_release(device, Some(before)), is_another);
+
+    board.stopped();
+    assert_eq!(board.may_release(device, None), stands_still);
+}
+
+#[test]
 fn a_call_that_is_dropped_is_in_the_log_as_one_that_was_given_up() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
     let board = board(&clock);

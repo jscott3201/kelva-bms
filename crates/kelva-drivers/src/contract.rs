@@ -45,6 +45,7 @@
 //! [`Exchange`] record.
 
 mod address;
+mod command;
 mod exchange;
 mod halves;
 mod health;
@@ -53,13 +54,17 @@ mod sample;
 mod updates;
 
 pub use address::{DeviceIdentity, PointAddress, PointSource, StationAddress};
+pub use command::{
+    Levels, NotSent, ReleaseOrder, Report, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder,
+    WritePlace,
+};
 pub use exchange::{
     Cause, Covers, Exchange, ExchangeId, ExchangePage, Operation, Outcome, Principal, RawText, Wire,
 };
 pub(crate) use exchange::{Ended, ExchangeLog};
 pub use halves::{
     CallError, DiagnoseHalf, Driver, DriverTask, FrameTap, NotOffered, Pending, ReadHalf,
-    ReleaseOrder, ToolReport, WatchRefused, WriteBlocked, WriteHalf, WriteOrder, WriteOutcome,
+    ToolReport, WatchRefused,
 };
 pub use health::{
     Collected, CollectionState, DeviceHealth, DeviceState, Failure, FailureKind, LastError,

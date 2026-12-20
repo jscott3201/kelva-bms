@@ -1,4 +1,4 @@
-//! The BACnet driver: one network, one device, read by polling.
+//! The BACnet driver: one network, one device, read by polling and written to on order.
 //!
 //! [`start`] opens a BACnet/IP port and gives the driver's halves. [`start_on`] does the same over
 //! any other link of the stack, which is how tests run it in memory.
@@ -21,7 +21,11 @@
 //! - A scan is one local Who-Is for the range of instances in its scope. Before the first Who-Is of
 //!   a BACnet/IP port the stack also asks the local network, once, for its number
 //!   (What-Is-Network-Number). That question is in no account and no exchange record.
-//! - Nothing else. It subscribes to nothing, announces nothing and writes nothing.
+//! - Nothing else by itself. It subscribes to nothing and announces nothing.
+//! - A write or a release that command authority orders is one WriteProperty of the present value, at the
+//!   priority of the order. It goes out between two reads of the device's identity and the priority array,
+//!   and never a second time. After a release the stack reads the array once more by itself. The link lets
+//!   nothing else out that could change anything, whoever sends it.
 //!
 //! A cycle of reads that takes longer than the poll interval counts in
 //! [`NetworkHealth::late_polls`], and the network is degraded for as long as that goes on.
@@ -51,10 +55,13 @@
 //! that began before the other device was found: calls run beside each other, and what one of them asked
 //! before is older news, however late it ends. Its values are dropped, and the device is asked again after
 //! a poll interval. There is no call yet by which a person confirms the new one.
-//! [`WriteHalf::may_write`] tells whether a write may go.
+//! [`WriteHalf::may_write`] tells whether a write may go, and [`WriteHalf::may_release`] whether one may be
+//! ended. A device that is lost is written nothing, but a release is tried: it asks the device who it is
+//! first, and that decides.
 //!
 //! [`DeviceState::Replaced`]: crate::contract::DeviceState::Replaced
 //! [`WriteHalf::may_write`]: crate::contract::WriteHalf::may_write
+//! [`WriteHalf::may_release`]: crate::contract::WriteHalf::may_release
 //!
 //! # A point that is never answered
 //!
@@ -97,9 +104,9 @@
 //!
 //! A link may be deaf without a sign of it. So while the device is silent, the driver also closes the
 //! link after a probe and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is
-//! counted in [`NetworkHealth::reopened`] and is no failure. It cuts off no other call: the driver waits
-//! until none is under way, and goes on to ask the device over the old link meanwhile. New calls may
-//! stand behind that wait. One of command authority never waits there for a call that looks for a fault.
+//! counted in [`NetworkHealth::reopened`] and is no failure. It cuts off no other call and no order: the
+//! driver waits until none is under way, and goes on to ask the device over the old link meanwhile. New
+//! calls may stand behind that wait. An order does so only while the link is closed and opened.
 //!
 //! [`NetworkHealth::reopened`]: crate::contract::NetworkHealth::reopened
 //!
@@ -111,6 +118,19 @@
 //! caller drops it or the driver is stopped, so a caller that does not come back for the answer holds
 //! up nothing, neither the reads nor the port. A device that is lost is not asked for a point now: the
 //! call is refused at once.
+//!
+//! # Orders among the reads
+//!
+//! Everybody who asks the device something stands in one line before it, first come, first served. Reads go
+//! beside each other there. A write, a release and a look at the levels have the device for themselves from
+//! the first step to the last, and the regular reads wait meanwhile. So no write goes out while the answer
+//! that tells of another device is on its way, and an order waits for one call of the regular reads and not
+//! for the rest of the round. With a device that answers everything in one request that is one request. With
+//! one that reads one property at a time it is a call for a few points, and
+//! [`Limits::longest_call`] is the bound. An inventory, which can take minutes, is made of such calls too:
+//! one that takes longer is given up and asked for again in smaller parts, behind the order that waits.
+//!
+//! A scan asks everybody, so it stands in no line.
 //!
 //! # Why it polls in a loop of its own
 //!
@@ -135,12 +155,14 @@
 
 mod board;
 mod connection;
+mod gate;
 mod halves;
 mod listening;
 mod network;
 mod scanning;
 mod settings;
 mod values;
+mod writing;
 
 use std::sync::Arc;
 
@@ -151,9 +173,10 @@ use kelva_base::clock::Clock;
 use tokio::sync::oneshot;
 
 use board::Board;
-use halves::{Diagnoser, Reader, Writer};
+use halves::{Diagnoser, Reader};
 use network::{Network, supervise};
 pub use settings::{DeviceSettings, InvalidSettings, IpPort, Limits, NetworkSettings};
+use writing::Writer;
 
 use crate::contract::{Driver, DriverTask};
 
@@ -209,7 +232,7 @@ where
     let task = tokio::spawn(supervise(Arc::clone(&network), connect, stopped));
     Ok(Driver {
         read: Arc::new(Reader(Arc::clone(&network))),
-        write: Box::new(Writer(Arc::clone(&network))),
+        write: Box::new(Writer::new(Arc::clone(&network))),
         diagnose: Arc::new(Diagnoser(network)),
         task: DriverTask::new(stop, task),
     })

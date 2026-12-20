@@ -109,6 +109,12 @@ pub enum Operation {
     ReadNow,
     /// Asking a lost device whether it is back.
     Probe,
+    /// Writing one value, with the reads of its slot before and after.
+    Write,
+    /// Releasing one slot, with the reads of it before and after.
+    Release,
+    /// Reading who holds a point.
+    Inspect,
 }
 
 /// What came of a request, or of all the requests of a call.
@@ -133,6 +139,9 @@ pub enum Outcome {
     NoRoute,
     /// The node's own link failed.
     LinkFailed,
+    /// The driver sent nothing of what was to change the device: what it read before spoke against it, or
+    /// something that happened meanwhile.
+    Withheld,
     /// Nobody waited for the end: the caller left or had no more time, or the driver failed.
     Abandoned,
 }
