@@ -70,7 +70,7 @@ Values from devices and outside systems enter through one intake; services read 
 
 | Path | What it carries | Leaves through | When | State |
 | --- | --- | --- | --- | --- |
-| Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.6 | Designed (AIO-15, AIO-192) |
+| Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.6 writes; v0.7 device actions | Designed (AIO-15, AIO-192) |
 | HTTP API reads and the SSE stream | Values, events, claims, model, health | Pull | v0.4 | Designed (AIO-18, AIO-140) |
 | MCP reads | The same, for agents | Pull | v0.11 | Designed (AIO-160) |
 | Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.6 | Designed (AIO-153) |
