@@ -11,11 +11,13 @@ use std::error::Error;
 use std::fmt;
 use std::path::Path;
 
-use kelva_base::store::{self, Place, Shape};
+use kelva_base::store::{self, Shape, Store, Writer};
 use kelva_points::text::FieldText;
 use rusqlite::Connection;
 
-pub(crate) use self::row::{COLUMNS, insert, read, time_from_micros, to_the_microsecond};
+pub(crate) use self::row::{
+    COLUMNS, insert, is_the_last, read, time_from_micros, to_the_microsecond,
+};
 
 /// The table, as SQLite keeps its text.
 ///
@@ -68,12 +70,12 @@ const SHAPE: Shape = Shape {
     indexes: &[("faults_event_by_subject", INDEX)],
 };
 
-/// Opens the file for the recorder, and makes the file and the table when they are not there.
-pub(crate) fn open_to_record(path: &Path) -> Result<(Connection, Place), StoreError> {
-    Ok(store::open_to_write(path, &[SHAPE])?)
+/// The connection of a recorder. It makes the table when it is not there.
+pub(crate) fn open_to_record(store: &Store) -> Result<Writer, StoreError> {
+    Ok(store.writer(&[SHAPE])?)
 }
 
-/// Opens the file for a reader. It makes nothing and can change nothing.
+/// Opens the file for a reader, which can change nothing.
 pub(crate) fn open_to_read(path: &Path) -> Result<Connection, StoreError> {
     Ok(store::open_to_read(path, &[SHAPE])?)
 }
@@ -92,10 +94,13 @@ pub enum StoreError {
     Full,
     /// The file may not be written to.
     ReadOnly,
-    /// The file, or its write-ahead log, is no longer at its path: it was deleted, moved or replaced while
-    /// it was open. Nothing is stored until it is back. A node that starts again takes what is at the path
-    /// then.
+    /// The file, its write-ahead log or the index of the log is not at its path: it was deleted, moved or
+    /// replaced while it was open, or there never was one. Nothing is stored until the very same files are
+    /// back, and the last events that were stored before may be missing too. A node that starts again takes
+    /// what is at the path then.
     Gone,
+    /// The file is a database of another program. Nothing was changed.
+    OtherProgram,
     /// The file has a table or an index of this name with another shape. Nothing was changed. The file
     /// is from another version of the node, or it is not the node's.
     OtherShape,
@@ -122,6 +127,7 @@ impl From<store::StoreError> for StoreError {
             store::StoreError::Full => Self::Full,
             store::StoreError::ReadOnly => Self::ReadOnly,
             store::StoreError::Gone => Self::Gone,
+            store::StoreError::OtherProgram => Self::OtherProgram,
             store::StoreError::OtherShape => Self::OtherShape,
             store::StoreError::NoTable => Self::NoTable,
             store::StoreError::Setting(name) => Self::Setting(name),
@@ -142,7 +148,12 @@ impl fmt::Display for StoreError {
             Self::Busy => f.write_str("another connection keeps the file of the events busy"),
             Self::Full => f.write_str("the disk with the events is full"),
             Self::ReadOnly => f.write_str("the file of the events may not be written to"),
-            Self::Gone => f.write_str("the file of the events is no longer at its path"),
+            Self::Gone => f.write_str(
+                "the file of the events or its log is not at its path, and the last events may be missing",
+            ),
+            Self::OtherProgram => {
+                f.write_str("the file of the events is a database of another program")
+            }
             Self::OtherShape => {
                 f.write_str("the table of the events has another shape than this node's")
             }

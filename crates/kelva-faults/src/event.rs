@@ -129,6 +129,7 @@ pub struct Lost {
     /// [`Stopped`](crate::recorder::Stopped::frames_lost) has them.
     pub frames: u64,
     /// How many events could not be stored and were given up, because the storage failed for too long.
-    /// They were between the event before and this one.
+    /// They were between the event before and this one. One of which nobody knows whether it was stored
+    /// counts too.
     pub events: u64,
 }

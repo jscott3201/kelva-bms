@@ -23,13 +23,16 @@
 //! the queue for that time, so give it room for at least ten. What it has no room for leaves a gap, and the
 //! first frame after a gap is an event that [says how long it was](crate::event::Lost::frames).
 //!
-//! A file that may not be written to is refused by [`Recorder::open`]. Taking that right away later does not
-//! stop a recorder that has the file open; the next one is refused.
+//! A file that may not be written to is refused when the [`Store`] opens. Taking that right away later does
+//! not stop a store that is open; the next one is refused.
 //!
 //! A file that is deleted, moved or replaced under the recorder is [gone](Status::file_is_gone), and so is
 //! one whose write-ahead log is: its events wait as for a full disk, and are stored when the very same files
 //! are back at their paths. The recorder takes no other file that it finds there. Start the node again for
 //! that. A file that somebody writes over is still the same file, and that is not noticed.
+//!
+//! Sometimes nobody can know whether an event was stored, because the file went away at that moment. It
+//! waits like the others, and the next try looks first whether it is there. So no event is in the file twice.
 
 mod changes;
 mod monitor;
@@ -38,14 +41,13 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 use std::io;
-use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
-use kelva_base::store::Place;
+use kelva_base::store::{ChangeError, Store, Writer};
 use kelva_runtime::frame::Frame;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::FrameReceiver;
@@ -67,9 +69,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(1);
 /// Finds the changes in the frames of one rule on one piece of equipment, and stores them.
 #[derive(Debug)]
 pub struct Recorder {
-    connection: Connection,
-    place: Place,
-    /// What the last look at the place found.
+    writer: Writer,
+    /// What the last look at the files found.
     file_is_gone: bool,
     changes: Changes,
     /// The events that are not stored yet, oldest first. One that is only a gap can only be the last.
@@ -79,29 +80,31 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// Opens the file at `path` to record what `rule` says of `equipment`. The file and the table are made
-    /// when they are not there.
+    /// Opens `store` to record what `rule` says of `equipment`. The table is made when it is not there.
     ///
     /// It waits for the disk, and up to five seconds for another connection. Open one recorder at a time
     /// for a rule and equipment: the numbers of two sessions would be the same.
     ///
     /// # Errors
     ///
-    /// [`StoreError`], such as [`StoreError::OtherShape`] when the table is not this node's, and
-    /// [`StoreError::ReadOnly`] when the file may not be written to. The file is then as it was.
-    pub fn open(path: &Path, rule: &FaultRule, equipment: EquipmentId) -> Result<Self, StoreError> {
-        let (connection, place) = store::open_to_record(path)?;
+    /// [`StoreError`], such as [`StoreError::OtherShape`] when the table is not this node's. The file is
+    /// then as it was.
+    pub fn open(
+        store: &Store,
+        rule: &FaultRule,
+        equipment: EquipmentId,
+    ) -> Result<Self, StoreError> {
+        let mut writer = store::open_to_record(store)?;
         let subject = Subject {
             rule: store::bounded(rule.id()),
             program: rule.identity().clone(),
             equipment,
         };
-        let before = last_session(&connection, &subject)?;
+        let before = writer.read(|moment| last_session(moment, &subject))?;
         let period = Duration::from_secs(rule.period().seconds());
         Ok(Self {
             changes: Changes::new(subject, before.session + 1, before.evaluated, period),
-            connection,
-            place,
+            writer,
             file_is_gone: false,
             waiting: VecDeque::new(),
             given_up: 0,
@@ -142,7 +145,8 @@ impl Recorder {
     fn keep(&mut self, mut change: Change) {
         // This one tells of the gap as well, and every frame between the two said the same. So there is
         // one at most however often the disk stalled.
-        if let Some(gap) = self.waiting.pop_back_if(|last| last.is_only_a_gap) {
+        let is_told_by_this = |last: &mut Change| last.is_only_a_gap && !last.may_be_stored;
+        if let Some(gap) = self.waiting.pop_back_if(is_told_by_this) {
             tell_also(&mut change.event, &gap.event);
         }
         self.waiting.push_back(change);
@@ -158,18 +162,27 @@ impl Recorder {
 
     /// Tries to store the oldest event that waits. `None` when none does.
     fn store_next(&mut self) -> Option<Result<(), StoreError>> {
-        // Before the event and not after it: one that went into a file that is away, and is then stored
-        // once more, would be there twice when the file comes back.
-        self.file_is_gone = !self.place.has_its_files();
-        let next = self.waiting.front()?;
-        if self.file_is_gone {
-            return Some(Err(StoreError::Gone));
-        }
-        let stored = store::insert(&self.connection, &next.event);
-        if stored.is_ok() {
+        let stored = self.waiting.front_mut().map(|next| {
+            let stored = self.writer.change(|transaction| {
+                if next.may_be_stored && store::is_the_last(transaction, &next.event)? {
+                    return Ok(());
+                }
+                store::insert(transaction, &next.event)
+            });
+            stored.map_err(|error| match error {
+                ChangeError::NotStored(error) => error,
+                ChangeError::NotKnown(error) => {
+                    next.may_be_stored = true;
+                    error.into()
+                }
+            })
+        });
+        if stored == Some(Ok(())) {
             self.waiting.pop_front();
         }
-        Some(stored)
+        // Also when nothing waits, so that it is known before there is an event to lose.
+        self.file_is_gone = !self.writer.has_its_files();
+        stored
     }
 }
 
@@ -254,7 +267,8 @@ impl Recording {
 #[must_use]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stopped {
-    /// How many events could not be stored at the end, with those that had been given up before them.
+    /// How many events could not be stored at the end, with those that had been given up before them and one
+    /// of which nobody knows.
     pub unstored: u64,
     /// How many frames reached no record, because the queue was full: those after the last frame that was
     /// recorded, and those that only an unstored event tells of. A fault may have come and gone in them.

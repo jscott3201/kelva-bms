@@ -1,34 +1,57 @@
-//! The node store: the one SQLite file that the crates of the node share, and how each opens it.
+//! The node store: the one SQLite file that the crates of the node share, and how each uses it.
 //!
-//! Every crate has a connection and tables of its own, and knows no others. What they have in common is
-//! here: how the file is opened, the settings that keep what was stored, how a table of another shape is
-//! refused, and how a connection learns that its file is gone.
+//! Whoever starts the node opens the [`Store`] once and hands it to each crate. A crate asks it for a
+//! [`Writer`] with the tables of its own, and knows no others. What they have in common is here: the
+//! settings that keep what was stored, how a table of another shape is refused, and what a change may be
+//! believed.
 //!
-//! A change is on the disk, and not only with the operating system, before its transaction counts as
-//! committed. A statement waits five seconds for another connection that is writing, and is then
-//! [`StoreError::Busy`].
+//! # What was stored
 //!
-//! The shape of a table changes in place until 1.0. A file whose table has another shape is refused and
-//! left as it is: nothing is converted and nothing is deleted.
+//! A change that [counts as stored](Writer::change) is in the file at the path, also when the node is
+//! killed right after it. SQLite has written it to the disk, and not only to the operating system, before
+//! it answers. On macOS it uses a plain `fsync` for that, with which a disk may still keep the change in a
+//! memory of its own for a moment: the node of a site runs on Linux.
+//!
+//! A connection goes on writing when its files were deleted or replaced, and SQLite says that all is well.
+//! So the store watches the database, the write-ahead log and its index, before every change and after it.
+//! It notices another file at a path, and not one that somebody writes over.
+//!
+//! The log is moved into the database from time to time, and when the last connection closes. Only the
+//! store itself does the latter, and not when a file is gone: the log that it has open does not belong to
+//! what is at the path then.
+//!
+//! # The file
+//!
+//! It has [a number of its own](APPLICATION_ID) that says whose it is, and a database of another program
+//! is refused. The shape of a table changes in place until 1.0: a table of another shape is refused as
+//! well. Nothing is converted and nothing is deleted.
 //!
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
-mod place;
+mod files;
+mod writer;
 
 use std::error::Error;
 use std::fmt;
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, ErrorCode, MAIN_DB, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    Connection, ErrorCode, MAIN_DB, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 
-pub use self::place::Place;
+use self::files::{FileNumber, Files, number_at, number_of};
+pub use self::writer::{ChangeError, Writer};
 
 /// How long a statement waits for another connection that is writing.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What SQLite keeps in the header of the file as the number of the program that it belongs to: `Klva`.
+pub const APPLICATION_ID: i32 = i32::from_be_bytes(*b"Klva");
 
 /// How long the switch to the write-ahead log waits before it is tried again.
 const PAUSE: Duration = Duration::from_millis(10);
@@ -51,53 +74,192 @@ pub struct Shape {
     pub indexes: &'static [(&'static str, &'static str)],
 }
 
-/// Opens the file at `path` to write to the tables of `shapes`. The file and the tables are made when they
-/// are not there.
+/// The stores that this process has open.
+static OPEN: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
+/// The node store, open. A clone is the same one, and it stays open until the last clone and the last
+/// [`Writer`] are gone.
 ///
-/// Ask the [`Place`] right before each change and right after it.
-///
-/// # Errors
-///
-/// [`StoreError::OtherShape`] when a table is not as it should be, and [`StoreError::ReadOnly`] when the
-/// file may not be written to. Nothing was changed then.
-pub fn open_to_write(path: &Path, shapes: &[Shape]) -> Result<(Connection, Place), StoreError> {
-    let mut connection = connect(path, OpenFlags::SQLITE_OPEN_CREATE)?;
-    // SQLite opens a file that it may not write to as well, and says so at the first change.
-    if connection.is_readonly(MAIN_DB)? {
-        return Err(StoreError::ReadOnly);
-    }
-    let has_tables = has_tables(&connection, shapes)?;
-    settle(&connection)?;
-    if !has_tables {
-        make_tables(&mut connection, shapes)?;
-    }
-    let place = Place::of(&connection, path)?;
-    Ok((connection, place))
+/// There is one for each file in a process. A second one could get another log than the first when somebody
+/// deletes files, and then each would write over what the other has stored.
+#[derive(Clone, Debug)]
+pub struct Store(Arc<Shared>);
+
+#[derive(Debug)]
+struct Shared {
+    files: Files,
+    /// It keeps the log and the index in their places while no writer is open, and is the last to close.
+    /// Nobody changes anything with it after the start.
+    connection: Mutex<Connection>,
 }
 
-/// Opens the file at `path` to read the tables of `shapes`. It makes nothing and can change nothing.
+impl Store {
+    /// Opens the store at `path`, and makes the file when it is not there.
+    ///
+    /// When this process has it open already, this is the same one. It waits for the disk, and up to five
+    /// seconds at a time for another process.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::OtherProgram`] when the file is a database of another program, and
+    /// [`StoreError::ReadOnly`] when it may not be written to. Nothing was changed then.
+    /// [`StoreError::Gone`] when a file was replaced meanwhile, or since this process opened it.
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        // Held until the end, so that of two that come together the second finds the first.
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        // SQLite reads a name that begins with `file:` as a URL with settings in it. An absolute path never
+        // does.
+        let path = std::path::absolute(path)?;
+        let number = number_of(&path)?;
+        let mut others = open.iter().filter_map(Weak::upgrade);
+        if let Some(store) = others.find(|store| store.files.are_those_of(&path, number)) {
+            store.files.check()?;
+            return Ok(Self(store));
+        }
+        let store = Arc::new(Shared::open(&path)?);
+        open.retain(|store| store.strong_count() > 0);
+        open.push(Arc::downgrade(&store));
+        Ok(Self(store))
+    }
+
+    /// A connection of its own for a crate that writes to the tables of `shapes`. They are made when they
+    /// are not there.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::OtherShape`] when a table is not as it should be. Nothing was changed then.
+    /// [`StoreError::Gone`] when a file of the store is no longer at its path.
+    pub fn writer(&self, shapes: &[Shape]) -> Result<Writer, StoreError> {
+        let files = &self.0.files;
+        let connection = connect(files.path(), OpenFlags::SQLITE_OPEN_READ_WRITE);
+        // It has the same database open as the store if that is still there, and has asked for no log yet.
+        files.check()?;
+        let mut connection = connection?;
+        settle(&connection)?;
+        if !has_tables(&connection, shapes)? {
+            make_tables(&mut connection, shapes)?;
+        }
+        files.check()?;
+        Ok(Writer::new(connection, self.clone()))
+    }
+}
+
+impl Shared {
+    fn open(path: &Path) -> Result<Self, StoreError> {
+        if number_of(path)?.is_none() {
+            // An empty file. It is there when it is opened below, so that its number is known before.
+            let create = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+            drop(connect(path, create)?);
+        }
+        let database = number_at(path)?;
+        let connection = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Self::bind(connection, path, database)
+    }
+
+    /// Sets the file up that `connection` has just opened at `path`, where the one with the number
+    /// `database` was before that.
+    fn bind(
+        mut connection: Connection,
+        path: &Path,
+        database: FileNumber,
+    ) -> Result<Self, StoreError> {
+        // SQLite opens a file that it may not write to as well, and says so at the first change.
+        if connection.is_readonly(MAIN_DB)? {
+            return Err(StoreError::ReadOnly);
+        }
+        let is_new = is_new(&connection.unchecked_transaction()?)?;
+        settle(&connection)?;
+        let files = Files::of(&connection, path, database)?;
+        if is_new {
+            make_it_the_nodes(&mut connection)?;
+        }
+        // Each of these may have waited for another connection, long enough for somebody to replace a file.
+        files.check()?;
+        Ok(Self {
+            files,
+            connection: Mutex::new(connection),
+        })
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        if self.files.are_there() {
+            let connection = self.connection.get_mut();
+            let connection = connection.unwrap_or_else(PoisonError::into_inner);
+            // Without it the log stays, and the next start finds everything in it.
+            let _ = checkpoint_on_close(connection, true);
+        }
+    }
+}
+
+/// Opens the store at `path` to read the tables of `shapes`, also while another thread or process writes to
+/// them.
+///
+/// The file is opened for reading only. So this makes no file and no table and changes nothing that is
+/// stored, also when it is the last to close. Beside the file it makes the log and its index when they are
+/// not there.
 ///
 /// # Errors
 ///
-/// [`StoreError::NoTable`] when one of them is not there yet, and else as for [`open_to_write`].
+/// [`StoreError::NoTable`] when one of the tables is not there yet, [`StoreError::Gone`] when there is no
+/// file, and [`StoreError::Setting`] when the file has no write-ahead log, which a store always has once it
+/// was opened to write. Else as for [`Store::open`] and [`Store::writer`].
 pub fn open_to_read(path: &Path, shapes: &[Shape]) -> Result<Connection, StoreError> {
-    let connection = connect(path, OpenFlags::empty())?;
-    if !has_tables(&connection, shapes)? {
+    let path = std::path::absolute(path)?;
+    number_at(&path)?;
+    let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if is_new(&connection.unchecked_transaction()?)? || !has_tables(&connection, shapes)? {
         return Err(StoreError::NoTable);
     }
-    settle(&connection)?;
-    set(&connection, "query_only", "ON", 1)?;
+    let mode: String = connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    if mode != "wal" {
+        return Err(StoreError::Setting("journal_mode"));
+    }
     Ok(connection)
 }
 
-fn connect(path: &Path, also: OpenFlags) -> Result<Connection, StoreError> {
-    // SQLite reads a name that begins with `file:` as a URL with settings in it. An absolute path never
-    // does.
-    let path = std::path::absolute(path)?;
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | also;
-    let connection = Connection::open_with_flags(path, flags)?;
+/// Opens the file at `path`, which is absolute.
+fn connect(path: &Path, flags: OpenFlags) -> Result<Connection, StoreError> {
+    let connection = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
+    checkpoint_on_close(&connection, false)?;
     Ok(connection)
+}
+
+/// Whether the log is moved into the database and deleted when `connection` is the last to close. SQLite
+/// deletes whatever is at the path of the log then.
+fn checkpoint_on_close(connection: &Connection, is_to: bool) -> Result<(), StoreError> {
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, !is_to)?;
+    Ok(())
+}
+
+/// Whether nobody has written anything into the file yet. One of another program is refused.
+///
+/// In a transaction, because the two answers have to be of one moment: another process may be making the
+/// file its store.
+fn is_new(moment: &Transaction<'_>) -> Result<bool, StoreError> {
+    let program: i32 = moment.pragma_query_value(None, "application_id", |row| row.get(0))?;
+    if program == APPLICATION_ID {
+        return Ok(false);
+    }
+    let count = "SELECT count(*) FROM sqlite_schema";
+    let tables: i64 = moment.query_row(count, [], |row| row.get(0))?;
+    if program == 0 && tables == 0 {
+        Ok(true)
+    } else {
+        Err(StoreError::OtherProgram)
+    }
+}
+
+/// Writes into the file that it is the node's, unless another process has done so since this one looked.
+fn make_it_the_nodes(connection: &mut Connection) -> Result<(), StoreError> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if is_new(&transaction)? {
+        set(&transaction, "application_id", APPLICATION_ID.into())?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 /// Makes the tables, unless another connection has made them since this one looked.
@@ -149,8 +311,6 @@ fn has_table(connection: &Connection, shape: &Shape) -> Result<bool, StoreError>
     if found.iter().map(Option::as_deref).eq(expected) {
         return Ok(true);
     }
-    // Closing the last connection would move what is in the write-ahead log into the file.
-    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     Err(StoreError::OtherShape)
 }
 
@@ -160,9 +320,9 @@ fn settle(connection: &Connection) -> Result<(), StoreError> {
     if use_write_ahead_log(connection)? != "wal" {
         return Err(StoreError::Setting("journal_mode"));
     }
-    // 2 is FULL.
-    set(connection, "synchronous", "FULL", 2)?;
-    set(connection, "foreign_keys", "ON", 1)?;
+    // FULL and ON.
+    set(connection, "synchronous", 2)?;
+    set(connection, "foreign_keys", 1)?;
     let timeout = i64::try_from(BUSY_TIMEOUT.as_millis()).unwrap_or(i64::MAX);
     check(connection, "busy_timeout", timeout)
 }
@@ -189,14 +349,9 @@ fn use_write_ahead_log(connection: &Connection) -> Result<String, StoreError> {
     mode
 }
 
-fn set(
-    connection: &Connection,
-    name: &'static str,
-    value: &str,
-    reads_as: i64,
-) -> Result<(), StoreError> {
+fn set(connection: &Connection, name: &'static str, value: i64) -> Result<(), StoreError> {
     connection.pragma_update(None, name, value)?;
-    check(connection, name, reads_as)
+    check(connection, name, value)
 }
 
 fn check(connection: &Connection, name: &'static str, expected: i64) -> Result<(), StoreError> {
@@ -210,7 +365,7 @@ fn check(connection: &Connection, name: &'static str, expected: i64) -> Result<(
     }
 }
 
-/// Why the file could not be opened, read or written to. A crate has an error of its own that this goes
+/// Why the store could not be opened, read or written to. A crate has an error of its own that this goes
 /// into, with what can be wrong with its rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
@@ -220,9 +375,16 @@ pub enum StoreError {
     Full,
     /// The file may not be written to.
     ReadOnly,
-    /// The file, or its write-ahead log, is no longer at its path: it was deleted, moved or replaced while
-    /// it was open.
+    /// The database, its write-ahead log or the index of the log is not at its path: it was deleted, moved
+    /// or replaced while it was open, or there never was one.
+    ///
+    /// Not only the next changes are lost. What was stored before is in the log until it is moved into the
+    /// database, so everything since that was last done may be missing too. When the very same files come
+    /// back, all of it is there again. Otherwise start the node again: it takes what is at the path then.
     Gone,
+    /// The file is a database of another program, or of a node before it gave the file
+    /// [its number](APPLICATION_ID). Nothing was changed.
+    OtherProgram,
     /// The file has a table or an index of this name with another shape. Nothing was changed. The file is
     /// from another version of the node, or it is not the node's.
     OtherShape,
@@ -265,7 +427,12 @@ impl fmt::Display for StoreError {
             Self::Busy => f.write_str("another connection keeps the node store busy"),
             Self::Full => f.write_str("the disk with the node store is full"),
             Self::ReadOnly => f.write_str("the node store may not be written to"),
-            Self::Gone => f.write_str("the node store is no longer at its path"),
+            Self::Gone => f.write_str(
+                "the node store or its log is not at its path, and what was stored last may be missing",
+            ),
+            Self::OtherProgram => {
+                f.write_str("the file of the node store is a database of another program")
+            }
             Self::OtherShape => {
                 f.write_str("a table of the node store has another shape than this node's")
             }

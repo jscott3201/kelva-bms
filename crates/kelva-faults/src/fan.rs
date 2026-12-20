@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::store::Store;
 use kelva_points::point::{Accepts, Point};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::{Intake, LatestValues};
@@ -177,6 +178,10 @@ impl Folder {
 
     pub fn file(&self) -> PathBuf {
         self.0.join("node.db")
+    }
+
+    pub fn store(&self) -> Store {
+        Store::open(&self.file()).unwrap()
     }
 }
 

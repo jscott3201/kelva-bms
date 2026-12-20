@@ -10,7 +10,7 @@ use kelva_runtime::frame::{
 };
 use kelva_runtime::rule::{ProgramIdentity, ProgramKey};
 use rusqlite::types::FromSql;
-use rusqlite::{Connection, Row, named_params};
+use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde::{Deserialize, Serialize};
 
 use super::StoreError;
@@ -24,7 +24,7 @@ pub(crate) const COLUMNS: &str = "sequence, session, rule, equipment, program_ke
     out_of_service_input, inputs, outputs, last_evaluated_utc_us, not_evaluated_since_utc_us, \
     frames_refused, frames_lost, events_lost";
 
-/// Stores one event in a transaction of its own. SQLite gives it the next number.
+/// Stores one event. SQLite gives it the next number.
 pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<(), StoreError> {
     let said = Said::from(&event.answer);
     let inputs: Vec<StoredInput> = event.inputs.iter().map(StoredInput::from).collect();
@@ -75,6 +75,23 @@ pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<(),
         },
     )?;
     Ok(())
+}
+
+/// Whether the last event of this rule and equipment is this one. No two events of a session were due at the
+/// same time.
+pub(crate) fn is_the_last(
+    connection: &Connection,
+    event: &AnswerEvent,
+) -> Result<bool, StoreError> {
+    let last: Option<(i64, i64)> = connection
+        .query_row(
+            "SELECT session, due_ns FROM faults_event \
+             WHERE rule = ? AND equipment = ? ORDER BY sequence DESC LIMIT 1",
+            params![event.subject.rule, event.subject.equipment.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(last == Some((count(event.session), nanos(event.due))))
 }
 
 /// The event in a row that has the [`COLUMNS`].

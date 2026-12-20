@@ -4,6 +4,7 @@ use std::fs::{self, OpenOptions, Permissions};
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
+use crate::store;
 
 /// Takes the right to write to the file away. False for a user who may write to anything all the same.
 fn forbid_to_write(folder: &Folder) -> bool {
@@ -12,7 +13,8 @@ fn forbid_to_write(folder: &Folder) -> bool {
 }
 
 fn open(folder: &Folder) -> Result<(), StoreError> {
-    Recorder::open(&folder.file(), &rule(), equipment(1)).map(drop)
+    let store = Store::open(&folder.file())?;
+    Recorder::open(&store, &rule(), equipment(1)).map(drop)
 }
 
 #[test]
@@ -106,6 +108,53 @@ fn events_do_not_count_as_stored_when_the_log_is_deleted() {
 }
 
 #[test]
+fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let mut recorder = recorder(&folder);
+    let mut take = |recorder: &mut Recorder| {
+        let frame = each_an_event(&mut fan, 1).pop().unwrap();
+        let change = recorder.changes.take(frame).unwrap();
+        recorder.keep(change);
+    };
+    take(&mut recorder);
+    assert_eq!(recorder.store_next(), Some(Ok(())));
+
+    // The last step of SQLite fails: something in the file still points nowhere.
+    other(&folder)
+        .execute_batch(
+            "CREATE TABLE one (x INTEGER PRIMARY KEY);
+             CREATE TABLE two (x REFERENCES one (x) DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER fails AFTER INSERT ON faults_event BEGIN INSERT INTO two VALUES (7); END",
+        )
+        .unwrap();
+    take(&mut recorder);
+    let failed = recorder.store_next();
+    assert!(
+        matches!(failed, Some(Err(StoreError::Sqlite(_)))),
+        "{failed:?}"
+    );
+    assert!(recorder.waiting[0].may_be_stored);
+    other(&folder).execute_batch("DROP TRIGGER fails").unwrap();
+    // It is not there, so it is stored now.
+    assert_eq!(recorder.store_next(), Some(Ok(())));
+    assert_eq!(stored(&folder).len(), 2);
+
+    // And once it is there: the file went away right after the last step, and is back.
+    take(&mut recorder);
+    let waits = &mut recorder.waiting[0];
+    waits.may_be_stored = true;
+    let mut writer = store::open_to_record(&folder.store()).unwrap();
+    let stores = writer.change(|transaction| store::insert(transaction, &waits.event));
+    assert_eq!(stores, Ok(()));
+    assert_eq!(recorder.store_next(), Some(Ok(())));
+    assert_eq!(recorder.store_next(), None);
+    take(&mut recorder);
+    assert_eq!(recorder.store_next(), Some(Ok(())));
+    assert_eq!(stored(&folder).len(), 4);
+}
+
+#[test]
 fn a_file_that_comes_back_has_every_event_once() {
     let folder = Folder::new();
     let away = folder.path().join("away.db");
@@ -130,7 +179,7 @@ fn a_file_that_comes_back_has_every_event_once() {
     assert!(!monitor.status().file_is_gone);
     drop((queue, stop));
     assert_eq!(worker.run(), Stopped::default());
-    assert_eq!(runs(&stored(&folder)).len(), 5);
+    assert_eq!(stored(&folder).len(), 5);
 }
 
 #[test]

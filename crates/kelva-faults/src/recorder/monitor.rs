@@ -70,9 +70,9 @@ pub struct Status {
     pub events_lost: u64,
     /// The last time that an event could not be stored. It stays when the storage works again.
     pub last_error: Option<WriteError>,
-    /// Whether the file is no longer at its path, because it was deleted, moved or replaced. It is looked
-    /// at with every frame and before every event. While this is true nothing is stored, and what was
-    /// stored is where the file went.
+    /// Whether the file or its log is no longer at its path, because it was deleted, moved or replaced. It is
+    /// looked at with every frame and around every event. While this is true nothing is stored, and the last
+    /// events that were stored may be missing too: those that only the log has.
     pub file_is_gone: bool,
 }
 

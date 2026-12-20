@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
+use kelva_base::store::Store;
 use kelva_faults::event::{AnswerEvent, StoredEvent};
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Recorder, Recording};
@@ -18,7 +19,8 @@ use crate::fan::{ROOM, equipment, rule};
 /// A recording that runs, and the end of its queue that the scan thread has in the node.
 pub fn start(path: &Path, equipment: EquipmentId, clock: Clock) -> (FrameQueue, Recording) {
     let (queue, frames) = frame_queue(ROOM);
-    let recorder = Recorder::open(path, &rule(), equipment).unwrap();
+    let store = Store::open(path).unwrap();
+    let recorder = Recorder::open(&store, &rule(), equipment).unwrap();
     (queue, recorder.start(frames, clock).unwrap())
 }
 
