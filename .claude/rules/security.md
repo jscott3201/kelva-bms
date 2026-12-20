@@ -75,11 +75,12 @@ corrected.
   release, and no TCP relay to a device exists in v1.
 - The routing-session router runs `Hardened`: route controls from the service or tunnel port
   (I-Am-Router, I-Could-Be-Router, Router-Busy, Router-Available, Initialize-Routing-Table,
-  Reject-Message-To-Network, Network-Number-Is) are refused, never learned and never passed on. The
-  driver's client learns routes on the field port only and shares no table with that router. The
-  session's network number is a site setting checked against every known network, announced toward
-  the field only in answer to a Who-Is-Router-To-Network naming it. F5 holds for requests from the
-  tool's network to the node's own device.
+  Reject-Message-To-Network) are refused, never learned and never passed on. The driver's client
+  learns routes on the field port only and shares no table with that router, whose field port has a
+  UDP port of its own and runs only while a session is open. The session's network number is a site
+  setting checked against every known network before a session opens, since the router announces
+  it toward the field at start. F5 holds for requests from the tool's network to the node's own
+  device.
 - A remote BACnet tunnel (after the first release) is a routing session whose tool side is a
   foreign-device port bound to one remote interface's address: opened by an Engineer inside an
   access window naming them; the port itself drops every datagram not from the named IPv4 address

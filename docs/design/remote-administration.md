@@ -241,17 +241,24 @@ and the firewall profile keeps every other protocol apart.
 - **The tool cannot change routes.** The node's router runs the stack's `Hardened` control policy,
   and its authorizer refuses every route-changing control that arrives on the service or tunnel
   port: I-Am-Router-To-Network, I-Could-Be-Router-To-Network, Router-Busy-To-Network,
-  Router-Available-To-Network, Initialize-Routing-Table, Reject-Message-To-Network and
-  Network-Number-Is. A refused control is never learned from and never passed on to another port.
+  Router-Available-To-Network, Initialize-Routing-Table and Reject-Message-To-Network. A refused
+  control is never learned from and never passed on to another port. What-Is-Network-Number and
+  Network-Number-Is are not route changes: the stack keeps them on their link, and the service and
+  tunnel ports have a configured number, so one arriving there teaches nothing.
   The driver's client keeps a table of its own, learned on the field port only (driver binding
   note, "Many devices on one BACnet network"), so the router's table never steers the node's own
   reads and writes.
+- **The router's own field port.** The router runs only while a session is open. Its field port is a
+  B/IP port of its own on the field interface, at a UDP port apart from the driver's (a site
+  setting), because two B/IP ports cannot share one address and UDP port. On the field side it is
+  a plain station where the driver is one, and registers as its own foreign device where the driver
+  registers as one.
 - **The session's network number.** The service network's number, and a tunnel's, is a site setting
   with no default. It is checked against every network number configured or learned from a field
-  router, and a session does not open while they conflict. Toward the field the router announces
-  that network only while a session is open, and only in answer to a Who-Is-Router-To-Network that
-  names it; it sends no announcement of its own, so a field router that needs the way back to the
-  tool asks for it.
+  router, and a session does not open while they conflict. The stack's router announces the
+  networks behind its other ports when it starts, on every port, so the field learns the session's
+  network when a session opens; the conflict check is what makes that harmless. A route to it
+  that field routers keep after the session ends leads to a network with nothing on it.
 - **The node's own device.** Requests from the tool's network to the node's own BACnet device meet
   that device's refusals (threat model F5: no write, no device control, no reinitialize), whatever
   the allow list lets through toward the field.
@@ -397,6 +404,7 @@ case 48 of settings-and-rights.md).
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
 | Remote BACnet tunnel port, after the first release (any change widens remote reach) | 47809 | A UDP port other than every field port, on remote interfaces only |
 | Service network number, and a tunnel's (any change widens remote reach) | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
+| Routing-session router's field port (any change widens remote reach) | 47810 | A UDP port on the field interface other than the driver's and every other field port |
 
 A port number and a network number have no looser direction, so the register marks every change to
 either as widening remote reach, and `setting.remote_cannot_widen` refuses it from a remote session.
