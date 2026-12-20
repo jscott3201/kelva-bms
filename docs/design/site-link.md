@@ -1,6 +1,10 @@
 # Design note: the site link
 
-Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Question 8, raised in the build lead's review, was decided the same day. Design only: nothing here is built or
+Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Question 8, raised in the build lead's review, was decided the same day.
+
+**Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Question 1's pull rule has one scoped exception: log destinations and the journal copy may push, over OpenTelemetry or syslog, from the log store or the journal by the node's own cursor, through the egress guard. Every other copy off site still pulls. The owner confirmed the exception as the industry's practice for logs.
+
+Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
 
 The site link lets people, agents and services off site reach a node without a VPN and without an
@@ -178,7 +182,7 @@ and never relies on a library default.
 ## Data out
 
 Anything off site that holds a copy of a node's data is a reader with a cursor, not a destination
-the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox.
+the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The one exception is log destinations and the journal copy, which push ([logging.md](logging.md)).
 
 | Data | Read through the link as | Resumes by |
 | --- | --- | --- |

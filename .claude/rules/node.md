@@ -187,8 +187,14 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
   and a class for each field (plain, personal, site detail, field text, secret). No undeclared
   event, no unclassed field, and a secret field is never written.
 - Nothing waits on the log: the queue is bounded and lossy and counts drops; over the daily write
-  share the store drops debug, then info, never warn and worse.
+  share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
+  hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
+- Field text never goes into a message: templates plus classed fields. Values that may carry a
+  secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Destinations (OpenTelemetry over HTTP, syslog) read the store by cursor and go through the egress
-  guard; the node uses its own HTTP client, not an SDK exporter. Redaction works on field classes,
-  never on matching text.
+- Destinations (OpenTelemetry over HTTPS, syslog) push, as the one scoped exception to pulling,
+  reading the store by a cursor kept in the log store directory; they are bounded in time and
+  response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
+  exporter. Redaction works on field classes, never on matching text.
+- Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
+  extend it. `auth` records and personal fields need Read audit as well as Read logs.

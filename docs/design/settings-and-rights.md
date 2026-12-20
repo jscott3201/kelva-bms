@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Five settings join the register: assistant memory high and memory max (box, Supervision and resources, written into the assistant unit by the updater's `limits` act), run record space and age (box, AI and agents, handed to the assistant in each heartbeat answer), and "Allow plain HTTP to model endpoints on the site network" (site, AI and agents, off by default). Defaults and bounds are in that note.
 
+**Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Log levels are operated site settings, `log.level.<category>`, scoped by site, network or device, and equipment, group Diagnostics; their safer direction is less detail, any level from debug to error is neutral for a category without personal fields, trace is looser, and for `auth`, `api` and every category with personal fields anything more detailed than info is looser, whether set as a level, a timed raise or a trigger's slice. `log.raise.max_duration` and `log.trigger.minutes` are operated site settings in the same group. The log store's age, size, daily share, system-journal threshold and flight-recorder size are box settings in Supervision and resources. Defaults, bounds and safer directions are in that note's Settings table. Log destinations are site configuration, an authority change, not settings. Pausing a destination that carries warn and worse or the journal copy is a looser change. Read logs joins the rights register, and cases 78 to 81 join the acceptance cases.
+
 ## Summary
 
 Every tunable value in the node comes from **one settings register**, declared once in code, with a shipped default, bounds, the direction that is safer, the scopes where it may be set and the settings group it belongs to. Every right comes from **one rights register** beside it. Cedar's schema, the roles, the workspace settings pages, the API's settings operations and the guide's settings reference are generated from the two registers.
@@ -124,7 +126,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Faults | Trial length, severity overrides, which cases post alarms | Engineer |
 | History and energy | Recording policy, retention rules, interval tolerance, degree-day bases, month close, blended rates, emissions basis | Engineer |
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
-| Diagnostics | Capture bounds, counters promoted to health points; log levels per category and scope, timed raises, flight-recorder triggers, log store limits ([logging.md](logging.md)). A raise of `auth`, `api` or a category with personal fields above info, or one over 24 hours, is a looser change. Log destinations are site configuration, not settings: Administrator, as a looser change | Engineer |
+| Diagnostics | Capture bounds, counters promoted to health points; log levels per category and scope, timed raises, flight-recorder triggers ([logging.md](logging.md)). Trace on any category, anything above info on `auth`, `api` or a category with personal fields (as a level, a raise or a trigger), a raise scoped to a person's requests and a raise over 24 hours are looser changes. The log store's limits are box settings in Supervision and resources. Log destinations are site configuration, not settings: Administrator, as an authority change | Engineer |
 | Command and safety | Override defaults and ceilings, review dates, agent refusal threshold, behaviour on loss, safe values, node-held ranges, Emergency priority, commands per minute | Administrator |
 | Device actions | Each device action enabled per network or device | Administrator |
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
@@ -165,6 +167,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Connect own agent | Make one sponsored agent for oneself at Observe, 30 days at most, without the remote flag ([agent-experience.md](agent-experience.md), owner question 2) | Every starter role for which AI is on; the AI and agents group's self-serve setting turns it off for the site | Never |
 | Administer access | People, agents, roles, grants, limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
+| Read logs | Read the node log without personal fields; `auth` records and personal fields also need Read audit and otherwise come back as ids ([logging.md](logging.md)) | Technician and up | Under a grant; an application principal may hold it to pull logs |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
 | Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, ACME servers (add, remove, renew now, account key rotation) and each purpose's source, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor is a looser change, refused from a remote session | Administrator | Never |
 | Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
@@ -239,6 +242,10 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 75 | Administrator | Add an enrolment, a leaf digest or a routed network to a hosted SC network | Remote session | Refuse: `setting.remote_cannot_widen` ([sc-integration-hub.md](sc-integration-hub.md)) |
 | 76 | Administrator | Remove an enrolment from a hosted SC network | Remote session, fresh sign-in | Allow; the hub restarts and the removed peer is refused |
 | 77 | Administrator | Raise a hosted hub's caps or change its network number | Remote session | Refuse: `setting.remote_cannot_widen` |
+| 78 | Engineer | Set `log.level.auth` to debug | Diagnostics group right, no Administer | Refuse: right (looser change, [logging.md](logging.md)) |
+| 79 | Engineer | Set `log.level.drivers.bacnet` to debug for one network | Diagnostics group right | Allow, journaled |
+| 80 | Engineer | Add `auth.signin` to a trigger's slice | Diagnostics group right, no Administer | Refuse: right (looser change) |
+| 81 | Engineer | Pause a log destination that carries the journal copy | Diagnostics group right, no Administer | Refuse: right; an Administrator's pause sends a last record and raises a Low alarm |
 
 ## Agents
 

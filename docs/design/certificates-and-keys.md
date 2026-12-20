@@ -50,7 +50,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 | Backup bundle: every secret, the data key, the whole site | Record now, decrypt later, for the site's life | age, recipient unnamed (classical by default) | age hybrid recipient only |
 | HTTPS sessions: passwords at sign-in, cookies, site data | Record now, decrypt later | TLS 1.3 and 1.2, groups unnamed | TLS 1.3 only by default, hybrid first |
 | BACnet/SC traffic | Record now, decrypt later | rusty-bacnet `prefer-hybrid` | Unchanged, a setting per network |
-| Outbound TLS: identity provider, webhooks, Haystack, update checks | Record now, decrypt later | Unnamed | Hybrid offered; the server decides |
+| Outbound TLS: identity provider, webhooks, Haystack, update checks, log destinations | Record now, decrypt later | Unnamed | Hybrid offered; the server decides |
 | Audit chain heads, handover packages, decommission records | Forge later: history rewritten | Ed25519 | Ed25519 and ML-DSA-65 |
 | The node's authority on phones; site authority; SC certificates | Forge later: impersonation | ECDSA | Rotation and an ML-DSA path ready |
 | Release signatures | Forge later: a forged update | Sigstore, checked by the updater | Unchanged; follows Sigstore's trusted root when it adds post-quantum signatures |
@@ -137,7 +137,7 @@ Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`,
 
 | Field | Holds |
 | --- | --- |
-| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, a trust anchor and what it is trusted for |
+| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, log destination (anchors and pins for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), a trust anchor and what it is trusted for |
 | Algorithm and size | ECDSA P-256, ML-DSA-65, Ed25519 and so on |
 | Quantum status | Computed from the policy's algorithm table, never typed |
 | Subject, issuer, SHA-256 fingerprint, SPKI pin | As the certificate states, bounded and escaped like rusty-bacnet's diagnosis text |
