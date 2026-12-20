@@ -8,11 +8,13 @@ paths:
 # kelva-alarms, kelva-history, kelva-schedules: site services
 
 Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
+[`alarm-handling.md`](../../docs/design/alarm-handling.md) (AIO-438),
 [`notifications-escalation.md`](../../docs/design/notifications-escalation.md) (AIO-426),
 [`histories.md`](../../docs/design/histories.md) (AIO-55),
 [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
-[`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md) and the owner
+[`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md),
+[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and the owner
 decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -30,6 +32,28 @@ decision, the note wins: tell the lead so this file is corrected.
   (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
   service writes alarm entries and reads the rest by sequence number, with no copies.
 - Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
+- Every way an occurrence ends has its own named cause; a rule edit or a suppression never counts
+  as a return to normal. An occurrence closes when it is normal and acknowledged, needs no
+  acknowledgement, or is superseded by a new occurrence.
+- Acknowledging makes a person the owner of the occurrence; ownership moves only by an act (pass
+  to, take over, the shift handover).
+- Suppression has eight causes in one table, "in commissioning" among them, with shelved and out of
+  service as overlays of their own. A maintenance mark quiets Medium and Low; High stays live, as
+  the accepted note implies, and Critical too unless a person with the Critical shelve right
+  names them (owner, 2026-12-19). Any act that ends an active Critical occurrence needs the
+  Critical shelve right (owner, 2026-12-20).
+  Floods and chatter change how alarms are grouped and sent, never whether they are recorded or
+  shown.
+- Acknowledging an alarm means seen; it never moves its fault case. "Acknowledge and take" is two
+  separate acts (owner, 2026-12-20). An edit that would end an active Critical occurrence needs the
+  Critical shelve right (owner, 2026-12-20).
+- Only a complete event-information sweep ends a mirrored occurrence; a partial or fallback sweep
+  marks the device's mirrored alarms unknown.
+- `alarm.cleared` carries the end cause; only returned to normal and mirrored normal are a recovery.
+- The node notifies for mirrored controller alarms too, at every site; a site setting per kind of
+  alarm can hand them to the BMS (owner, 2026-12-19).
+- Agents group, rank and propose; a person accepts a bulk act in one step. Agents never acknowledge
+  or shelve. Closing a work item never clears an alarm.
 
 ## Notifications
 
@@ -56,7 +80,10 @@ decision, the note wins: tell the lead so this file is corrected.
 - Every enabled point is recorded by default; inputs of deployed programs with zero dead-band.
 - Nothing is interpolated in storage. Gaps are written down (status marks, heartbeat, node start
   and overflow marks).
-- A SQLite hot store, then daily sealed Parquet files with a digest manifest.
+- A SQLite hot store, then daily sealed Parquet files with a digest manifest. Hot rows are laid in
+  arrival order with the per-series index in memory only; commits every 10 s on the edge and
+  industrial PC classes, 2 s on a server (performance budget, AIO-393). The history share of the
+  edge write budget is 400 MB a day, seal and rollups included.
 - No edits or deletes: corrections are mark-invalid annotations. At the disk reserve, recording
   stops and an alarm is raised; nothing is deleted to make room.
 - Backfill and file import fill gaps only.

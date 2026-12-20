@@ -37,7 +37,7 @@ Not checked: the text of ASHRAE 135 (clause numbers are taken from rusty-bacnet�
 3. **A schedule states intent, not equipment action.** An occupancy schedule says when people need the space. When a fan starts to meet that is the job of a sequence or of the controller.
 4. **Only people and bounded requests change a schedule.** Automation above it acts at its own command level and leaves the schedule as written.
 5. **The model is no richer than BACnet’s.** Anything the node lets a person express must fit a field controller’s Schedule object, so a schedule can move between the node and a controller.
-6. **Time is the site’s civil time.** A schedule is written in local wall time and means what a person standing in the building reads on a clock.
+6. **Time is the site’s local time.** A schedule is written in local wall time and means what a person standing in the building reads on a clock.
 7. **A schedule with an untrusted clock does not run.** A wrong clock is the most common cause of a wrong schedule, so the node checks its own clock and each controller’s.
 
 ## The schedule model
@@ -86,7 +86,7 @@ Schedules that reference other schedules, per-schedule time zones, sunrise and s
 
 ## Time
 
-**Zone.** The site record in the site model carries one IANA time zone, for example `America/Chicago`. Every schedule on the node is read in it. A site spanning two zones is two sites. The zone rules come from the newer of two sources: the operating system’s zone files and the copy bundled with the node release (the `jiff` crate is the candidate). The version in use is shown in the workspace and recorded in each evaluation record. New zone rules arrive with an operating system update or a node update, whichever comes first (decided 2026-12-19, the units, locale and time note).
+**Zone.** The site has one IANA time zone, kept in the `node` settings section only, not on the site row ([units-locale-time.md](units-locale-time.md); DF5 of the site model note), for example `America/Chicago`. Every schedule on the node is read in it. A site spanning two zones is two sites. The zone rules come from the newer of two sources: the operating system’s zone files and the copy bundled with the node release (the `jiff` crate is the candidate). The version in use is shown in the workspace and recorded in each evaluation record. New zone rules arrive with an operating system update or a node update, whichever comes first (decided 2026-12-19, the units, locale and time note).
 
 **Daylight saving.** The value is looked up by local date and local time, with no memory of earlier lookups. Two cases follow:
 
@@ -214,7 +214,7 @@ Every imported field schedule starts as observed. A person with the manage right
 ### What does not map
 
 - **Time zone.** A controller runs on its own local clock. The node reads the device’s local date and time, UTC\_Offset and Daylight\_Savings\_Status at each check, and raises an alarm when the device’s clock is more than 2 minutes from site time. The node sends BACnet time synchronisation only to devices a person has opted in (owner decision, 2026-12-19); the send is recorded in the command ledger.
-- **Units.** Schedule values carry no unit in BACnet. A managed numeric schedule records the unit the device expects, and the node converts on write. A node schedule stores numeric values in its target points’ own unit, with the unit recorded; display units convert only at the API and the workspace.
+- **Units.** Schedule values carry no unit in BACnet. A managed numeric schedule records the unit the device expects, and the node converts on write. A node schedule stores numeric values in its target points’ own unit, with the unit recorded; display units convert only in the workspace, or at the API when the caller asks ([units-locale-time.md](units-locale-time.md), owner question 1).
 - **Device limits.** The number of time values per day and of exceptions a controller accepts is not readable. The node learns a limit only when a write is refused, reports it against the device profile, and makes no trial writes.
 - **Wildcard times.** A schedule read with unspecified time fields is observed only.
 - **Expired one-off changes.** The node removes them from the controller a set time after they pass, so the exception list does not fill up.
@@ -417,23 +417,23 @@ Made on 2026-12-19 from the engine lead’s review of fifteen OCE, OCL and ontol
 
 ## Implementation issues to cut
 
-Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; the read-only parts fit v0.2 Watch and the rest v0.3 Command.
+Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; the read-only parts fit v0.3 Watch and the rest v0.4 Command.
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| 1 | Schedule and calendar model, canonical document, validation and bounds | Site services | v0.2 |
-| 2 | Pure evaluator with zone handling, next-change search and the oracle and zone tests | Site services | v0.2 |
+| 1 | Schedule and calendar model, canonical document, validation and bounds | Site services | v0.3 |
+| 2 | Pure evaluator with zone handling, next-change search and the oracle and zone tests | Site services | v0.3 |
 | 3 | Clock trust state and clock events on the node | Node platform | v0.2 |
-| 4 | Schedule points in the latest-value table and in history | Site services | v0.2 |
+| 4 | Schedule points in the latest-value table and in history | Site services | v0.3 |
 | 5 | BACnet driver “schedules” capability: read Schedule, Calendar and device clock | Kelva drivers | v0.2 |
 | 6 | Observed field schedules: import, check read, drift events, device clock alarm | Site services | v0.2 |
-| 7 | Target rules: resolution at save and at site model publish, impact report entry, conflict refusal | Site services, Site model | v0.3 |
-| 8 | Schedule writer: claims at the Schedule level, lease, hold and release on failure | Site services | v0.3 |
-| 9 | Property write entry and right in the command ledger | Points and commands | v0.3 |
-| 10 | Managed field schedules: push, read-back, copies of a node schedule, calendar copies, removal of expired one-off changes | Site services | v0.3 |
-| 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.3 |
-| 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.3 |
-| 13 | iCalendar import into a calendar | Site services | v0.3 |
-| 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.4 |
-| 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.5 |
+| 7 | Target rules: resolution at save and at site model publish, impact report entry, conflict refusal | Site services, Site model | v0.4 |
+| 8 | Schedule writer: claims at the Schedule level, lease, hold and release on failure | Site services | v0.4 |
+| 9 | Property write entry and right in the command ledger | Points and commands | v0.4 |
+| 10 | Managed field schedules: push, read-back, copies of a node schedule, calendar copies, removal of expired one-off changes | Site services | v0.4 |
+| 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.4 |
+| 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.4 |
+| 13 | iCalendar import into a calendar | Site services | v0.4 |
+| 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.8 |
+| 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.9 |
 | 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.2 |

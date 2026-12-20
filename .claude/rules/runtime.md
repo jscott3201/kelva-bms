@@ -9,8 +9,9 @@ paths:
 
 Source: [`docs/design/runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
 [`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
-[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31) and the engine facts
-recorded on them. If a rule here disagrees with a note or a
+[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
+snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393)
+and the engine facts recorded on them. If a rule here disagrees with a note or a
 later decision, the note wins: tell the lead so this file is corrected.
 
 ## The engine and its pin
@@ -39,6 +40,12 @@ later decision, the note wins: tell the lead so this file is corrected.
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
 - Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
   Replay needs them, and they cannot be added later.
+- Within one process, first report every known loss of time to the old engine's trackers, then seed
+  a new input tracker only from the old engine's tracker for that input (`last_sighting()`, moved
+  to the new engine's time, given with `sighted`); with `None`, no seed. Never seed from the
+  point table. Report every accepted frame as accepted, a late one included, and make the next frame
+  not continuous with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets
+  no `accept`. Never copy a tracker. Names as in `oce-cadence` at engine `837b7a63`.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it, for a sequence
   too. An unknown flag passes and is journaled at first sight. Out of service passes with a mark
