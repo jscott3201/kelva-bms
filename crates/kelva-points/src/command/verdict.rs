@@ -13,6 +13,11 @@
 //! A number that the slot held right before the write is never taken for what the device made of the one that
 //! was sent. It says only that the slot is as it was.
 //!
+//! **Only the value that was sent proves that the write has landed.** Another number right after it counts as what
+//! the device made of it, and the claim is in force. But somebody else may have written it while the write is
+//! still on its way. So on a device that rounds, a claim is in force at once, and for as long as a request may be
+//! on its way nothing new is written to its slot and a release of it is not over.
+//!
 //! Some cases cannot be told apart by anybody, because a slot does not say who wrote to it:
 //!
 //! - another system that writes the same value to the same slot;
@@ -92,6 +97,12 @@ impl Known<'_> {
                 .flatten()
                 .any(|one| holds(slot, one)),
         }
+    }
+
+    /// Whether `slot` proves that the write has landed: it holds the very value that was sent, and did not before.
+    /// Another number may be what the device made of it, and may as well be the one of somebody else.
+    pub(super) fn proves_landing(&self, slot: &Slot) -> bool {
+        holds(slot, self.sent) && !self.was_there(slot)
     }
 
     /// What `slot` means, when that is the first that was read after the device had taken the write, and not

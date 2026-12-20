@@ -109,6 +109,8 @@ proptest! {
         // It may have failed at once.
         let Some(mut held) = step else { return Ok(()) };
         let until = time + IN_FLIGHT;
+        let proves_landing = |slots: &Slots| own(slots) == Some(Some(21.0)) && before != Some(21.0);
+        let mut has_landed = read_back.as_ref().is_some_and(proves_landing);
         // Until when a release may empty the slot that nobody saw.
         let mut may_empty_until = Duration::ZERO;
         for (event, seconds) in events {
@@ -122,12 +124,14 @@ proptest! {
                     if held.is_ending() {
                         continue;
                     }
+                    has_landed |= proves_landing(&slots);
                     let (next, changed) = held.looked(&levels_at(time, &slots), now);
                     (next, changed, Some(slots))
                 }
                 Event::Release(slots, answer, last) => {
                     // The driver sends nothing unless the slot is the node's.
                     held.end(EndCause::Released, None, None, now);
+                    has_landed |= proves_landing(&slots);
                     let seen = levels_at(time, &slots);
                     let mut sent = None;
                     let (result, read) = match own(&slots) {
@@ -147,6 +151,7 @@ proptest! {
                         }
                         Some(_) => (Err(NotSent::SlotTaken(seen)), Some(slots)),
                     };
+                    has_landed |= read.as_ref().is_some_and(proves_landing);
                     let was_sent = held.claim.release.sent;
                     let (next, changed) = held.released(result, was_sent, IN_FLIGHT, now);
                     let claim = changed.iter().find(|claim| claim.id == was.claim.id).unwrap();
@@ -186,10 +191,9 @@ proptest! {
                     let is_ours = own.is_some_and(|own| is_nodes(own, &ours, claim));
                     let is_earlier = next.as_ref().is_some_and(|next| next.claim.id != claim.id);
                     prop_assert!(!is_ours || is_earlier, "{cause:?}");
-                    // Nothing is on its way any more: the write was seen to land in a slot that did not hold
-                    // the same before, or it is too late for it.
+                    // Nothing is on its way any more: the very value that was sent was seen in a slot that did not
+                    // hold the same before, or it is too late for it.
                     if claim.id == super::claim(2).id {
-                        let has_landed = was_seen(claim) && claim.write.after != claim.write.before;
                         prop_assert!(has_landed || is_refused || time >= until, "{claim:?}");
                     }
                     prop_assert!(time >= may_empty_until, "{claim:?}");

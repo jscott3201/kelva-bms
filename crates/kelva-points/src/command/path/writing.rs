@@ -263,6 +263,10 @@ impl CommandPath {
         let held = Held::new(claim.clone(), earlier);
         let (step, levels) = match result {
             Ok(report) => {
+                // The driver has just read the slots, also when the read after the write got lost.
+                if let Some(spot) = self.spots.get_mut(&point) {
+                    spot.is_unread = false;
+                }
                 let step = held.written(&report, self.in_flight, now);
                 (step, report.after.ok())
             }

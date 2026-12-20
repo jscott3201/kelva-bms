@@ -164,11 +164,13 @@ fn a_node_that_starts_after_it_may_have_sent_something_gives_that_the_time_to_la
     for claim in [refused, seen.clone()] {
         assert_eq!(resumed(claim).may_change_until(), None);
     }
-    // The slot held the same before, so nobody has seen it land.
+    // The slot held the same before, or it was seen with another number: nobody has seen it land.
     let mut again = seen.clone();
     again.write.before = Some(Slot::Holds(Value::Number(21.0)));
     let until = Some(after(until).monotonic());
-    assert_eq!(resumed(again).may_change_until(), until);
+    for claim in [again, in_force(1, 20.5).claim] {
+        assert_eq!(resumed(claim).may_change_until(), until);
+    }
     // The same for a release.
     for sent in [Sent::Unknown, Sent::Yes] {
         let mut ending = seen.clone();
@@ -236,6 +238,11 @@ fn the_first_read_tells_what_the_device_made_of_a_number_if_it_comes_in_time() {
     let held = held.unwrap();
     assert_eq!(held.claim.outcome, Outcome::Applied);
     assert_eq!(numbers(&held.ours()), [20.5, 21.0]);
+    // Nothing tells it from the number of somebody else, so the write may still land.
+    assert_eq!(held.may_change_until(), Some(after(until).monotonic()));
+    let (held, _) = held.looked(&rounded(until), after(until));
+    let held = held.unwrap();
+    assert_eq!(held.claim.state, ClaimState::Applied);
     assert_eq!(held.may_change_until(), None);
 
     let is_theirs = |step: Step| {

@@ -66,10 +66,12 @@
 //! emptied slot shows as a claim that was lost.
 //!
 //! A device may store another number than it was sent. The first read after its answer tells which, if that read
-//! comes in time. If none does, because the device was lost or the node stopped, nobody can tell that number
-//! from one of another system. The claim ends as
-//! [replaced by another writer](EndCause::ReplacedByAnotherWriter), and the slot is listed as one without a
-//! claim.
+//! comes in time. The number may still be the one of another system that wrote in between, so it does not prove
+//! that the write has landed: the claim is in force at once, but for as long as the write may be on its way a new
+//! one is refused and a release stays [ending](ClaimState::Ending). That is 6 seconds by default, after each write
+//! on a device that rounds and after a start of the node. If no read tells the number in time, nobody can tell it from one of another system.
+//! The claim ends as [replaced by another writer](EndCause::ReplacedByAnotherWriter), which says when that can be,
+//! and the slot is listed as one without a claim.
 //!
 //! The design is the command authority note, `docs/design/command-authority.md` (AIO-15).
 

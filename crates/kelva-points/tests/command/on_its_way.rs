@@ -1,6 +1,8 @@
 //! What a request may still do when the node has given up waiting for it: a write that lands later, a
 //! release that empties the slot later, and a device that shows later what it took.
 
+use std::time::Duration;
+
 use bacnet_types::primitives::PropertyValue;
 use kelva_points::command::{Claim, ClaimState, EndCause, Outcome, Slot};
 use kelva_points::sample::Value;
@@ -288,17 +290,78 @@ async fn changed_and_not_read_back(site: &Site, node: &Node) -> Claim {
     claim
 }
 
+/// The device may have been lost right before: it was read again for the write.
 #[tokio::test(start_paused = true)]
 async fn the_first_read_after_a_lost_read_back_tells_what_the_device_made_of_the_number() {
+    for was_lost in [false, true] {
+        let (site, node) = Site::with_node().await;
+        site.pass(5 * SECOND).await;
+        if was_lost {
+            node.device_was_lost();
+        }
+        let claim = changed_and_not_read_back(&site, &node).await;
+        site.pass(3 * SECOND).await;
+        let now = site.look_up(&node, claim.id).await;
+        assert_eq!(now.outcome, Outcome::Applied, "{was_lost}");
+        assert_eq!(now.write.after, holds(21.5));
+        site.pass(10 * MINUTE).await;
+        assert_eq!(site.held().await, None);
+        assert_eq!(node.commands.orphans().found, []);
+    }
+}
+
+/// The device may have made the number of the one that it was sent, and may not have taken that one yet.
+#[tokio::test(start_paused = true)]
+async fn another_number_than_the_one_that_was_sent_is_no_proof_that_the_write_landed() {
+    for has_stopped in [false, true] {
+        let (site, mut node) = Site::with_node().await;
+        site.device.answer_after(SECOND / 2);
+        site.wire.fates_are(Fate::ShownLate(LATE), Fate::Arrives);
+        let answer = tokio::spawn(node.commands.write(set("a", 21.0)));
+        site.pass_until(SECOND / 20, || site.sent().0 > 0).await;
+        // Somebody else writes after the device said yes, and before the node reads the slot.
+        site.pass(SECOND * 6 / 10).await;
+        site.foreign_write(SETPOINT, 8, PropertyValue::Real(26.0))
+            .await;
+        let claim = site.finish(answer).await.unwrap().claim.unwrap();
+        assert_eq!(claim.state, ClaimState::Applied);
+        assert_eq!(claim.write.after, holds(26.0));
+        site.device.answer_after(Duration::ZERO);
+        if has_stopped {
+            node.crash(&site).await;
+            node = site.start_node(boot("first", false)).await;
+        }
+        let ending = site.release(&node, claim.id).await.unwrap();
+        assert_eq!(ending.state, ENDING);
+        assert_eq!(site.held().await, None);
+        // It lands now, and is released as well.
+        site.pass(IN_FLIGHT + 2 * SECOND).await;
+        let over = site.look_up(&node, claim.id).await;
+        assert_eq!(over.state, RELEASED);
+        assert_eq!(site.held().await, None);
+        assert_eq!(site.sent(), (1, 2));
+        assert_eq!(node.commands.orphans().found, []);
+    }
+}
+
+/// That is what it costs: nothing tells that number from the one of somebody else.
+#[tokio::test(start_paused = true)]
+async fn on_a_device_that_rounds_a_claim_is_in_force_at_once_and_its_slot_free_a_little_later() {
     let (site, node) = Site::with_node().await;
-    let claim = changed_and_not_read_back(&site, &node).await;
-    site.pass(3 * SECOND).await;
-    let now = site.look_up(&node, claim.id).await;
-    assert_eq!(now.outcome, Outcome::Applied);
-    assert_eq!(now.write.after, holds(21.5));
-    site.pass(10 * MINUTE).await;
+    site.wire.round_to(Some(0.5));
+    let claim = site.claim(&node, set("a", 21.25)).await;
+    assert_eq!(claim.state, ClaimState::Applied);
+    let seconds = refused_for_seconds(&site, &node, "early").await;
+    assert_eq!(seconds, IN_FLIGHT.as_secs());
+    let ending = site.release(&node, claim.id).await.unwrap();
+    assert_eq!(ending.state, ENDING);
     assert_eq!(site.held().await, None);
-    assert_eq!(node.commands.orphans().found, []);
+    site.pass(IN_FLIGHT + SECOND).await;
+    let over = site.look_up(&node, claim.id).await;
+    assert_eq!(over.state, RELEASED);
+    let next = site.claim(&node, set("b", 22.0)).await;
+    assert_eq!(next.state, ClaimState::Applied);
+    assert_eq!(site.sent(), (2, 1));
 }
 
 /// Nobody can tell the number from the one of somebody else by then.

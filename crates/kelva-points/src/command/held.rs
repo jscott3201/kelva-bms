@@ -23,9 +23,10 @@
 //! driver says. A device may also say yes, and show it only later. So until that time is over:
 //!
 //! - A slot that does not show the write means nothing: the claim stays unconfirmed, or ending if it is to
-//!   end, and the slot is read once more after it. Only then the write has failed. A slot that holds the
-//!   value says that the write has landed, unless it held the same right before. Then it is in force if the
-//!   device said yes, and it may be written once more all the same.
+//!   end, and the slot is read once more after it. Only then the write has failed. A slot that holds the very
+//!   value that was sent says that the write has landed, unless it held the same right before. With that, or
+//!   with a number that the device may have made of it, the claim is in force if the device said yes, and the
+//!   value may be written once more all the same.
 //! - An empty slot means nothing after a release that nobody answered, or that the slot did not show: it may
 //!   land on what is written next. The claim stays ending, and the slot is read once more.
 //!
@@ -101,8 +102,8 @@ impl Held {
         let mut held = Self::new(claim, earlier);
         let until = now.monotonic().saturating_add(in_flight);
         let has_landed = held.known().is_none_or(|known| {
-            let sent = Slot::Holds(known.sent.clone());
-            let was_seen = known.found.is_some() && !known.was_there(&sent);
+            let found = known.found.map(|found| Slot::Holds(found.clone()));
+            let was_seen = found.is_some_and(|found| known.proves_landing(&found));
             was_seen || matches!(known.answer, Some(Answered::Refused(_)))
         });
         let is_settled = matches!(held.claim.outcome, Outcome::Failed(_));
@@ -192,11 +193,11 @@ impl Held {
             self.may_land_until = None;
             return Some(verdict);
         }
-        let is_there = matches!(verdict, Verdict::InForce(_));
-        if is_there && !known.was_there(slot) {
+        if known.proves_landing(slot) {
             self.may_land_until = None;
             return Some(verdict);
         }
+        let is_there = matches!(verdict, Verdict::InForce(_));
         let is_taken = known.answer == Some(&Answered::Accepted);
         (is_there && is_taken).then_some(verdict)
     }
