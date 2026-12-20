@@ -506,6 +506,7 @@ Very little is new. The drivers already expose the calls this design composes, a
 | open-control-engine | A completed frame gives the outputs as name and value pairs. The engine states it has no fail-safe policy and that actuation and delivery are the host’s job | Nothing. Bounds and behaviour on loss are node configuration per point, not engine features |
 | open-control-library | Point dictionaries name point roles | Later, optional: default command limits per point role, so a new site starts with sensible bounds. Not needed for the first release |
 | rusty-haystack | Not read for this note | The write array behaviour of a remote Haystack server is confirmed in AIO-8 |
+| open-control-ontology | `oco:Claim_Level` carried an optional BACnet-only priority | Asked 2026-12-20 (AIO-780) and accepted as ontology #60 for 0.2.0: `oco:levelPriority`, the slot from 1 to 16 of a level’s claims on any priority array, device or virtual. Who keeps a point’s array and its relinquish default is ontology #61, after 0.2.0 |
 
 What this note asks of other platform notes:
 
