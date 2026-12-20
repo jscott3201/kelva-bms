@@ -1,0 +1,146 @@
+//! The whole story of one fan, told by the node in this process on a simulated clock.
+
+use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::primitives::PropertyValue;
+use kelva_bench_device::{ACTIVE, Instead, Point};
+use kelva_runtime::frame::{Answer, HoldCause, NotEvaluated};
+use serde_json::Value as Json;
+
+use crate::building::Building;
+
+/// The priority at which another system commands the fan: the controller's own schedule.
+const SCHEDULE: u8 = 16;
+
+/// Status flags with the fault flag set, and the others not.
+fn fault_flag() -> PropertyValue {
+    PropertyValue::BitString {
+        unused_bits: 4,
+        data: vec![0b0100_0000],
+    }
+}
+
+fn is_clear(answer: &Answer) -> bool {
+    *answer == Answer::Clear
+}
+
+fn is_fault(answer: &Answer) -> bool {
+    *answer == Answer::Fault
+}
+
+fn is_held_for(cause: HoldCause) -> impl Fn(&Answer) -> bool {
+    move |answer| matches!(answer, Answer::NotEvaluated(NotEvaluated::InputHeld(held)) if held.cause == cause)
+}
+
+/// One line for each event: the time of day of its frame; its session and its run, and why the run began; what the rule
+/// said and why; and what is missing before it.
+fn timeline(page: &Json) -> Vec<String> {
+    let line = |event: &Json| {
+        // Such as 2026-12-19T14:30:05.000000Z.
+        let at = &event["read_at"].as_str().unwrap()[11..19];
+        let (answer, run) = (&event["answer"], &event["run"]);
+        let reason = &answer["reason"];
+        let mut says = answer["says"].to_string();
+        if !reason["code"].is_null() {
+            says += &format!(" {}", reason["code"]);
+        }
+        let held = [&reason["held"], &reason["waiting_for"]];
+        if let Some(held) = held.into_iter().find(|held| held.is_object()) {
+            says += &format!(" {} {}", held["input"], held["cause"]);
+        }
+        let (session, number, because) = (&event["session"], &run["number"], &run["began_because"]);
+        let missing = &event["missing_before"]["is"];
+        let line = format!("{at} {session}.{number} {because}: {says}; missing before: {missing}");
+        line.replace('"', "")
+    };
+    page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(line)
+        .collect()
+}
+
+/// Warming, restarted and clear. A fan that does not start, and a restart of the node while it does not: the fault is
+/// there again after the warm-up. The fan proves. The device is lost and comes back. The device says that the fan
+/// status is in fault, and then no more.
+///
+/// Every frame is on time, so each run of the program begins because the node started or the inputs came back, and the
+/// story is told the same way every time, to the second.
+#[tokio::test(start_paused = true)]
+async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_way_every_time() {
+    let mut building = Building::new().await;
+    building.start("first").await;
+    building.until_it_says("clear", is_clear).await;
+
+    building.device.hold_fan_status_off().await.unwrap();
+    let fan = Point::SupplyFanCommand;
+    building
+        .device
+        .write_slot(fan, SCHEDULE, ACTIVE)
+        .await
+        .unwrap();
+    building.until_it_says("fault", is_fault).await;
+
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    drop(stopped);
+    building.start("first").await;
+    building.until_it_says("fault", is_fault).await;
+
+    building.device.release_fan_status().await.unwrap();
+    building.until_it_says("clear", is_clear).await;
+
+    building.device.stop_answering();
+    let down = is_held_for(HoldCause::Down);
+    building.until_it_says("input held: down", down).await;
+    building.device.resume_answering();
+    building.until_it_says("clear", is_clear).await;
+
+    let status = Point::SupplyFanStatus.object();
+    let flags = PropertyIdentifier::STATUS_FLAGS;
+    building
+        .device
+        .answer_with(status, flags, Instead::Value(fault_flag()));
+    let device_fault = is_held_for(HoldCause::DeviceFault);
+    building
+        .until_it_says("input held: device fault", device_fault)
+        .await;
+    building.device.answer_truly();
+    building.until_it_says("clear", is_clear).await;
+
+    let (code, page) = building.get("/api/v0/events?limit=100").await;
+    assert_eq!(code, 200, "{page}");
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    assert_eq!(page["more"], false);
+    // Each line is an event: the time of its frame, the session and the run of the program, why the run began, what the
+    // rule said, and what is missing before it. A frame comes each five seconds. The program has to run for 15 seconds
+    // before its answer counts, and the fan has to fail to prove for as long before it is a fault.
+    let story = [
+        // The node starts, and has read nothing yet.
+        "14:30:00 1.1 load: not_evaluated warming Fan_On_Off_Status__Supply_Fan never_read; missing before: not_known",
+        "14:30:05 1.2 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:30:20 1.2 inputs_back: clear; missing before: nothing",
+        // The fan is commanded on, and does not prove.
+        "14:30:40 1.2 inputs_back: fault; missing before: nothing",
+        // The node restarts. The clock stood while it did.
+        "14:30:40 2.1 load: not_evaluated warming Fan_On_Off_Status__Supply_Fan never_read; missing before: not_known",
+        "14:30:45 2.2 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:31:00 2.2 inputs_back: fault; missing before: nothing",
+        // The fan proves.
+        "14:31:05 2.2 inputs_back: clear; missing before: nothing",
+        // The device is lost. Its values are stale 14 seconds after its last answer, before the driver counts it as lost
+        // at the end of the third read that it misses.
+        "14:31:20 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan stale; missing before: nothing",
+        "14:31:25 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan down; missing before: nothing",
+        // It answers again.
+        "14:31:30 2.3 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:31:45 2.3 inputs_back: clear; missing before: nothing",
+        // The device says that the fan status is in fault.
+        "14:31:50 2.3 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan device_fault; missing before: nothing",
+        // It no longer does.
+        "14:31:55 2.4 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:32:10 2.4 inputs_back: clear; missing before: nothing",
+    ];
+    assert_eq!(timeline(&page), story, "{page:#}");
+}
