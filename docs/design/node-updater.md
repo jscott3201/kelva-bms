@@ -44,7 +44,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/updater-out/result.json` | root, 0644 in a 0755 directory | The result of the last request | The updater only |
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed names the `release` file and the restore's prepared store | The node |
 | `/run/kelva/health.json` | `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
-| `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note | The node and its `ExecStopPost=` |
+| `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
 **Why builds are under `/var/lib`.** The package manager owns `/usr` and would not know these files, so builds that
 arrive through the update path live in the node's state tree. The package installs only what changes rarely: the
@@ -122,9 +122,10 @@ hours old, and, when the output was not all "same", only with `accept_changed`.
 **Switch.** In order, each step written to the state record first:
 
 1. **Stop for update.** The updater asks the node over the console socket to stop for an update. The node ends
-   without releasing claims, writes its end line with the cause `update`, and exits. A stop from the service
-   manager (`SIGTERM`, as from `systemctl stop` or a host shutdown) is a planned shutdown and releases claims,
-   paced, as command authority says; only the console request keeps them. The updater waits out the stop budget
+   without releasing claims, writes its end line with the cause `update`, and exits. A stop signal (`SIGTERM`, as from `systemctl stop` or a host shutdown) is always a planned shutdown and
+   releases claims, paced, as command authority says; the node never reads intent from a signal. Claims are kept only
+   when the node ends the process itself after an in-band request: this console stop, or `node.restart` (supervision
+   note). The updater waits out the stop budget
    (the unit's `TimeoutStopSec`, about 5 minutes with `EXTEND_TIMEOUT_USEC`). A node that does not stop in time is
    killed and the update is abandoned: the old build starts again on its untouched store.
 2. **Bundle.** A transient unit runs the old build as `kelva` to take a configuration bundle of the stopped store.
