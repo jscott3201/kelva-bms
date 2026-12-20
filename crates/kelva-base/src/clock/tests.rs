@@ -190,9 +190,18 @@ fn every_clock_made_from_one_simulated_clock_tells_one_time() {
     assert_eq!(first.now(), simulated.clock().now());
 }
 
+/// Says that it is done when it goes, also when that is because of a panic.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// The steps are counted and the readers go on until the last one is made. So a reader that the
-/// machine holds up makes the test see less and never fail, and a clock that does not move cannot
-/// hang it.
+/// machine holds up makes the test see less and never fail, and neither a clock that does not move
+/// nor a step that panics can hang it.
 #[test]
 fn a_reader_never_sees_half_a_step() {
     const STEPS: u32 = 50_000;
@@ -218,11 +227,12 @@ fn a_reader_never_sees_half_a_step() {
     };
     let last = thread::scope(|scope| {
         let readers = [scope.spawn(read), scope.spawn(read), scope.spawn(read)];
+        let done = Done(&is_done);
         together.wait();
         for _ in 0..STEPS {
             simulated.advance(Duration::from_secs(1));
         }
-        is_done.store(true, Ordering::Release);
+        drop(done);
         readers.map(|reader| reader.join().unwrap())
     });
     let all = Duration::from_secs(STEPS.into());
