@@ -109,6 +109,14 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   `/var/lib/kelva` is root-owned; the updater's limits act
   (v0.4) writes the node unit's settings drop-in. No host administration listener or second set of accounts; IP
   addresses, time servers and SSH stay with the host.
+- Releases ([`releases-and-channels.md`](../../docs/design/releases-and-channels.md)): one verifier, `kelva-base`
+  feature `release-verify`, used by the updater, the node and the `kelva` tool; it requires the identity
+  `release.yml@refs/tags/v<manifest version>`, the source digest equal to the manifest's commit and a GitHub-hosted
+  runner, and has no network client. The index is signed with an expiry and only says what exists; never trust a
+  build because the index lists it. Channels `stable` and `candidate`. Until 1.0 every build carries every store
+  conversion since v0.12. Automatic apply goes no further than security patch releases of the running minor
+  version, in the update window. Terminal screens never start a switch, except the setup Version step while no
+  configuration is published.
 
 ## Supervising the parts
 

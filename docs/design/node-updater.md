@@ -4,7 +4,8 @@ Status: accepted by the owner on 2026-12-20, from the station and platform split
 [`node-lifecycle-security.md`](node-lifecycle-security.md), all as recommended). Design only: nothing here is built.
 The build is AIO-571 (units, request channel and the limits act, v0.4 Serve) and AIO-546 (installs, windows,
 return, restore and rollback, v0.12); the update path that uses it is AIO-271. Where this note and the lifecycle note differ on the
-updater, this note wins.
+updater, this note wins. Amended by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20): the stage
+act also walks the Sigstore TUF snapshot carried in the update file, and the manifest's fields are defined there.
 
 ## Summary
 
@@ -37,7 +38,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | Path | Owner and mode | Holds | Written by |
 | --- | --- | --- | --- |
 | `/usr/lib/kelva/kelva-updater` | root, 0755 | The updater | The package manager only |
-| `/usr/share/kelva/sigstore/trusted_root.json` | root, 0644 | The Sigstore trusted root | The package manager only |
+| `/usr/share/kelva/sigstore/trusted_root.json`, `root.json` | root, 0644 | The Sigstore trusted root and the Sigstore TUF root it was taken from; newer ones the updater has checked are kept in `updater/` | The package manager only |
 | `/usr/lib/kelva/seed/` | root, 0755 | The release file of the build the package was made with | The package manager only |
 | `/usr/bin/kelva`, `/usr/bin/kelva-node` | root | Links to the tools in `/var/lib/kelva/builds/current/`; the node unit starts `builds/current/kelva-node` | The package manager only |
 | `/var/lib/kelva/` | root, 0755, not writable by `kelva` | The parent of everything below, so the node cannot rename away or replace `builds/`, `updater/` or `updater-out/` | The package |
@@ -122,8 +123,12 @@ is a health point and its failures a node alarm (lifecycle note, health table, r
 
 ## The acts
 
-**Stage.** The updater copies `release` into its own directory while hashing it, then checks only that copy: the
-Sigstore bundle against the packaged trusted root and the release workflow's identity, the manifest's file hashes,
+**Stage.** The updater copies `release` into its own directory while hashing it, then checks only that copy. First it
+walks the Sigstore TUF snapshot in the file from its newest known TUF root (the packaged one, or a newer one it kept),
+each root signed by the threshold of the one before, and keeps the newer root and trusted root in `updater/` when the
+chain holds; a chain that does not hold leaves its current ones in place ([`releases-and-channels.md`](releases-and-channels.md)). Then: the
+Sigstore bundle against that trusted root and the release workflow's exact identity (the certificate's tag equals the
+manifest's version, the source digest its commit, a GitHub-hosted runner), the manifest's file hashes,
 the version pattern, the version equal to the manifest's, newer than the running build, and not in its list of
 failed versions unless the request carries `retry_failed`. Unpacking:
 

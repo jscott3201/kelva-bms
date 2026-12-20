@@ -8,6 +8,8 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended 2026-12-20 by [certificates-and-keys.md](certificates-and-keys.md)** (AIO-576, owner questions 1 to 8 of that note): the HTTPS listener is TLS 1.3 only by default, with TLS 1.2 an off setting; the node signing key is a pair, Ed25519 and ML-DSA-65; the site authority is the offline `kelva authority`, with one issuing CA for the listener and one for BACnet/SC; node-issued listener certificates live 90 days. Where this note and that one differ on certificates, keys or key exchange, that one wins.
 
+**Amended by [releases-and-channels.md](releases-and-channels.md) (owner, 2026-12-20).** The release workflow, the manifest's fields and the exact identity check (the certificate's tag equals the manifest's version, on a GitHub-hosted runner), the signed release index with its 14-day expiry, the `stable` and `candidate` channels, choosing a version at first install, the update screens and the four update policy settings are in that note, which wins on them. The table of what a release contains is replaced there (it adds the update file and the laptop tool archive). A Sigstore log rotation no longer needs a package upgrade: each update file carries Sigstore's TUF metadata, which the updater checks offline from a root the package ships. The Debian package comes from the GitHub release only in the first release.
+
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
 ## Summary and recommendation
@@ -243,7 +245,7 @@ With keyless signing the release workflow is the root of trust, so the design pr
 | Concern | How it is met |
 | --- | --- |
 | A stolen CI token or a changed workflow could sign a release | The release workflow runs only from a protected release tag, in a protected environment that needs the owner’s approval. The repository requires branch protection and passkeys or two-factor sign-in. The node accepts only that repository and workflow name |
-| Sigstore rotates its own roots | Each Kelva release ships the current trusted root. A node that missed a rotation says so by name, and a person installs the trusted root from a newer package by hand |
+| Sigstore rotates its own roots | Each update file carries Sigstore's TUF metadata, and the updater walks the root chain offline from the TUF root the package ships, so a log rotation needs no visit ([releases-and-channels.md](releases-and-channels.md)). Only when that chain does not hold does the node say so by name, and a person installs a newer package |
 | The transparency log is public | Each signature names the repository and workflow in a public log. Signed releases begin once the repository is public, because the log shows its name |
 | Replayed old releases, frozen mirrors | The node refuses a version older than its own; the update check compares with the newest release the server lists |
 | A site that wants the last word | A site approval key is not in the first release. It can be added later without changing how releases are signed |
@@ -273,7 +275,7 @@ Decided 2026-12-20 (owner question 10). `kelva-updater` is the one part of Kelva
 
 ### The update check
 
-An update check tells the update server that a node exists at that address. Decided 2026-12-19 (owner question 8): the setup page asks the question once, with the answer defaulting to off; the node sends nothing until a person says yes. When on, the check fetches only signed metadata, sends no identifier, and runs at most once a day. There is no telemetry of any other kind, on or off.
+An update check tells the update server that a node exists at that address. Decided 2026-12-19 (owner question 8): the setup page asks the question once, with the answer defaulting to off; the node sends nothing until a person says yes. When on, the check fetches only signed metadata, the release index of [releases-and-channels.md](releases-and-channels.md), sends no identifier, and runs at most once a day. There is no telemetry of any other kind, on or off.
 
 ## Health, logs and the support bundle
 

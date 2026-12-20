@@ -84,13 +84,27 @@ Proposed as design-lead calls and accepted with the note.
 - **Troubleshooting toolbox:** the “one small command over the console socket” becomes `kelva console`, with `kelva console --plain` as its text form.
 - **Engineering and commissioning (AIO-176), the kelva tool table:** add `kelva setup`, `kelva console` and later `kelva diag watch`, with the rules above.
 
+## Version step and Updates pane
+
+Added by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20). The certificates step and pane
+are in `certificate-tooling.md`; this section holds only the release parts.
+
+- **`kelva setup` steps:** interface roles, then **Version**, then certificates, then the address, setup code,
+  fingerprint and QR code. The Version step shows only when the box can reach the release index and a newer release
+  of the site's channel than the seed exists. It is the one terminal screen that may start a switch, and only while
+  the store holds no published configuration, so no equipment is bound and no claim exists.
+- **`kelva console` Updates pane**, beside the Certificates pane: the running build and channel, the waiting
+  release, the six update stages (Find, Get, Verify, Preflight, Apply, Watch), the health window checklist and the
+  updater's last result. Read only: update acts stay plain commands (`kelva update …`), which are its plain twin.
+- **`kelva release` on a laptop:** a picker screen over the signed index; `kelva release list --json` is its twin.
+
 ## Phasing
 
 | Milestone | What |
 | --- | --- |
 | v0.4 Serve | Interface roles (AIO-264): until `kelva setup` exists, a two-interface box takes its roles from `node.toml` |
 | v0.7 Commission | The sanitiser and the screen test harness (AIO-389), after the generated client (AIO-262); `kelva diag watch` over the diagnostics operations (AIO-392) |
-| v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20 |
+| v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20; the Version step, the Updates pane and the `kelva release` picker ([releases-and-channels.md](releases-and-channels.md)) |
 | Later | Nothing else unless a need shows up in the field |
 
 ## Open for AIO-264 and AIO-390: how `kelva setup` writes node settings

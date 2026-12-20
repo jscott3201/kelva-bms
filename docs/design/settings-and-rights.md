@@ -129,7 +129,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Remote access | The remote administration settings | Administrator |
 | Supervision and resources | The supervision note's box settings | Administrator: Administer node is this group's Change settings right |
 | Certificates and cryptography | Key exchange policy per surface, TLS 1.2 on the listener, BACnet/SC hub name check, hub key pins and authentication policy, renewal lead time, expiry alarm thresholds, longest outside certificate life ([certificates-and-keys.md](certificates-and-keys.md)). Floors: no plain HTTP, nothing below TLS 1.2, TLS 1.2 with AEAD suites only, bundles only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off without a key pin, no `ml-dsa-required` without `hybrid-required` | Administrator |
-| Platform | Update check and window, chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
+| Platform | Update check and window, release channel, get automatically, apply automatically in the window (at most security patch releases of the running minor version; [releases-and-channels.md](releases-and-channels.md)), chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability; self-serve sponsored agents (on or off); the Front desk level (2 by default, at most 2) ([agent-experience.md](agent-experience.md)) | Administrator |
 | Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
 
