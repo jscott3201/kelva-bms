@@ -6,7 +6,8 @@ paths:
 # kelva-points: points and command authority
 
 Source: [`docs/design/command-authority.md`](../../docs/design/command-authority.md) (AIO-15),
-[`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8) and the owner decisions
+[`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
+[`docs/design/units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
 recorded on them. If a rule here disagrees with the note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
@@ -26,6 +27,27 @@ wins: tell the lead so this file is corrected.
 - After lost time every value is stale until a read that was made after the loss was reported.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
+- One closed unit register: each entry has its QUDT identity at the vocabulary pin, a difference
+  flag (QUDT has no temperature difference unit), the engine's spelling, the BACnet codes, the
+  Haystack name, the quantity kind and a display symbol and precision. No other layer keeps a unit
+  list; conversions shared with the engine have bit-identical golden tests.
+- A value keeps its point's own unit. Deadbands, deviation limits and rates are differences and
+  store the difference unit. A percent to fraction step is named in the binding; a missing step is
+  refused.
+- The driver reports the device's unit code unjudged; this crate maps it at the intake. A delta code
+  is evidence checked against the point's meaning; a point whose meaning is only proposed is refused
+  for conversion and writes.
+- An unlisted pair, or absolute to difference, is refused with a typed error. NaN converts to NaN
+  and is refused by the caller; a finite value whose conversion is not finite is refused.
+- Conversions use the engine table's operations exactly (bit-identical goldens); the reverse uses
+  the same constant, held by a round-trip property test.
+- A write's range applies to the value as the device will hold it: narrow the value and the bounds
+  the same way, compare the narrowed forms, record the held value, and compare the read-back exactly
+  with it (AIO-535).
+- A unit change on a point suspends every stored number tied to it (limits, ranges, schedule values,
+  bounds) and refuses writes until a named person reconfirms or converts each.
+- The API returns the point's own unit with its identity; a converted display value only when the
+  caller asks (owner, 2026-12-19).
 
 ## The claim ledger
 

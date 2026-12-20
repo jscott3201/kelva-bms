@@ -16,15 +16,16 @@ paths:
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
-the budgets per hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md)
-(AIO-393), `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
+[`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388), the budgets per
+hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
+`AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
 
 ## The bottom crate
 
 - `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
-  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244) and the
-  node journal (AIO-79). The port will also report lost time: wall time that went forward without the
+  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244), the
+  node journal (AIO-79) and the field-text character classes that `FieldText` and the screens share. The port will also report lost time: wall time that went forward without the
   boot clock (AIO-405).
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
@@ -37,10 +38,16 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   sits beside `kelva-node`: neither depends on the other, and it never opens the node store.
 - It prints one JSON document on stdout and text for a person on stderr, and exits 0 (yes), 1 (no) or
   2 (error), as [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) says.
-
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
-  at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic.
+  at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic. `kelva-node` gains no
+  terminal crates. Ratatui comes in with `default-features = false` and crossterm only; each screen
+  has `TestBackend` snapshot tests at 80 by 24 and a wide size, and a test that it and its plain
+  twin show the same facts. The plain twin is the usual output: JSON on stdout, text on stderr.
+  Screen text is cleaned again with the same character classes as `FieldText`, kept in `kelva-base`,
+  capped at 256 bytes and shown as data, never inside the node's own sentences. Every client call has
+  a time and size limit with a typed refusal. Tests drive the event loop with scripted keys against a
+  fake node (stale, gone, refusing, flooding, stalling) and property-test the sanitiser.
 
 ## The node
 

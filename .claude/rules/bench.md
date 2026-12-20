@@ -6,9 +6,10 @@ paths:
 # The simulation bench
 
 Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
-the gate plant's physics and the v0.2 fault set) and
-[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393).
-If a rule here disagrees with the note, the note
+the gate plant's physics and the v0.2 fault set),
+[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
+[`haxall-bench.md`](../../docs/design/haxall-bench.md) (the Haystack lane). If a rule here
+disagrees with the note, the note
 wins: tell the lead so this file is corrected.
 
 - The bench is for tests only. A node crate names a bench crate under `[dev-dependencies]` and
@@ -53,3 +54,18 @@ wins: tell the lead so this file is corrected.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository
   (`bench/budgets/<class>.toml`, proposed).
+
+## The Haystack lane
+
+- Haxall is a test tool, never a dependency: not in `Cargo.toml`, `deny.toml`, the node binary or
+  the guide's install steps. Kelva does not publish a Haxall image, and the seed data is Kelva's
+  own, generated in `bench/crates` from the bench fixture.
+- The Haxall container image is built only from the release ZIP named in `HAXALL_PIN`, checked
+  by SHA-256, on a JRE pinned by digest; never from Haxall's own Dockerfile. A hash that differs
+  from the pin fails the run closed.
+- Every run makes a fresh database with generated credentials and signs in with SCRAM; no
+  `-noAuth`. Loopback or a job-local network only.
+- Haxall runs on wall time, so it is the nightly oracle, not the per-pull-request double; the Rust
+  replay double in `bench/crates` serves the pull requests, with the fault logic in process on the
+  injected clock. Recordings are redacted by construction (a test holds that none contains a
+  credential or token) and compared on shape after normalising times, watch ids and tokens.
