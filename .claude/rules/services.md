@@ -31,14 +31,21 @@ decision, the note wins: tell the lead so this file is corrected.
   service writes alarm entries and reads the rest by sequence number, with no copies.
 - Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
 - Every way an occurrence ends has its own named cause; a rule edit or a suppression never counts
-  as a return to normal. An occurrence closes when it is normal and acknowledged, or needs no
-  acknowledgement.
+  as a return to normal. An occurrence closes when it is normal and acknowledged, needs no
+  acknowledgement, or is superseded by a new occurrence.
 - Acknowledging makes a person the owner of the occurrence; ownership moves only by an act (pass
   to, take over, the shift handover).
-- Suppression has ten causes in one table, "in commissioning" among them. A maintenance mark does
-  not silence Critical alarms unless a person with the Critical shelve right names them (owner,
-  2026-12-19). Floods and chatter change how alarms are shown and sent, never whether they are
-  recorded.
+- Suppression has eight causes in one table, "in commissioning" among them, with shelved and out of
+  service as overlays of their own. A maintenance mark quiets Medium and Low; High stays live, and
+  Critical too unless a person with the Critical shelve right names them (owner, 2026-12-19).
+  Floods and chatter change how alarms are grouped and sent, never whether they are recorded or
+  shown.
+- Acknowledging an alarm means seen; it never moves its fault case. "Acknowledge and take" is two
+  separate acts (owner, 2026-12-20). An edit that would end an active Critical occurrence needs the
+  Critical shelve right (owner, 2026-12-20).
+- Only a complete event-information sweep ends a mirrored occurrence; a partial or fallback sweep
+  marks the device's mirrored alarms unknown.
+- `alarm.cleared` carries the end cause; only returned to normal and mirrored normal are a recovery.
 - The node notifies for mirrored controller alarms too, at every site; a site setting per kind of
   alarm can hand them to the BMS (owner, 2026-12-19).
 - Agents group, rank and propose; a person accepts a bulk act in one step. Agents never acknowledge
