@@ -394,6 +394,10 @@ Each schedule carries limits set by a person with the manage right:
 
 An edit outside a limit is refused with the limit named. It is never clipped to fit.
 
+### In the workspace
+
+Decided by the owner on 2026-12-20 (AIO-107): the Schedules section opens on a site timeline. Every schedule is a row on one day or week axis, with followers nested under their parents, field schedules marked as observed or managed, and now marked. A row opens the week editor. Calendars have a month view. The rows come from the reads of schedules by place with their source and the preview across a parent and its followers (AIO-105).
+
 ### Revisions
 
 Every save creates a new numbered, immutable revision of the schedule or calendar: a canonical document with a digest, its author, the time, a reason, and the revision it replaced. Before saving, the editor shows a preview of the next 14 days, old against new, and how many points change value right now.
