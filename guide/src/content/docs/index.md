@@ -8,8 +8,8 @@ the field controllers a building already has: to read their points, run fault ru
 sequences, and keep alarms, histories and schedules for the site.
 
 :::caution[Not ready for a building]
-Kelva is being built. The node today only reports its version, and nothing here is fit to run
-equipment. Each page in this guide arrives with the feature it describes.
+Kelva is being built. This version of the node is for a simulated device only, and nothing here is
+fit to run equipment. Each page in this guide arrives with the feature it describes.
 :::
 
 ## What the site node is being built to do
@@ -38,4 +38,6 @@ Kelva builds on four open projects:
 
 ## Where to go next
 
-To build Kelva from its source, see [Build from source](/develop/build-from-source/).
+To build Kelva from its source, see [Build from source](/develop/build-from-source/). To run the node
+against a simulated device on your own machine, see
+[Run the node against the simulated device](/develop/run-the-node-against-the-simulated-device/).

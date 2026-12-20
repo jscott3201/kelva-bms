@@ -79,7 +79,9 @@ cargo test -p kelva-bench-device         # a simulated BACnet fan controller, an
 ```
 
 The node is tested against that simulated controller. It speaks real BACnet, has the sixteen
-priorities of a real one, and a test can make it stop answering or lose its replies.
+priorities of a real one, and a test can make it stop answering or lose its replies. To run the node
+against it yourself, follow the guide page
+[Run the node against the simulated device](guide/src/content/docs/develop/run-the-node-against-the-simulated-device.md).
 
 ## Roadmap
 
