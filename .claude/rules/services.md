@@ -8,6 +8,7 @@ paths:
 # kelva-alarms, kelva-history, kelva-schedules: site services
 
 Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
+[`notifications-escalation.md`](../../docs/design/notifications-escalation.md) (AIO-426),
 [`histories.md`](../../docs/design/histories.md) (AIO-55),
 [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
@@ -29,6 +30,21 @@ decision, the note wins: tell the lead so this file is corrected.
   (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
   service writes alarm entries and reads the rest by sequence number, with no copies.
 - Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
+
+## Notifications
+
+- The workspace is the truth; every other channel is a copy. A message never carries a credential
+  and never changes an alarm on its own. Acknowledging needs a signed-in session.
+- Only alarms escalate. Everything else is a subscription told once or folded into a digest.
+- A route step names a person, a role, a rota or "responsible for this place", resolved when the
+  step runs. Rotas are built in at v0.4.
+- Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
+  only through a service the site runs, by webhook (owner, 2026-12-19). All outbound traffic goes
+  through the one egress guard.
+- Quiet hours, preferences and empty rotas move a message to a digest or the next step, never drop
+  it. Each recipient reads their own language, units and time format.
+- Every notice is journaled: who was told, by which channel, the result, who opened it and who
+  acknowledged. Agents read and propose; they never send, mute or acknowledge.
 
 ## Histories
 

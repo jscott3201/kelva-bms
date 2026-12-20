@@ -271,6 +271,8 @@ Alarm rules are edited live by a person with the right, and each change is journ
 
 ## Routing, escalation and notification
 
+Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in at v0.4, and SMS, voice and chat stay behind a webhook.
+
 The list in the workspace is always the truth and needs no network beyond the site. Email and webhook are best-effort copies of it. The node never depends on a cloud service to alarm.
 
 ### Routes
