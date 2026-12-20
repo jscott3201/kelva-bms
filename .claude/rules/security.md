@@ -122,9 +122,15 @@ corrected.
   until an issuer's first list; outside chains (identity provider, webhooks, Haystack, update
   checks) are not checked for revocation; an expired list stays in use with an alarm.
 - Certificate tooling ([`certificate-tooling.md`](../../docs/design/certificate-tooling.md)):
-  adding an ACME server adds trust and is local only; the ACME client answers `tls-alpn-01` only
-  for `acme-tls/1` while an order is open, bounds every answer (64 KiB, 30 s) and never falls
-  back to another source; a crypto profile is only settings values, never a floor.
+  adding an ACME server adds trust and is local only (case 71); removing the source a purpose
+  uses needs a new source in the same act (case 72); a source change is a reachability change.
+  The ACME client goes through the egress guard, takes URLs only on the directory's origin,
+  follows no redirects, caps authorizations, polls and `Retry-After`, bounds every answer
+  (64 KiB, 30 s), answers `tls-alpn-01` only for `acme-tls/1` while an order is open, only on
+  port 443 and only for servers on the site network, and never falls back to another source.
+  A renewal window in the past means renew now. Enrolment compares whole fingerprints. A
+  renewal round is one site, keys unlocked only offline. A crypto profile is only settings
+  values, never a floor; `Standard` is the default.
 
 ## The site link (after the first release)
 
