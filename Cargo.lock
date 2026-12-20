@@ -608,10 +608,12 @@ dependencies = [
  "bacnet-services",
  "bacnet-types",
  "bytes",
+ "getrandom 0.4.4",
  "kelva-base",
  "kelva-bench-device",
  "kelva-drivers",
  "proptest",
+ "rusqlite",
  "tokio",
 ]
 

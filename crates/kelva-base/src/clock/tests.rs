@@ -380,4 +380,11 @@ proptest! {
         prop_assert_eq!(at_a.checked_duration_since(at_b), a.checked_sub(b));
         prop_assert_eq!(at_b.checked_duration_since(at_a), b.checked_sub(a));
     }
+
+    #[test]
+    fn an_instant_that_was_stored_is_the_same_one_in_the_same_run_of_the_clock(a in any::<Duration>()) {
+        let at = MonotonicTime(Duration::ZERO).saturating_add(a);
+        prop_assert_eq!(at.since_origin(), a);
+        prop_assert_eq!(MonotonicTime::from_origin(at.since_origin()), at);
+    }
 }
