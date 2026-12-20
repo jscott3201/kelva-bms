@@ -89,7 +89,7 @@ Every page is built from the published site model revision, never drawn. A page 
 | Site and building | Site and building rows | Attention counts, open overrides, equipment by kind with a status dot each, the floors, node and network health |
 | Floor or space | Space rows, equipment located there, points about the space | The space’s own values (temperature, setpoint, occupancy, CO2 where present), the equipment serving it, the floor plan where one exists |
 | System | Equipment groups (loops, systems) and the feeds relation | Members in flow order, one summary value each, served equipment rolled up (for example 42 VAV boxes: 3 in alarm, 5 overridden, 2 not live) |
-| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal |
+| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal |
 | Point | Point row and meaning, binding, device object | The point display at full size, the “why” panel open by default, trend, alarm rules, history status, source device and object, and the override action where the person may write |
 
 ### Templates by class
@@ -205,7 +205,9 @@ The first release has these reports, all on this one view: the monthly alarm rep
 
 ### Now: the home page
 
-The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, the attention list, “since you were last here”, overrides expiring or past review, and node conditions (an update waiting, a failed backup, disk). It is the same page on a phone, stacked.
+The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, one “needs you” list, then “since you were last here”. It is the same page on a phone, stacked.
+
+**One list, ordered by urgency** (owner decision 2026-12-20, AIO-231). The “needs you” list merges the attention list (alarms and fault cases, in its own order) with every other item that asks a person to act by a time: overrides ending soon or past review, maintenance and out-of-use marks ending, comfort call follow-ups due, one-off schedule changes today, rounds overdue, and node conditions (an update waiting, a failed backup, disk). Rows are grouped by urgency: alarms by priority first, then items due within the hour, then items due today. Each row says what it is, where, and when it is due, and carries its one action (acknowledge, extend, release, log the follow-up). Filter chips narrow it by kind and priority; the place comes from the rail, as on every list. The attention list keeps its own page under Attention; the Now list only reads the same records, so nothing is acknowledged or changed twice. The place rail and section tabs stay as the shell defines them; an activity-first shell without the rail and a picture-first home were drawn and set aside.
 
 ### “Since you were last here”, the AI-off twin of the morning brief
 
