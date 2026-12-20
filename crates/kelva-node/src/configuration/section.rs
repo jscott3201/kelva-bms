@@ -1,0 +1,329 @@
+//! Reads one table of the file, field by field.
+//!
+//! A [`Section`] remembers which keys were asked for, and whoever reads a table does it inside
+//! [`Field::table`], which then refuses every other key. So no key can be passed over in silence.
+//!
+//! Nothing here stops at the first mistake. A reader asks for all of its fields, gets `None` for each one
+//! that is wrong, and the mistakes are among the [`Findings`].
+
+use std::cell::RefCell;
+use std::net::Ipv4Addr;
+use std::ops::RangeInclusive;
+use std::str::FromStr;
+
+use kelva_base::id::{Id, Kind};
+use kelva_points::text::FieldText;
+use toml::de::{DeTable, DeValue};
+
+use super::document::Lines;
+use super::finding::{Findings, LONGEST_SHOWN, Place, Problem, shown};
+use super::{AppliedDefault, MAX_POINTS};
+
+/// What every part of the first pass needs.
+#[derive(Debug)]
+pub(super) struct Context<'c> {
+    pub(super) lines: &'c Lines,
+    pub(super) findings: &'c Findings,
+    pub(super) defaults: RefCell<Vec<AppliedDefault>>,
+}
+
+/// A value that is sound by itself, and where it stands.
+#[derive(Clone, Debug)]
+pub(super) struct Found<T> {
+    pub(super) value: T,
+    pub(super) place: Place,
+}
+
+/// One table of the file.
+#[derive(Debug)]
+pub(super) struct Section<'a> {
+    table: &'a DeTable<'a>,
+    pub(super) place: Place,
+    asked: RefCell<Vec<&'static str>>,
+    pub(super) context: &'a Context<'a>,
+}
+
+/// One value of the file.
+#[derive(Debug)]
+pub(super) struct Field<'a> {
+    value: &'a DeValue<'a>,
+    pub(super) place: Place,
+    context: &'a Context<'a>,
+}
+
+/// Reads the whole document as a table, and refuses the keys in it that `read` did not ask for.
+pub(super) fn read_document<'a, T>(
+    table: &'a DeTable<'a>,
+    context: &'a Context<'a>,
+    read: impl FnOnce(&Section<'a>) -> T,
+) -> T {
+    let place = Place {
+        line: 1,
+        key: String::new(),
+    };
+    Section::read(table, place, context, read)
+}
+
+impl<'a> Section<'a> {
+    fn read<T>(
+        table: &'a DeTable<'a>,
+        place: Place,
+        context: &'a Context<'a>,
+        read: impl FnOnce(&Self) -> T,
+    ) -> T {
+        let section = Self {
+            table,
+            place,
+            asked: RefCell::default(),
+            context,
+        };
+        let result = read(&section);
+        let asked = section.asked.borrow();
+        for (key, _) in section.table {
+            let name: &str = key.get_ref();
+            if !asked.contains(&name) {
+                let unknown = Place {
+                    line: context.lines.at(key.span().start),
+                    key: join(&section.place.key, &shown_key(name)),
+                };
+                context.findings.add(&unknown, Problem::UnknownKey);
+            }
+        }
+        result
+    }
+
+    /// The field with this key, or `None` when the table has none.
+    pub(super) fn optional(&self, key: &'static str) -> Option<Field<'a>> {
+        self.asked.borrow_mut().push(key);
+        let value = self.table.get(key)?;
+        Some(Field {
+            value: value.get_ref(),
+            place: Place {
+                line: self.context.lines.at(value.span().start),
+                key: join(&self.place.key, key),
+            },
+            context: self.context,
+        })
+    }
+
+    /// The field with this key. It is a finding when the table has none.
+    pub(super) fn required(&self, key: &'static str) -> Option<Field<'a>> {
+        self.required_by(key, || Problem::Missing)
+    }
+
+    /// The field with this key, which something else in the table calls for.
+    pub(super) fn needed(&self, key: &'static str, by: &'static str) -> Option<Field<'a>> {
+        self.required_by(key, || Problem::NeededBy(by))
+    }
+
+    fn required_by(
+        &self,
+        key: &'static str,
+        problem: impl FnOnce() -> Problem,
+    ) -> Option<Field<'a>> {
+        let field = self.optional(key);
+        if field.is_none() {
+            self.context.findings.add(&self.missing(key), problem());
+        }
+        field
+    }
+
+    /// Refuses the field with this key if the table has it, because it says nothing beside `what`.
+    pub(super) fn forbid(&self, key: &'static str, what: &'static str) {
+        if let Some(field) = self.optional(key) {
+            field.refuse(Problem::NotWith(what));
+        }
+    }
+
+    /// Records that the file does not set this field, and that it is taken to say `value`.
+    pub(super) fn apply_default(&self, key: &'static str, value: &'static str) {
+        self.context.defaults.borrow_mut().push(AppliedDefault {
+            place: self.missing(key),
+            value,
+        });
+    }
+
+    /// The place of a field that the table does not have.
+    fn missing(&self, key: &str) -> Place {
+        Place {
+            line: self.place.line,
+            key: join(&self.place.key, key),
+        }
+    }
+}
+
+impl<'a> Field<'a> {
+    /// Adds a finding here.
+    pub(super) fn refuse(&self, problem: Problem) {
+        self.context.findings.add(&self.place, problem);
+    }
+
+    /// `value` as one that was found here, or a finding when there is none.
+    fn or_refuse<T>(
+        &self,
+        value: Option<T>,
+        problem: impl FnOnce() -> Problem,
+    ) -> Option<Found<T>> {
+        self.checked(value.ok_or_else(problem))
+    }
+
+    fn checked<T>(&self, value: Result<T, Problem>) -> Option<Found<T>> {
+        match value {
+            Ok(value) => Some(Found {
+                value,
+                place: self.place.clone(),
+            }),
+            Err(problem) => {
+                self.refuse(problem);
+                None
+            }
+        }
+    }
+
+    fn of_type<T>(&self, value: Option<T>, expected: &'static str) -> Option<Found<T>> {
+        self.or_refuse(value, || Problem::WrongType {
+            expected,
+            found: type_of(self.value),
+        })
+    }
+
+    /// Reads the table here, and refuses the keys in it that `read` did not ask for.
+    pub(super) fn table<T>(&self, read: impl FnOnce(&Section<'a>) -> T) -> Option<T> {
+        let table = self.of_type(self.value.as_table(), "a table")?.value;
+        Some(Section::read(table, self.place.clone(), self.context, read))
+    }
+
+    /// The entries of the list here, at most [`MAX_POINTS`].
+    pub(super) fn list(&self) -> Option<Vec<Self>> {
+        let list = self.of_type(self.value.as_array(), "a list")?.value;
+        if list.len() > MAX_POINTS {
+            self.refuse(Problem::TooMany(MAX_POINTS));
+            return None;
+        }
+        let entries = list.iter().enumerate().map(|(at, entry)| Field {
+            value: entry.get_ref(),
+            place: Place {
+                line: self.context.lines.at(entry.span().start),
+                key: format!("{}[{at}]", self.place.key),
+            },
+            context: self.context,
+        });
+        Some(entries.collect())
+    }
+
+    pub(super) fn boolean(&self) -> Option<Found<bool>> {
+        self.of_type(self.value.as_bool(), "true or false")
+    }
+
+    /// A date and time, with whatever the file gives of the two.
+    pub(super) fn datetime(&self) -> Option<Found<&'a toml::value::Datetime>> {
+        self.of_type(
+            self.value.as_datetime(),
+            "a date and time without quotation marks",
+        )
+    }
+
+    /// A whole number in `range`.
+    pub(super) fn integer(&self, range: RangeInclusive<i64>) -> Option<Found<i64>> {
+        let integer = self
+            .of_type(self.value.as_integer(), "a whole number")?
+            .value;
+        // One that does not fit in the type is outside every range.
+        let value = i64::from_str_radix(integer.as_str(), integer.radix()).ok();
+        self.or_refuse(value.filter(|value| range.contains(value)), || {
+            Problem::OutOfRange(format!(
+                "a whole number from {} to {}",
+                range.start(),
+                range.end()
+            ))
+        })
+    }
+
+    /// A finite number, with or without a fraction.
+    pub(super) fn number(&self) -> Option<Found<f64>> {
+        let digits = match self.value {
+            DeValue::Float(float) => Some(float.as_str()),
+            DeValue::Integer(integer) if integer.radix() == 10 => Some(integer.as_str()),
+            _ => None,
+        };
+        let digits = self.of_type(digits, "a decimal number")?.value;
+        let value = digits.parse().ok().filter(|value: &f64| value.is_finite());
+        self.or_refuse(value, || Problem::OutOfRange("a finite number".to_owned()))
+    }
+
+    /// The text here, as the file gives it. Do not show it: that is for [`shown`].
+    pub(super) fn text(&self) -> Option<Found<&'a str>> {
+        self.of_type(self.value.as_str(), "a text in quotation marks")
+    }
+
+    /// A text that people read: a name or a reason.
+    pub(super) fn words(&self) -> Option<Found<FieldText>> {
+        let raw = self.text()?.value;
+        let cleaned = FieldText::new(raw);
+        // The node keeps what the person wrote, or does not take it.
+        let is_kept = cleaned.as_str() == raw && raw.contains(char::is_alphanumeric);
+        self.or_refuse(is_kept.then_some(cleaned), || Problem::UnusableText)
+    }
+
+    /// One of the names in `choices`.
+    pub(super) fn one_of<T: Copy>(&self, choices: &[(&'static str, T)]) -> Option<Found<T>> {
+        let text = self.text()?.value;
+        let choice = choices.iter().find(|(name, _)| *name == text);
+        self.or_refuse(choice.map(|&(_, value)| value), || Problem::NotOneOf {
+            found: shown(text),
+            allowed: choices.iter().map(|&(name, _)| name).collect(),
+        })
+    }
+
+    /// The id of something of one kind.
+    pub(super) fn id<K: Kind>(&self) -> Option<Found<Id<K>>> {
+        self.checked(self.text()?.value.parse().map_err(Problem::NotAnId))
+    }
+
+    /// A text of another form, which `expected` describes. `is_usable` can refuse a value of that form.
+    pub(super) fn parsed<T: FromStr>(
+        &self,
+        expected: &'static str,
+        is_usable: impl FnOnce(&T) -> bool,
+    ) -> Option<Found<T>> {
+        let value = self.text()?.value.parse().ok().filter(is_usable);
+        self.or_refuse(value, || Problem::WrongForm(expected))
+    }
+}
+
+/// Whether one station can have this address, such as one of a site or of the loopback interface. Below
+/// are the addresses that stand for any interface, and above those of many stations and the netmasks.
+pub(super) fn is_one_station(address: Ipv4Addr) -> bool {
+    (1..=223).contains(&address.octets()[0])
+}
+
+fn join(parent: &str, key: &str) -> String {
+    if parent.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{parent}.{key}")
+    }
+}
+
+/// A key that nobody asked for: as it is when it is short and plain, and else cleaned and cut.
+fn shown_key(key: &str) -> String {
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    if (1..=LONGEST_SHOWN).contains(&key.len()) && key.bytes().all(is_plain) {
+        key.to_owned()
+    } else {
+        shown(key)
+    }
+}
+
+/// What a person calls a type of TOML.
+const fn type_of(value: &DeValue<'_>) -> &'static str {
+    match value {
+        DeValue::String(_) => "a text",
+        DeValue::Integer(_) => "a whole number",
+        DeValue::Float(_) => "a number with a fraction",
+        DeValue::Boolean(_) => "true or false",
+        DeValue::Datetime(_) => "a date or time",
+        DeValue::Array(_) => "a list",
+        DeValue::Table(_) => "a table",
+    }
+}

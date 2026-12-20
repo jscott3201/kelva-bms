@@ -20,8 +20,12 @@ Read in this order before the first change, as the lead session or as a speciali
 3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
    crate's `//!` header names it.
 
-Decisions recorded on an issue or in the decision log are settled. Do not re-litigate one inside
-a pull request: comment on the issue and keep building.
+A decision is settled when it stands in the issue text, which says what a piece delivers, or in the
+design note, which says how it works and why. The lead puts every decision there before it writes a
+brief, and the brief is a specialist's contract. Where the brief, the issue, its comments, a path
+rule and the note disagree, or only a comment holds a decision, stop work on that part and report
+it: the lead settles it on the issue and continues you. Do not re-litigate a settled decision inside
+a pull request.
 
 ## Layout
 
@@ -74,8 +78,9 @@ consumes them at a pinned commit and never copies their code.
 
 **Pick up.** Work only from an issue in status **Ready**. It names its entry points, acceptance
 checks and a "do not touch" list: those are the contract. A blocked issue waits. If the issue is
-thin, the specialist stops and says what is missing. The lead may then ask for a one-page design note
-in `docs/design/<topic>.md`, opened as a draft pull request and reviewed before anything is built.
+thin, the specialist stops and says what is missing. The lead then asks the design lead, who
+completes the issue or opens a pull request with the design note it needs. That merges before
+anything is built.
 
 **Branch.** From `development`: `<area>/<what-it-does>` (`points/latest-value-table`,
 `ci/cache-web-build`). Never an issue number or a milestone as the name.
