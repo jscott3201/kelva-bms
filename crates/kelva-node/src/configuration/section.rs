@@ -16,7 +16,7 @@ use kelva_points::text::FieldText;
 use toml::de::{DeTable, DeValue};
 
 use super::document::Lines;
-use super::finding::{Findings, Place, Problem, Shown};
+use super::finding::{Findings, LONGEST_SHOWN, Place, Problem, shown};
 use super::{AppliedDefault, MAX_POINTS};
 
 /// What every part of the first pass needs.
@@ -251,7 +251,7 @@ impl<'a> Field<'a> {
         self.or_refuse(value, || Problem::OutOfRange("a finite number".to_owned()))
     }
 
-    /// The text here, as the file gives it. Do not show it: that is for [`Shown`].
+    /// The text here, as the file gives it. Do not show it: that is for [`shown`].
     pub(super) fn text(&self) -> Option<Found<&'a str>> {
         self.of_type(self.value.as_str(), "a text in quotation marks")
     }
@@ -270,7 +270,7 @@ impl<'a> Field<'a> {
         let text = self.text()?.value;
         let choice = choices.iter().find(|(name, _)| *name == text);
         self.or_refuse(choice.map(|&(_, value)| value), || Problem::NotOneOf {
-            found: Shown::new(text),
+            found: shown(text),
             allowed: choices.iter().map(|&(name, _)| name).collect(),
         })
     }
@@ -308,10 +308,10 @@ fn join(parent: &str, key: &str) -> String {
 /// A key that nobody asked for: as it is when it is short and plain, and else cleaned and cut.
 fn shown_key(key: &str) -> String {
     let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
-    if (1..=Shown::LONGEST).contains(&key.len()) && key.bytes().all(is_plain) {
+    if (1..=LONGEST_SHOWN).contains(&key.len()) && key.bytes().all(is_plain) {
         key.to_owned()
     } else {
-        Shown::new(key).to_string()
+        shown(key)
     }
 }
 

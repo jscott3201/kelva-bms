@@ -1,10 +1,10 @@
 //! Parts that are sound and do not fit together: the third pass.
 
 use kelva_base::id::kind::Point;
-use kelva_node::configuration::Pass;
 
 use crate::fixture::{
-    accepted, assert_found, edit, found, good, id, line_of, refused, set, set_in,
+    COMMAND, STATUS, accepted, assert_found, assert_found_at, edit, good, id, line_of, refused,
+    set, set_in,
 };
 
 #[test]
@@ -18,7 +18,7 @@ fn two_points_cannot_be_the_same_object() {
     );
     assert_found(
         &text,
-        &[("# again", "points[1].object_instance", "duplicate_address")],
+        &[("# again", "points[1].object_instance", "DuplicateAddress")],
     );
     let refused = refused(&text);
     let first = line_of(&text, "object_instance = 1");
@@ -27,7 +27,6 @@ fn two_points_cannot_be_the_same_object() {
             .to_string()
             .contains(&format!("the point in line {first} has"))
     );
-    assert_eq!(refused.findings[0].pass, Pass::WholeFile);
     // The same instance of another type is another object.
     accepted(&set("# status", "object_instance", "object_instance = 1"));
 }
@@ -36,7 +35,7 @@ fn two_points_cannot_be_the_same_object() {
 fn the_address_of_the_device_is_neither_that_of_the_node_nor_that_of_all() {
     let line = "address = \"192.0.2.10:47808\"";
     let text = set("[device]", "address", line);
-    assert_found(&text, &[(line, "device.address", "own_address")]);
+    assert_found(&text, &[(line, "device.address", "OwnAddress")]);
     // Another program on the same machine has another port.
     accepted(&set(
         "[device]",
@@ -45,17 +44,14 @@ fn the_address_of_the_device_is_neither_that_of_the_node_nor_that_of_all() {
     ));
     let line = "address = \"192.0.2.255:47808\"";
     let text = set("[device]", "address", line);
-    assert_found(&text, &[(line, "device.address", "address_of_all")]);
+    assert_found(&text, &[(line, "device.address", "AddressOfAll")]);
 }
 
 #[test]
 fn a_point_on_an_input_object_cannot_be_commanded() {
     let entry = format!("  \"{}\",\n", id::<Point>(2));
     let text = edit(&good(), "points = [\n", &format!("points = [\n{entry}"));
-    assert_found(
-        &text,
-        &[(&entry, "allow_list.points[0]", "takes_no_command")],
-    );
+    assert_found(&text, &[(&entry, "allow_list.points[0]", "TakesNoCommand")]);
 }
 
 /// The driver reads every 5 seconds and waits 3 seconds for an answer.
@@ -65,7 +61,7 @@ fn a_point_outlasts_one_missed_read() {
         let line = format!("stale_after_seconds = {seconds} # short");
         let text = set("# mode", "stale_after_seconds", &line);
         let key = "points[4].stale_after_seconds";
-        assert_found(&text, &[("# short", key, "no_room_for_a_missed_read")]);
+        assert_found(&text, &[("# short", key, "NoRoomForAMissedRead")]);
         let problem = refused(&text).findings[0].problem.to_string();
         assert!(problem.contains("at least 13 s"), "{problem}");
     }
@@ -80,21 +76,13 @@ fn a_point_outlasts_one_missed_read() {
 #[test]
 fn an_input_whose_value_lasts_as_long_as_the_delay_of_the_rule_cannot_be_bound() {
     for (table, key, input) in [
-        (
-            "# command",
-            "points[0].stale_after_seconds",
-            crate::fixture::COMMAND,
-        ),
-        (
-            "# status",
-            "points[1].stale_after_seconds",
-            crate::fixture::STATUS,
-        ),
+        ("# command", "points[0].stale_after_seconds", COMMAND),
+        ("# status", "points[1].stale_after_seconds", STATUS),
     ] {
         for seconds in [15, 16, 900] {
             let line = format!("stale_after_seconds = {seconds} # slow");
             let text = set(table, "stale_after_seconds", &line);
-            assert_found(&text, &[("# slow", key, "refreshed_too_slowly")]);
+            assert_found(&text, &[("# slow", key, "RefreshedTooSlowly")]);
             let problem = refused(&text).findings[0].problem.to_string();
             let begin = "cannot bind: input refreshed too slowly for this rule";
             assert!(problem.starts_with(begin), "{problem}");
@@ -127,8 +115,8 @@ fn a_point_of_another_kind_cannot_feed_an_input() {
             "stale_after_seconds",
             "stale_after_seconds = 14",
         );
-        assert_found(&text, &[(&line, "rule.inputs[1].point", "not_bindable")]);
-        assert!(refused(&text).to_string().contains(crate::fixture::STATUS));
+        assert_found(&text, &[(&line, "rule.inputs[1].point", "NotBindable")]);
+        assert!(refused(&text).to_string().contains(STATUS));
     }
 }
 
@@ -138,11 +126,10 @@ fn one_point_cannot_feed_two_inputs() {
     let line = format!("point = \"{}\" # again", id::<Point>(1));
     let text = set("# of status", "point", &line);
     let twice = line_of(&text, "# of command") + 2;
-    let problem = (twice, "rule.inputs[0].point".to_owned(), "not_bindable");
-    assert_eq!(found(&text), [problem]);
+    assert_found_at(&text, &[(twice, "rule.inputs[0].point", "NotBindable")]);
     let problem = refused(&text).to_string();
     assert!(
-        problem.contains(crate::fixture::COMMAND) && problem.contains(crate::fixture::STATUS),
+        problem.contains(COMMAND) && problem.contains(STATUS),
         "{problem}"
     );
 }
@@ -171,8 +158,8 @@ fn both_inputs_are_told_when_neither_fits() {
     assert_found(
         &text,
         &[
-            ("# a", "rule.inputs[0].point", "not_bindable"),
-            ("# b", "rule.inputs[1].point", "not_bindable"),
+            ("# a", "rule.inputs[0].point", "NotBindable"),
+            ("# b", "rule.inputs[1].point", "NotBindable"),
         ],
     );
 }
@@ -210,20 +197,16 @@ fn ten_mistakes_are_ten_findings_each_with_its_line() {
     assert_found(
         &text,
         &[
-            ("# 1\n", "network.port", "out_of_range"),
-            ("[device]", "device.instance", "missing"),
-            (
-                "# 3",
-                "points[0].stale_after_seconds",
-                "refreshed_too_slowly",
-            ),
-            ("# 4", "points[1].name", "wrong_type"),
-            ("# 5", "points[2].unit", "unknown_value"),
-            ("# 6", "points[4].colour", "unknown_key"),
-            ("# 7", "rule.program_key", "other_program"),
-            ("# 8", "rule.inputs[1].point", "no_such_point"),
-            ("[level_table]", "level_table.confirmed_by", "missing"),
-            ("# 10", "api.address", "not_loopback"),
+            ("# 1\n", "network.port", "OutOfRange"),
+            ("[device]", "device.instance", "Missing"),
+            ("# 3", "points[0].stale_after_seconds", "RefreshedTooSlowly"),
+            ("# 4", "points[1].name", "WrongType"),
+            ("# 5", "points[2].unit", "NotOneOf"),
+            ("# 6", "points[4].colour", "UnknownKey"),
+            ("# 7", "rule.program_key", "OtherProgram"),
+            ("# 8", "rule.inputs[1].point", "NoSuchPoint"),
+            ("[level_table]", "level_table.confirmed_by", "NeededBy"),
+            ("# 10", "api.address", "NotLoopback"),
         ],
     );
     let refused = refused(&text);

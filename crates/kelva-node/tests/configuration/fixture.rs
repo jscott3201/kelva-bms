@@ -1,9 +1,12 @@
 //! A file that the node takes, and how a test changes it.
 
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
-use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
-use kelva_node::configuration::{Configuration, Refused, check};
+use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId};
+use kelva_node::configuration::{Configuration, Problem, Refused, check};
 
 /// The rule that this build runs, and its inputs.
 pub const RULE: &str = "AHU-0039";
@@ -202,33 +205,66 @@ pub fn refused(text: &str) -> Refused {
     }
 }
 
-/// Every finding as its line, its key and its code.
-pub fn found(text: &str) -> Vec<(usize, String, &'static str)> {
+/// The name of the problem, as the type has it.
+pub fn name_of(problem: &Problem) -> String {
+    let words = format!("{problem:?}");
+    let name = words.split(|end: char| !end.is_alphanumeric());
+    name.into_iter().next().unwrap().to_owned()
+}
+
+/// Every finding as its line, its key and the name of the problem.
+pub fn found(text: &str) -> Vec<(usize, String, String)> {
     let refused = refused(text);
     assert_eq!(refused.more, 0);
     let findings = refused.findings.into_iter();
     findings
-        .map(|finding| {
-            (
-                finding.place.line,
-                finding.place.key,
-                finding.problem.code(),
-            )
-        })
+        .map(|it| (it.place.line, it.place.key, name_of(&it.problem)))
         .collect()
 }
 
 /// Asserts that this is all that is wrong with the file. Each is the first text in its line, the key and
-/// the code.
+/// the name of the problem.
 #[track_caller]
-pub fn assert_found(text: &str, expected: &[(&str, &str, &'static str)]) {
-    let expected: Vec<_> = expected
+pub fn assert_found(text: &str, expected: &[(&str, &str, &str)]) {
+    let lines = expected
         .iter()
-        .map(|&(at, key, code)| (line_of(text, at), key.to_owned(), code))
-        .collect();
-    assert_eq!(found(text), expected);
+        .map(|&(at, key, name)| (line_of(text, at), key, name));
+    assert_found_at(text, &lines.collect::<Vec<_>>());
 }
 
-pub fn point(number: u16) -> PointId {
-    id(number)
+/// The same, with the number of each line.
+#[track_caller]
+pub fn assert_found_at(text: &str, expected: &[(usize, &str, &str)]) {
+    let found = found(text);
+    let found: Vec<_> = found
+        .iter()
+        .map(|(line, key, name)| (*line, key.as_str(), name.as_str()))
+        .collect();
+    assert_eq!(found, expected);
+}
+
+/// An empty folder that is gone when the test ends.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn new() -> Self {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let number = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = format!("kelva-node-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        // One that a killed test of an earlier process with this number left behind.
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn at(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }

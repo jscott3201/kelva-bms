@@ -5,7 +5,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use bacnet_types::enums::ObjectType;
 use kelva_base::clock::Clock;
-use kelva_base::id::{DeviceId, EquipmentId, NetworkId};
+use kelva_base::id::PointId;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{PointAddress, StationAddress};
 use kelva_node::configuration::{Confirmation, LevelTable};
@@ -14,9 +14,11 @@ use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
-use crate::fixture::{
-    COMMAND, RULE, STATUS, accepted, edit, good, id, line_of, point, set, set_in,
-};
+use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, line_of, set, set_in};
+
+fn point(number: u16) -> PointId {
+    id(number)
+}
 
 #[test]
 fn every_value_of_the_file_is_in_the_configuration() {
@@ -111,7 +113,6 @@ fn every_value_of_the_file_is_in_the_configuration() {
         Some("/var/lib/kelva/node.db")
     );
     assert_eq!(configuration.api(), "127.0.0.1:8080".parse().unwrap());
-    assert_eq!(configuration.same_names(), []);
 }
 
 #[test]
@@ -168,16 +169,11 @@ fn an_allow_list_may_be_empty() {
     assert_eq!(accepted(&text).allow_list(), []);
 }
 
+/// A name is a label. The id tells two points apart.
 #[test]
-fn two_points_may_have_one_name_and_the_second_is_pointed_out() {
+fn two_points_may_have_one_name() {
     let text = set("# mode", "name", "name = \"Supply fan status\"");
-    let configuration = accepted(&text);
-    let [same] = configuration.same_names() else {
-        panic!("{:?}", configuration.same_names());
-    };
-    assert_eq!(same.place.key, "points[4].name");
-    assert_eq!(same.place.line, line_of(&text, "# mode") + 2);
-    assert_eq!(same.first, line_of(&text, "# status") + 2);
+    assert_eq!(accepted(&text).points().len(), 6);
 }
 
 #[test]
@@ -277,20 +273,4 @@ fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
     .unwrap();
     let sources = configuration.points().iter().map(|it| it.source.clone());
     driver.read.watch(sources.collect()).unwrap();
-}
-
-#[test]
-fn an_id_is_of_the_kind_that_its_field_names() {
-    let configuration = accepted(&good());
-    let network: NetworkId = configuration.network().network;
-    let device: DeviceId = configuration.network().device.id;
-    let equipment: EquipmentId = configuration.equipment();
-    for (id, prefix) in [
-        (network.to_string(), "nw_"),
-        (device.to_string(), "dv_"),
-        (equipment.to_string(), "eq_"),
-        (configuration.allow_list()[0].to_string(), "pt_"),
-    ] {
-        assert!(id.starts_with(prefix), "{id}");
-    }
 }

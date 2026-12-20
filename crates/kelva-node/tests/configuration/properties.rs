@@ -9,7 +9,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-use crate::fixture::good;
+use crate::fixture::{good, name_of};
 
 /// Every reference in what the check took leads to something, as a second look at it finds.
 fn assert_sound(configuration: &Configuration) {
@@ -71,7 +71,7 @@ fn assert_answered(file: &[u8]) {
                     !finding.to_string().contains(char::is_control),
                     "{finding:?}"
                 );
-                assert_ne!(finding.problem.code(), "unfinished", "{finding}");
+                assert_ne!(name_of(&finding.problem), "Unfinished", "{finding}");
             }
         }
     }

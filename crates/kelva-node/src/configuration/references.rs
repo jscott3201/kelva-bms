@@ -9,7 +9,7 @@ use std::sync::Arc;
 use kelva_base::id::PointId;
 use kelva_runtime::rule::FaultRule;
 
-use super::finding::{Findings, Problem, Shown};
+use super::finding::{Findings, Problem, shown};
 use super::schema::{File, PointRow, Rule};
 use super::section::Found;
 
@@ -43,7 +43,7 @@ pub(super) fn check<'f>(
     let mut allowed = BTreeMap::new();
     for entry in file.allow_list.iter().flatten() {
         if let Some(first) = allowed.get(&entry.value) {
-            findings.add(&entry.place, Problem::DuplicateEntry(*first));
+            findings.add(&entry.place, Problem::Duplicate(*first));
         } else {
             allowed.insert(entry.value, entry.place.line);
             points.resolve(entry, findings);
@@ -74,7 +74,7 @@ fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
     for row in file.points.iter().flatten() {
         if let Some(id) = &row.id {
             if let Some(first) = lines.get(&id.value) {
-                findings.add(&id.place, Problem::DuplicateId(*first));
+                findings.add(&id.place, Problem::Duplicate(*first));
             } else {
                 lines.insert(id.value, id.place.line);
                 rows.insert(id.value, row);
@@ -99,7 +99,7 @@ fn built_in(rule: &Rule, findings: &Findings) -> Option<Arc<FaultRule>> {
         None
     };
     let Some(bundle) = open_control_library::bundle(&id.value) else {
-        return refuse(Problem::NoSuchRule(Shown::new(&id.value)));
+        return refuse(Problem::NoSuchRule(shown(&id.value)));
     };
     let loaded = match FaultRule::load(bundle) {
         Ok(loaded) => loaded,
@@ -132,7 +132,7 @@ fn inputs(rule: &Rule, built_in: &FaultRule, findings: &Findings) {
             let names = built_in.inputs().map(str::to_owned).collect();
             findings.add(&input.place, Problem::NoSuchInput(names));
         } else if let Some(first) = bound.get(&*input.value) {
-            findings.add(&input.place, Problem::InputBoundTwice(*first));
+            findings.add(&input.place, Problem::Duplicate(*first));
         } else {
             bound.insert(&input.value, input.place.line);
         }

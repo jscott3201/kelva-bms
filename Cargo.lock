@@ -628,7 +628,6 @@ dependencies = [
  "kelva-runtime",
  "open-control-library",
  "proptest",
- "serde_json",
  "tokio",
  "toml",
  "toml_parser",

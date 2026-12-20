@@ -37,37 +37,9 @@ impl fmt::Display for Place {
     }
 }
 
-/// The step of the check that found something. Each one looks at what the steps before it left sound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Pass {
-    /// The file is text, and the text is TOML. Nothing else is looked at when it is not.
-    Text,
-    /// Each section by itself has the fields it must have, and each is of its kind and in its range.
-    Schema,
-    /// Every reference leads to something, and every id is used once.
-    References,
-    /// The parts fit together.
-    WholeFile,
-}
-
-impl Pass {
-    /// The name for a script.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Schema => "schema",
-            Self::References => "references",
-            Self::WholeFile => "whole_file",
-        }
-    }
-}
-
 /// One thing that is wrong with a file.
 #[derive(Debug)]
 pub struct Finding {
-    /// The step that found it.
-    pub pass: Pass,
     /// Where it is.
     pub place: Place,
     /// What it is.
@@ -109,37 +81,16 @@ impl fmt::Display for Refused {
 
 impl Error for Refused {}
 
-/// Text out of the file, cleaned and cut, so that a terminal or a log can show it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Shown {
-    text: String,
-    is_cut: bool,
-}
+/// The most characters of a text out of the file that a finding shows.
+pub(super) const LONGEST_SHOWN: usize = 60;
 
-impl Shown {
-    /// The most characters that are shown.
-    pub(super) const LONGEST: usize = 60;
-
-    pub(super) fn new(raw: &str) -> Self {
-        let cleaned = FieldText::new(raw);
-        let mut rest = cleaned.as_str().chars();
-        let text = rest.by_ref().take(Self::LONGEST).collect();
-        Self {
-            text,
-            is_cut: rest.next().is_some() || cleaned.is_cut(),
-        }
-    }
-}
-
-/// In quotation marks, with those inside it escaped.
-impl fmt::Display for Shown {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self.text)?;
-        if self.is_cut {
-            f.write_str(" (cut)")?;
-        }
-        Ok(())
-    }
+/// Text out of the file in quotation marks, cleaned and cut, so that a terminal or a log can show it.
+pub(super) fn shown(raw: &str) -> String {
+    let cleaned = FieldText::new(raw);
+    let mut rest = cleaned.as_str().chars();
+    let text: String = rest.by_ref().take(LONGEST_SHOWN).collect();
+    let is_cut = rest.next().is_some() || cleaned.is_cut();
+    format!("{text:?}{}", if is_cut { " (cut)" } else { "" })
 }
 
 /// What is wrong with a value, a section or the file.
@@ -176,8 +127,8 @@ pub enum Problem {
     },
     /// The value is none of those that the field takes.
     NotOneOf {
-        /// What the file gives.
-        found: Shown,
+        /// What the file gives, cleaned and cut.
+        found: String,
         /// What the field takes.
         allowed: Vec<&'static str>,
     },
@@ -202,24 +153,21 @@ pub enum Problem {
     /// API.
     NotLoopback,
 
-    /// Another entry has the same id. The number is the line of the first one.
-    DuplicateId(usize),
-    /// The list names this point already. The number is the line of the first time.
-    DuplicateEntry(usize),
+    /// What may be there once is there already: the id of a point, a point of the allow list, or an
+    /// input of the rule. The number is the line of the first one.
+    Duplicate(usize),
     /// The file has no such point.
     NoSuchPoint(PointId),
     /// The file has no such device.
     NoSuchDevice(DeviceId),
-    /// The library of this build has no such rule.
-    NoSuchRule(Shown),
+    /// The library of this build has no such rule. The id is cleaned and cut.
+    NoSuchRule(String),
     /// The library has the rule, and this node does not run it.
     RuleNotOffered(RuleError),
     /// The program is not the one of the rule in this build, which has this key.
     OtherProgram(ProgramKey),
     /// The rule has no such input. It has these.
     NoSuchInput(Vec<String>),
-    /// The input is bound already. The number is the line of the first time.
-    InputBoundTwice(usize),
     /// No point feeds this input of the rule.
     InputNotBound(String),
 
@@ -250,53 +198,6 @@ pub enum Problem {
     UnusablePoint(InvalidPoint),
     /// The check itself could not finish. The file may be sound, and is not taken.
     Unfinished,
-}
-
-impl Problem {
-    /// The name for a script. It stays the same when the words change.
-    #[must_use]
-    pub const fn code(&self) -> &'static str {
-        match self {
-            Self::TooLarge => "too_large",
-            Self::NotUtf8 => "not_utf8",
-            Self::ByteOrderMark => "byte_order_mark",
-            Self::TooDeep => "too_deep",
-            Self::NotToml(_) => "not_toml",
-            Self::UnknownKey => "unknown_key",
-            Self::Missing | Self::NeededBy(_) => "missing",
-            Self::NotWith(_) => "not_allowed_here",
-            Self::WrongType { .. } => "wrong_type",
-            Self::NotOneOf { .. } => "unknown_value",
-            Self::OutOfRange(_) => "out_of_range",
-            Self::NotARange => "not_a_range",
-            Self::NotAnId(_) => "not_an_id",
-            Self::WrongForm(_) => "wrong_form",
-            Self::UnusableText => "unusable_text",
-            Self::TooMany(_) => "too_many",
-            Self::KindOfObject(_) => "kind_of_object",
-            Self::NotAnInstant => "not_an_instant",
-            Self::NotLoopback => "not_loopback",
-            Self::DuplicateId(_) => "duplicate_id",
-            Self::DuplicateEntry(_) => "duplicate_entry",
-            Self::NoSuchPoint(_) => "no_such_point",
-            Self::NoSuchDevice(_) => "no_such_device",
-            Self::NoSuchRule(_) => "no_such_rule",
-            Self::RuleNotOffered(_) => "rule_not_offered",
-            Self::OtherProgram(_) => "other_program",
-            Self::NoSuchInput(_) => "no_such_input",
-            Self::InputBoundTwice(_) => "input_bound_twice",
-            Self::InputNotBound(_) => "input_not_bound",
-            Self::DuplicateAddress(_) => "duplicate_address",
-            Self::OwnAddress => "own_address",
-            Self::AddressOfAll => "address_of_all",
-            Self::TakesNoCommand => "takes_no_command",
-            Self::NoRoomForAMissedRead(_) => "no_room_for_a_missed_read",
-            Self::RefreshedTooSlowly { .. } => "refreshed_too_slowly",
-            Self::NotBindable(_) => "not_bindable",
-            Self::UnusablePoint(_) => "unusable_point",
-            Self::Unfinished => "unfinished",
-        }
-    }
 }
 
 impl fmt::Display for Problem {
@@ -348,8 +249,7 @@ impl fmt::Display for Problem {
                 "the API has no sign-in yet, so it opens on this machine only: expected an address \
                  such as 127.0.0.1:8080"
             ),
-            Self::DuplicateId(line) => write!(f, "line {line} has the same id"),
-            Self::DuplicateEntry(line) => write!(f, "line {line} names this point already"),
+            Self::Duplicate(line) => write!(f, "line {line} has the same one already"),
             Self::NoSuchPoint(point) => write!(f, "the file has no point {point}"),
             Self::NoSuchDevice(device) => write!(f, "the file has no device {device}"),
             Self::NoSuchRule(id) => write!(f, "the library in this build has no rule {id}"),
@@ -365,7 +265,6 @@ impl fmt::Display for Problem {
                     inputs.join(", ")
                 )
             }
-            Self::InputBoundTwice(line) => write!(f, "line {line} binds this input already"),
             Self::InputNotBound(input) => write!(f, "no point feeds the input {input} of the rule"),
             Self::DuplicateAddress(line) => {
                 write!(f, "the point in line {line} has the same address")
@@ -421,7 +320,6 @@ pub(super) const fn name_of(kind: Kind) -> &'static str {
 /// The findings while the check runs.
 #[derive(Debug)]
 pub(super) struct Findings {
-    pass: Cell<Pass>,
     kept: RefCell<Vec<Finding>>,
     more: Cell<usize>,
 }
@@ -429,22 +327,15 @@ pub(super) struct Findings {
 impl Findings {
     pub(super) const fn new() -> Self {
         Self {
-            pass: Cell::new(Pass::Text),
             kept: RefCell::new(Vec::new()),
             more: Cell::new(0),
         }
-    }
-
-    /// Findings belong to this step from now on.
-    pub(super) fn begin(&self, pass: Pass) {
-        self.pass.set(pass);
     }
 
     pub(super) fn add(&self, place: &Place, problem: Problem) {
         let mut kept = self.kept.borrow_mut();
         if kept.len() < MAX_FINDINGS {
             kept.push(Finding {
-                pass: self.pass.get(),
                 place: place.clone(),
                 problem,
             });

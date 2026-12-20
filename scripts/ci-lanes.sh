@@ -18,6 +18,9 @@ classify() {
     [[ -n $path ]] || continue
     seen=true
     case $path in
+      # The page with the sample of the configuration file. The test module `guide` of kelva-node
+      # (crates/kelva-node/tests/configuration/guide.rs) checks that sample.
+      guide/src/content/docs/configure/write-the-configuration-file.md) rust=true; web=true ;;
       # The user guide shares the web lane: both are Node builds, and the guide will show web's
       # components and theme.
       web/* | guide/*) web=true ;;
@@ -89,6 +92,7 @@ self_test() {
   check 'rust=true web=false' ENGINE_PIN deny.toml
   check 'rust=false web=true' web/src/main.tsx
   check 'rust=false web=true' guide/src/content/docs/index.md guide/package-lock.json
+  check 'rust=true web=true' guide/src/content/docs/configure/write-the-configuration-file.md
   check 'rust=false web=true' docs/agents/README.md web/package-lock.json
   check 'rust=true web=true' .github/workflows/gate.yml
   check 'rust=true web=true' .agents/gate.sh

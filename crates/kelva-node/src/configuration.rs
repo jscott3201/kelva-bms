@@ -42,7 +42,6 @@ mod section;
 mod whole_file;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,7 +56,7 @@ use kelva_runtime::rule::FaultRule;
 pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;
-pub use self::finding::{Finding, MAX_FINDINGS, Pass, Place, Problem, Refused, Shown};
+pub use self::finding::{Finding, MAX_FINDINGS, Place, Problem, Refused};
 pub use self::level_table::{Confirmation, LevelTable};
 use self::section::Context;
 
@@ -82,7 +81,6 @@ pub struct Configuration {
     store: PathBuf,
     api: SocketAddr,
     defaults: Vec<AppliedDefault>,
-    same_names: Vec<SameName>,
 }
 
 /// One point of the file.
@@ -101,16 +99,6 @@ pub struct AppliedDefault {
     pub place: Place,
     /// What the file is taken to say.
     pub value: &'static str,
-}
-
-/// Two points with one name. That is allowed, since a point is known by its id, and a person may take one
-/// for the other.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SameName {
-    /// The name of the later point.
-    pub place: Place,
-    /// The line of the first point with this name.
-    pub first: usize,
 }
 
 impl Configuration {
@@ -180,12 +168,6 @@ impl Configuration {
     pub fn defaults(&self) -> &[AppliedDefault] {
         &self.defaults
     }
-
-    /// The points that have the name of an earlier one.
-    #[must_use]
-    pub fn same_names(&self) -> &[SameName] {
-        &self.same_names
-    }
 }
 
 /// Checks the bytes of a configuration file. See the [module](self) for what that takes.
@@ -205,7 +187,6 @@ pub fn check(file: &[u8]) -> Result<Configuration, Refused> {
         // Something was refused and nobody said so. The file is not taken all the same.
         (None, None) => Err(Refused {
             findings: vec![Finding {
-                pass: Pass::WholeFile,
                 place: Place {
                     line: 1,
                     key: String::new(),
@@ -221,7 +202,6 @@ pub fn check(file: &[u8]) -> Result<Configuration, Refused> {
 /// only when there are no findings.
 fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
     let (document, lines) = document::read(file, findings)?;
-    findings.begin(Pass::Schema);
     let context = Context {
         lines: &lines,
         findings,
@@ -229,10 +209,8 @@ fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
     };
     let file = section::read_document(&document, &context, schema::read);
 
-    findings.begin(Pass::References);
     let (points, rule) = references::check(&file, findings);
 
-    findings.begin(Pass::WholeFile);
     let limits = Limits::default();
     whole_file::check(&file, &points, rule.as_deref(), &limits, findings);
     drop(points);
@@ -268,7 +246,6 @@ fn accepted(
             },
             limits,
         },
-        same_names: same_names(&rows),
         points: rows.iter().map(configured).collect::<Option<_>>()?,
         rule,
         equipment: section.equipment?.value,
@@ -296,18 +273,4 @@ fn configured(row: &schema::PointRow) -> Option<ConfiguredPoint> {
     };
     row.is_present_value
         .then_some(ConfiguredPoint { point, source })
-}
-
-fn same_names(rows: &[schema::PointRow]) -> Vec<SameName> {
-    let mut lines = BTreeMap::new();
-    let names = rows.iter().filter_map(|row| row.name.as_ref());
-    names
-        .filter_map(|name| {
-            let first = *lines.entry(name.value.as_str()).or_insert(name.place.line);
-            (first != name.place.line).then(|| SameName {
-                place: name.place.clone(),
-                first,
-            })
-        })
-        .collect()
 }
