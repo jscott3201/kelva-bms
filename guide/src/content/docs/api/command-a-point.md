@@ -69,6 +69,9 @@ also one that was refused.
 `ends` in the command is optional. Give it `after_ms` in milliseconds, or `at` with a time such as
 `2027-01-15T10:00:00Z`. Without it the claim lasts 4 hours. The longest is 7 days.
 
+In the answer, `ends.at` is null when the node did not trust the clock of its machine as it took the
+command. Go by `left_ms` then.
+
 ## See what came of it
 
 Only an answer with the status 200 is a success. The other three say different things, so do not treat them
