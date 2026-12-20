@@ -180,7 +180,7 @@ itself:
   restarts on failure, so the service manager brings it back; the node never asks the service manager to restart its
   own unit, which its sandbox would not allow.
 - `kelva-updater` asks over the console socket to stop for an update, a return, a restore or a rollback, naming the
-  reason (updater note, `node-updater.md`). The node ends cleanly, the unit restarts on failure only so a clean end is
+  reason (updater note, [`node-updater.md`](node-updater.md)). The node ends cleanly, the unit restarts on failure only so a clean end is
   not restarted mid-swap, and the updater starts the unit again when its step is done.
 
 | What ends the process | Claims |
@@ -200,7 +200,7 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
 (systemd 254 and later). It never gives up: no start limit leaves the node down.
 
 **The start log.** Beside the crash record in the store, every start and end is one line in
-`/var/lib/kelva/lifecycle/starts.log` (read by the updater, `node-updater.md`, AIO-546), one JSON object per line:
+`/var/lib/kelva/lifecycle/starts.log` (read by the updater, [`node-updater.md`](node-updater.md), AIO-546), one JSON object per line:
 
 - `time` (UTC, RFC 3339; a reader trusts it only as the units, locale and time note says), `boot` (kernel boot id),
   `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
@@ -321,7 +321,7 @@ not. A part parked by the supervisor gets a fresh start when the node restarts, 
 | The workspace | A node page with a row per part, its state and the actions the person may take; a banner while a service is parked |
 
 Reading part state is a read right. Restarting, parking or unparking a service needs the Administer node right
-(settings and rights note, `settings-and-rights.md`); `node.restart` needs it with a fresh sign-in. A core part has no restart of its own, by design: the way to restart command
+(settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)); `node.restart` needs it with a fresh sign-in. A core part has no restart of its own, by design: the way to restart command
 authority is to restart the node. **Agents** read part state and may recommend an action; they cannot act on a part
 (owner, 2026-12-20, question 3), because part control is an administer operation.
 
@@ -345,7 +345,7 @@ from v0.3 Watch (owner, 2026-12-20, question 4). Nothing else leaves the process
 ## Settings
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
-and administrators to work off them). Each is a box setting (settings and rights note, `settings-and-rights.md`): kept in the node
+and administrators to work off them). Each is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
 store, changed live through the API by a person with the Administer node right, journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start

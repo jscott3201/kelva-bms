@@ -29,7 +29,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | Releases signed keylessly in CI; no older version installs (AIO-177, question 4) | The updater does the check that counts, on its own copy of the file |
 | A failed update returns by itself only inside a 15-minute window (question 5) | The updater runs the window and the return |
 | Planned restarts and updates keep claims; a planned shutdown releases them, paced (command authority) | The updater names the stop it asks for (below) |
-| Restricted start after three unclean ends in 30 minutes, counted from the start log (supervision note) | The window and the count are kept apart (below) |
+| Restricted start after three unclean ends in 30 minutes, counted from the start log ([supervision note](supervision-recovery.md)) | The window and the count are kept apart (below) |
 | No separate host administration listener or second set of accounts; host settings stay with the host (questions 11, 12) | The updater adds no way in and changes no host setting |
 
 ## What is installed where
