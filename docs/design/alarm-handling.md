@@ -336,7 +336,7 @@ The outgoing person presses “Hand over” on the Now page. The node builds the
 | Section | What it lists |
 | --- | --- |
 | Open now | Active alarms by priority, with owner and age; unacknowledged first; stale alarms marked |
-| Ending soon | Shelves, maintenance marks, timed overrides and out-of-use reviews that end in the next 12 hours |
+| Ending soon | Every window that ends in the next 12 hours: shelves, maintenance marks, timed overrides, out-of-use reviews, remote access windows and schedule one-offs, read through one query ([schedules-calendars.md](schedules-calendars.md), “Time across the node”) |
 | Standing exceptions | Counts and lists of out of service, in commissioning, taken out of use and suppressed alarms; any “Critical alarm not watching” |
 | What happened | Alarms raised and cleared by priority; each flood with its summary and first-out; chattering alarms; cases opened and closed |
 | Work | Open work items and cases owned by the outgoing person |

@@ -103,3 +103,12 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   schedule drift is reported, never fought.
 - When a schedule cannot be evaluated (evaluator failed, clock untrusted), hold up to 60 minutes,
   then release.
+- BACnet's date and schedule types are the vocabulary at full fidelity: every Date pattern (odd and
+  even months; last, odd and even days) and every WeekNDay form, BACnet field names in the API.
+- A follower is flattened at save into a plain document citing its parent's revision; the evaluator
+  and field copies never see parents. A parent and its followers save in one action or not at all.
+- A Multi-state target is commanded only through its accepted state map; the shipped modes are
+  occupied, standby, unoccupied. Binary targets take BACnetBinaryPV.
+- Time has three shapes: state schedule (never replayed), window (UTC start and end, idle, running,
+  expired), job (catches up once, marked late, writes only through command authority).
+- An exception's 1 to 16 is its exception priority; the Schedule level is command priority.
