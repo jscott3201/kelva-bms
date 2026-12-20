@@ -21,6 +21,161 @@
         ],
         "type": "object"
       },
+      "AskAgainWith": {
+        "description": "Which `Idempotency-Key` to ask again with.",
+        "oneOf": [
+          {
+            "const": "same_key",
+            "description": "The same request with the same key. Nothing is written twice, and the answer tells of the first request if\nthe node has it. A release takes no key, and can be asked for as often as you like.",
+            "type": "string"
+          },
+          {
+            "const": "new_key",
+            "description": "A new key, once what `code` names has changed. The node keeps this answer for the old key.",
+            "type": "string"
+          }
+        ]
+      },
+      "AskedEnd": {
+        "description": "When a write ends by itself.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "After so many milliseconds.",
+            "properties": {
+              "after_ms": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "after_ms"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "At this time. The node makes a length of it at once, by its own clock.",
+            "properties": {
+              "at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AskedUnit": {
+        "additionalProperties": false,
+        "description": "What a number is in. It is the `unit` of the point as the node gives it.",
+        "properties": {
+          "code": {
+            "description": "The name of the unit in QUDT, such as `DEG_C`.",
+            "type": "string"
+          },
+          "scale": {
+            "$ref": "#/components/schemas/Scale"
+          }
+        },
+        "required": [
+          "code",
+          "scale"
+        ],
+        "type": "object"
+      },
+      "AskedValue": {
+        "description": "A value with its kind and its unit.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "number",
+                "type": "string"
+              },
+              "number": {
+                "format": "double",
+                "type": "number"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AskedUnit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The unit of the point. Nothing is converted. Left out or null for a point without one."
+              }
+            },
+            "required": [
+              "kind",
+              "number"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "boolean": {
+                "type": "boolean"
+              },
+              "kind": {
+                "const": "boolean",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "boolean"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "multistate",
+                "type": "string"
+              },
+              "state": {
+                "description": "The number of the state.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "text",
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "text"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "BadCause": {
         "description": "Why a value was refused.",
         "oneOf": [
@@ -129,6 +284,242 @@
         ],
         "type": "object"
       },
+      "Claim": {
+        "description": "One write that somebody asked for. The node keeps every one, also one that was refused.\n\n`outcome` says what came of the write. `state` says how the claim stands now: a write that was applied may be\nover since.",
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/Writer"
+          },
+          "ending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ending"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who or what ended it. Null until that is decided. The claim may still be over for another cause, when\nsomebody else has taken the slot by then."
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ends"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ends by itself. Null when the request was refused before that was settled."
+          },
+          "id": {
+            "description": "The id of the claim. Read it or release it by this.",
+            "type": "string"
+          },
+          "is_recorded": {
+            "description": "Whether the disk has the claim as it is here. While the disk fails a claim ends all the same, and this is\nfalse until that is stored.",
+            "type": "boolean"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "made_at": {
+            "description": "When the node took the request.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "over_at": {
+            "description": "When it was over: its slot was read without its value, and nothing that was sent for it can still land.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "point": {
+            "description": "The id of the point.",
+            "type": "string"
+          },
+          "priority": {
+            "description": "The priority of the slot on the device, from 1 to 16. 1 is the strongest. Null when the request was refused\nbefore that was settled.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "read_back": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Slot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the device reported in the slot of the claim after the write. It may make another number of the one\nthat it was sent. Null when nothing was read after the write."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/UntrustedText",
+            "description": "Why, in the words of whoever asked."
+          },
+          "replaces": {
+            "description": "The id of the claim that it took the place of.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_to_device": {
+            "$ref": "#/components/schemas/Sent"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ClaimState"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value",
+            "description": "The value that was asked for."
+          }
+        },
+        "required": [
+          "id",
+          "point",
+          "level",
+          "value",
+          "by",
+          "reason",
+          "made_at",
+          "outcome",
+          "state",
+          "sent_to_device",
+          "read_back",
+          "priority",
+          "ends",
+          "replaces",
+          "ending",
+          "over_at",
+          "is_recorded"
+        ],
+        "type": "object"
+      },
+      "ClaimState": {
+        "description": "How a claim stands now.",
+        "oneOf": [
+          {
+            "description": "The device is being asked, and nothing is known yet.",
+            "properties": {
+              "is": {
+                "const": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The value was read in its slot, and no stronger slot is in use.",
+            "properties": {
+              "is": {
+                "const": "applied",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The value was read in its slot, and a stronger slot decides what the point does.",
+            "properties": {
+              "by_priority": {
+                "description": "The priority of the strongest slot in use. It is in control.",
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "is": {
+                "const": "shadowed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is",
+              "by_priority"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Nobody knows what the slot holds. It is read as soon as the device answers. Until then the claim counts as in\nforce.",
+            "properties": {
+              "is": {
+                "const": "unconfirmed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Its end is decided, and the node brings it about. Its slot was not seen without its value yet, or something\nthat was sent for it may still land.",
+            "properties": {
+              "is": {
+                "const": "ending",
+                "type": "string"
+              },
+              "is_abandoned": {
+                "description": "Whether the node has tried for a day. It goes on, and a person should look at the device.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "is",
+              "is_abandoned"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It is over.",
+            "properties": {
+              "cause": {
+                "$ref": "#/components/schemas/EndCause"
+              },
+              "is": {
+                "const": "over",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is",
+              "cause"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It was refused, and never was in force.",
+            "properties": {
+              "is": {
+                "const": "refused",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Closing": {
         "description": "The node ends the stream after this. From then on nothing that it said is known to hold. A client that\ncomes back with the last id misses no event.",
         "properties": {
@@ -183,9 +574,82 @@
           "too-many-connections",
           "too-many-streams",
           "too-many-points",
-          "internal"
+          "invalid-idempotency-key",
+          "too-many-commands",
+          "unknown-claim",
+          "unreadable-claim",
+          "claims-unavailable",
+          "outcome-unknown",
+          "internal",
+          "key_of_another_request",
+          "level_table_not_confirmed",
+          "point_not_allowed",
+          "level_not_offered",
+          "wrong_kind",
+          "not_finite",
+          "wrong_unit",
+          "out_of_range",
+          "end_not_after_now",
+          "end_too_far",
+          "no_reason",
+          "reason_too_long",
+          "reason_not_plain",
+          "earlier_claim_unreadable",
+          "not_commandable",
+          "point_moved",
+          "value_not_held",
+          "another_device",
+          "device_unreachable",
+          "earlier_claim_open",
+          "device_unit_differs",
+          "held_by_another_system",
+          "too_late",
+          "storage_failed",
+          "storage_not_known",
+          "too_many_waiting",
+          "write_failed",
+          "write_not_confirmed",
+          "replaced_by_another_writer"
         ],
         "type": "string"
+      },
+      "CommandRequest": {
+        "additionalProperties": false,
+        "description": "A value to write to a point, for a time.",
+        "properties": {
+          "by": {
+            "description": "The name of the person who asks. Nobody checks it: there is no sign-in yet. It has at most 256 bytes and no\ncontrol characters.",
+            "type": "string"
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskedEnd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the write ends by itself. Left out, after 4 hours. 7 days at most."
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "reason": {
+            "description": "Why, for whoever finds the value on the equipment later. It has at most 256 bytes, and no line breaks or\nother characters that cannot be shown.",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AskedValue"
+          }
+        },
+        "required": [
+          "value",
+          "level",
+          "by",
+          "reason"
+        ],
+        "type": "object"
       },
       "DeviceFlags": {
         "description": "What a device says about its own value.",
@@ -212,6 +676,95 @@
           "device_reports_fault",
           "overridden",
           "out_of_service"
+        ],
+        "type": "object"
+      },
+      "EndCause": {
+        "description": "Why a claim ended, or why its write failed. `replaced` is by a later claim of this node.",
+        "enum": [
+          "released",
+          "expired",
+          "restarted",
+          "replaced",
+          "replaced_by_another_writer",
+          "lost",
+          "write_failed",
+          "write_not_confirmed"
+        ],
+        "type": "string"
+      },
+      "Ending": {
+        "description": "Who or what ended a claim.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Writer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who decided it. Null when the node did."
+          },
+          "cause": {
+            "$ref": "#/components/schemas/EndCause"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, in their words, if they said."
+          }
+        },
+        "required": [
+          "cause",
+          "at",
+          "by",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "Ends": {
+        "description": "When a claim ends by itself. A clock decides it that no change of the time of day moves.",
+        "properties": {
+          "after_ms": {
+            "description": "How long it lasts from `made_at`, in milliseconds.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "at": {
+            "description": "The end as a time. Null when the clock of the machine was not trusted at `made_at`: go by `left_ms` then.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left_ms": {
+            "description": "How much of that is left, in milliseconds. 0 once it is to end. Null for a claim that was never in force, and\nwhen nobody can tell because the machine has started anew.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "after_ms",
+          "left_ms",
+          "at"
         ],
         "type": "object"
       },
@@ -606,6 +1159,19 @@
         ],
         "type": "object"
       },
+      "Level": {
+        "description": "The level that a write is made at, the strongest first. Only `operator` can be written yet.",
+        "enum": [
+          "emergency",
+          "operator",
+          "demand",
+          "agent",
+          "request",
+          "sequence",
+          "schedule"
+        ],
+        "type": "string"
+      },
       "MissingBefore": {
         "description": "What is missing before an event.",
         "oneOf": [
@@ -807,6 +1373,102 @@
             "required": [
               "is",
               "because"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Outcome": {
+        "description": "What came of a write. It says no more than was read back from the device, and stays as it is once it is known.",
+        "oneOf": [
+          {
+            "description": "Nobody knows yet. The claim counts as in force until its slot was read and says otherwise.",
+            "properties": {
+              "is": {
+                "const": "unknown",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The value was read in its slot, and no stronger slot was in use.",
+            "properties": {
+              "is": {
+                "const": "applied",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The value was read in its slot, and a stronger slot decided what the point did.",
+            "properties": {
+              "by_priority": {
+                "description": "The priority of the strongest slot in use. It was in control.",
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "is": {
+                "const": "shadowed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is",
+              "by_priority"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Nothing that writes was sent.",
+            "properties": {
+              "detail": {
+                "description": "Why, for a person.",
+                "type": "string"
+              },
+              "is": {
+                "const": "refused",
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/Refusal"
+              }
+            },
+            "required": [
+              "is",
+              "rule",
+              "detail"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Something was sent or may have been, and the value is not in force.",
+            "properties": {
+              "cause": {
+                "$ref": "#/components/schemas/EndCause"
+              },
+              "detail": {
+                "description": "Why, for a person.",
+                "type": "string"
+              },
+              "is": {
+                "const": "failed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is",
+              "cause",
+              "detail"
             ],
             "type": "object"
           }
@@ -1059,23 +1721,54 @@
             ],
             "description": "What the parameter can be."
           },
+          "ask_again_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskAgainWith"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a change that the ledger was or could be asked for: the key to ask again with."
+          },
+          "claim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Claim"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The claim of the write that was asked for, as it stands now. A refused one has a claim too, and never was in\nforce."
+          },
           "code": {
             "$ref": "#/components/schemas/Code"
           },
           "detail": {
-            "description": "What was wrong this time. It is for a person: go by the code. It never repeats what was sent.",
+            "description": "What was wrong this time. It is for a person: go by the code. It never repeats a text that was sent.",
             "type": "string"
           },
           "field": {
-            "description": "The name of the parameter that was wrong.",
+            "description": "The name of the parameter that was wrong, or the place in the body.",
             "type": [
               "string",
               "null"
             ]
           },
+          "retry_after_s": {
+            "description": "In how many seconds it makes sense to ask again. The header `Retry-After` says the same.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "sent_to_device": {
-            "description": "Whether anything was sent to a device.",
-            "type": "boolean"
+            "$ref": "#/components/schemas/Sent",
+            "description": "Whether something that writes went out to a device. It speaks of this request, and of an earlier one with\nthe same key only when there is a `claim`."
           },
           "sequence": {
             "description": "The number of the event that cannot be read. Ask for the events after it to go on without it.",
@@ -1318,6 +2011,59 @@
         "required": [
           "cause",
           "at"
+        ],
+        "type": "object"
+      },
+      "Refusal": {
+        "description": "The rule that refused a write. Nothing was sent that writes.",
+        "enum": [
+          "key_of_another_request",
+          "level_table_not_confirmed",
+          "point_not_allowed",
+          "level_not_offered",
+          "wrong_kind",
+          "not_finite",
+          "wrong_unit",
+          "out_of_range",
+          "end_not_after_now",
+          "end_too_far",
+          "no_reason",
+          "reason_too_long",
+          "reason_not_plain",
+          "earlier_claim_unreadable",
+          "not_commandable",
+          "point_moved",
+          "value_not_held",
+          "another_device",
+          "device_unreachable",
+          "earlier_claim_open",
+          "device_unit_differs",
+          "held_by_another_system",
+          "too_late",
+          "storage_failed",
+          "storage_not_known",
+          "too_many_waiting"
+        ],
+        "type": "string"
+      },
+      "ReleaseRequest": {
+        "additionalProperties": false,
+        "description": "Who releases a claim, and why if they say so.",
+        "properties": {
+          "by": {
+            "description": "The name of the person who asks. Nobody checks it: there is no sign-in yet. It has at most 256 bytes and no\ncontrol characters.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why. No release is refused for its reason: what is longer than 256 bytes is cut, and a character that cannot\nbe shown is replaced.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "by"
         ],
         "type": "object"
       },
@@ -1566,6 +2312,61 @@
           "difference"
         ],
         "type": "string"
+      },
+      "Sent": {
+        "description": "Whether a request that writes went out to a device. `unknown` is not `no`: it may have.",
+        "enum": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "Slot": {
+        "description": "What one slot of a device held.",
+        "oneOf": [
+          {
+            "properties": {
+              "is": {
+                "const": "empty",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "const": "holds",
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/Value"
+              }
+            },
+            "required": [
+              "is",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Something that is no value of the point.",
+            "properties": {
+              "is": {
+                "const": "unreadable",
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Snapshot": {
         "description": "How everything stands. It replaces all that the client knew of points and rules. It comes first on every\nstream, and after a `reset`. Events that a client missed come after it, though they are older.",
@@ -1903,6 +2704,28 @@
             "type": "string"
           }
         ]
+      },
+      "Writer": {
+        "description": "Who asked for something.",
+        "oneOf": [
+          {
+            "description": "A person, by the name that came with the request. There is no sign-in yet, so nobody has checked it.",
+            "properties": {
+              "kind": {
+                "const": "person_as_named",
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/UntrustedText"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "type": "object"
+          }
+        ]
       }
     }
   },
@@ -1917,6 +2740,403 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v0/claims/{id}": {
+      "get": {
+        "description": "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
+        "operationId": "claims.read",
+        "parameters": [
+          {
+            "description": "The id of the claim, as the answer to the command gave it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^cl_[0-9a-z]{26}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "by": {
+                    "kind": "person_as_named",
+                    "name": {
+                      "is_cut": null,
+                      "untrusted": "Ada"
+                    }
+                  },
+                  "ending": null,
+                  "ends": {
+                    "after_ms": 7200000,
+                    "at": "2027-01-15T10:00:02.050000Z",
+                    "left_ms": 7199800
+                  },
+                  "id": "cl_01mcc5rm00040g2081040g2081",
+                  "is_recorded": true,
+                  "level": "operator",
+                  "made_at": "2027-01-15T08:00:02.050000Z",
+                  "outcome": {
+                    "is": "applied"
+                  },
+                  "over_at": null,
+                  "point": "pt_0000000000040g2081040g2081",
+                  "priority": 8,
+                  "read_back": {
+                    "is": "holds",
+                    "value": {
+                      "kind": "number",
+                      "number": 21.5,
+                      "unit": {
+                        "code": "DEG_C",
+                        "scale": "absolute"
+                      }
+                    }
+                  },
+                  "reason": {
+                    "is_cut": null,
+                    "untrusted": "The rooms on the north side are too cold."
+                  },
+                  "replaces": null,
+                  "sent_to_device": "yes",
+                  "state": {
+                    "is": "applied"
+                  },
+                  "value": {
+                    "kind": "number",
+                    "number": 21.5,
+                    "unit": {
+                      "code": "DEG_C",
+                      "scale": "absolute"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Claim"
+                }
+              }
+            },
+            "description": "Read what came of a command and how its claim stands now"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `foreign-origin`: The request comes from a foreign web page."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "unknown-claim": {
+                    "value": {
+                      "code": "unknown-claim",
+                      "detail": "The id has the right form, and no claim has it.",
+                      "sent_to_device": "no",
+                      "status": 404,
+                      "title": "The node has no such claim",
+                      "type": "https://kelva.example/errors/unknown-claim"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unknown-claim`: The node has no such claim."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `body-too-large`: The body of the request is too large."
+          },
+          "421": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `foreign-host`: The request is for another host."
+          },
+          "431": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `head-too-large`: The head of the request is too large."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unreadable-claim`: The claim cannot be read.\n- `internal`: The node failed to answer."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `claims-unavailable`: The claims cannot be read now.\n- `too-many-connections`: Too many connections are open."
+          }
+        },
+        "summary": "Read what came of a command and how its claim stands now",
+        "x-effect": "read"
+      }
+    },
+    "/api/v0/claims/{id}/release": {
+      "post": {
+        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nA release is never held back. It counts for no limit on commands, needs no reason, and works while the node takes no new writes. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
+        "operationId": "claims.release",
+        "parameters": [
+          {
+            "description": "The id of the claim, as the answer to the command gave it.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^cl_[0-9a-z]{26}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "by": "Ada"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "by": {
+                    "kind": "person_as_named",
+                    "name": {
+                      "is_cut": null,
+                      "untrusted": "Ada"
+                    }
+                  },
+                  "ending": {
+                    "at": "2027-01-15T08:00:02.250000Z",
+                    "by": {
+                      "kind": "person_as_named",
+                      "name": {
+                        "is_cut": null,
+                        "untrusted": "Ada"
+                      }
+                    },
+                    "cause": "released",
+                    "reason": null
+                  },
+                  "ends": {
+                    "after_ms": 7200000,
+                    "at": "2027-01-15T10:00:02.050000Z",
+                    "left_ms": 0
+                  },
+                  "id": "cl_01mcc5rm00040g2081040g2081",
+                  "is_recorded": true,
+                  "level": "operator",
+                  "made_at": "2027-01-15T08:00:02.050000Z",
+                  "outcome": {
+                    "is": "applied"
+                  },
+                  "over_at": "2027-01-15T08:00:02.650000Z",
+                  "point": "pt_0000000000040g2081040g2081",
+                  "priority": 8,
+                  "read_back": {
+                    "is": "holds",
+                    "value": {
+                      "kind": "number",
+                      "number": 21.5,
+                      "unit": {
+                        "code": "DEG_C",
+                        "scale": "absolute"
+                      }
+                    }
+                  },
+                  "reason": {
+                    "is_cut": null,
+                    "untrusted": "The rooms on the north side are too cold."
+                  },
+                  "replaces": null,
+                  "sent_to_device": "yes",
+                  "state": {
+                    "cause": "released",
+                    "is": "over"
+                  },
+                  "value": {
+                    "kind": "number",
+                    "number": 21.5,
+                    "unit": {
+                      "code": "DEG_C",
+                      "scale": "absolute"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Claim"
+                }
+              }
+            },
+            "description": "Let a point go before the end of its claim"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind.\n- `invalid-body`: The body is not what the operation takes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `foreign-origin`: The request comes from a foreign web page."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unknown-claim`: The node has no such claim."
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `body-too-slow`: The body of the request took too long."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `body-too-large`: The body of the request is too large."
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `not-json`: A change is sent as application/json."
+          },
+          "421": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `foreign-host`: The request is for another host."
+          },
+          "431": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `head-too-large`: The head of the request is too large."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unreadable-claim`: The claim cannot be read.\n- `internal`: The node failed to answer."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `claims-unavailable`: The claims cannot be read now.\n- `too-many-connections`: Too many connections are open."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `outcome-unknown`: Nobody knows yet what came of the change."
+          }
+        },
+        "summary": "Let a point go before the end of its claim",
+        "x-effect": "change"
+      }
+    },
     "/api/v0/events": {
       "get": {
         "description": "An event says what a fault rule said then. What the rules say now is beside the events, in `rules`. Whether they all got into the store is in `event_log`.",
@@ -2066,33 +3286,6 @@
           "400": {
             "content": {
               "application/problem+json": {
-                "examples": {
-                  "invalid-parameter": {
-                    "value": {
-                      "allowed": {
-                        "max": 500,
-                        "min": 1
-                      },
-                      "code": "invalid-parameter",
-                      "detail": "The length of a page is a whole number in this range.",
-                      "field": "limit",
-                      "sent_to_device": false,
-                      "status": 400,
-                      "title": "The parameter cannot have this value",
-                      "type": "https://kelva.example/errors/invalid-parameter"
-                    }
-                  },
-                  "unknown-parameter": {
-                    "value": {
-                      "code": "unknown-parameter",
-                      "detail": "The query can have: after, limit.",
-                      "sent_to_device": false,
-                      "status": 400,
-                      "title": "The operation does not take this parameter",
-                      "type": "https://kelva.example/errors/unknown-parameter"
-                    }
-                  }
-                },
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -2118,7 +3311,7 @@
                     "value": {
                       "code": "unknown-event",
                       "detail": "The events here are not those that the number or id is from. Start again from 0: the events would never come otherwise.",
-                      "sent_to_device": false,
+                      "sent_to_device": "no",
                       "status": 409,
                       "title": "The node does not have the event to go on from",
                       "type": "https://kelva.example/errors/unknown-event"
@@ -2296,7 +3489,7 @@
                       "code": "invalid-parameter",
                       "detail": "The length of a page is a whole number in this range.",
                       "field": "limit",
-                      "sent_to_device": false,
+                      "sent_to_device": "no",
                       "status": 400,
                       "title": "The parameter cannot have this value",
                       "type": "https://kelva.example/errors/invalid-parameter"
@@ -2306,7 +3499,7 @@
                     "value": {
                       "code": "unknown-parameter",
                       "detail": "The query can have: after, limit.",
-                      "sent_to_device": false,
+                      "sent_to_device": "no",
                       "status": 400,
                       "title": "The operation does not take this parameter",
                       "type": "https://kelva.example/errors/unknown-parameter"
@@ -2450,20 +3643,10 @@
                     "value": {
                       "code": "invalid-id",
                       "detail": "An id is 29 bytes long (a two-letter prefix, `_` and 26 characters), not 3.",
-                      "sent_to_device": false,
+                      "sent_to_device": "no",
                       "status": 400,
                       "title": "The id is not one of this kind",
                       "type": "https://kelva.example/errors/invalid-id"
-                    }
-                  },
-                  "unknown-parameter": {
-                    "value": {
-                      "code": "unknown-parameter",
-                      "detail": "The query can have: after, limit.",
-                      "sent_to_device": false,
-                      "status": 400,
-                      "title": "The operation does not take this parameter",
-                      "type": "https://kelva.example/errors/unknown-parameter"
                     }
                   }
                 },
@@ -2492,7 +3675,7 @@
                     "value": {
                       "code": "unknown-point",
                       "detail": "The id has the right form, and no point has it.",
-                      "sent_to_device": false,
+                      "sent_to_device": "no",
                       "status": 404,
                       "title": "The node has no such point",
                       "type": "https://kelva.example/errors/unknown-point"
@@ -2561,6 +3744,392 @@
         "x-effect": "read"
       }
     },
+    "/api/v0/points/{id}/commands": {
+      "post": {
+        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value is in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): nothing was sent. **The write failed** (502): the value is not in force. **Nobody knows** (504, `outcome-unknown`): the value may be in force or come into force. Read the claim, or ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then. The key with another body is refused. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
+        "operationId": "points.command",
+        "parameters": [
+          {
+            "description": "The id of the point.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^pt_[0-9a-z]{26}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your own name for this command: 1 to 128 visible ASCII characters. Make a new one for each command that you mean, and use it again only to ask again for the same one. The node keeps it for good, over a restart too.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[!-~]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "by": "Ada",
+                "ends": {
+                  "after_ms": 7200000
+                },
+                "level": "operator",
+                "reason": "The rooms on the north side are too cold.",
+                "value": {
+                  "kind": "number",
+                  "number": 21.5,
+                  "unit": {
+                    "code": "DEG_C",
+                    "scale": "absolute"
+                  }
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/CommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "by": {
+                    "kind": "person_as_named",
+                    "name": {
+                      "is_cut": null,
+                      "untrusted": "Ada"
+                    }
+                  },
+                  "ending": null,
+                  "ends": {
+                    "after_ms": 7200000,
+                    "at": "2027-01-15T10:00:02.050000Z",
+                    "left_ms": 7199800
+                  },
+                  "id": "cl_01mcc5rm00040g2081040g2081",
+                  "is_recorded": true,
+                  "level": "operator",
+                  "made_at": "2027-01-15T08:00:02.050000Z",
+                  "outcome": {
+                    "is": "applied"
+                  },
+                  "over_at": null,
+                  "point": "pt_0000000000040g2081040g2081",
+                  "priority": 8,
+                  "read_back": {
+                    "is": "holds",
+                    "value": {
+                      "kind": "number",
+                      "number": 21.5,
+                      "unit": {
+                        "code": "DEG_C",
+                        "scale": "absolute"
+                      }
+                    }
+                  },
+                  "reason": {
+                    "is_cut": null,
+                    "untrusted": "The rooms on the north side are too cold."
+                  },
+                  "replaces": null,
+                  "sent_to_device": "yes",
+                  "state": {
+                    "is": "applied"
+                  },
+                  "value": {
+                    "kind": "number",
+                    "number": 21.5,
+                    "unit": {
+                      "code": "DEG_C",
+                      "scale": "absolute"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Claim"
+                }
+              }
+            },
+            "description": "Write one value to a point for a time, and get the claim of it"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `unknown-parameter`: The operation does not take this parameter.\n- `invalid-id`: The id is not one of this kind.\n- `invalid-idempotency-key`: A command needs one Idempotency-Key.\n- `invalid-body`: The body is not what the operation takes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign-origin`: The request comes from a foreign web page."
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `body-too-slow`: The body of the request took too long."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `level_table_not_confirmed`: Nobody has confirmed the level table of the site.\n- `earlier_claim_unreadable`: An earlier claim that may be on the point cannot be read.\n- `not_commandable`: The point cannot be commanded.\n- `point_moved`: The point or its earlier claim is at another place.\n- `another_device`: Another device answers in the place of the point's.\n- `earlier_claim_open`: An earlier claim on the point is not settled yet.\n- `device_unit_differs`: The device has the point in another unit.\n- `held_by_another_system`: Another system holds the point at this level."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `body-too-large`: The body of the request is too large."
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `not-json`: A change is sent as application/json."
+          },
+          "421": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `foreign-host`: The request is for another host."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "out_of_range": {
+                    "value": {
+                      "ask_again_with": "new_key",
+                      "claim": {
+                        "by": {
+                          "kind": "person_as_named",
+                          "name": {
+                            "is_cut": null,
+                            "untrusted": "Ada"
+                          }
+                        },
+                        "ending": null,
+                        "ends": null,
+                        "id": "cl_01mcc5rm00081040g2081040g2",
+                        "is_recorded": true,
+                        "level": "operator",
+                        "made_at": "2027-01-15T08:00:02.650000Z",
+                        "outcome": {
+                          "detail": "45 is not between 10 and 30.",
+                          "is": "refused",
+                          "rule": "out_of_range"
+                        },
+                        "over_at": null,
+                        "point": "pt_0000000000040g2081040g2081",
+                        "priority": null,
+                        "read_back": null,
+                        "reason": {
+                          "is_cut": null,
+                          "untrusted": "The rooms on the north side are too cold."
+                        },
+                        "replaces": null,
+                        "sent_to_device": "no",
+                        "state": {
+                          "is": "refused"
+                        },
+                        "value": {
+                          "kind": "number",
+                          "number": 45.0,
+                          "unit": {
+                            "code": "DEG_C",
+                            "scale": "absolute"
+                          }
+                        }
+                      },
+                      "code": "out_of_range",
+                      "detail": "45 is not between 10 and 30.",
+                      "sent_to_device": "no",
+                      "status": 422,
+                      "title": "The value is out of the range of the point",
+                      "type": "https://kelva.example/errors/out_of_range"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `key_of_another_request`: The key belongs to another request.\n- `wrong_kind`: The value is of another kind than the point's.\n- `not_finite`: The value is not a finite number.\n- `wrong_unit`: The value is in another unit than the point's.\n- `out_of_range`: The value is out of the range of the point.\n- `end_not_after_now`: The end is not after now.\n- `end_too_far`: The end is too far away.\n- `no_reason`: A write needs a reason.\n- `reason_too_long`: The reason is too long.\n- `reason_not_plain`: The reason has a character that cannot be shown.\n- `value_not_held`: The device cannot hold the value."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "too-many-commands": {
+                    "value": {
+                      "ask_again_with": "same_key",
+                      "code": "too-many-commands",
+                      "detail": "The node takes 2 commands in a minute, from all callers together, so the ledger was not asked for this one. It says nothing of an earlier request with the same key. Reading and releasing go on.",
+                      "retry_after_s": 60,
+                      "sent_to_device": "no",
+                      "status": 429,
+                      "title": "The node takes no command now",
+                      "type": "https://kelva.example/errors/too-many-commands"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `too-many-commands`: The node takes no command now."
+          },
+          "431": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `head-too-large`: The head of the request is too large."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `internal`: The node failed to answer."
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `write_failed`: The device did not take the write.\n- `write_not_confirmed`: Nothing shows that the write reached the device.\n- `replaced_by_another_writer`: The slot holds a value that is not the node's."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `too-many-connections`: Too many connections are open."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "outcome-unknown": {
+                    "value": {
+                      "ask_again_with": "same_key",
+                      "claim": {
+                        "by": {
+                          "kind": "person_as_named",
+                          "name": {
+                            "is_cut": null,
+                            "untrusted": "Ada"
+                          }
+                        },
+                        "ending": null,
+                        "ends": {
+                          "after_ms": 14400000,
+                          "at": "2027-01-15T12:00:02.650000Z",
+                          "left_ms": 14393400
+                        },
+                        "id": "cl_01mcc5rm000c1g60r30c1g60r3",
+                        "is_recorded": true,
+                        "level": "operator",
+                        "made_at": "2027-01-15T08:00:02.650000Z",
+                        "outcome": {
+                          "is": "unknown"
+                        },
+                        "over_at": null,
+                        "point": "pt_0000000000040g2081040g2081",
+                        "priority": 8,
+                        "read_back": null,
+                        "reason": {
+                          "is_cut": null,
+                          "untrusted": "The rooms on the north side are too cold."
+                        },
+                        "replaces": null,
+                        "sent_to_device": "yes",
+                        "state": {
+                          "is": "unconfirmed"
+                        },
+                        "value": {
+                          "kind": "number",
+                          "number": 22.0,
+                          "unit": {
+                            "code": "DEG_C",
+                            "scale": "absolute"
+                          }
+                        }
+                      },
+                      "code": "outcome-unknown",
+                      "detail": "The write went out or may have, and the device did not say what came of it. It counts as in force. Read the claim until its outcome is known.",
+                      "retry_after_s": 1,
+                      "sent_to_device": "yes",
+                      "status": 504,
+                      "title": "Nobody knows yet what came of the change",
+                      "type": "https://kelva.example/errors/outcome-unknown"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "- `outcome-unknown`: Nobody knows yet what came of the change."
+          }
+        },
+        "summary": "Write one value to a point for a time, and get the claim of it",
+        "x-effect": "change"
+      }
+    },
     "/api/v0/stream": {
       "get": {
         "description": "Server-Sent Events: a snapshot, and then what changes, looked at once a second. Every fault event comes, in its order. A client that comes back with the last id it got is sent a new snapshot at once, and after it the events it missed, between the changes. So an event can be older than what the stream said before of the same rule: it says what was then, and `now` beside it says what the rule says now. The snapshot has the number of the `newest` event, so that the client can tell when it has them all. An event can come twice: one of the `last_events` of a snapshot, or every one when the last id was `0`, which it is when more than 100 events at the end cannot be read. So leave out those whose `id` you have. An id that the node does not know gives a `reset` and another snapshot. While the store of the events cannot be read the points and rules go on, `event_log` says so, and the events come later. A store that hangs is noticed after up to 9 seconds. A `heartbeat` comes every 15 seconds. The name of a message is in its `event` line and JSON is in its `data` line.",
@@ -2617,18 +4186,6 @@
           "400": {
             "content": {
               "application/problem+json": {
-                "examples": {
-                  "unknown-parameter": {
-                    "value": {
-                      "code": "unknown-parameter",
-                      "detail": "The query can have: after, limit.",
-                      "sent_to_device": false,
-                      "status": 400,
-                      "title": "The operation does not take this parameter",
-                      "type": "https://kelva.example/errors/unknown-parameter"
-                    }
-                  }
-                },
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }

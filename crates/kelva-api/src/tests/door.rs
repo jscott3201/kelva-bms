@@ -1,17 +1,69 @@
-//! Who gets in. Each refusal is tried on a change that must not happen, and on reading.
+//! Who gets in. Each refusal is tried on both changes, a command and a release, and on reading. Neither change may
+//! reach the ledger: it keeps a row of every command that does.
 
+use serde_json::{Value as Json, json};
 use tokio::net::TcpListener;
 
 use super::support::*;
 use crate::serve::ServeError;
 
-const CHANGE: &str = "/api/v0/tests/change";
-const BODY: &str = r#"{"value": 1.5}"#;
+/// A node with a claim in force, and somebody at its door.
+struct Tried {
+    building: Building,
+    node: Node,
+    claim: Json,
+}
+
+impl Tried {
+    async fn new() -> Self {
+        let (building, mut node) = Building::with_node().await;
+        let claim = node.set("claim", 21.0).await;
+        Self {
+            building,
+            node,
+            claim,
+        }
+    }
+
+    /// Where the fan is commanded, and where the claim is released. Each with a body that is right.
+    fn changes(&self) -> [(String, Json); 2] {
+        [
+            (commands_of(point(FAN)), turn(true)),
+            (
+                format!("{}/release", path_of(&self.claim)),
+                json!({"by": "Ada"}),
+            ),
+        ]
+    }
+
+    /// Checks that neither the changes nor the reading gets in with these header lines.
+    async fn refused(&mut self, headers: &str, code: &str) {
+        for (target, body) in self.changes() {
+            let change = change(&target, &format!("{headers}{JSON}"), &body);
+            let answer = self.node.api.send(change).await;
+            assert_eq!(answer.code(), code, "{target} {headers}");
+        }
+        let answer = self.node.api.send(read(headers)).await;
+        assert_eq!(answer.code(), code, "{headers}");
+    }
+
+    /// Checks that no change has reached the ledger or the device.
+    async fn nothing_came_in(mut self) {
+        assert_eq!(self.building.rows(), ["applied"]);
+        assert_eq!(self.building.sent(), (1, 0));
+        let now = self.node.look_up(&self.claim).await;
+        assert_eq!(now["state"], json!({"is": "applied"}));
+        assert_eq!(now["ending"], Json::Null);
+    }
+}
 
 /// A change with these header lines, which is right in all other things.
-fn change(headers: &str) -> String {
-    let length = BODY.len();
-    format!("POST {CHANGE} HTTP/1.1\r\n{headers}Content-Length: {length}\r\n\r\n{BODY}")
+fn change(target: &str, headers: &str, body: &Json) -> String {
+    let body = body.to_string();
+    let length = body.len();
+    format!(
+        "POST {target} HTTP/1.1\r\n{headers}Idempotency-Key: door\r\nContent-Length: {length}\r\n\r\n{body}"
+    )
 }
 
 /// A request to read points with these header lines.
@@ -25,20 +77,12 @@ fn host(host: &str) -> String {
     format!("Host: {host}\r\n")
 }
 
-/// Checks that neither the change nor the reading gets in with these header lines.
-async fn refused(api: &mut Api, headers: &str, code: &str) {
-    for request in [change(&format!("{headers}{JSON}")), read(headers)] {
-        let answer = api.send(request).await;
-        assert_eq!(answer.code(), code, "{headers}");
-    }
-    assert_eq!(changes(), 0, "{headers}");
-}
-
 #[tokio::test(start_paused = true)]
 async fn a_change_gets_in_when_all_is_right() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
-    let mut count = 0;
+    let Tried {
+        building, mut node, ..
+    } = Tried::new().await;
+    let mut count = 1;
     for headers in [
         host("localhost:8470"),
         host("LOCALHOST:8470"),
@@ -53,19 +97,28 @@ async fn a_change_gets_in_when_all_is_right() {
             "Content-Type: application/json; charset=utf-8\r\n",
             "content-type: Application/JSON\r\n",
         ] {
-            let answer = api.send(change(&format!("{headers}{json}"))).await;
-            assert_eq!(answer.status, 200, "{headers}{json}");
+            let headers = format!("{headers}{json}");
+            let command = change(&commands_of(point(FAN)), &headers, &turn(true));
+            // Every command needs a key of its own.
+            let command = command.replace("door", &format!("door-{count}"));
+            let answer = node.api.send(command).await;
+            assert_eq!(answer.status, 200, "{headers}");
+            let target = format!("{}/release", path_of(&answer.json()));
+            let release = change(&target, &headers, &json!({"by": "Ada"}));
+            let answer = node.api.send(release).await;
+            assert_eq!(answer.status, 200, "{headers}");
+            assert_eq!(answer.json()["state"]["is"], "over");
             count += 1;
-            assert_eq!(changes(), count);
+            assert_eq!(building.rows().len(), count);
         }
-        assert_eq!(api.send(read(&headers)).await.status, 200, "{headers}");
+        let answer = node.api.send(read(&headers)).await;
+        assert_eq!(answer.status, 200, "{headers}");
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_name_that_leads_here_and_is_not_ours_is_refused() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
+    let mut tried = Tried::new().await;
     for name in [
         "",
         "localhost",
@@ -92,49 +145,51 @@ async fn a_name_that_leads_here_and_is_not_ours_is_refused() {
         "localhost:8470, attacker.example",
         "localhost:8470/",
     ] {
-        refused(&mut api, &host(name), "foreign-host").await;
+        tried.refused(&host(name), "foreign-host").await;
     }
-    refused(&mut api, "", "foreign-host").await;
+    tried.refused("", "foreign-host").await;
     let two = host("localhost:8470") + &host("localhost:8470");
-    refused(&mut api, &two, "foreign-host").await;
+    tried.refused(&two, "foreign-host").await;
     let two = host("localhost:8470") + &host("attacker.example");
-    refused(&mut api, &two, "foreign-host").await;
+    tried.refused(&two, "foreign-host").await;
+    tried.nothing_came_in().await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_request_line_that_names_another_host_is_refused() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
-    let length = BODY.len();
-    for (target, version) in [
-        (format!("http://attacker.example{CHANGE}"), "1.1"),
-        (format!("http://attacker.example:8470{CHANGE}"), "1.1"),
-        (format!("http://localhost:8471{CHANGE}"), "1.1"),
-        (format!("http://user@localhost:8470{CHANGE}"), "1.1"),
+    let mut tried = Tried::new().await;
+    let headers = format!("{}{JSON}", host("localhost:8470"));
+    for authority in [
+        "attacker.example",
+        "attacker.example:8470",
+        "localhost:8471",
+        "user@localhost:8470",
     ] {
-        let request = format!(
-            "POST {target} HTTP/{version}\r\nHost: localhost:{PORT}\r\n{JSON}Content-Length: {length}\r\n\r\n{BODY}"
-        );
-        assert_eq!(api.send(request).await.code(), "foreign-host", "{target}");
+        for (path, body) in tried.changes() {
+            let target = format!("http://{authority}{path}");
+            let request = change(&target, &headers, &body);
+            let answer = tried.node.api.send(request).await;
+            assert_eq!(answer.code(), "foreign-host", "{target}");
+        }
     }
+    let api = &mut tried.node.api;
     let tunnel =
         format!("CONNECT attacker.example:443 HTTP/1.1\r\nHost: localhost:{PORT}\r\n{JSON}\r\n");
     assert_eq!(api.send(tunnel).await.code(), "foreign-host");
     // The oldest HTTP has no Host header, and names nobody.
     let old = "GET /api/v0/points HTTP/1.0\r\n\r\n";
     assert_eq!(api.send(old).await.code(), "foreign-host");
-    assert_eq!(changes(), 0);
 
     let own = format!(
         "GET http://localhost:{PORT}/api/v0/points HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n"
     );
     assert_eq!(api.send(own).await.status, 200);
+    tried.nothing_came_in().await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_page_from_somewhere_else_is_refused() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
+    let mut tried = Tried::new().await;
     let ours = host("localhost:8470");
     for origin in [
         "",
@@ -153,7 +208,7 @@ async fn a_page_from_somewhere_else_is_refused() {
         "http://localhost:8470, http://attacker.example",
     ] {
         let headers = format!("{ours}Origin: {origin}\r\n");
-        refused(&mut api, &headers, "foreign-origin").await;
+        tried.refused(&headers, "foreign-origin").await;
     }
     for lines in [
         "Origin: http://localhost:8470\r\nOrigin: http://attacker.example\r\n",
@@ -164,14 +219,15 @@ async fn a_page_from_somewhere_else_is_refused() {
         "Sec-Fetch-Site: none\r\nSec-Fetch-Site: cross-site\r\n",
         "Origin: http://localhost:8470\r\nSec-Fetch-Site: cross-site\r\n",
     ] {
-        refused(&mut api, &format!("{ours}{lines}"), "foreign-origin").await;
+        let headers = format!("{ours}{lines}");
+        tried.refused(&headers, "foreign-origin").await;
     }
+    tried.nothing_came_in().await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_change_that_is_not_sent_as_json_is_refused_before_anybody_reads_it() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
+    let mut tried = Tried::new().await;
     let ours = host("localhost:8470");
     for kind in [
         "",
@@ -188,25 +244,31 @@ async fn a_change_that_is_not_sent_as_json_is_refused_before_anybody_reads_it() 
         "Content-Type: application/json\r\nContent-Type: text/plain\r\n",
         "Content-Type: application/json\r\nContent-Type: application/json\r\n",
     ] {
-        let answer = api.send(change(&format!("{ours}{kind}"))).await;
-        assert_eq!(
-            (answer.status, &*answer.code()),
-            (415, "not-json"),
-            "{kind}"
-        );
+        for (target, body) in tried.changes() {
+            let request = change(&target, &format!("{ours}{kind}"), &body);
+            let answer = tried.node.api.send(request).await;
+            assert_eq!(
+                (answer.status, &*answer.code()),
+                (415, "not-json"),
+                "{target} {kind}"
+            );
+        }
     }
     // Whatever the method is, if it is not one that reads.
     for method in ["PUT", "PATCH", "DELETE", "OPTIONS", "FOO", "get"] {
-        let request = format!("{method} {CHANGE} HTTP/1.1\r\n{ours}\r\n");
-        assert_eq!(api.send(request).await.code(), "not-json", "{method}");
+        for (target, _) in tried.changes() {
+            let request = format!("{method} {target} HTTP/1.1\r\n{ours}\r\n");
+            let answer = tried.node.api.send(request).await;
+            assert_eq!(answer.code(), "not-json", "{method}");
+        }
     }
-    assert_eq!(changes(), 0);
+    tried.nothing_came_in().await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn no_answer_lets_a_foreign_page_read_it_or_a_cache_keep_it() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
+    let mut tried = Tried::new().await;
+    let [(command, on), (release, by)] = tried.changes();
     let ours = host("localhost:8470");
     let asking =
         "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n";
@@ -215,16 +277,19 @@ async fn no_answer_lets_a_foreign_page_read_it_or_a_cache_keep_it() {
         read(&ours),
         read(&format!("{ours}{page}")),
         read(&host("attacker.example")),
-        change(&format!("{ours}{JSON}")),
-        change(&ours),
-        format!("OPTIONS {CHANGE} HTTP/1.1\r\n{ours}{page}{asking}\r\n"),
-        format!("OPTIONS {CHANGE} HTTP/1.1\r\n{ours}{JSON}{asking}\r\n"),
+        change(&command, &format!("{ours}{JSON}"), &on),
+        change(&command, &format!("{ours}{JSON}"), &turn(false)),
+        change(&command, &ours, &on),
+        change(&release, &format!("{ours}{JSON}"), &by),
+        get(&path_of(&tried.claim)),
+        format!("OPTIONS {command} HTTP/1.1\r\n{ours}{page}{asking}\r\n"),
+        format!("OPTIONS {command} HTTP/1.1\r\n{ours}{JSON}{asking}\r\n"),
         format!("OPTIONS * HTTP/1.1\r\n{ours}{JSON}\r\n"),
         get("/nowhere"),
         get("/api/v0/tests/panic"),
         get("/api/v0/points?limit=0"),
     ] {
-        let answer = api.send(&request).await;
+        let answer = tried.node.api.send(&request).await;
         let mut names = answer.headers.iter().map(|(name, _)| name);
         assert!(
             !names.any(|name| name.starts_with("access-control")),

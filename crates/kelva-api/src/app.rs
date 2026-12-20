@@ -1,7 +1,7 @@
 //! What the operations do. Each one is a function here that takes and gives plain types and knows nothing of
 //! HTTP, so that every other way into the node can call the same one.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Monitor;
 use kelva_faults::store::StoreError;
+use kelva_points::command::{BootId, Commands};
 use kelva_points::table::{LatestValues, Reading};
 use tokio::sync::{Mutex, Semaphore, watch};
 use tokio::task::spawn_blocking;
@@ -19,6 +20,7 @@ use tokio::time::timeout;
 use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer};
 use crate::answer::point::{PointAnswer, PointPage};
 use crate::answer::recording::{EventLog, StoreTrouble};
+use crate::changes::Changes;
 use crate::event_id::EventId;
 use crate::limits::Limits;
 use crate::place::Place;
@@ -36,6 +38,15 @@ pub struct State {
     pub events: EventReader,
     /// Every fault rule that is recorded into the file of `events`.
     pub rules: Vec<WatchedRule>,
+    /// The way to the command path. Whoever starts the node runs the path, and goes on running it until
+    /// [`serve`](crate::serve()) has ended.
+    pub commands: Commands,
+    /// The run of the boot clock, the same as in the settings of the command path.
+    pub boot: BootId,
+    /// How many commands the node takes in a minute, from all callers together.
+    /// [`COMMANDS_PER_MINUTE`](crate::COMMANDS_PER_MINUTE) unless the settings of the node say otherwise. A release
+    /// counts for none.
+    pub commands_per_minute: NonZeroU32,
 }
 
 /// A fault rule on a piece of equipment, with what says how it stands now. The monitor itself does not say
@@ -64,6 +75,7 @@ pub(crate) struct App {
     pub(crate) points: LatestValues,
     pub(crate) events: EventStore,
     pub(crate) rules: Vec<WatchedRule>,
+    pub(crate) changes: Changes,
     pub(crate) limits: Limits,
     /// One permit for each stream that may be open.
     pub(crate) streams: Arc<Semaphore>,

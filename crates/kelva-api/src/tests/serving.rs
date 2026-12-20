@@ -203,7 +203,7 @@ async fn when_every_connection_is_in_use_the_next_one_is_told() {
         (503, "too-many-connections")
     );
     assert_eq!(answer.header("retry-after"), Some("1"));
-    super::document::check("/api/v0/points", &answer);
+    super::document::check("get", "/api/v0/points", &answer);
     drop(open);
     node.stop().await;
 }
@@ -230,11 +230,18 @@ async fn a_disk_that_hangs_holds_the_stop_up_for_a_while_and_not_for_good() {
         stop_time,
         ..Limits::default()
     };
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let server = Server::new(listener, site.state(), limits, &operations()).unwrap();
-    let _hanging = server.parts.app.events.hang().await;
-    let began = std::time::Instant::now();
-    server.run(std::future::ready(())).await.unwrap();
-    // A question to the store may still hold the file, so the node waits for it before it goes on to close.
-    assert!(began.elapsed() >= stop_time);
+    for is_ledger in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = Server::new(listener, site.state(), limits, &operations()).unwrap();
+        let app = &server.parts.app;
+        let (_events, _claims) = if is_ledger {
+            (None, Some(app.changes.hang().await))
+        } else {
+            (Some(app.events.hang().await), None)
+        };
+        let began = std::time::Instant::now();
+        server.run(std::future::ready(())).await.unwrap();
+        // A question to a store may still hold its file, so the node waits for it before it goes on to close.
+        assert!(began.elapsed() >= stop_time, "{is_ledger}");
+    }
 }

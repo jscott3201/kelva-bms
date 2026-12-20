@@ -150,7 +150,7 @@ fn check_is_json(headers: &HeaderMap) -> Result<(), Problem> {
 }
 
 /// The value of a header that is there once. Two of them are two statements, and nobody knows which counts.
-fn only<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a HeaderValue> {
+pub(crate) fn only<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a HeaderValue> {
     let mut values = headers.get_all(name).iter();
     values.next().filter(|_| values.next().is_none())
 }

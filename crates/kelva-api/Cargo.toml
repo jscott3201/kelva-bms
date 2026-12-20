@@ -29,7 +29,12 @@ tokio = { version = "1.54.2", features = ["macros", "net", "rt", "sync", "time"]
 tower-service = "0.3.3"
 
 [dev-dependencies]
-kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }
+bacnet-encoding.workspace = true
+bacnet-services.workspace = true
+bacnet-types.workspace = true
+kelva-base = { path = "../kelva-base", features = ["simulated-clock", "store"] }
+kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
+kelva-drivers = { path = "../kelva-drivers" }
 open-control-library.workspace = true
 # To spoil a store of events the way that a disk or a person does.
 rusqlite.workspace = true

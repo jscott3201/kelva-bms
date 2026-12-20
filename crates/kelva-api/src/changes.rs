@@ -1,0 +1,365 @@
+//! Writing a point and letting it go, on the way between a caller and the [command path](kelva_points::command).
+//!
+//! Whether a write is allowed, whether it is sent and what came of it is for the command path to say. Here is
+//! only what keeps callers from each other and from the disk:
+//!
+//! - **So many commands in a minute.** The ledger keeps every request for good, also a refused one. A program
+//!   that asks without end would fill the disk, and then nobody could write. What is over the limit is refused
+//!   without asking the ledger.
+//! - **One command at a time.** The command path does one thing after the other. Commands wait for their turn
+//!   here, so at most one of them stands before a release. A release never waits here, and counts for no limit.
+//!
+//! A caller that hangs up takes nothing back that the command path has. One that still waits here for its turn
+//! does, and so does one that waits when the node stops: the ledger never hears of it.
+
+use std::collections::VecDeque;
+use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::id::ClaimId;
+use kelva_points::command::{
+    Answer, BootId, Claim, Commands, Outcome, Refusal, Refused, ReleaseRefused, ReleaseRequest,
+    Sent, WriteRequest,
+};
+use tokio::sync::{Semaphore, watch};
+use tokio::time::{sleep, timeout};
+
+use crate::answer::claim::ClaimAnswer;
+use crate::limits::Limits;
+use crate::problem::{Code, Problem};
+
+const MINUTE: Duration = Duration::from_secs(60);
+
+/// How long a release waits before it asks again for a place in a full line.
+const ASK_AGAIN: Duration = Duration::from_millis(50);
+
+/// What every request that writes, releases or reads a claim goes through.
+#[derive(Debug)]
+pub(crate) struct Changes {
+    commands: Commands,
+    /// The run of the boot clock, which the ends of the claims are told by.
+    boot: BootId,
+    clock: Clock,
+    /// The commands that the command path was given in the last minute.
+    count: Mutex<Count>,
+    /// The turn of the one command that the command path has.
+    turn: Arc<Semaphore>,
+    /// The turn of the one question to the ledger on the disk. One that hangs holds one thread, and not one for
+    /// each request.
+    reading: Arc<Semaphore>,
+    limits: Limits,
+    stopping: watch::Receiver<bool>,
+}
+
+impl Changes {
+    pub(crate) fn new(
+        commands: Commands,
+        boot: BootId,
+        commands_per_minute: NonZeroU32,
+        clock: Clock,
+        limits: Limits,
+        stopping: watch::Receiver<bool>,
+    ) -> Self {
+        Self {
+            commands,
+            boot,
+            clock,
+            count: Mutex::new(Count {
+                most: usize::try_from(commands_per_minute.get()).unwrap_or(usize::MAX),
+                taken: VecDeque::new(),
+            }),
+            turn: Arc::new(Semaphore::new(1)),
+            reading: Arc::new(Semaphore::new(1)),
+            limits,
+            stopping,
+        }
+    }
+
+    /// Writes one value, and gives the claim of it when it is in force.
+    ///
+    /// # Errors
+    ///
+    /// When it was refused, when it failed, and when nobody can say. These three are never mixed up.
+    pub(crate) async fn write(&self, request: WriteRequest) -> Result<ClaimAnswer, Problem> {
+        self.has_room(Count::wait)?;
+        let mut stopping = self.stopping.clone();
+        let turn = Arc::clone(&self.turn).acquire_owned();
+        let turn = tokio::select! {
+            biased;
+            _ = stopping.wait_for(|is_stopping| *is_stopping) => {
+                return Err(not_asked("The node stops"));
+            }
+            turn = timeout(self.limits.turn_time, turn) => turn,
+        };
+        let Ok(Ok(turn)) = turn else {
+            return Err(not_asked("A command before this one takes long"));
+        };
+        // Others had their turn since.
+        self.has_room(Count::take)?;
+        let asked = self.clock.now().monotonic();
+        // It is taken here. From now on nothing that this caller does changes what becomes of it.
+        let answer = self.commands.write(request);
+        let last_word = self.last_word();
+        // The turn is over when the command path is done, also when the caller is gone by then.
+        let carried_out = tokio::spawn(async move {
+            let answer = tokio::select! {
+                answer = answer => Some(answer),
+                () = last_word => None,
+            };
+            drop(turn);
+            answer
+        });
+        match self.in_time(carried_out).await {
+            Some(Ok(Some(answer))) => self.tell(answer, asked),
+            _ => Err(Problem::outcome_unknown(
+                "The node took the command, and did not hear in time what came of it. It may be in force, or come into force. Ask again with the same key: nothing is written twice.",
+                Sent::Unknown,
+                None,
+            )),
+        }
+    }
+
+    /// Ends a claim. The end is decided when this gives the claim, which may not be over yet.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such claim, and when nobody can say how far the release got.
+    pub(crate) async fn release(&self, request: ReleaseRequest) -> Result<ClaimAnswer, Problem> {
+        let released = async {
+            loop {
+                match self.commands.release(request.clone()).await {
+                    Err(ReleaseRefused::TooManyWaiting) => sleep(ASK_AGAIN).await,
+                    released => break released,
+                }
+            }
+        };
+        match self.in_time(released).await {
+            Some(Ok(claim)) => Ok(self.show(&claim)),
+            Some(Err(ReleaseRefused::UnknownClaim(_))) => Err(unknown_claim()),
+            Some(Err(ReleaseRefused::Ledger(error))) => Err(Problem::ledger(&error)),
+            Some(Err(ReleaseRefused::TooManyWaiting | ReleaseRefused::Stopped)) | None => {
+                Err(Problem::outcome_unknown(
+                    "The node did not hear in time how far the release got. Ask again: a claim can be released as often as you like.",
+                    Sent::Unknown,
+                    None,
+                ))
+            }
+        }
+    }
+
+    /// The claim with this id, as it stands now.
+    ///
+    /// # Errors
+    ///
+    /// When there is none, and when the ledger cannot be read. A claim that is not over is always found.
+    pub(crate) async fn claim(&self, id: ClaimId) -> Result<ClaimAnswer, Problem> {
+        // These are in memory, and wait for nothing.
+        let open = self.commands.open_claims().into_iter();
+        if let Some(claim) = { open }.find(|claim| claim.id == id) {
+            return Ok(self.show(&claim));
+        }
+        let (commands, reading) = (self.commands.clone(), Arc::clone(&self.reading));
+        let found = async move {
+            let turn = reading.acquire_owned().await;
+            let found = tokio::spawn(async move {
+                let found = commands.claim(id).await;
+                drop(turn);
+                found
+            });
+            found.await
+        };
+        match timeout(self.limits.store_time, found).await {
+            Ok(Ok(Ok(Some(claim)))) => Ok(self.show(&claim)),
+            Ok(Ok(Ok(None))) => Err(unknown_claim()),
+            Ok(Ok(Err(error))) => Err(Problem::ledger(&error)),
+            Ok(Err(_)) | Err(_) => Err(Problem::new(
+                Code::ClaimsUnavailable,
+                "The ledger did not answer in time. A claim that is not over can be read and released all the same.",
+            )),
+        }
+    }
+
+    /// Takes the turn of the question to the disk and keeps it, as one does that hangs.
+    #[cfg(test)]
+    pub(crate) async fn hang(&self) -> tokio::sync::OwnedSemaphorePermit {
+        let turn = Arc::clone(&self.reading).acquire_owned();
+        turn.await.unwrap_or_else(|closed| panic!("{closed}"))
+    }
+
+    /// Waits until the API asks the command path and the ledger for nothing.
+    pub(crate) async fn is_free(&self) {
+        let _ = self.turn.acquire().await;
+        let _ = self.reading.acquire().await;
+    }
+
+    /// Asks the count how long the next command has to wait.
+    ///
+    /// # Errors
+    ///
+    /// When it has to wait at all.
+    fn has_room(
+        &self,
+        ask: impl FnOnce(&mut Count, MonotonicTime) -> Option<Duration>,
+    ) -> Result<(), Problem> {
+        let now = self.clock.now().monotonic();
+        // Nothing under the lock can panic halfway.
+        let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(wait) = ask(&mut count, now) else {
+            return Ok(());
+        };
+        let why = format!(
+            "The node takes {} commands in a minute, from all callers together",
+            count.most
+        );
+        Err(Problem::too_many_commands(&why, wait))
+    }
+
+    /// Gives what `work` gives, unless that takes too long or the node stops.
+    async fn in_time<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            done = work => Some(done),
+            () = sleep(self.limits.change_time) => None,
+            () = self.last_word() => None,
+        }
+    }
+
+    /// Ends when the node stops and it is time to tell callers that nothing more is known, or when the API is gone.
+    fn last_word(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut stopping = self.stopping.clone();
+        let wait = self.limits.stop_time / 2;
+        async move {
+            let is_gone = { stopping.wait_for(|is_stopping| *is_stopping).await }.is_err();
+            if !is_gone {
+                sleep(wait).await;
+            }
+        }
+    }
+
+    /// What the command path says of a request that it was given at `asked`.
+    fn tell(&self, answer: Answer, asked: MonotonicTime) -> Result<ClaimAnswer, Problem> {
+        let Answer {
+            outcome,
+            sent,
+            claim,
+        } = answer;
+        let shown = claim.as_ref().map(|claim| self.show(claim));
+        match (outcome, shown) {
+            (Outcome::Applied | Outcome::Shadowed { .. }, Some(shown)) => Ok(shown),
+            (Outcome::Refused(why), shown) => {
+                let keeps_key = claim.as_ref().is_some_and(|claim| claim.key.is_some());
+                let is_free = !keeps_key && why.rule != Refusal::KeyOfAnotherRequest;
+                // The answer to a request from before says nothing of the time from now on.
+                let is_new = |claim: &Claim| {
+                    claim.made.boot == self.boot && claim.made.on_boot_clock >= asked
+                };
+                let wait = match why.rule {
+                    Refusal::EarlierClaimOpen if claim.as_ref().is_some_and(is_new) => {
+                        seconds_in(&why)
+                    }
+                    // The ledger leaves a disk alone for up to a minute after it has failed.
+                    Refusal::StorageFailed => Some(MINUTE.as_secs()),
+                    Refusal::StorageNotKnown | Refusal::TooManyWaiting => Some(1),
+                    _ => None,
+                };
+                Err(Problem::refused(&why, shown, is_free, wait))
+            }
+            (Outcome::Failed(why), shown) => Err(Problem::failed(&why, sent, shown)),
+            (_, shown @ Some(_)) => Err(Problem::outcome_unknown(
+                "The write went out or may have, and the device did not say what came of it. It counts as in force. Read the claim until its outcome is known.",
+                sent,
+                shown,
+            )),
+            (_, None) => Err(Problem::outcome_unknown(
+                "The command path of the node ended before it answered. Ask again with the same key when the node runs: nothing is written twice.",
+                sent,
+                None,
+            )),
+        }
+    }
+
+    fn show(&self, claim: &Claim) -> ClaimAnswer {
+        ClaimAnswer::new(claim, &self.boot, self.clock.now().monotonic())
+    }
+}
+
+/// The commands of the last minute.
+#[derive(Debug)]
+struct Count {
+    most: usize,
+    /// When each was handed on, the oldest first.
+    taken: VecDeque<MonotonicTime>,
+}
+
+impl Count {
+    /// How long the next one has to wait at `now`. `None` when it need not.
+    fn wait(&mut self, now: MonotonicTime) -> Option<Duration> {
+        let left = |taken: &MonotonicTime| taken.saturating_add(MINUTE).checked_duration_since(now);
+        let is_past = |taken: &mut MonotonicTime| left(taken).is_none_or(|left| left.is_zero());
+        while self.taken.pop_front_if(is_past).is_some() {}
+        let is_full = self.taken.len() >= self.most;
+        self.taken.front().and_then(left).filter(|_| is_full)
+    }
+
+    /// The same, and counts it when it need not wait.
+    fn take(&mut self, now: MonotonicTime) -> Option<Duration> {
+        let wait = self.wait(now);
+        if wait.is_none() {
+            self.taken.push_back(now);
+        }
+        wait
+    }
+}
+
+/// A command that did not get its turn. The next one may.
+fn not_asked(why: &str) -> Problem {
+    Problem::too_many_commands(why, Duration::ZERO)
+}
+
+/// In how many seconds the text of a refusal says to try again. The ledger has the number in its text alone.
+fn seconds_in(why: &Refused) -> Option<u64> {
+    let (_, seconds) = why.text.rsplit_once("try again in ")?;
+    seconds.strip_suffix(" s")?.parse().ok()
+}
+
+fn unknown_claim() -> Problem {
+    Problem::new(
+        Code::UnknownClaim,
+        "The id has the right form, and no claim has it.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_minute_has_more_commands_than_it_may_wherever_it_begins() {
+        let at = |seconds: u64| MonotonicTime::from_origin(Duration::from_secs(seconds));
+        let mut count = Count {
+            most: 3,
+            taken: VecDeque::new(),
+        };
+        for (now, wait) in [
+            (0, None),
+            (20, None),
+            (50, None),
+            (59, Some(1)),
+            (60, None),
+            (61, Some(19)),
+            (79, Some(1)),
+            (80, None),
+            (80, Some(30)),
+            (110, None),
+            (1000, None),
+        ] {
+            let expected = wait.map(Duration::from_secs);
+            assert_eq!(count.wait(at(now)), expected, "{now}");
+            assert_eq!(count.take(at(now)), expected, "{now}");
+            assert!(count.taken.len() <= 3);
+        }
+        assert_eq!(count.taken.len(), 1);
+    }
+}

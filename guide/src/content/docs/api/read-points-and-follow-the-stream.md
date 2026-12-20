@@ -4,7 +4,8 @@ description: Ask the node's API for points and fault events, and follow both as 
 ---
 
 The API gives what the node knows of a point, what its fault rules said, and a stream of both as they
-change. Every operation here reads. None sends anything to a device.
+change. Every operation on this page reads, and none sends anything to a device. To write a value, see
+[Command a point and release it](/api/command-a-point/).
 
 :::caution[For the simulator only]
 There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
@@ -198,12 +199,12 @@ A refusal is a JSON document with a `code` that stays the same, and a `detail` f
   "status": 404,
   "code": "unknown-point",
   "detail": "The id has the right form, and no point has it.",
-  "sent_to_device": false
+  "sent_to_device": "no"
 }
 ```
 
-`sent_to_device` says whether anything went to a device. It is always `false` here, as no operation sends
-anything.
+`sent_to_device` says whether a write went to a device: `no`, `yes` or `unknown`. It is always `no` for an
+operation that reads.
 
 `foreign-host` means that the address in the request is not the node's own. Use `127.0.0.1` or
 `localhost` with the port. `foreign-origin` means that a web page from somewhere else made the request,

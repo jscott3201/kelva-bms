@@ -9,10 +9,12 @@
 //! - of everything, with as many requests as there may be connections, each for a long page that it takes
 //!   slowly. One lasts for [`request_time`](Limits::request_time), and the program can ask again.
 //!
+//! - of commands, with as many as the node takes in a minute. Releasing and reading go on.
+//!
 //! That is accepted for version 0.1, which is for the simulator. Shares and rates for each caller come with
 //! sign-in.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
 /// How many entries a page has when the caller does not say.
@@ -20,6 +22,12 @@ pub(crate) const PAGE: NonZeroUsize = NonZeroUsize::MIN.saturating_add(99);
 
 /// The most entries a page can have.
 pub(crate) const LONGEST_PAGE: usize = 500;
+
+/// How many commands the node takes in a minute when nobody has set another number.
+///
+/// A person at a screen does not come near it. The ledger keeps a row of about a kilobyte for each, for good, so a
+/// program that asks without end makes 50 MB a day at most.
+pub const COMMANDS_PER_MINUTE: NonZeroU32 = NonZeroU32::MIN.saturating_add(29);
 
 /// The bounds that a test makes smaller. The node runs with the [default](Self::default) ones.
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +54,12 @@ pub(crate) struct Limits {
     /// the five seconds after which SQLite itself says that the file is busy. A store that hangs counts as
     /// readable until then, which is a [`tick`](Self::tick) longer when it hangs right after a question.
     pub(crate) store_time: Duration,
+    /// How long a command waits until the one before it is done.
+    pub(crate) turn_time: Duration,
+    /// How long a caller waits for what came of its change. The change goes on after that, and nobody knows yet
+    /// how it ends. It is twice as long as a driver may take for one write. With the times for the head, the body
+    /// and the turn it is shorter than [`request_time`](Self::request_time), so every caller gets its answer.
+    pub(crate) change_time: Duration,
     /// How many streams are open at once.
     pub(crate) streams: usize,
     /// The most points that a stream carries.
@@ -82,6 +96,8 @@ impl Default for Limits {
             request_time: Duration::from_secs(60),
             connections: 128,
             store_time: Duration::from_secs(8),
+            turn_time: Duration::from_secs(5),
+            change_time: Duration::from_secs(30),
             streams: 8,
             stream_points: 2000,
             tick: Duration::from_secs(1),

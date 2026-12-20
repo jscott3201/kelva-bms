@@ -72,9 +72,15 @@ fn breaks(
             }
             "uint64" | "uint" => unless(!value.is_number() || value.is_u64()),
             "uint16" => unless(!value.is_number() || value.as_u64().is_some_and(|it| it <= 65_535)),
+            "uint8" => unless(!value.is_number() || value.as_u64().is_some_and(|it| it <= 255)),
             "double" => None,
             other => panic!("unknown format {other}"),
         },
+        // A name that is not there is wrong in any case.
+        "additionalProperties" => {
+            assert_eq!(says, &Value::Bool(false));
+            None
+        }
         "description" | "title" | "default" => None,
         other => panic!("unknown keyword {other} in {schema:?}"),
     }

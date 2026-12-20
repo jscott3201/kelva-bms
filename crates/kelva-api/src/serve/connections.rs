@@ -21,7 +21,7 @@ use super::patient::{Line, Patient};
 use crate::app::App;
 use crate::http::Front;
 use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS};
-use crate::problem::{PROBLEM_JSON, Problem, RETRY_AFTER};
+use crate::problem::{PROBLEM_JSON, Problem};
 
 /// Every connection, each with a task of its own. A connection carries one request and is closed after the
 /// answer.
@@ -178,9 +178,10 @@ async fn serve(
 /// Says why to a connection that is not served, as far as it goes without waiting. Its request is not read.
 fn refuse(stream: &TcpStream, problem: &Problem) {
     let body = problem.to_json();
+    let wait = problem.retry_after().unwrap_or(1);
     let mut answer = format!(
         "HTTP/1.1 503 Service Unavailable\r\nContent-Type: {PROBLEM_JSON}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nRetry-After: {RETRY_AFTER}\r\nConnection: close\r\n\r\n",
+         Cache-Control: no-store\r\nRetry-After: {wait}\r\nConnection: close\r\n\r\n",
         body.len()
     )
     .into_bytes();

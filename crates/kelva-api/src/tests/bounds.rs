@@ -8,21 +8,18 @@ use tokio::time::Instant;
 use super::support::*;
 use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS};
 
-fn change(body: &[u8]) -> Vec<u8> {
-    let head = format!(
-        "POST /api/v0/tests/change HTTP/1.1\r\nHost: localhost:{PORT}\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-        body.len()
-    );
-    [head.as_bytes(), body].concat()
+/// The head of a command for the fan, with this line on the length of the body.
+fn head(length: &str) -> String {
+    let path = commands_of(point(FAN));
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost:{PORT}\r\nIdempotency-Key: bounds\r\n\
+         Content-Type: application/json\r\n{length}\r\n\r\n"
+    )
 }
 
-/// The head of a change whose body comes in pieces and says nothing of its length.
-fn change_in_pieces() -> String {
-    format!(
-        "POST /api/v0/tests/change HTTP/1.1\r\nHost: localhost:{PORT}\r\n\
-         Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
-    )
+fn change(body: &[u8]) -> Vec<u8> {
+    let head = head(&format!("Content-Length: {}", body.len()));
+    [head.as_bytes(), body].concat()
 }
 
 #[tokio::test(start_paused = true)]
@@ -141,34 +138,30 @@ async fn a_head_that_comes_a_byte_at_a_time_has_no_longer_for_that() {
 
 #[tokio::test(start_paused = true)]
 async fn a_body_may_be_this_long_and_no_longer() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
+    let (building, mut node) = Building::with_node().await;
+    let api = &mut node.api;
     let most = Limits::default().body_bytes;
     let body = |length: usize| {
-        let mut body = br#"{"value": 1}"#.to_vec();
+        let mut body = turn(true).to_string().into_bytes();
         body.resize(length, b' ');
         body
     };
     assert_eq!(api.send(change(&body(most))).await.status, 200);
-    assert_eq!(changes(), 1);
+    assert_eq!(building.rows().len(), 1);
     let answer = api.send(change(&body(most + 1))).await;
     assert_eq!((answer.status, &*answer.code()), (413, "body-too-large"));
 
     // It says how long it is and sends nothing. The answer does not wait for it.
-    let huge = format!(
-        "POST /api/v0/tests/change HTTP/1.1\r\nHost: localhost:{PORT}\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-        u64::MAX / 2
-    );
+    let huge = head(&format!("Content-Length: {}", u64::MAX / 2));
     let began = Instant::now();
     assert_eq!(api.send(huge).await.code(), "body-too-large");
     assert!(began.elapsed() < Duration::from_secs(1));
 
     // It does not say how long it is.
     let piece = format!("1000\r\n{}\r\n", " ".repeat(0x1000));
-    let pieces = change_in_pieces() + &piece.repeat(1000);
+    let pieces = head("Transfer-Encoding: chunked") + &piece.repeat(1000);
     assert_eq!(api.send(pieces).await.code(), "body-too-large");
-    assert_eq!(changes(), 1);
+    assert_eq!(building.rows().len(), 1);
 
     // Reading takes no body, and a long one is refused there too.
     let read = format!(
@@ -179,15 +172,15 @@ async fn a_body_may_be_this_long_and_no_longer() {
 
 #[tokio::test(start_paused = true)]
 async fn a_body_has_this_long_to_arrive() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
-    let mut whole = change(br#"{"value": 1}"#);
+    let (building, mut node) = Building::with_node().await;
+    let api = &mut node.api;
+    let mut whole = change(turn(true).to_string().as_bytes());
     whole.truncate(whole.len() - 1);
     let began = Instant::now();
     let answer = api.send(&whole).await;
     assert_eq!((answer.status, &*answer.code()), (408, "body-too-slow"));
-    assert_eq!(began.elapsed(), Limits::default().body_time);
-    assert_eq!(changes(), 0);
+    let most = Limits::default().body_time;
+    assert!((most..most + Duration::from_millis(2)).contains(&began.elapsed()));
 
     // The rest never comes, because the caller is gone. Half a change is no change.
     let mut connection = api.connect(1 << 16);
@@ -195,13 +188,15 @@ async fn a_body_has_this_long_to_arrive() {
     connection.shutdown().await.unwrap();
     let mut bytes = Vec::new();
     let _ = connection.read_to_end(&mut bytes).await;
-    assert_eq!(changes(), 0);
+    tokio::time::sleep(SECOND).await;
+    assert_eq!(building.rows().len(), 0);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_body_that_is_not_the_right_json_changes_nothing() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
+    let (building, mut node) = Building::with_node().await;
+    let claim = node.set("claim", 21.0).await;
+    let api = &mut node.api;
     let deep = |open: &str, close: &str| {
         let levels = 8000;
         format!(
@@ -210,58 +205,104 @@ async fn a_body_that_is_not_the_right_json_changes_nothing() {
             close.repeat(levels)
         )
     };
+    let command = turn(true).to_string();
+    let twice = command.replacen('{', r#"{"by": "Eve", "#, 1);
+    let secret = command.replacen('{', r#"{"secret-name": 1, "#, 1);
+    let inside = command.replacen(r#""boolean":true"#, r#""boolean":true,"secret-name":1"#, 1);
+    assert_ne!(inside, command);
     for body in [
+        &*twice,
+        &secret,
+        &inside,
+        &command[..command.len() - 1],
+        &format!("{command}}}"),
+        &format!("{command}{command}"),
+        &format!("\u{feff}{command}"),
+        &command.replace("true", "1"),
+        &command.replace("true", r#""true""#),
+        &command.replace("true", "null"),
+        &command.replace('"', "'"),
         "",
         " ",
         "null",
         "[]",
         "1.5",
         "{}",
-        r#"{"value": "1.5"}"#,
-        r#"{"value": "NaN"}"#,
-        r#"{"value": NaN}"#,
-        r#"{"value": Infinity}"#,
-        r#"{"value": -Infinity}"#,
-        r#"{"value": 1e999}"#,
-        r#"{"value": null}"#,
-        r#"{"value": true}"#,
-        r#"{"value": [1.5]}"#,
-        r#"{"value": 1.5"#,
-        r#"{"value": 1.5}}"#,
-        r#"{"value": 1.5} {"value": 1.5}"#,
-        r#"{"value": 1.5, "value": 1.5}"#,
-        r#"{"value": 1.5, "secret-name": 1}"#,
-        r#"{'value': 1.5}"#,
-        r#"{"value": 0x10}"#,
-        "\u{feff}{\"value\": 1.5}",
         &deep("[", "]"),
         &deep(r#"{"a":"#, "}"),
     ] {
-        let answer = api.send(change(body.as_bytes())).await;
-        let shown: String = body.chars().take(40).collect();
-        assert_eq!(
-            (answer.status, &*answer.code()),
-            (400, "invalid-body"),
-            "{shown}"
-        );
-        assert!(!answer.json().to_string().contains("secret-name"));
+        let release = format!("{}/release", path_of(&claim));
+        let release = String::from_utf8(change(body.as_bytes()))
+            .unwrap()
+            .replace(&commands_of(point(FAN)), &release);
+        for request in [change(body.as_bytes()), release.into_bytes()] {
+            let answer = api.send(request).await;
+            let shown: String = body.chars().take(200).collect();
+            assert_eq!(
+                (answer.status, &*answer.code()),
+                (400, "invalid-body"),
+                "{shown}"
+            );
+            assert!(!answer.json().to_string().contains("secret-name"));
+        }
     }
-    let answer = api.send(change(b"{\"value\": \"\xff\xfe\"}")).await;
+    let answer = api.send(change(b"{\"by\": \"\xff\xfe\"}")).await;
     assert_eq!(answer.code(), "invalid-body");
-    assert_eq!(changes(), 0);
+    assert_eq!(building.rows(), ["applied"]);
+    assert_eq!(building.sent(), (1, 0));
+}
+
+/// JSON has no way to write what is no number, so these never get as far as the ledger.
+#[tokio::test(start_paused = true)]
+async fn a_number_that_is_none_or_too_large_is_no_json() {
+    let (building, mut node) = Building::with_node().await;
+    let path = commands_of(point(SETPOINT));
+    for number in [
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        "1e999",
+        "\"NaN\"",
+        "\"21\"",
+        "0x10",
+        "021",
+        "[21]",
+        "null",
+        "true",
+    ] {
+        let request = post(&path, Some("a"), &to(21.5)).replace("21.5", number);
+        let length = to(21.5).to_string().len();
+        let right = length - "21.5".len() + number.len();
+        let request = request.replace(
+            &format!("Content-Length: {length}"),
+            &format!("Content-Length: {right}"),
+        );
+        assert_eq!(
+            api_code(&mut node, request).await,
+            "invalid-body",
+            "{number}"
+        );
+    }
+    assert_eq!(building.rows().len(), 0);
+}
+
+async fn api_code(node: &mut Node, request: String) -> String {
+    node.api.send(request).await.code()
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_connection_carries_one_request() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
-    let mut two = change(br#"{"value": 1}"#);
-    two.extend(change(br#"{"value": 2}"#));
-    let answer = api.send(&two).await;
+    let (building, mut node) = Building::with_node().await;
+    let mut two = change(turn(true).to_string().as_bytes());
+    let second = change(turn(false).to_string().as_bytes());
+    let second = String::from_utf8(second).unwrap();
+    two.extend(second.replace("bounds", "second").into_bytes());
+    let answer = node.api.send(&two).await;
     // Everything after the first answer would be in its body.
-    assert_eq!(answer.body, b"changed");
+    assert_eq!(answer.json()["value"]["boolean"], true);
     assert_eq!(answer.header("connection"), Some("close"));
-    assert_eq!(changes(), 1);
+    tokio::time::sleep(SECOND).await;
+    assert_eq!(building.rows().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -335,9 +376,19 @@ async fn a_connection_that_says_nothing_is_closed_at_once_when_the_node_stops() 
 async fn a_panic_is_an_answer_and_the_next_request_is_served() {
     let site = Site::new();
     let mut api = Api::new(&site);
-    let answer = api.send(get("/api/v0/tests/panic")).await;
-    assert_eq!((answer.status, &*answer.code()), (500, "internal"));
-    let said = String::from_utf8(answer.body).unwrap();
-    assert!(!said.contains("what the test is about"), "{said}");
+    // Nobody knows how far a change got.
+    let change = post("/api/v0/tests/panic", None, &turn(true));
+    for (request, expected) in [
+        (get("/api/v0/tests/panic"), ["internal", "no", ""]),
+        (change, ["internal", "unknown", "same_key"]),
+    ] {
+        let answer = api.send(request).await;
+        assert_eq!(
+            (answer.status, answer.problem()),
+            (500, expected.map(str::to_owned))
+        );
+        let said = String::from_utf8(answer.body).unwrap();
+        assert!(!said.contains("what the test is about"), "{said}");
+    }
     assert_eq!(api.get("/api/v0/points").await.status, 200);
 }

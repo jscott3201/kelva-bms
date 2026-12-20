@@ -17,27 +17,33 @@ use crate::stream::message::KINDS;
 /// Real answers, to stand in the document as examples.
 #[derive(Clone, Debug, Default)]
 pub struct Examples {
+    /// The body that an operation was sent, by the operation's name.
+    pub bodies: BTreeMap<&'static str, Value>,
     /// The answer of an operation, by the operation's name.
     pub answers: BTreeMap<&'static str, Value>,
-    /// The problem document with this code.
-    pub problems: BTreeMap<Code, Value>,
+    /// The problem document with this code that an operation gave, by the operation's name.
+    pub problems: BTreeMap<(&'static str, Code), Value>,
 }
 
 /// Writes the document, with these examples in it.
 #[must_use]
 pub fn document(examples: &Examples) -> Value {
-    let mut settings = SchemaSettings::draft2020_12().for_serialize();
+    let mut settings = SchemaSettings::draft2020_12();
     settings.definitions_path = "/components/schemas".into();
     settings.meta_schema = None;
-    let mut schemas = settings.into_generator();
+    let mut schemas = settings.clone().for_serialize().into_generator();
+    // What a caller may leave out is not what an answer may. No type is in both.
+    let mut bodies = settings.for_deserialize().into_generator();
 
     let mut paths = Map::new();
     for operation in OPERATIONS {
         let path = paths
             .entry(operation.path)
             .or_insert_with(|| Value::Object(Map::new()));
-        path[method(operation.method)] = describe(operation, examples, &mut schemas);
+        path[method(operation.method)] = describe(operation, examples, &mut schemas, &mut bodies);
     }
+    let mut definitions = schemas.take_definitions(true);
+    definitions.extend(bodies.take_definitions(true));
     json!({
         "openapi": "3.1.0",
         "info": {
@@ -47,7 +53,7 @@ pub fn document(examples: &Examples) -> Value {
             "license": {"name": "MIT OR Apache-2.0", "identifier": "MIT OR Apache-2.0"},
         },
         "paths": paths,
-        "components": {"schemas": schemas.take_definitions(true)},
+        "components": {"schemas": definitions},
     })
 }
 
@@ -58,7 +64,12 @@ const fn method(method: Method) -> &'static str {
     }
 }
 
-fn describe(operation: &Operation, examples: &Examples, schemas: &mut SchemaGenerator) -> Value {
+fn describe(
+    operation: &Operation,
+    examples: &Examples,
+    schemas: &mut SchemaGenerator,
+    bodies: &mut SchemaGenerator,
+) -> Value {
     let mut answer = json!({"schema": (operation.answer)(schemas)});
     if let Some(example) = examples.answers.get(operation.name) {
         answer["example"] = example.clone();
@@ -80,9 +91,10 @@ fn describe(operation: &Operation, examples: &Examples, schemas: &mut SchemaGene
         by_status.entry(code.status()).or_default().push(code);
     }
     for (status, codes) in by_status {
-        responses.insert(status.to_string(), problem(&codes, examples, schemas));
+        let answer = problem(operation.name, &codes, examples, schemas);
+        responses.insert(status.to_string(), answer);
     }
-    json!({
+    let mut described = json!({
         "operationId": operation.name,
         "summary": operation.summary,
         "description": operation.description,
@@ -92,7 +104,16 @@ fn describe(operation: &Operation, examples: &Examples, schemas: &mut SchemaGene
             Effect::Read => "read",
             Effect::Change => "change",
         },
-    })
+    });
+    if let Some(body) = operation.body {
+        let mut content = json!({"schema": body(bodies)});
+        if let Some(example) = examples.bodies.get(operation.name) {
+            content["example"] = example.clone();
+        }
+        described["requestBody"] =
+            json!({"required": true, "content": {"application/json": content}});
+    }
+    described
 }
 
 fn parameter(parameter: &Parameter) -> Value {
@@ -104,14 +125,19 @@ fn parameter(parameter: &Parameter) -> Value {
     json!({
         "name": parameter.name,
         "in": place,
-        "required": parameter.place == Place::Path,
+        "required": parameter.is_required,
         "description": parameter.description,
         "schema": (parameter.schema)(),
     })
 }
 
-/// The answer for the codes that share a status.
-fn problem(codes: &[Code], examples: &Examples, schemas: &mut SchemaGenerator) -> Value {
+/// The answer of an operation for the codes that share a status.
+fn problem(
+    operation: &'static str,
+    codes: &[Code],
+    examples: &Examples,
+    schemas: &mut SchemaGenerator,
+) -> Value {
     let lines: Vec<_> = codes
         .iter()
         .map(|code| format!("- `{}`: {}.", code.as_str(), code.title()))
@@ -120,7 +146,7 @@ fn problem(codes: &[Code], examples: &Examples, schemas: &mut SchemaGenerator) -
     let found: Map<_, _> = codes
         .iter()
         .filter_map(|code| {
-            let example = examples.problems.get(code)?;
+            let example = examples.problems.get(&(operation, *code))?;
             Some((code.as_str().to_owned(), json!({"value": example})))
         })
         .collect();

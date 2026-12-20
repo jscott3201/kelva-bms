@@ -1,28 +1,23 @@
 //! The API without a port, and a client that asks it with the bytes of a request.
 
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::body::{Body, Bytes};
-use axum::http::Request;
-use axum::response::{IntoResponse, Response};
+use axum::body::Bytes;
+use axum::response::Response;
 use axum::routing::on;
-use serde::Deserialize;
 use serde_json::Value as Json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex};
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::watch;
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use super::Site;
 use crate::app::{App, State};
-use crate::body;
-use crate::catalog::{Effect, FOR_ANY_REQUEST, Method, OPERATIONS, Operation};
+use crate::catalog::{Effect, Method, OPERATIONS, Operation};
 use crate::limits::Limits;
-use crate::problem::Problem;
 use crate::serve::Parts;
 use crate::serve::connections::Connections;
 use crate::serve::patient::Line;
@@ -83,8 +78,25 @@ impl Api {
     /// Gets a path, and checks that the answer is one that the OpenAPI document allows.
     pub async fn get(&mut self, path: &str) -> Answer {
         let answer = self.send(get(path)).await;
-        document::check(path, &answer);
+        document::check("get", path, &answer);
         answer
+    }
+
+    /// Posts a body to a path, and checks that the answer is one that the OpenAPI document allows, and that it
+    /// allows the body too if the node took it.
+    pub async fn post(&mut self, path: &str, key: Option<&str>, body: &Json) -> Answer {
+        let answer = self.send(post(path, key, body)).await;
+        document::check("post", path, &answer);
+        if answer.status == 200 {
+            document::check_body(path, body);
+        }
+        answer
+    }
+
+    /// Sends a request now, and leaves it to the caller when to wait for the answer.
+    pub fn begin(&mut self, request: String) -> JoinHandle<Answer> {
+        let connection = self.connect(1 << 20);
+        tokio::spawn(async move { exchange(connection, request.as_bytes()).await })
     }
 
     pub async fn until_all_connections_ended(&mut self) {
@@ -103,6 +115,16 @@ impl Api {
 
 pub fn get(path: &str) -> String {
     format!("GET {path} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n")
+}
+
+pub fn post(path: &str, key: Option<&str>, body: &Json) -> String {
+    let key = key.map(|key| format!("Idempotency-Key: {key}\r\n"));
+    let (key, body) = (key.unwrap_or_default(), body.to_string());
+    let length = body.len();
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost:{PORT}\r\n{key}Content-Type: application/json\r\n\
+         Content-Length: {length}\r\n\r\n{body}"
+    )
 }
 
 /// Sends a request and reads until the node closes the connection. The node may close it before it has read
@@ -157,16 +179,27 @@ impl Answer {
         serde_json::from_slice(&self.body).unwrap()
     }
 
-    /// The code of a problem document. Anything else fails the test.
+    /// The code of a problem document for which nothing was sent. Anything else fails the test.
     pub fn code(&self) -> String {
+        let [code, sent, _] = self.problem();
+        assert_eq!(sent, "no", "{code}");
+        code
+    }
+
+    /// The code of a problem document, whether something was sent to a device, and which key to ask again with,
+    /// or nothing.
+    pub fn problem(&self) -> [String; 3] {
         assert_eq!(
             self.header("content-type"),
             Some("application/problem+json")
         );
         let problem = self.json();
         assert_eq!(problem["status"], self.status);
-        assert_eq!(problem["sent_to_device"], false);
-        problem["code"].as_str().unwrap().to_owned()
+        let wait = problem["retry_after_s"].as_u64();
+        let header = self.header("retry-after").map(|wait| wait.parse().unwrap());
+        assert_eq!(wait, header);
+        ["code", "sent_to_device", "ask_again_with"]
+            .map(|name| problem[name].as_str().unwrap_or_default().to_owned())
     }
 }
 
@@ -187,53 +220,21 @@ pub fn without_chunks(mut bytes: &[u8]) -> Vec<u8> {
     whole
 }
 
-thread_local! {
-    /// How many changes got in. Each test has a thread of its own, and its runtime has no other.
-    static CHANGES: Cell<usize> = const { Cell::new(0) };
-}
-
-pub fn changes() -> usize {
-    CHANGES.get()
-}
-
-/// What the operation that changes something takes.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Change {
-    value: f64,
-}
-
-/// The operations of the node, and one that changes something and one that panics. The node has neither.
+/// The operations of the node, and one that reads and one that changes something, which both panic.
 pub fn operations() -> Vec<Operation> {
     let mut all = OPERATIONS.to_vec();
-    all.push(Operation {
-        name: "tests.change",
-        method: Method::Post,
-        path: "/api/v0/tests/change",
-        effect: Effect::Change,
-        errors: FOR_ANY_REQUEST,
-        parameters: &[],
-        route: |method| on(method, change),
-        ..OPERATIONS[0]
-    });
-    all.push(Operation {
-        name: "tests.panic",
-        path: "/api/v0/tests/panic",
-        parameters: &[],
-        route: |method| on(method, panics),
-        ..OPERATIONS[0]
-    });
+    for (method, effect) in [(Method::Get, Effect::Read), (Method::Post, Effect::Change)] {
+        all.push(Operation {
+            name: "tests.panic",
+            method,
+            path: "/api/v0/tests/panic",
+            effect,
+            parameters: &[],
+            route: |method| on(method, panics),
+            ..OPERATIONS[0]
+        });
+    }
     all
-}
-
-async fn change(
-    axum::extract::State(app): axum::extract::State<Arc<App>>,
-    request: Request<Body>,
-) -> Result<Response, Problem> {
-    let change: Change = body::json(request.into_body(), &app.limits).await?;
-    assert!(change.value.is_finite());
-    CHANGES.set(CHANGES.get() + 1);
-    Ok("changed".into_response())
 }
 
 async fn panics() -> Response {

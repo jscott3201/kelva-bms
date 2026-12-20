@@ -2,10 +2,12 @@
 
 use std::borrow::Cow;
 use std::convert::Infallible;
+use std::fmt;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::{Pin, pin};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
@@ -13,21 +15,24 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Uri, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri, header};
 use axum::response::{IntoResponse, Response};
 use http_body_util::Limited;
 use hyper::body::Frame;
-use kelva_base::id::PointId;
+use kelva_base::id::{ClaimId, PointId};
+use kelva_points::command::RequestKey;
 use serde::Serialize;
 use tokio::sync::mpsc::Receiver;
 use tower_service::Service;
 
 use crate::app::{After, App, Page};
-use crate::catalog::{self, Operation, Parameter, Place};
-use crate::door::Door;
+use crate::body;
+use crate::catalog::{self, Effect, Operation, Parameter, Place};
+use crate::door::{Door, only};
 use crate::event_id::EventId;
 use crate::limits::{LONGEST_PAGE, Limits, PAGE};
-use crate::problem::{Code, Problem};
+use crate::problem::{Code, Problem, sentence};
+use crate::request::{CommandBody, ReleaseBody};
 use crate::serve::patient::Line;
 use crate::stream::session;
 
@@ -78,6 +83,10 @@ impl Front {
         B::Error: std::error::Error + Send + Sync + 'static,
     {
         let (request, body) = request.into_parts();
+        let effect = match request.method {
+            Method::GET | Method::HEAD => Effect::Read,
+            _ => Effect::Change,
+        };
         let mut response = match self.door.check(&request) {
             Err(problem) => problem.into_response(),
             Ok(()) => {
@@ -89,7 +98,7 @@ impl Front {
                 });
                 answer.await.unwrap_or_else(|Panicked| {
                     let detail = "It is a defect of the node. Nobody knows how far it got.";
-                    Problem::new(Code::Internal, detail).into_response()
+                    Problem::internal(effect, detail).into_response()
                 })
             }
         };
@@ -132,15 +141,15 @@ async fn without_panic<T>(future: impl Future<Output = T>) -> Result<T, Panicked
     .await
 }
 
-/// An answer as JSON.
-fn json(answer: &impl Serialize) -> Response {
+/// The answer of an operation with this `effect`, as JSON.
+fn json(effect: Effect, answer: &impl Serialize) -> Response {
     match serde_json::to_vec(answer) {
         Ok(json) => {
             let kind = HeaderValue::from_static("application/json");
             ([(header::CONTENT_TYPE, kind)], json).into_response()
         }
         // Nothing in the types can fail to become JSON.
-        Err(_) => Problem::new(Code::Internal, "The answer could not be written.").into_response(),
+        Err(_) => Problem::internal(effect, "The answer could not be written.").into_response(),
     }
 }
 
@@ -152,7 +161,8 @@ pub(crate) async fn list_points(
     let after = query.get("after").map(str::parse::<PointId>).transpose();
     let after = after.map_err(|error| Problem::parameter("after", sentence(error)))?;
     let limit = query.limit()?;
-    Ok(json(&app.list_points(Page { after, limit })))
+    let page = app.list_points(Page { after, limit });
+    Ok(json(Effect::Read, &page))
 }
 
 pub(crate) async fn read_point(
@@ -161,13 +171,64 @@ pub(crate) async fn read_point(
     uri: Uri,
 ) -> Result<Response, Problem> {
     Query::of(catalog::READ_POINT_TAKES, &uri)?;
+    let point = app.read_point(id_in(id)?)?;
+    Ok(json(Effect::Read, &point))
+}
+
+pub(crate) async fn command_point(
+    State(app): State<Arc<App>>,
+    id: Result<Path<String>, PathRejection>,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Problem> {
+    Query::of(catalog::COMMAND_POINT_TAKES, &uri)?;
+    let point: PointId = id_in(id)?;
+    let key = only(&headers, &HeaderName::from_static("idempotency-key"));
+    let key = key.and_then(|key| RequestKey::new(key.to_str().ok()?).ok());
+    let key = key.ok_or_else(|| {
+        Problem::new(
+            Code::InvalidIdempotencyKey,
+            "Send the header Idempotency-Key once, with 1 to 128 visible ASCII characters that you use for no other command.",
+        )
+    })?;
+    let command: CommandBody = body::json(body, &app.limits).await?;
+    let claim = app.changes.write(command.of(point, key)?).await?;
+    Ok(json(Effect::Change, &claim))
+}
+
+pub(crate) async fn read_claim(
+    State(app): State<Arc<App>>,
+    id: Result<Path<String>, PathRejection>,
+    uri: Uri,
+) -> Result<Response, Problem> {
+    Query::of(catalog::CLAIM_TAKES, &uri)?;
+    let claim = app.changes.claim(id_in(id)?).await?;
+    Ok(json(Effect::Read, &claim))
+}
+
+pub(crate) async fn release_claim(
+    State(app): State<Arc<App>>,
+    id: Result<Path<String>, PathRejection>,
+    uri: Uri,
+    body: Body,
+) -> Result<Response, Problem> {
+    Query::of(catalog::CLAIM_TAKES, &uri)?;
+    let claim: ClaimId = id_in(id)?;
+    let release: ReleaseBody = body::json(body, &app.limits).await?;
+    let claim = app.changes.release(release.of(claim)?).await?;
+    Ok(json(Effect::Change, &claim))
+}
+
+/// The id in the path.
+fn id_in<Id: FromStr<Err: fmt::Display>>(
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Id, Problem> {
     // It is refused when it is not UTF-8 after its percent signs are read.
     let Path(id) =
-        id.map_err(|_| Problem::new(Code::InvalidId, "The id in the path is not text."))?;
-    let id: PointId = id
-        .parse()
-        .map_err(|error| Problem::new(Code::InvalidId, sentence(error)))?;
-    app.read_point(id).map(|point| json(&point))
+        path.map_err(|_| Problem::new(Code::InvalidId, "The id in the path is not text."))?;
+    id.parse()
+        .map_err(|error| Problem::new(Code::InvalidId, sentence(error)))
 }
 
 pub(crate) async fn list_events(
@@ -186,7 +247,7 @@ pub(crate) async fn list_events(
     };
     let limit = query.limit()?;
     let page = app.list_events(Page { after, limit }).await?;
-    Ok(json(&page))
+    Ok(json(Effect::Read, &page))
 }
 
 pub(crate) async fn follow(
@@ -282,12 +343,4 @@ fn unknown_parameter(takes: &[Parameter]) -> Problem {
 fn number(text: &str) -> Option<u64> {
     let is_digits = text.bytes().all(|byte| byte.is_ascii_digit());
     text.parse().ok().filter(|_| is_digits)
-}
-
-/// The words of an error of ours, as a sentence. None of them repeats the text that it is about.
-fn sentence(error: impl std::fmt::Display) -> String {
-    let words = error.to_string();
-    let mut letters = words.chars();
-    let first = letters.next().map(|first| first.to_ascii_uppercase());
-    first.into_iter().chain(letters).chain(['.']).collect()
 }

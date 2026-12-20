@@ -13,6 +13,7 @@ use kelva_base::store::Store;
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Now, Recorder, Recording, Status};
+use kelva_points::command::{CommandPath, Commands};
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::Intake;
@@ -23,6 +24,8 @@ use kelva_runtime::instance::Instance;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
+use super::nowhere;
+use crate::COMMANDS_PER_MINUTE;
 use crate::app::{State, WatchedRule};
 use crate::place::newest;
 
@@ -98,7 +101,7 @@ pub fn rule() -> FaultRule {
 pub struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-api-{}-{number}", std::process::id());
@@ -128,6 +131,10 @@ pub struct Site {
     instance: Instance,
     queue: FrameQueue,
     recording: Recording,
+    commands: Commands,
+    /// Nobody runs it, so every command waits for good. What is commanded for real is a
+    /// [`Building`](super::Building).
+    _path: CommandPath,
 }
 
 impl Site {
@@ -140,7 +147,12 @@ impl Site {
         let clock = SimulatedClock::starting_at(start());
         let intake = Intake::new(points, clock.clock(), 1).unwrap();
         let folder = Folder::new();
+        Self::start(clock, intake, folder)
+    }
+
+    fn start(clock: SimulatedClock, intake: Intake, folder: Folder) -> Self {
         let (instance, queue, recording) = watch_the_fan(&clock, &intake, &folder);
+        let (path, commands) = nowhere::path(&folder, clock.clock());
         Self {
             clock,
             intake,
@@ -148,6 +160,8 @@ impl Site {
             instance,
             queue,
             recording,
+            commands,
+            _path: path,
         }
     }
 
@@ -162,6 +176,9 @@ impl Site {
                 equipment: equipment(1),
                 monitor: self.recording.monitor(),
             }],
+            commands: self.commands.clone(),
+            boot: nowhere::boot(),
+            commands_per_minute: COMMANDS_PER_MINUTE,
         }
     }
 
@@ -321,15 +338,7 @@ impl Site {
         assert_eq!(recording.stop().unwrap().unstored, 0);
         clock.advance(Duration::from_secs(60));
         let intake = Intake::new(records(), clock.clock(), 2).unwrap();
-        let (instance, queue, recording) = watch_the_fan(&clock, &intake, &folder);
-        Self {
-            clock,
-            intake,
-            folder,
-            instance,
-            queue,
-            recording,
-        }
+        Self::start(clock, intake, folder)
     }
 
     /// Ends what runs the rule, while the API goes on.

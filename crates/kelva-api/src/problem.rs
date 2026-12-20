@@ -1,20 +1,26 @@
 //! What the API says when it does not do what was asked: a problem document (RFC 9457) with a stable code.
 
 use std::borrow::Cow;
+use std::fmt;
+use std::time::Duration;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use kelva_points::command::{EndCause, Failed, LedgerError, Refusal, Refused, Sent};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
 
+use crate::answer::claim::{ClaimAnswer, SentName};
+use crate::catalog::Effect;
 use crate::limits::{LONGEST_PAGE, Limits};
 
 macro_rules! codes {
     ($($(#[$doc:meta])+ $name:ident = $code:literal, $status:literal, $title:literal;)+) => {
-        /// Why a request was refused, or could not be answered. The list is closed, and a code is never
-        /// used again for another reason.
+        /// Why a request was refused, could not be answered or did not do what was asked. The list is closed,
+        /// and a code is never used again for another reason.
         ///
-        /// None of these has sent anything to a device.
+        /// A code with an underscore in it is one of the ledger, spelled as the ledger spells it: the
+        /// [rule](Refusal) that refused a write, or the [cause](EndCause) for which a write failed.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Code {
             $($(#[$doc])+ $name,)+
@@ -92,8 +98,131 @@ codes! {
     TooManyStreams = "too-many-streams", 503, "Too many streams are open";
     /// The node has more points than one stream carries, and a stream cannot leave any out yet.
     TooManyPoints = "too-many-points", 501, "The node has more points than a stream carries";
+    /// A command does not have one key of its own.
+    InvalidIdempotencyKey = "invalid-idempotency-key", 400, "A command needs one Idempotency-Key";
+    /// More commands came in a minute than the node takes, or one before this takes too long. The ledger was not
+    /// asked.
+    TooManyCommands = "too-many-commands", 429, "The node takes no command now";
+    /// The ledger has no claim with this id.
+    UnknownClaim = "unknown-claim", 404, "The node has no such claim";
+    /// The ledger has this claim, and something in it is not what the node writes.
+    UnreadableClaim = "unreadable-claim", 500, "The claim cannot be read";
+    /// The ledger cannot be read at the moment.
+    ClaimsUnavailable = "claims-unavailable", 503, "The claims cannot be read now";
+    /// A change was asked for, and nobody can say what came of it. It may be in force or come into force.
+    OutcomeUnknown = "outcome-unknown", 504, "Nobody knows yet what came of the change";
     /// A defect of the node.
     Internal = "internal", 500, "The node failed to answer";
+
+    /// [`Refusal::KeyOfAnotherRequest`].
+    KeyOfAnotherRequest = "key_of_another_request", 422, "The key belongs to another request";
+    /// [`Refusal::LevelTableNotConfirmed`].
+    LevelTableNotConfirmed = "level_table_not_confirmed", 409, "Nobody has confirmed the level table of the site";
+    /// [`Refusal::PointNotAllowed`].
+    PointNotAllowed = "point_not_allowed", 403, "The point is not one that may be written";
+    /// [`Refusal::LevelNotOffered`].
+    LevelNotOffered = "level_not_offered", 403, "Nothing is written at this level";
+    /// [`Refusal::WrongKind`].
+    WrongKind = "wrong_kind", 422, "The value is of another kind than the point's";
+    /// [`Refusal::NotFinite`]. JSON has no such number, so nobody meets it here.
+    NotFinite = "not_finite", 422, "The value is not a finite number";
+    /// [`Refusal::WrongUnit`].
+    WrongUnit = "wrong_unit", 422, "The value is in another unit than the point's";
+    /// [`Refusal::OutOfRange`].
+    OutOfRange = "out_of_range", 422, "The value is out of the range of the point";
+    /// [`Refusal::EndNotAfterNow`].
+    EndNotAfterNow = "end_not_after_now", 422, "The end is not after now";
+    /// [`Refusal::EndTooFar`].
+    EndTooFar = "end_too_far", 422, "The end is too far away";
+    /// [`Refusal::NoReason`].
+    NoReason = "no_reason", 422, "A write needs a reason";
+    /// [`Refusal::ReasonTooLong`].
+    ReasonTooLong = "reason_too_long", 422, "The reason is too long";
+    /// [`Refusal::ReasonNotPlain`].
+    ReasonNotPlain = "reason_not_plain", 422, "The reason has a character that cannot be shown";
+    /// [`Refusal::EarlierClaimUnreadable`].
+    EarlierClaimUnreadable = "earlier_claim_unreadable", 409, "An earlier claim that may be on the point cannot be read";
+    /// [`Refusal::NotCommandable`].
+    NotCommandable = "not_commandable", 409, "The point cannot be commanded";
+    /// [`Refusal::PointMoved`].
+    PointMoved = "point_moved", 409, "The point or its earlier claim is at another place";
+    /// [`Refusal::ValueNotHeld`].
+    ValueNotHeld = "value_not_held", 422, "The device cannot hold the value";
+    /// [`Refusal::AnotherDevice`].
+    AnotherDevice = "another_device", 409, "Another device answers in the place of the point's";
+    /// [`Refusal::DeviceUnreachable`].
+    DeviceUnreachable = "device_unreachable", 503, "The device cannot be asked now";
+    /// [`Refusal::EarlierClaimOpen`].
+    EarlierClaimOpen = "earlier_claim_open", 409, "An earlier claim on the point is not settled yet";
+    /// [`Refusal::DeviceUnitDiffers`].
+    DeviceUnitDiffers = "device_unit_differs", 409, "The device has the point in another unit";
+    /// [`Refusal::HeldByAnotherSystem`].
+    HeldByAnotherSystem = "held_by_another_system", 409, "Another system holds the point at this level";
+    /// [`Refusal::TooLate`].
+    TooLate = "too_late", 503, "There was no time left to send the write";
+    /// [`Refusal::StorageFailed`].
+    StorageFailed = "storage_failed", 503, "The ledger cannot store the write now";
+    /// [`Refusal::StorageNotKnown`].
+    StorageNotKnown = "storage_not_known", 503, "Nobody knows whether the ledger has the write";
+    /// [`Refusal::TooManyWaiting`].
+    TooManyWaiting = "too_many_waiting", 503, "Too many requests wait for the devices";
+
+    /// [`EndCause::WriteFailed`].
+    WriteFailed = "write_failed", 502, "The device did not take the write";
+    /// [`EndCause::WriteNotConfirmed`].
+    WriteNotConfirmed = "write_not_confirmed", 502, "Nothing shows that the write reached the device";
+    /// [`EndCause::ReplacedByAnotherWriter`].
+    ReplacedByAnotherWriter = "replaced_by_another_writer", 502, "The slot holds a value that is not the node's";
+}
+
+impl From<Refusal> for Code {
+    fn from(rule: Refusal) -> Self {
+        match rule {
+            Refusal::KeyOfAnotherRequest => Self::KeyOfAnotherRequest,
+            Refusal::LevelTableNotConfirmed => Self::LevelTableNotConfirmed,
+            Refusal::PointNotAllowed => Self::PointNotAllowed,
+            Refusal::LevelNotOffered => Self::LevelNotOffered,
+            Refusal::WrongKind => Self::WrongKind,
+            Refusal::NotFinite => Self::NotFinite,
+            Refusal::WrongUnit => Self::WrongUnit,
+            Refusal::OutOfRange => Self::OutOfRange,
+            Refusal::EndNotAfterNow => Self::EndNotAfterNow,
+            Refusal::EndTooFar => Self::EndTooFar,
+            Refusal::NoReason => Self::NoReason,
+            Refusal::ReasonTooLong => Self::ReasonTooLong,
+            Refusal::ReasonNotPlain => Self::ReasonNotPlain,
+            Refusal::EarlierClaimUnreadable => Self::EarlierClaimUnreadable,
+            Refusal::NotCommandable => Self::NotCommandable,
+            Refusal::PointMoved => Self::PointMoved,
+            Refusal::ValueNotHeld => Self::ValueNotHeld,
+            Refusal::AnotherDevice => Self::AnotherDevice,
+            Refusal::DeviceUnreachable => Self::DeviceUnreachable,
+            Refusal::EarlierClaimOpen => Self::EarlierClaimOpen,
+            Refusal::DeviceUnitDiffers => Self::DeviceUnitDiffers,
+            Refusal::HeldByAnotherSystem => Self::HeldByAnotherSystem,
+            Refusal::TooLate => Self::TooLate,
+            Refusal::StorageFailed => Self::StorageFailed,
+            Refusal::StorageNotKnown => Self::StorageNotKnown,
+            Refusal::TooManyWaiting => Self::TooManyWaiting,
+        }
+    }
+}
+
+impl Code {
+    /// Why a write failed.
+    const fn of_failure(cause: EndCause) -> Self {
+        match cause {
+            EndCause::WriteFailed => Self::WriteFailed,
+            EndCause::ReplacedByAnotherWriter => Self::ReplacedByAnotherWriter,
+            EndCause::WriteNotConfirmed
+            // No write fails for one of these. The answer that claims the least stands for them.
+            | EndCause::Released
+            | EndCause::Expired
+            | EndCause::Restarted
+            | EndCause::Replaced
+            | EndCause::Lost => Self::WriteNotConfirmed,
+        }
+    }
 }
 
 impl Serialize for Code {
@@ -133,11 +262,22 @@ pub(crate) struct Document {
     /// The HTTP status.
     status: u16,
     code: Code,
-    /// What was wrong this time. It is for a person: go by the code. It never repeats what was sent.
+    /// What was wrong this time. It is for a person: go by the code. It never repeats a text that was sent.
     detail: Cow<'static, str>,
-    /// Whether anything was sent to a device.
-    sent_to_device: bool,
-    /// The name of the parameter that was wrong.
+    /// Whether something that writes went out to a device. It speaks of this request, and of an earlier one with
+    /// the same key only when there is a `claim`.
+    sent_to_device: SentName,
+    /// For a change that the ledger was or could be asked for: the key to ask again with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ask_again_with: Option<AskAgainWith>,
+    /// In how many seconds it makes sense to ask again. The header `Retry-After` says the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_after_s: Option<u64>,
+    /// The claim of the write that was asked for, as it stands now. A refused one has a claim too, and never was in
+    /// force.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    claim: Option<ClaimAnswer>,
+    /// The name of the parameter that was wrong, or the place in the body.
     #[serde(skip_serializing_if = "Option::is_none")]
     field: Option<&'static str>,
     /// What the parameter can be.
@@ -146,6 +286,17 @@ pub(crate) struct Document {
     /// The number of the event that cannot be read. Ask for the events after it to go on without it.
     #[serde(skip_serializing_if = "Option::is_none")]
     sequence: Option<u64>,
+}
+
+/// Which `Idempotency-Key` to ask again with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AskAgainWith {
+    /// The same request with the same key. Nothing is written twice, and the answer tells of the first request if
+    /// the node has it. A release takes no key, and can be asked for as often as you like.
+    SameKey,
+    /// A new key, once what `code` names has changed. The node keeps this answer for the old key.
+    NewKey,
 }
 
 /// The lowest and the highest value that is taken.
@@ -163,7 +314,10 @@ impl Problem {
             status: code.status(),
             code,
             detail: detail.into(),
-            sent_to_device: false,
+            sent_to_device: SentName(Sent::No),
+            ask_again_with: None,
+            retry_after_s: (code.status() == 503).then_some(1),
+            claim: None,
             field: None,
             allowed: None,
             sequence: None,
@@ -175,6 +329,95 @@ impl Problem {
         let mut problem = Self::new(Code::InvalidParameter, detail);
         problem.0.field = Some(field);
         problem
+    }
+
+    /// A part of the body, at `field`, that cannot be what it is.
+    pub(crate) fn body(field: &'static str, detail: impl Into<Cow<'static, str>>) -> Self {
+        let mut problem = Self::new(Code::InvalidBody, detail);
+        problem.0.field = Some(field);
+        problem
+    }
+
+    /// A defect of the node, while it did something with this `effect`.
+    pub(crate) fn internal(effect: Effect, detail: &'static str) -> Self {
+        let mut problem = Self::new(Code::Internal, detail);
+        if effect == Effect::Change {
+            problem.0.sent_to_device = SentName(Sent::Unknown);
+            problem.0.ask_again_with = Some(AskAgainWith::SameKey);
+        }
+        problem
+    }
+
+    /// A command that the ledger was not asked for, and why not.
+    pub(crate) fn too_many_commands(why: &str, wait: Duration) -> Self {
+        let detail = format!(
+            "{why}, so the ledger was not asked for this one. {SAYS_NOTHING} Reading and releasing go on."
+        );
+        let mut problem = Self::new(Code::TooManyCommands, detail);
+        problem.0.ask_again_with = Some(AskAgainWith::SameKey);
+        problem.0.retry_after_s = Some(whole_seconds(wait).max(1));
+        problem
+    }
+
+    /// A write that the ledger or the driver refused. `is_free` says whether its key can be used again, and
+    /// `wait` after what time that makes sense.
+    pub(crate) fn refused(
+        why: &Refused,
+        claim: Option<ClaimAnswer>,
+        is_free: bool,
+        wait: Option<u64>,
+    ) -> Self {
+        let mut detail = sentence(words(why));
+        if claim.is_none() {
+            detail.push(' ');
+            detail.push_str(SAYS_NOTHING);
+        }
+        let mut problem = Self::new(why.rule.into(), detail);
+        problem.0.ask_again_with = Some(if is_free {
+            AskAgainWith::SameKey
+        } else {
+            AskAgainWith::NewKey
+        });
+        problem.0.retry_after_s = wait;
+        problem.0.claim = claim;
+        problem
+    }
+
+    /// A write that was sent or may have been, and is not in force.
+    pub(crate) fn failed(why: &Failed, sent: Sent, claim: Option<ClaimAnswer>) -> Self {
+        let mut problem = Self::new(Code::of_failure(why.cause), sentence(&why.text));
+        problem.0.sent_to_device = SentName(sent);
+        problem.0.ask_again_with = Some(AskAgainWith::NewKey);
+        problem.0.claim = claim;
+        problem
+    }
+
+    /// A change of which nobody can say what came of it.
+    pub(crate) fn outcome_unknown(
+        detail: impl Into<Cow<'static, str>>,
+        sent: Sent,
+        claim: Option<ClaimAnswer>,
+    ) -> Self {
+        let mut problem = Self::new(Code::OutcomeUnknown, detail);
+        problem.0.sent_to_device = SentName(sent);
+        problem.0.ask_again_with = Some(AskAgainWith::SameKey);
+        problem.0.retry_after_s = Some(1);
+        problem.0.claim = claim;
+        problem
+    }
+
+    /// A question to the ledger without an answer. Nothing was changed.
+    pub(crate) fn ledger(error: &LedgerError) -> Self {
+        match error {
+            LedgerError::Unreadable { .. } => Self::new(
+                Code::UnreadableClaim,
+                "The ledger has this claim, and something in it is not what the node writes. A person has to look at it.",
+            ),
+            LedgerError::Store(_) => Self::new(
+                Code::ClaimsUnavailable,
+                "The ledger cannot be read now. A claim that is not over can be read and released all the same.",
+            ),
+        }
     }
 
     pub(crate) fn page_length(field: &'static str) -> Self {
@@ -192,6 +435,11 @@ impl Problem {
         let mut problem = Self::new(Code::UnreadableEvent, detail);
         problem.0.sequence = Some(sequence);
         problem
+    }
+
+    /// After how many seconds to ask again.
+    pub(crate) fn retry_after(&self) -> Option<u64> {
+        self.0.retry_after_s
     }
 
     pub(crate) fn too_many_connections(limits: &Limits) -> Self {
@@ -212,8 +460,33 @@ impl Problem {
 /// The media type of a problem document.
 pub(crate) const PROBLEM_JSON: &str = "application/problem+json";
 
-/// How long a caller waits before it asks again, in seconds, when the node is busy.
-pub(crate) const RETRY_AFTER: &str = "1";
+/// For a command that the ledger did not look for.
+const SAYS_NOTHING: &str = "It says nothing of an earlier request with the same key.";
+
+/// The words of the ledger for why it refused a write. Those of the disk do not leave the node: they can hold a
+/// path or a statement.
+pub(crate) fn words(why: &Refused) -> &str {
+    match why.rule {
+        Refusal::StorageFailed => {
+            "the ledger cannot store it or look for its key, so nothing was sent"
+        }
+        Refusal::StorageNotKnown => "nobody knows whether the claim is stored, so nothing was sent",
+        _ => &why.text,
+    }
+}
+
+/// The words of an error of ours, as a sentence. None of them repeats the text that it is about.
+pub(crate) fn sentence(error: impl fmt::Display) -> String {
+    let words = error.to_string();
+    let mut letters = words.chars();
+    let first = letters.next().map(|first| first.to_ascii_uppercase());
+    first.into_iter().chain(letters).chain(['.']).collect()
+}
+
+/// A part of a second counts as one.
+fn whole_seconds(wait: Duration) -> u64 {
+    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
+}
 
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {
@@ -223,8 +496,8 @@ impl IntoResponse for Problem {
             StatusCode::from_u16(self.0.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let headers = response.headers_mut();
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(PROBLEM_JSON));
-        if self.0.status == 503 {
-            headers.insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
+        if let Some(seconds) = self.0.retry_after_s {
+            headers.insert(header::RETRY_AFTER, seconds.into());
         }
         response
     }

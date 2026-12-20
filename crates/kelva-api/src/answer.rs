@@ -3,10 +3,12 @@
 //! - A value stands where only a good one can be. What is stale, bad or missing has another shape, so a
 //!   client that reads the wrong field finds nothing there instead of an old value.
 //! - What a fault rule says has three cases and no yes or no.
+//! - What came of a write is what was read back from the device. That nobody knows is an answer of its own.
 //! - A time is a label from the civil clock, and an age comes from the monotonic one.
 //!
 //! The doc comments here are the descriptions in the OpenAPI document.
 
+pub(crate) mod claim;
 pub(crate) mod fault;
 pub(crate) mod point;
 pub(crate) mod recording;

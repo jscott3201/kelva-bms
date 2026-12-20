@@ -723,12 +723,17 @@ name = "kelva-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bacnet-encoding",
+ "bacnet-services",
+ "bacnet-types",
  "form_urlencoded",
  "http-body-util",
  "hyper",
  "hyper-util",
  "jiff",
  "kelva-base",
+ "kelva-bench-device",
+ "kelva-drivers",
  "kelva-faults",
  "kelva-points",
  "kelva-runtime",

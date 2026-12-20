@@ -17,11 +17,8 @@ use crate::problem::{Code, Problem};
 /// # Errors
 ///
 /// When it is too long, does not arrive in `limits.body_time`, or is not a `T`. JSON that is nested deeper
-/// than 128 levels, and a number that is too large for its type, are no `T`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no operation changes anything yet")
-)]
+/// than 128 levels, a number that is too large for its type, and a name that `T` does not have or has twice, are no
+/// `T`.
 pub(crate) async fn json<T: DeserializeOwned>(body: Body, limits: &Limits) -> Result<T, Problem> {
     let longest: Duration = limits.body_time;
     let body = timeout(longest, body.collect()).await.map_err(|_| {
@@ -41,7 +38,7 @@ pub(crate) async fn json<T: DeserializeOwned>(body: Body, limits: &Limits) -> Re
     serde_json::from_slice(&body.to_bytes()).map_err(|error| {
         // The words of the parser can repeat what was sent, so only the place is told.
         let detail = format!(
-            "The JSON is not right at line {}, column {}.",
+            "The JSON is not what this operation takes, at line {}, column {}. The OpenAPI document has its form.",
             error.line(),
             error.column()
         );

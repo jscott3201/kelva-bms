@@ -6,7 +6,7 @@ use kelva_points::point::{Kind, PointUnit, Scale};
 use kelva_points::sample::{Arrival, BadCause, DeviceFlags, Value, Via};
 use kelva_points::table::{LastValue, PointState, Quality, Reading};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{UntrustedText, Utc, millis};
 
@@ -125,7 +125,7 @@ pub(crate) struct UnitAnswer {
 
 /// Whether the number is a reading or a difference between two. 10 degrees Celsius are 50 degrees Fahrenheit
 /// as a reading and 18 as a difference.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "Scale")]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ScaleAnswer {
@@ -252,9 +252,9 @@ impl StateAnswer {
 }
 
 impl ValueAnswer {
-    fn new(value: &Value, unit: Option<PointUnit>) -> Self {
+    pub(super) fn new(value: &Value, unit: Option<PointUnit>) -> Self {
         match value {
-            // The table lets no number in that JSON cannot write.
+            // JSON has no number that is not finite. The table lets none in, and no request brings one.
             Value::Number(number) => Self::Number {
                 number: *number,
                 unit: unit.map(UnitAnswer::from),
@@ -292,6 +292,15 @@ impl From<PointUnit> for UnitAnswer {
                 Scale::Absolute => ScaleAnswer::Absolute,
                 Scale::Difference => ScaleAnswer::Difference,
             },
+        }
+    }
+}
+
+impl From<ScaleAnswer> for Scale {
+    fn from(scale: ScaleAnswer) -> Self {
+        match scale {
+            ScaleAnswer::Absolute => Self::Absolute,
+            ScaleAnswer::Difference => Self::Difference,
         }
     }
 }

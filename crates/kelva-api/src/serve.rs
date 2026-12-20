@@ -19,6 +19,7 @@ use tokio::time::{Instant, sleep, timeout};
 use self::connections::Connections;
 use crate::app::{App, EventStore, State};
 use crate::catalog::{OPERATIONS, Operation};
+use crate::changes::Changes;
 use crate::http::Front;
 use crate::limits::Limits;
 use crate::stream::news::{News, NewsDesk, Tick};
@@ -29,13 +30,17 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// Serves the API on `listener` until `stop` is ready, and then ends in order: it takes nothing new, tells
 /// the streams, and gives the requests that run five seconds. Then no connection and no task of it is left.
 ///
-/// One thing can be left all the same: a question to the store of the events on a disk that hangs. Nothing
-/// can end it. It is waited for five seconds more, and then keeps one blocking thread of the runtime and the
-/// file of the events until the disk answers. So shut the runtime down with a time limit.
+/// One thing can be left all the same: a question to the store of the events or to the ledger on a disk that
+/// hangs. Nothing can end it. It is waited for five seconds more, and then keeps one blocking thread of the
+/// runtime and its file until the disk answers. So shut the runtime down with a time limit.
+///
+/// A command that the command path has taken is carried out to its end, whatever becomes of its caller and of
+/// this. So let the path run until this has ended, and then end it with the process.
 ///
 /// The listener must be bound to a loopback address. There is no sign-in, so whoever reaches the port can ask
 /// anything. There is no share for each caller either: a program on this machine that opens eight streams, or
-/// asks for many long pages and takes them slowly, keeps others out for as long as it goes on.
+/// asks for many long pages and takes them slowly, keeps others out for as long as it goes on. One that sends as
+/// many commands as the node takes in a minute keeps others from sending any, and nobody from releasing.
 ///
 /// It needs a Tokio runtime with time and I/O, and starts tasks on it. Dropping the future ends all of them
 /// at once. It reads no file and opens no connection to anywhere.
@@ -151,14 +156,26 @@ impl Parts {
             points,
             events,
             rules,
+            commands,
+            boot,
+            commands_per_minute,
         } = state;
         let (stopping, is_stopping) = watch::channel(false);
         let (desk, news) = News::new(Tick::read(&clock, &points, &rules));
+        let changes = Changes::new(
+            commands,
+            boot,
+            commands_per_minute,
+            clock.clone(),
+            limits,
+            is_stopping.clone(),
+        );
         let app = Arc::new(App {
             clock,
             points,
             events: EventStore::new(events, limits.store_time),
             rules,
+            changes,
             limits,
             streams: Arc::new(Semaphore::new(limits.streams)),
             news,
@@ -236,11 +253,13 @@ impl<Listener: Listen> Server<Listener> {
         stopping.send_replace(true);
         let _ = timeout(app.limits.stop_time, connections.all_ended()).await;
         connections.cut().await;
-        // A stream ends with its connection, and a question to the store with its answer.
+        // A stream ends with its connection, a question to a store with its answer, and what waits for a command
+        // with the answer too or a little after the stop.
         let most = u32::try_from(app.limits.streams).unwrap_or(u32::MAX);
         let nothing_runs = async {
             let _ = app.streams.acquire_many(most).await;
             app.events.is_free().await;
+            app.changes.is_free().await;
         };
         let _ = timeout(app.limits.stop_time, nothing_runs).await;
         readers.shutdown().await;
