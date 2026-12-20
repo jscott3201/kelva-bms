@@ -4,8 +4,8 @@
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, changelog fragments,
-#                                   CI lane, CI OK and bench containment rules; needs no toolchain and
-#                                   no network
+#                                   CI lane, CI OK and bench containment rules, the design index;
+#                                   needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, fmt, clippy, rustdoc, cargo-deny (check builds only)
@@ -30,6 +30,7 @@ hygiene() {
   bash scripts/ci-ok.sh --self-test
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
+  python3 scripts/check-design-index.py
 }
 
 rust_lint() {
