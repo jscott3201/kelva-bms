@@ -58,9 +58,9 @@ rules.
 5. **When UDP is blocked**, the node carries the same QUIC packets over one WebSocket to the relay
    on TCP 443 (decided 2026-12-20, owner question 2). Nothing above step 1 changes.
 
-The relay can route, count and drop. It cannot read a session or forge a command while the client
-checks the node's key, which our own clients do; for a browser on a name in the relay's domain, see
-"The relay operator and the node's name" below (requirement L2).
+The relay can route, count and drop. A relay compromise yields no sessions for clients that pin
+the node's key, which our own clients do, and is detected through Certificate Transparency for
+browsers on a name in the relay's domain ("The relay operator and the node's name", requirement L2).
 
 The link carries only the listener's routes. The remote tunnels of `remote-administration.md`
 (BACnet foreign device and the single-device TCP relay, AIO-568) never ride it; carrying them would
@@ -82,7 +82,8 @@ Transparency only finds it afterwards.
 - **What remains:** a browser that reaches the node by a name in the relay's domain trusts whoever
   that domain's owner lets a public authority certify. For the hosted relay that is us; for a
   self-hosted relay, the site owner. The workspace, once loaded, can check the key for its API
-  calls, but it cannot protect its own first load or the sign-in page.
+  calls, but it cannot protect its own first load or the sign-in page. The node's Certificate
+  Transparency watch is what detects a certificate it did not ask for.
 
 The owner accepted that remaining exposure on 2026-12-20 (owner question 8): our own clients pin
 the node's key, and a site's own name stays an option, not a requirement.
@@ -259,7 +260,7 @@ A node behind a proxy reaches the authority and the monitor through that proxy. 
 | # | Met by |
 | --- | --- |
 | L1 | One outbound connection from the link task; no listener faces the internet |
-| L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; browsers on a relay-domain name trust the relay's operator, accepted by owner question 8 |
+| L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; for browsers on a relay-domain name a certificate the node did not ask for is detected through Certificate Transparency (owner question 8) |
 | L3 | The site-link listener, origin remote, road `site-link` |
 | L4 | A second factor on every remote sign-in, already required |
 | L5 | Unpaired by default; the remote flag and access windows of `remote-administration.md` |
