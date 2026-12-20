@@ -1,5 +1,6 @@
 //! Runs the node in this process, until a signal or a part that fails ends it.
 
+use std::io;
 use std::path::Path;
 use std::process;
 use std::thread;
@@ -12,10 +13,15 @@ use kelva_node::node::{Node, Outside, StartFailed, Stopped, Why, bind};
 use tokio::runtime::Builder;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
 use tracing::{error, info, warn};
 
 use crate::boot::{Boot, OF_LINUX, boot};
 use crate::log::Log;
+
+/// How long after the first signal others still belong to it. A program around the node may pass on what its terminal
+/// has sent to both already.
+const ONE_SIGNAL: Duration = Duration::from_secs(1);
 
 /// How long the last lines of the log have to get out.
 const LAST_LINES: Duration = Duration::from_secs(1);
@@ -24,7 +30,8 @@ const LAST_LINES: Duration = Duration::from_secs(1);
 /// stop, and it ends with the process.
 const LAST_WORK: Duration = Duration::from_secs(2);
 
-/// Runs the node that `configuration` describes. Gives whether it was stopped on purpose and in order.
+/// Runs the node that `configuration` describes. Gives whether somebody stopped it, and it ended in
+/// [order](Stopped::is_in_order).
 ///
 /// # Errors
 ///
@@ -94,11 +101,7 @@ async fn run_to_the_end(
     log: &Log,
 ) -> Option<(bool, Stopped)> {
     // From here on no signal ends the process by itself.
-    let signals = signal(SignalKind::terminate()).and_then(|terminate| {
-        let interrupt = signal(SignalKind::interrupt())?;
-        Ok((terminate, interrupt))
-    });
-    let (terminate, interrupt) = match signals {
+    let signals = match Signals::catch() {
         Ok(signals) => signals,
         Err(error) => {
             refuse(&format!("it cannot wait for a signal: {error}"));
@@ -106,7 +109,7 @@ async fn run_to_the_end(
         }
     };
     let (ask, asked) = watch::channel(false);
-    tokio::spawn(follow_signals(terminate, interrupt, ask, log.clone()));
+    tokio::spawn(follow_signals(signals, ask, log.clone()));
 
     let boot = match boot(Path::new(OF_LINUX)) {
         Ok(boot) => boot,
@@ -150,23 +153,47 @@ async fn run_to_the_end(
     Some((was_asked, node.stop().await))
 }
 
-/// The first signal asks the node to stop. The second one ends the process at once.
-async fn follow_signals(
-    mut terminate: Signal,
-    mut interrupt: Signal,
-    ask: watch::Sender<bool>,
-    log: Log,
-) {
-    let mut next = async || {
+/// The signals that ask the node to stop. Once they are caught none of them ends the process by itself, whatever the
+/// program that started the node has set for them.
+struct Signals {
+    terminate: Signal,
+    interrupt: Signal,
+    /// The terminal was closed. A node that went on would do so where nobody sees it.
+    hang_up: Signal,
+}
+
+impl Signals {
+    fn catch() -> io::Result<Self> {
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            interrupt: signal(SignalKind::interrupt())?,
+            hang_up: signal(SignalKind::hangup())?,
+        })
+    }
+
+    /// Waits for the next one, and gives its name.
+    async fn next(&mut self) -> &'static str {
         tokio::select! {
-            _ = terminate.recv() => "SIGTERM",
-            _ = interrupt.recv() => "SIGINT",
+            _ = self.terminate.recv() => "SIGTERM",
+            _ = self.interrupt.recv() => "SIGINT",
+            _ = self.hang_up.recv() => "SIGHUP",
         }
-    };
-    let signal = next().await;
+    }
+}
+
+/// The first signal asks the node to stop. The second one ends the process at once.
+async fn follow_signals(mut signals: Signals, ask: watch::Sender<bool>, log: Log) {
+    let signal = signals.next().await;
+    let until = Instant::now() + ONE_SIGNAL;
     info!(signal, "told to stop");
     ask.send_replace(true);
-    let signal = next().await;
+    while let Ok(signal) = timeout_at(until, signals.next()).await {
+        info!(
+            signal,
+            "told to stop again within a second, which counts as once"
+        );
+    }
+    let signal = signals.next().await;
     error!(
         signal,
         "told to stop a second time, so the node ends now; the next start goes on with the claims that are left"

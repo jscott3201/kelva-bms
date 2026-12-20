@@ -84,12 +84,9 @@ async fn a_store_that_another_node_has_open_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_disk_at_the_start_is_said_and_nothing_starts() {
     let site = Site::new().await;
-    let file = site.folder.join("node.toml");
-    fs::write(&file, site.file()).unwrap();
-    let mut command = Command::new("/bin/sh");
-    let full = "trap '' XFSZ; ulimit -f 0; exec \"$0\" --config \"$1\"";
-    let command = command.args(["-c", full, env!("CARGO_BIN_EXE_kelva-node")]);
-    let mut node = Node::spawn(command.arg(&file), site.api);
+    fs::write(site.folder.join("node.toml"), site.file()).unwrap();
+    let mut command = site.command_in_a_shell("trap '' XFSZ; ulimit -f 0");
+    let mut node = Node::spawn(&mut command, site.api);
     let refused = refusal(&mut node);
     assert!(refused.contains("the store cannot be opened"), "{refused}");
     assert!(node.lines_with("started part=driver").is_empty());

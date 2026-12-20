@@ -22,10 +22,11 @@ const USAGE: &str = "Usage:
   kelva-node --help
   kelva-node --version
 
---config runs until SIGTERM or SIGINT. The node then releases every value that it holds on a device,
-which takes up to a minute. A second signal ends it at once. The log goes to stderr. It ends with 0
-after a stop in order, with 1 when it did not start or did not stop in order, and with 2 when there
-was no file to read. Do not run it as root.
+--config runs until SIGTERM, SIGINT or SIGHUP. The node then releases every value that it holds on a
+device. That takes a second or two when the device answers, and 4 minutes at most. A second signal
+after more than a second ends the node at once. The log goes to stderr. The node ends with 0 when you
+stopped it and no value is left on the equipment, with 2 when there was no file to read, and with 1
+in every other case. Do not run it as root.
 
 --check opens no store and no network. It ends with 0 when the file is accepted, with 1 when it is
 refused, and with 2 when there was no file to check.";
@@ -78,7 +79,7 @@ fn run(args: &[OsString]) -> Result<String, (u8, String)> {
     Err((2, error))
 }
 
-/// Runs the node of the file at `path`. Gives whether it was stopped on purpose and in order.
+/// Runs the node of the file at `path`. Gives whether somebody stopped it, and it left nothing behind.
 fn start(path: &Path) -> Result<bool, (u8, String)> {
     // It listens to a whole building and needs nothing that only root may do.
     if rustix::process::geteuid().is_root() {

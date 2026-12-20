@@ -21,7 +21,7 @@ use serde_json::{Value as Json, json};
 pub const LONG: Duration = Duration::from_secs(30);
 
 /// How long to wait between two looks.
-const PAUSE: Duration = Duration::from_millis(20);
+pub const PAUSE: Duration = Duration::from_millis(20);
 
 const DEVICE: u32 = 1001;
 const FAN: Point = Point::SupplyFanCommand;
@@ -182,15 +182,41 @@ address = "{api}"
 
     /// Starts a node from a file with this text.
     pub fn launch_from(&self, text: &str) -> Node {
-        let file = self.folder.join("node.toml");
-        fs::write(&file, text).unwrap();
+        fs::write(self.path_of_the_file(), text).unwrap();
+        Node::spawn(&mut self.command(), self.api)
+    }
+
+    fn path_of_the_file(&self) -> PathBuf {
+        self.folder.join("node.toml")
+    }
+
+    /// What runs the node of this site.
+    pub fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
-        Node::spawn(command.arg("--config").arg(&file), self.api)
+        command.arg("--config").arg(self.path_of_the_file());
+        command
+    }
+
+    /// What runs the node after `set_up`, by which a shell decides how the node meets the system.
+    pub fn command_in_a_shell(&self, set_up: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        let run = format!("{set_up}; exec \"$0\" --config \"$1\"");
+        let node = env!("CARGO_BIN_EXE_kelva-node");
+        command
+            .args(["-c", &run, node])
+            .arg(self.path_of_the_file());
+        command
     }
 
     /// Starts the node and waits until it runs and has read the fan.
     pub fn start(&self) -> Node {
-        let mut node = self.launch();
+        self.start_by(self.command())
+    }
+
+    /// The same with this command.
+    pub fn start_by(&self, mut command: Command) -> Node {
+        fs::write(self.path_of_the_file(), self.file()).unwrap();
+        let mut node = Node::spawn(&mut command, self.api);
         node.until_line("the node runs");
         let end = Instant::now() + LONG;
         loop {
@@ -266,6 +292,10 @@ impl Node {
 
     pub fn signal(&self, signal: Signal) {
         kill_process(Pid::from_child(&self.process), signal).unwrap();
+    }
+
+    pub fn has_ended(&mut self) -> bool {
+        self.process.try_wait().unwrap().is_some()
     }
 
     /// Waits until the process has ended by itself, for `limit` at most. Gives its exit code, and the rest of its log

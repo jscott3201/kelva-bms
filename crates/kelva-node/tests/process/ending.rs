@@ -1,26 +1,49 @@
 //! An end that is not in order.
 
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rustix::process::Signal;
 
-use crate::site::{LONG, Site};
+use crate::site::{LONG, PAUSE, Site};
 
-/// The first signal waits for a device that does not answer. The second one does not, and the ledger has the claim.
+/// A program around the node may pass on a signal that the terminal has sent to both.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_signals_within_a_second_are_one() {
+    let site = Site::new().await;
+    let mut node = site.start();
+    node.turn_on_the_fan();
+    node.signal(Signal::INT);
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    assert_eq!(
+        node.lines_with("told to stop again within a second").len(),
+        1
+    );
+    assert!(!site.fan_is_held().await);
+}
+
+/// The first signal waits for a device that does not answer. A later one does not, and the ledger has the claim.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_signal_ends_the_node_at_once() {
     let site = Site::new().await;
     let mut node = site.start();
     node.turn_on_the_fan();
     site.device.stop_answering();
+    let began = Instant::now();
     node.signal(Signal::TERM);
     node.until_line("stopped part=event recorder");
-    node.signal(Signal::INT);
-    // The release of the claim would go on for longer than this.
-    let code = node.end_within(Duration::from_secs(2));
-    assert_eq!(code, Some(1), "{:#?}", node.log);
+    while !node.has_ended() {
+        assert!(began.elapsed() < LONG, "it still runs: {:#?}", node.log);
+        node.signal(Signal::INT);
+        thread::sleep(PAUSE);
+    }
+    assert!(began.elapsed() >= Duration::from_secs(1));
+    assert_eq!(node.end_within(LONG), Some(1), "{:#?}", node.log);
     let told = node.lines_with("told to stop a second time");
     assert!(told.len() == 1 && told[0].contains("SIGINT"), "{told:?}");
+    // The release of the claim was still going on.
+    assert!(node.lines_with("part=command authority").len() == 1);
     assert!(node.lines_with("the node has stopped").is_empty());
 
     site.device.resume_answering();
@@ -71,4 +94,20 @@ async fn a_node_that_leaves_a_value_on_the_equipment_does_not_end_with_0() {
                  claims_left=1 unrecorded=0";
     assert!(last.ends_with(words), "{last}");
     assert!(site.fan_is_held().await);
+}
+
+/// The second program is started like one that is to go on without its terminal: it ignores the signal, until the node
+/// says otherwise.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_closes_stops_the_node_in_order() {
+    let site = Site::new().await;
+    let through_a_shell = site.command_in_a_shell("trap '' HUP");
+    for command in [site.command(), through_a_shell] {
+        let mut node = site.start_by(command);
+        node.turn_on_the_fan();
+        node.signal(Signal::HUP);
+        assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+        assert_eq!(node.lines_with("told to stop signal=\"SIGHUP\"").len(), 1);
+        assert!(!site.fan_is_held().await);
+    }
 }
