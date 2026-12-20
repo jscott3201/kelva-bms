@@ -65,7 +65,9 @@ decision, the note wins: tell the lead so this file is corrected.
   token as `BEARER authToken` (remote only under the grant's remote flag), or SCRAM SHA-256 against
   a node-made 256-bit secret (salt, iterations >= 4,096, stored and server keys under the data key;
   never the secret). SCRAM: refused on a remote road; 64 open handshakes, 4 per source, 30 s, single
-  use; stable fake salt for unknown names; PLAINTEXT, BASIC, SHA-512 refused; its token only on
+  use; stable fake salt for unknown names; its own failure counts until AIO-155 (10 failed proofs
+  per source address or 5 per application in 15 min refuse SCRAM there for 15 min; tokens keep
+  working); PLAINTEXT, BASIC, SHA-512 refused; its token only on
   `/haystack/*`, hashed, one hour; `close` revokes only that token.
 - Served (Haystack 4.0): `about`, `ops`, `filetypes`, `read`, `nav`, `hisRead`, `close`; never
   `formats`, `defs`, `libs`, watches or writes. Read by ids keeps order with all-null rows for
