@@ -78,13 +78,13 @@ rusty-bacnet already has a standalone hub (`bacnet-transport`, `sc_hub`), read a
 4. **Peer to node only.** The hub delivers a peer's unicast only when it is addressed to the node's
    own VMAC, and a peer's broadcast only to the node; it drops everything else and counts it per
    peer. The node's own frames go to their addressed peer, and its broadcasts to every peer. Until the
-   stack offers that relay policy (Ask 7), a hosted network admits **one** enrolled peer: with one
+   stack offers that relay policy (Ask 7, rusty-bacnet #3179), a hosted network admits **one** enrolled peer: with one
    peer there is no one to relay to, and the hub's own relay cannot carry anything between outside
    systems. Saving a second enrolment is refused until Ask 7 lands.
 5. **An enrolment change restarts the hub.** The stack's bindings are fixed at start, so adding,
    changing or removing an enrolment restarts the hosted hub: the peer reconnects, and a removed peer
    is refused at its next Connect-Request. The restart is a planned one and does not count toward the
-   park limit. Ask 6 would make it a live replacement that closes only sessions no longer allowed.
+   park limit. Ask 6 (rusty-bacnet #3178) would make it a live replacement that closes only sessions no longer allowed.
 6. **Caps.** Default 8 registered clients (ceiling 32) once Ask 7 lands, 1 before it; 16
    handshakes. The stack's per-source share applies only past half the handshake slots, so one source
    can hold 8 of 16. The broadcast budget is on: it drops a flooding peer's broadcasts, never its
@@ -215,7 +215,7 @@ Standing rule 1 applies to the build: bad input, loss of a peer, restart.
 ## Asks of rusty-bacnet
 
 The stack's lead checked asks 1 to 5 against its code on 2026-12-20: one is built, two are half
-built, one is in an open issue and one is not built. Asks 6 and 7 are new.
+built, one is in an open issue and one is not built. Asks 6 and 7 were filed the same day.
 
 | # | Ask | Why | Stack state (2026-12-20) |
 | --- | --- | --- | --- |
@@ -224,8 +224,8 @@ built, one is in an open issue and one is not built. Asks 6 and 7 are new.
 | 3 | Revocation lists on the hub's accept side | The certificates note's ask 1 (#3167), on the hub side | In #3167's decision, with tests for both sides (0.18.0) |
 | 4 | A bounded record of refused requests per source (Y23) | The network page lists refused peers and why | Built: a 16-entry ring per source with cause and time |
 | 5 | Session facts with the peer leaf's digest and end date, and the negotiated key exchange group | Renewal alarms; closing an expired peer; the hybrid precondition | Half built: the key exchange group is in `sessions()`; digest and end date are #3177 (0.18.0) |
-| 6 | Replace the certificate bindings of a running hub, closing sessions they no longer allow | An enrolment change without dropping every peer | New |
-| 7 | A relay policy that delivers peers' frames only to one destination (the attached local port) and drops the rest, with counts per peer; the local port's frames still reach every peer; and a unicast budget per peer in the peer-to-node direction | Peer-to-node only (owner question 5 as amended); lifts the one-peer limit; B13 | New |
+| 6 | Replace the certificate bindings of a running hub, closing sessions they no longer allow | An enrolment change without dropping every peer | Filed: rusty-bacnet #3178, later |
+| 7 | A relay policy that delivers peers' frames only to one destination (the attached local port) and drops the rest, with counts per peer; the local port's frames still reach every peer; and a unicast budget per peer in the peer-to-node direction | Peer-to-node only (owner question 5 as amended); lifts the one-peer limit; B13 | Filed: rusty-bacnet #3179, later |
 
 ## Owner questions
 
