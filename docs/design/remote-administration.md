@@ -279,7 +279,10 @@ and the firewall profile keeps every other protocol apart.
   apply; its time box and early close do that work.
 - **Bounds.** Forwarded traffic has its own request budget, separate from the node's polling budget,
   so a tool on the service network cannot starve collection; a request past the budget is dropped and
-  counted. Audit records of forwarded requests are bounded per session: every refused request is
+  counted. The budget counts requests, not what they bring back: one global Who-Is draws an I-Am
+  from every device on site, onto the field links and the MS/TP trunks behind routers. So a
+  broadcast Who-Is or Who-Has from the tool costs the budget as many requests as the node knows
+  devices on the networks it reaches, and a tool that wants a narrow answer gives a range. Audit records of forwarded requests are bounded per session: every refused request is
   kept up to a cap and then counted, and reads are kept up to a cap, then counted by device and
   service.
 - **Stop switches.** A routing session writes nothing, so neither stop switch (Stop agents, Stop
@@ -392,8 +395,11 @@ case 48 of settings-and-rights.md).
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
 | Writes through the site link, after the first release (widens remote reach) | Off | On or off |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
-| Remote BACnet tunnel port, after the first release | 47809 | A UDP port other than every field port, on remote interfaces only |
-| Service network number, and a tunnel's | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
+| Remote BACnet tunnel port, after the first release (any change widens remote reach) | 47809 | A UDP port other than every field port, on remote interfaces only |
+| Service network number, and a tunnel's (any change widens remote reach) | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
+
+A port number and a network number have no looser direction, so the register marks every change to
+either as widening remote reach, and `setting.remote_cannot_widen` refuses it from a remote session.
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
 never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote
