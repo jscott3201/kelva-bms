@@ -123,7 +123,7 @@ A fault rule written on site, by a person or drafted by an agent, enters the nod
 7. **Impact.** Shown only when measured, never estimated, since no card range exists.
 8. **Library path.** A site rule may be exported as a contribution to the library, reviewed there under the library’s rules. The node never changes a library rule.
 
-Build milestone: v0.4 Sequences, beside site sequences.
+Build milestone: v0.8 Sequences, beside site sequences.
 
 ## Running a rule: clock, gates and the verdict
 

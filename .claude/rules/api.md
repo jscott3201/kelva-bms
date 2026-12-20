@@ -7,7 +7,8 @@ paths:
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
-[`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6) and the owner decisions
+[`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
+[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
 recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -17,7 +18,8 @@ decision, the note wins: tell the lead so this file is corrected.
   client and the error code list. The gate checks the generated files are current.
 - HTTP and MCP call one application layer with the same permission checks. The API holds no
   business rules of its own.
-- Conventions: stable ids as change targets, a unit with every value, signed cursors, one filter
+- Conventions: stable ids as change targets, a value in the point's own unit with the unit's
+  identity beside it (convert only when the caller asks), signed cursors, one filter
   language, `Idempotency-Key`, `If-Match` on drafts, RFC 9457 errors with stable codes, refused,
   failed and unknown kept apart, device text in an untrusted envelope.
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.

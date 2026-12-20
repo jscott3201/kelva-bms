@@ -15,20 +15,20 @@ the site. The controllers keep running their own loops.
 > **Kelva is not ready for a building.** There is no release yet. Today the node reads one BACnet/IP
 > device, runs one fault rule and takes commands from programs on its own machine, without sign-in. The
 > `kelva` tool only prints new ids. The rest of this page describes what is being built, with the version
-> each part is planned for. Its first run in a real building is planned for v0.6. Nothing is stable before
+> each part is planned for. Its first run in a real building is planned for v0.10, the first release. Nothing is stable before
 > 1.0.
 
 ## What it is for
 
 | If you | Kelva is being built to | Planned for |
 | --- | --- | --- |
-| **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.2 |
-| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.2 over BACnet, v0.6 over Haystack |
-| **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.2 |
-| **Write control sequences** | Run a new sequence in shadow beside the control you have, compare the two, then promote it or roll it back | v0.4 |
+| **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.3 |
+| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.2 over BACnet, v0.10 over Haystack |
+| **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.3 |
+| **Write control sequences** | Run a new sequence in shadow beside the control you have, compare the two, then promote it or roll it back | v0.8 |
 | **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
-| **Work with AI agents** | Give an agent its own account, limits and audit trail on that same API, off until you turn it on | v0.5 |
-| **Account for energy** | Keep 15-minute meter readings, and report the emissions of the fuel burned and the energy bought, from public factors | v0.6 |
+| **Work with AI agents** | Give an agent its own account, limits and audit trail on that same API, off until you turn it on | v0.9 |
+| **Account for energy** | Keep 15-minute meter readings, and report the emissions of the fuel burned and the energy bought, from public factors | v0.10 |
 
 ## How it fits in a building
 
@@ -90,13 +90,17 @@ Versions have no dates. Each ships when its work is proven.
 | Version | What it adds |
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
-| v0.2 Watch | BACnet discovery, the site model, fault cases, alarms, history, sign-in and the first web pages |
-| v0.3 Command | The full write path: overrides, schedules, the switch that stops automation, and the audit trail |
-| v0.4 Sequences | Control sequences in shadow, then active, with rollback |
-| v0.5 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
-| v0.6 First release | Project Haystack reads, BACnet/SC, energy reports, backup and updates, and the first run in a real building |
+| v0.2 Collect | BACnet discovery, the site model, history recording, site revisions, first boot and sign-in: the node gathers and keeps the building's data |
+| v0.3 Watch | Alarms, fault cases, the API on the management network and the first web pages over the collected data |
+| v0.4 Command | The full write path: overrides, schedules, the switch that stops automation, and the audit trail |
+| v0.5 Commission | The commissioning job, readiness, point checkout and the `kelva` tool's site commands |
+| v0.6 Operate | What an operator needs to run the building day to day without an integrator |
+| v0.7 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person |
+| v0.8 Sequences | Control sequences in shadow, then active, with rollback; on-call rotas, web push and the morning brief |
+| v0.9 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
+| v0.10 First release | Project Haystack reads, BACnet/SC, energy reports, backup and updates, and the first run in a real building |
 
-Versions v0.1 to v0.5 are proven on a [simulated building](docs/design/simulation-bench.md) only.
+Versions v0.1 to v0.9 are proven on a [simulated building](docs/design/simulation-bench.md) only.
 
 ## Built on open projects
 

@@ -49,7 +49,7 @@ The model has six kinds of entity. Five are the usual ones. The sixth, the group
 
 | Table | One row per | Main columns | Class comes from |
 | --- | --- | --- | --- |
-| `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the node section of the configuration (AIO-17) | RealEstateCore `Site` |
+| `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the settings section of the configuration (AIO-17, AIO-548) | RealEstateCore `Site` |
 | `building` | Building on the site | id, site, name, address, gross area | RealEstateCore `Building` |
 | `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`; Brick `HVAC_Zone` |
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
@@ -364,7 +364,7 @@ The binder never touches Oxigraph, SPARQL or the generated graph. Its request is
 | Path | Reads | Serves | Limits |
 | --- | --- | --- | --- |
 | Typed | SQLite tables, the class closure, a full-text index over names, descriptions and tags | The workspace, navigation, search, point pickers, the binder request, alarms and schedules that select by class or location | Indexed lookups only; this path is always on |
-| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device |
+| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device, and is off by default on the edge class if AIO-205 measures more than 200 MB at 5,000 points (performance budget, finding 7) |
 
 Nothing the node needs to run depends on the graph path. If Oxigraph fails to load, control, faults, alarms and the workspace keep working, and the graph endpoint reports that it is down.
 
@@ -466,7 +466,7 @@ All five were answered on 2026-12-19, each as recommended. The owner then approv
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Source: the data flow review (DF), with the boundary items the command and safety review agreed and the loose ends doc. No owner decision of this note was changed.
 
 1. Model revisions are revisions of the model section in the one site revision stream; records cite the site revision number and the section digest, never a bare “model revision” (DF3; AIO-110).
-2. The site time zone lives only in the node section of the configuration, not on the site row (DF5; AIO-201).
+2. The site time zone lives only in the settings section of the configuration (called the node section before AIO-548), not on the site row (DF5; AIO-201).
 3. pt\_ ids are minted at import, before enable; the id register gains the missing kinds; a series is the point id plus its epoch (DF4; AIO-109).
 4. Derived points are published points (AIO-194).
 5. The binder request digest is an attribute of a binding revision, whose id is a minted bn\_ id (DF2; AIO-203).

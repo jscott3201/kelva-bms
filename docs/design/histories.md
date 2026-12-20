@@ -97,7 +97,7 @@ A point bound as an input to any deployment, shadow or active, is recorded with 
 1. A driver pushes a sample to the latest-value table in `kelva-points` (AIO-8).
 2. The same push goes to the sample stream. The recorder holds one bounded queue on that stream.
 3. The recorder applies the series policy and hands accepted samples to one writer thread.
-4. The writer commits a batch to the hot store every 2 seconds, or sooner when the batch is full.
+4. The writer commits a batch to the hot store every 10 seconds on the edge and industrial PC classes and every 2 seconds on a server, or sooner when the batch is full ([performance budget](performance-budget.md), finding 2).
 
 The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it.
 
@@ -113,7 +113,7 @@ The recommendation is a hot store in SQLite for recent samples and sealed, immut
 
 | Option | For | Against | Verdict |
 | --- | --- | --- | --- |
-| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with its index. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
+| SQLite rows only | Already the node’s state store. Simple, crash safe. | About 25 to 40 bytes a sample with a per-series index on disk. A large site reaches hundreds of gigabytes a year, which defeats “no retention cap”. | Hot store only |
 | SQLite hot store plus sealed Parquet files | Columnar compression suits slow signals. The stored files are an open format that pandas, Polars, DuckDB and Spark read directly, so export is a file copy. Sealed files are immutable, which suits digests and offload. | Two tiers to merge on read. Late samples need a rule. | **Recommended** |
 | DuckDB embedded | Reads Parquet, strong SQL and rollups. | A large C++ library behind unsafe bindings, in a binary that forbids unsafe code and must stay small on ARM. | Not in the node. Anyone may point DuckDB at the files. |
 | DataFusion in the node | Pure Rust SQL over Parquet. | A heavy dependency for build time and binary size. The reads this service needs are a time range over named series, which Parquet statistics already answer. | Defer. Revisit when ad hoc query on the node is a real need. |
@@ -130,14 +130,16 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | --- | --- |
 | `series` | Series number, source kind and key, value type |
 | `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
-| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Primary key (series, time, sequence number) |
+| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Rows are laid in arrival order with no per-series index on disk; the per-series index is kept in memory and rebuilt at start, so a commit touches few pages ([performance budget](performance-budget.md), finding 2) |
 | `segment` | One row per sealed file: tier, time range, row count, SHA-256, previous digest, state (sealed, superseded, archived) |
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
 
+The in-memory index covers up to 1.25 days of rows, since a day closes 6 hours after its midnight: about 73 MB at the mid-size site and 3 GB at 100,000 points (performance budget, finding 2). It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the boot counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting.
+
 ### Sealed files
 
-A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job reads that day from `hot_sample` in key order, writes one Parquet file, records its digest in `segment`, then deletes the day’s hot rows. It streams one row group at a time, so memory stays bounded whatever the site size.
+A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job walks the day’s series in series-number order, a batch of series at a time sized to one row group. For each batch it finds the rows through the in-memory index (time and row id), reads them by row id, sorts each series by time and sequence number, and writes the row group. Memory stays bounded by one row group whatever the site size; reading by row id costs read time, not writes. It then records the file’s digest in `segment` and deletes the day’s hot rows.
 
 | Column | Type and encoding | Note |
 | --- | --- | --- |
@@ -158,7 +160,7 @@ At seal time the job also writes a rollup file: one row per series per 15-minute
 
 A mid-size site should need roughly 3 to 5 GB of disk a year, which a commodity SSD holds for decades. Every figure below is arithmetic on assumptions, not a measurement.
 
-Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each with their index. Rollups add about 10 % to sealed size.
+Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each on disk, where they have no index, and about 16 bytes each in memory for the per-series index. Rollups add about 10 % to sealed size.
 
 | Site | Enabled points | Average rate per point | Samples a year | Sealed a year | Hot store at any time |
 | --- | --- | --- | --- | --- | --- |
@@ -411,8 +413,8 @@ The design needs nothing new before its first build. Four requests would make la
 
 | Repository | Request | Why | Needed by |
 | --- | --- | --- | --- |
-| Engine | A commissioning entry in `oce-verify` that takes typed columns, beside the CSV byte entry | The node holds trends as typed columns. Printing them to CSV text and parsing them back costs time and adds a rounding question to an exact comparison. | The conformance check (v0.4) |
-| Engine | Confirmation that `oce-replay`’s columnar source and trace are the supported entry for a host, and how their shapes are pinned while leverage crates sit outside the 1.0 freeze | The frame adapter is written against them. Engine issue #1241 already covers leverage crate stability, so this may be a comment there. | Replay over history (v0.4) |
+| Engine | A commissioning entry in `oce-verify` that takes typed columns, beside the CSV byte entry | The node holds trends as typed columns. Printing them to CSV text and parsing them back costs time and adds a rounding question to an exact comparison. | The conformance check (v0.8) |
+| Engine | Confirmation that `oce-replay`’s columnar source and trace are the supported entry for a host, and how their shapes are pinned while leverage crates sit outside the 1.0 freeze | The frame adapter is written against them. Engine issue #1241 already covers leverage crate stability, so this may be a comment there. | Replay over history (v0.8) |
 | rusty-bacnet | Inventory reports each Trend Log’s logged object and property, its interval or change-of-value mode and its buffer size, so the binding can pair a point with its log | `bacnet-ops` reads a log by object id today. Finding which log trends which point is left to the caller. | Device log backfill |
 | rusty-bacnet | A documented meaning for each log record kind the reader returns (value, failure, time change, log interrupted, buffer purged) | The node maps each to a sample or a status mark and must not guess. | Device log backfill |
 
@@ -433,8 +435,8 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | 3 | When the history disk budget is exhausted: stop recording and keep everything, or delete the oldest to keep recording? | Stop and alarm. A site that wants rolling storage writes a retention rule. | Decided 2026-12-19: stop recording and alarm |
 | 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
-| 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.6 with the pilot run, not for v0.2 | Decided 2026-12-19: built for v0.6 |
-| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.3. Haystack pull from a BMS in v0.6. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.3, BMS pull v0.6 |
+| 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.10 with the pilot run, not for v0.3 | Decided 2026-12-19: built for v0.10 |
+| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.4. Haystack pull from a BMS in v0.10. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.4, BMS pull v0.10 |
 | 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket |
 | 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
 
@@ -444,32 +446,32 @@ These are named here and cut in the Site services project once the note is accep
 
 | Milestone | Issue | Outcome |
 | --- | --- | --- |
-| v0.2 Watch | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
-| v0.2 Watch | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
-| v0.2 Watch | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
-| v0.2 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
-| v0.2 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
-| v0.2 Watch | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
-| v0.3 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
-| v0.3 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
-| v0.3 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
-| v0.3 Command | File import with draft and accept | CSV and Parquet import with a mapping file |
-| v0.4 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
-| v0.4 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
-| v0.4 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
-| v0.6 First release | Compaction and retention rules | Monthly files, rule preview and audit |
-| v0.6 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
-| v0.6 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
-| v0.6 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
+| v0.2 Collect | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
+| v0.2 Collect | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
+| v0.2 Collect | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
+| v0.3 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
+| v0.3 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
+| v0.2 Collect | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
+| v0.4 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
+| v0.4 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
+| v0.4 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
+| v0.4 Command | File import with draft and accept | CSV and Parquet import with a mapping file |
+| v0.8 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
+| v0.8 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
+| v0.8 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
+| v0.10 First release | Compaction and retention rules | Monthly files, rule preview and audit |
+| v0.10 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
+| v0.10 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
+| v0.10 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
 
-The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.2, and timed fast capture for commissioning in v0.3.
+The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.3, and timed fast capture for commissioning in v0.4.
 
 ## Amendments after the cross-feature reviews
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
 1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
-2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; the hot store key adds the sequence number; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
+2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; hot rows are laid in arrival order with the sequence number in each row; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
 5. A series is the point id plus its epoch number, with no prefix (DF4; AIO-109).
