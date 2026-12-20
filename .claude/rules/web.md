@@ -7,7 +7,8 @@ paths:
 
 Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspace.md) (AIO-175),
 [`workspace-theme.md`](../../docs/design/workspace-theme.md) (the look, its tokens and prototypes),
-[`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176) and the
+[`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176),
+[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -20,6 +21,9 @@ decision, the note wins: tell the lead so this file is corrected.
 - Writes show the plan first and wait for the node; no optimistic updates.
 - Phones use the same responsive workspace, installable, with no offline data.
 - Units: a site default with a per-person override. English only, through message catalogues.
+- Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which
+  each person may override. Times show in site time with zone offsets taken from the node, never
+  from the browser's own zone data.
 - WCAG 2.2 AA for every v1 screen.
 - The workspace works with AI off; an AI brief is a labelled paragraph, never the only way to see
   something.
