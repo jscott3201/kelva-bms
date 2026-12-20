@@ -1,0 +1,308 @@
+# Kelva design note: remote administration (AIO-560)
+
+Status: accepted by the owner on 2026-12-20, with all nine questions and the three field-tool
+questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked
+on AIO-560. Where this note and an earlier accepted note differ, this note wins, and the earlier
+note carries a line that points here.
+
+## Summary
+
+Remote administration is one origin, **remote**, with one set of rules, whatever road a person
+takes to reach the node. Before this note, origin knew the console, the site network and the
+site link (after the first release). A VPN that lands on the building's management network looked
+exactly like a laptop in the plant room, so the local-only rules for the Emergency level, restore
+and the remote test-write witness could be met from home.
+
+- **Every road from outside is remote.** A VPN interface on the node's own host gets a new
+  interface role, remote. A VPN that ends on the site's router is caught by remote address ranges
+  a site declares on its management interfaces. The site link keeps its own listener. All three
+  carry origin remote, and the session records which road. Local means console or site network,
+  nothing else.
+- **Remote is a permission, not a place.** A grant carries a remote flag, off by default. Owner
+  staff may hold it standing. An outside party works remotely only inside an access window that
+  an owner administrator opens.
+- **Seen where every session is seen.** Remote sessions and windows are recorded in the audit trail
+  and listed on the administration page. A banner, a remote access switch and a remote sign-in
+  event exist as site settings, off by default.
+- **Kelva's own toolbox grows** so that outside tools are rarely needed, and **BACnet routing
+  sessions** let a technician's PC on site reach the field through the node, fenced and audited.
+  Remote tunnels for outside tools follow the first release.
+- **Stronger sign-in where it is possible.** Passkeys whenever the node is reached by a DNS name,
+  required then for remote Administrator and Engineer sign-ins. A node may trust up to four
+  identity providers, each marked owner or outside party.
+
+Every act on a node is already a typed, attributed, hash-chained operation, so a remote session
+needs no screen recording to be fully auditable.
+
+## Decisions this note respects
+
+| Decision | Where |
+| --- | --- |
+| Origin comes from the listener a request arrived on, never a header; a proxy counts as local only when named in node settings | [configuration-identity.md](configuration-identity.md), Sessions |
+| Emergency needs a signed-in person on site or at the console; never the site link, a relay or an agent | [command-authority.md](command-authority.md), owner question 8 |
+| Restore of a bundle is refused remotely | configuration-identity.md, case 35 |
+| A remote engineer may make test writes while a named person in a local session watches | [engineering-commissioning.md](engineering-commissioning.md), owner question 1 |
+| A second factor is required by default for Administrator, Engineer and every remote sign-in | [threat-model.md](threat-model.md), owner question 1 |
+| An outside party's grant needs an end date, 90 days by default; no hidden administrator | configuration-identity.md, owner question 8 |
+| A reachability change reverts unless a new session through the changed path confirms it within 10 minutes | configuration-identity.md, The confirm window |
+| Host firewall profile on by default; SSH on management only | threat-model.md, owner question 3 |
+| No inbound path from the internet in v1; the site link is outbound only, with requirements L1 to L7 | [node-lifecycle-security.md](node-lifecycle-security.md); threat-model.md, section 6 |
+| Site link transport: QUIC first with a required WebSocket fallback on TCP 443, chosen by a spike (AIO-356) | AIO-51 |
+| Every tunable is a setting in one register; a looser change needs Administrator, a fresh sign-in and a reason; agents change no setting | settings-and-rights.md (AIO-548, kelva pull request 68) |
+
+## Origins
+
+| Origin | How the node knows | Examples |
+| --- | --- | --- |
+| Console | The console socket | `kelva` at the box |
+| Site network | A management interface, from an address outside every declared remote range | A laptop in the plant room; a phone on the building Wi-Fi |
+| Remote, road `host-vpn` | An interface whose role is remote | A mesh VPN or tunnel interface on the node's host |
+| Remote, road `site-vpn` | A management interface, from an address inside a declared remote range | The site router's VPN pool; a jump host |
+| Remote, road `site-link` | The site link listener (after the first release) | A self-hosted or hosted relay |
+
+*Diagram (in the design pass): every road from outside the building gets the same remote origin.*
+
+- **Local** means console or site network. Every rule that says "local" or "on site" in another
+  note means exactly this.
+- **Interface roles** become management, field, both or remote (decided 2026-12-20, owner question
+  1). A remote interface serves the HTTPS listener and never BACnet. A request on it has origin
+  remote, road `host-vpn`.
+- **Remote ranges** are a list of address ranges per management interface. A request from inside
+  one has origin remote, road `site-vpn`. A proxy named in node settings counts as local only for
+  requests from outside every remote range.
+- **They cannot be changed remotely.** A remote range or an interface role is changed only from a
+  local session or the console, because a remote session could otherwise make itself local. Both
+  are reachability changes and use the confirm window.
+- **The honest limit.** A VPN the site never declares still looks local. Until a site has declared
+  its ranges, or stated that it has no VPN onto the management network, the posture view shows
+  "remote ranges not declared".
+- The session row and the audit envelope record origin and road. Agents are never local, whatever
+  road their requests take (decided, AIO-18).
+
+## Remote as a permission
+
+Decided 2026-12-20 (owner question 2).
+
+- Each grant carries a **remote flag**, off by default. With it off, the grant applies to local
+  sessions only. A remote sign-in by that person succeeds but holds no right beyond reading their
+  own profile, and the refusal says why.
+- Owner staff may hold the flag standing. An outside party's grant never carries it standing; its
+  remote use comes only from an access window. A person from an outside identity provider is an
+  outside party whatever their grant says.
+- **An access window** names people or a service, a role ceiling no higher than their grant, a
+  reason and an end time: 8 hours by default, 7 days at most. An owner administrator opens it,
+  ahead of time for a planned visit if wanted. Opening one is an authority change (fresh sign-in).
+  When it ends, its remote sessions end, and their claims follow the rules for an ended session.
+- **Remote idle limit**: 30 minutes by default, separate from the local idle limit. The remote
+  absolute limit is the local one or shorter.
+- An agent's grant carries the same flag. An agent reached through a remote road holds only its
+  grant's remote rights.
+
+## Seeing and ending remote sessions
+
+Decided 2026-12-20 (owner question 3, against the recommendation): remote sessions are seen where
+every session is.
+
+- The audit trail records each remote sign-in, each window opened and ended, and every act in a
+  remote session with origin remote and its road.
+- The administration page lists open sessions with origin and road, and open windows with their
+  end time. An administrator ends a session or a window there, or revokes the grant.
+- The idle limit and the window's end time close a forgotten remote session.
+- A site may turn on, as settings: a banner in every local session naming who is in remotely and
+  until when; a remote access switch at the console that ends every remote session and refuses new
+  ones; and a remote access event kind (sign-in, window opened, window ended) for its event routes.
+  All three are off by default.
+
+## The remote ceiling
+
+| Act | Local | Remote |
+| --- | --- | --- |
+| Read what the grant allows; toolbox diagnostics | Yes | Yes |
+| Operator-level writes, overrides, acknowledging, shelving | Yes | Yes |
+| The Emergency level | With the right | Never (fixed) |
+| Test writes and checkout runs | Yes | With a local witness |
+| ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
+| Device time sync | With the right | With the right |
+| Trip a stop switch | Yes | Yes |
+| Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
+| Drafts, publish within the grant, sequence promotion | Yes | Yes |
+| Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
+| Stage and apply an update | Administrator | Owner administrator with a fresh second factor; the health window protects it |
+| Restore a bundle | Yes | Never (fixed) |
+| Node settings file, recovery, decommission | Console only | Never (fixed) |
+| Change remote ranges or interface roles | Local or console | Never (fixed) |
+| Open a BACnet routing session | Engineer, from the service role or, where allowed, the management network | Not in the first release; later through a tunnel inside a window |
+
+## Identity across sites
+
+Decided 2026-12-20 (owner question 7): a node may trust up to four OpenID Connect issuers, each
+marked owner or outside party. Accounts still link by issuer and subject, never email. A person
+from an outside issuer is an outside party, so the dated grant and the access window apply to them
+without anyone remembering to mark it. An integrator's staff then sign in to every site with their
+company identity, and a departed engineer is cut off at their company's provider for every site at
+once.
+
+## Stronger sign-in
+
+Decided 2026-12-20 (owner question 8). A passkey's relying party must be a domain name, never an
+IP address, which is why passkeys were left for later in configuration-identity.md. Every remote
+road can give the node a name: the site's own DNS, a name from a mesh VPN, or the site link's relay name.
+
+- When the node is reached by a DNS name and its listener certificate covers it, the node offers
+  passkeys bound to that name.
+- Where such a name exists, remote Administrator and Engineer sign-ins need a passkey, or a factor
+  the identity provider reports as phishing-resistant. A one-time code is the fallback where no
+  name exists, and the posture view says which applies.
+- Local sign-in rules do not change.
+
+## Field tools
+
+Decided 2026-12-20 (owner question 6, answered in words, then questions 6a to 6c): grow Kelva's own
+toolbox so outside tools are rarely needed, let a technician's PC on site reach the field through
+the node, and add remote tunnels for outside tools after the first release.
+
+Three ways reach the field, and the more a way bypasses command authority, the more it is fenced:
+
+| Way | What the technician gets | Passes command authority | What the node records |
+| --- | --- | --- | --- |
+| Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files | Yes | Every act as a typed operation |
+| BACnet routing session | Their own BACnet tool reaches the field networks | No | Each forwarded request: source, device, service; foreign writes in priority arrays |
+| TCP tunnel to one device | A controller's web page or a maker's programming protocol | No | That a session ran, to which address and port, bytes each way |
+
+### Toolbox engineering mode (v0.5 Commission)
+
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
+
+1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
+   and an automatic release time.
+2. BBMD table and foreign-device edits, with a preview of reachability, as reachability changes.
+3. Device backup and restore by the standard's backup procedure, the file kept in the node store and
+   signed by the node key.
+4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
+5. Read and write of File objects for a maker's firmware or configuration files, with a hash
+   recorded.
+6. Routing-table edits on site routers, behind the device-action right.
+
+This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept every tool
+read-only: the read-only tools stay as they are, and engineering mode is a separate class whose
+every act is a command authority action. A maker's proprietary programming cannot be replaced;
+routing and tunnels exist for it.
+
+### BACnet routing sessions (first release)
+
+Decided 2026-12-20 (question 6b). This amends the lifecycle note's rule that the node never routes
+between management and field, for application-layer BACnet routing only. IP forwarding stays off,
+and the firewall profile keeps every other protocol apart.
+
+- A new interface role, **service**, for a spare port or VLAN where a technician plugs in. A site
+  setting may also allow routing sessions from the management network. The service role is the
+  default.
+- A person with the Engineer right opens a routing session. Routing is off by default, one session
+  at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
+  number, and the field networks it reaches.
+- Every forwarded request is recorded by source, device and service. A write from the tool shows in
+  the point's priority array and value source as a foreign writer, which Kelva already watches.
+- Read-only routing is the default once the protocol stack can filter forwarded requests. rusty-bacnet
+  has a hosted multi-port router (`bacnet-network`, `BACnetRouter` over `bacnet-router-core`); its
+  control policy gates only routing-table messages, and forwarded APDUs pass with no hook (read at
+  dev f7b6df9). An admission hook on forwarded APDUs is one issue in that repository. Until it
+  lands, a routing session forwards reads and writes, and the session start says so.
+- A routing session is a reachability change: it reverts unless confirmed, and it is listed in the
+  exposure statement while open.
+
+### Remote tunnels (after the first release)
+
+Decided 2026-12-20 (question 6c). Both off by default, and only inside an access window:
+
+- **BACnet over a remote road.** The remote tool registers as a foreign device on a Kelva port bound
+  to a remote interface, and reaches the field through the router under the routing-session rules.
+- **TCP to one device.** Kelva relays a TCP connection from a remote session to an allow-listed field
+  address and port for the window's length. Kelva cannot see inside it.
+
+Each tunnel session is an audit record: person, window, targets, bytes each way, start and end. The
+exposure statement and posture view list open tunnels.
+
+## Site settings
+
+Every control above is a site setting with the owner's answers as defaults, in the "Remote access"
+group of the settings register ([settings-and-rights.md](settings-and-rights.md), AIO-548). That
+note owns the mechanics: changing one needs Administrator; a looser change also needs a fresh
+sign-in and a written reason; agents change none; and the shipped Cedar forbid rule
+`setting.remote_cannot_widen` refuses any widening from a remote session (its acceptance case 48).
+
+| Setting | Default | Range or choices |
+| --- | --- | --- |
+| Remote address ranges per management interface | None declared (posture warns) | A list of ranges, or "no VPN onto this network" |
+| Interface role per interface | Management on a one-interface box | Management, field, both, remote, service |
+| Remote flag on a new owner-staff grant | Off | On or off per grant |
+| Outside parties need an access window | Yes | Yes, or let outside grants carry the remote flag standing |
+| Access window length | 8 hours | 1 hour to 7 days |
+| Who may open an access window | Owner Administrator | Owner Administrator, or any Administrator |
+| Remote idle limit | 30 minutes | 5 minutes to the local idle limit |
+| Remote absolute session limit | The local limit | Shorter only |
+| Second factor on remote sign-in | Required | Phishing-resistant only, or any factor; relaxing per role is audited |
+| Passkeys when reached by name | On | On or off |
+| Remote session banner | Off | On or off |
+| Remote access events | Off | Per kind: sign-in, window opened, window ended |
+| Remote access switch at the console | Off | On or off |
+| Local witness for disruptive device actions | Off | Off, or per action |
+| Local witness for remote test writes | Required | Required, or waived per point class for setpoints and modes |
+| Remote stop switch reset | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
+| Remote update apply | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only |
+| Trusted identity providers | One | Up to four, each marked owner or outside party |
+| BACnet routing sessions | Off | Off; service role only; service role and management network |
+| Routing session length | 8 hours | 1 to 24 hours |
+| Routing session mode | Read-only once the stack supports it | Read-only, or reads and writes |
+| Remote tunnels (after the first release) | Off | BACnet, TCP to listed devices, or both |
+
+**Fixed floors, not settings.** The Emergency level is never remote. Restore is never remote. Node
+settings, recovery and decommission stay at the console. Remote ranges and interface roles cannot
+be changed from a remote session. IP forwarding stays off. These are what make "local" mean
+something, so no setting undoes them.
+
+## Not done
+
+- No IP routing and no VPN server in the node. BACnet routing and tunnels are application-layer,
+  off by default and fenced.
+- No screen recording or keystroke capture: the audit trail of typed operations is the record.
+- No remote access for occupants; they act only through an application (decided).
+- No hosted service in this repository. The self-hosted relay is open, as decided for AIO-51.
+
+## Phasing
+
+| Work | Milestone |
+| --- | --- |
+| Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.4 Command |
+| Remote flag on grants and the remote ceiling in the decision function, with matrix cases | v0.4 Command |
+| Access windows, remote idle limit, sessions and windows on the administration page | v0.6 Operate |
+| Several identity providers marked by party | v0.6 Operate |
+| Toolbox engineering mode | v0.5 Commission |
+| BACnet routing sessions and the service role | v0.10 First release (read-only mode when the stack hook lands) |
+| Passkeys when reached by a name | v0.10 First release |
+| Remote tunnels; the site link | After the first release |
+
+## Owner decisions
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | How does the node tell a VPN user from someone on site? | Remote interface role and declared remote ranges; posture warns until declared (2026-12-20, as recommended) |
+| 2 | Is remote access standing or on demand? | Remote flag on grants; owner staff standing; outside parties by access window, 8 hours default, 7 days at most (as recommended) |
+| 3 | What do people on site see, and who can stop it? | Audit trail and administration page only; banner, switch and event are settings, off (against the recommendation) |
+| 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
+| 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |
+| 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
+| 6a | Grow the toolbox? | Engineering mode in v0.5 Commission through command authority (as recommended) |
+| 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
+| 6c | Which remote tunnels, and when? | BACnet and single-device TCP, inside an access window, after the first release (as recommended) |
+| 7 | More than one identity provider? | Up to four, each marked owner or outside party (as recommended) |
+| 8 | Phishing-resistant sign-in for remote administrators? | Required where a DNS name exists; one-time code fallback (as recommended) |
+| 9 | Site link in the first release? | No, after it (as recommended) |
+
+## Sources
+
+Public guidance read on 2026-12-20: CISA and partners, *Primary mitigations to reduce cyber threats
+to operational technology* (May 2025); the NCSC-led *Secure Connectivity Principles for Operational
+Technology* (2026), read through a public summary; the Australian Cyber Security Centre's
+*Industrial control systems remote access protocol* (October 2021); the WebAuthn relying party ID
+rules. IEC 62443-3-3 was read only through public summaries; no standard text is reproduced here.
+rusty-bacnet read at dev f7b6df9.

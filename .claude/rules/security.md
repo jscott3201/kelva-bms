@@ -44,6 +44,21 @@ corrected.
 - Owner, 2026-12-20: until v0.4 Command closes, every write to a device that is not on loopback
   is refused, with no switch (AIO-536 builds it, AIO-526 lifts it).
 
+## Remote administration (remote-administration.md, AIO-560)
+
+- Origin comes from the listener, never a header. Remote is any road from outside: a remote
+  interface role on the host, an address in a declared remote range, or the site link. Local is
+  the console or the site network only. Test each road: a request on it is remote, and an unnamed
+  proxy or a forged header never makes it local.
+- No remote session ever sets Emergency, restores the node, changes node settings, recovery,
+  decommission, interface roles or remote ranges. These are fixed floors, not settings.
+- A grant without the remote flag is refused on every remote road. An outside party works remotely
+  only inside an access window; a remote session ends at the remote idle limit.
+- A remote session may never widen a setting (Cedar rule `setting.remote_cannot_widen`).
+- BACnet routing sessions are off by default, opened by an Engineer, time-boxed and audited. No
+  other traffic crosses from management to field. Remote tunnels do not exist before the first
+  release.
+
 ## Rules from the findings
 
 - Size every agent grant so that the worst value inside it, at the fastest allowed rate, is safe:

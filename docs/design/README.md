@@ -51,3 +51,4 @@ piece of work differs from its issue's milestone in Linear, the issue's mileston
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | `kelva-cli` behind the `tui` feature (`kelva-platform`) |
 | [Alarm handling and its workflows](alarm-handling.md) | AIO-438 | `kelva-alarms` (`kelva-services`), the alarm pages in `web/` |
 | [Notifications and escalation](notifications-escalation.md) | AIO-426 | the notification module in `kelva-alarms`, web push in `web/`, the outbox |
+| [Remote administration](remote-administration.md) | AIO-560 | origins and grants (`kelva-platform`), the API's session origin (`kelva-api`), the administration page in `web/`, the toolbox engineering mode and BACnet routing sessions (`kelva-field`) |

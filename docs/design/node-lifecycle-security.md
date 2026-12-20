@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: first draft for the owner’s review, 2026-12-19. All nine owner questions were answered on 2026-12-19, eight as recommended; releases are signed keylessly in CI (question 4). The owner accepted the note on 2026-12-19; build issues are AIO-263 to AIO-279. Design only: nothing here is built or measured. Tracked on AIO-177; it also carries the agent-lease wait proposed on AIO-64.
 
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Interface roles become management, field, both, remote and service. A remote interface serves HTTPS with origin remote and never BACnet. The rule that the node never routes between management and field now holds for IP only: an Engineer may open a time-boxed, audited BACnet routing session from a service interface, or from the management network where a site setting allows. Remote ranges and interface roles cannot be changed from a remote session. The exposure statement and firewall profile list remote and service interfaces and any open routing session.
+
 ## Summary and recommendation
 
 The node is one Linux service that opens one HTTPS listener and the BACnet port, sends nothing anywhere unless a person sets it up, and only ever installs a build signed by the project. Every update is proven on the box beside the running build before it takes over, and it steps back on its own only inside a short health window. This note covers the parts of FS-24 (platform security) and FS-28 (node lifecycle) that the configuration note (AIO-17) left open.
@@ -96,7 +98,7 @@ The node opens two network listeners and one local socket, and needs no outbound
 
 ### Interface roles
 
-Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with more than one, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). Until a person has set the roles on such a box, at the console with `kelva setup` or in `node.toml`, the HTTPS listener opens on none of its interfaces (decided 2026-12-19, owner; AIO-264). The node never routes between them, and the package warns at install when the operating system has IP forwarding on.
+Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with more than one, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). Until a person has set the roles on such a box, at the console with `kelva setup` or in `node.toml`, the HTTPS listener opens on none of its interfaces (decided 2026-12-19, owner; AIO-264). The node never routes IP between them (BACnet routing sessions are the one fenced exception; see remote-administration.md), and the package warns at install when the operating system has IP forwarding on.
 
 Roles also fix origin. A request on a management listener has origin “site network”; on the console socket, “console”. The site link (FS-29, later) will be a third listener with its own origin, so Emergency and fresh sign-in rules keep working when it arrives.
 
