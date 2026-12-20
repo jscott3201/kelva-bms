@@ -26,8 +26,8 @@ decision, the note wins: tell the lead so this file is corrected.
   from the browser's own zone data.
 - A typed number is parsed in the person's locale and the plan shows the number understood ("1,5"
   is 1.5 in de-DE and 15 in en-US). A typed time in a skipped hour is refused with the first valid
-  time offered; in a repeated hour the picker shows both offsets. en-US gives a 12-hour clock, which
-  replaces the theme's fixed 24-hour default.
+  time offered; in a repeated hour the picker shows both offsets. The locale's clock replaces the
+  theme's fixed 24-hour default.
 - WCAG 2.2 AA for every v1 screen.
 - The workspace works with AI off; an AI brief is a labelled paragraph, never the only way to see
   something.

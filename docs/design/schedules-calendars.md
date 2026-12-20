@@ -86,7 +86,7 @@ Schedules that reference other schedules, per-schedule time zones, sunrise and s
 
 ## Time
 
-**Zone.** The site record in the site model carries one IANA time zone, which is also the `node` settings section’s time zone ([units-locale-time.md](units-locale-time.md)), for example `America/Chicago`. Every schedule on the node is read in it. A site spanning two zones is two sites. The zone rules come from the newer of two sources: the operating system’s zone files and the copy bundled with the node release (the `jiff` crate is the candidate). The version in use is shown in the workspace and recorded in each evaluation record. New zone rules arrive with an operating system update or a node update, whichever comes first (decided 2026-12-19, the units, locale and time note).
+**Zone.** The site has one IANA time zone, kept in the `node` settings section only, not on the site row ([units-locale-time.md](units-locale-time.md); DF5 of the site model note), for example `America/Chicago`. Every schedule on the node is read in it. A site spanning two zones is two sites. The zone rules come from the newer of two sources: the operating system’s zone files and the copy bundled with the node release (the `jiff` crate is the candidate). The version in use is shown in the workspace and recorded in each evaluation record. New zone rules arrive with an operating system update or a node update, whichever comes first (decided 2026-12-19, the units, locale and time note).
 
 **Daylight saving.** The value is looked up by local date and local time, with no memory of earlier lookups. Two cases follow:
 

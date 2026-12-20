@@ -34,7 +34,7 @@ A point whose class is a difference (a setpoint adjustment, a deadband, an appro
 
 ### Conversion rules
 
-1. **Same numbers as the engine.** Conversions run in `f64` with the operations exactly as the engine’s `units/v1` table writes them (NIST SP 811 and SP 330 sources; for example `x * (5.0 / 9.0)`). Every pair both tables hold has a golden test that the results are bit-identical, so a commissioning comparison in the engine and a reading in the node never disagree in the last digit. The engine table runs one way, from device to program. The reverse (a typed display value, or a program output in K going to a °F point) uses the same constant, and has no engine golden; a round-trip property test holds it instead: a typed value, converted and displayed at the unit’s precision, gives back the typed text.
+1. **Same numbers as the engine.** Conversions run in `f64` with the operations exactly as the engine’s `units/v1` table writes them (NIST SP 811 and SP 330 sources; for example `x * (5.0 / 9.0)`). Every pair both tables hold has a golden test that the results are bit-identical, so a commissioning comparison in the engine and a reading in the node never disagree in the last digit. The engine table runs one way, from device to program. The reverse (a typed display value, or a program output in K going to a °F point) uses the same constant, and has no engine golden; a round-trip property test holds it instead: a value typed at or below the unit’s precision, converted and displayed at that precision, gives back the typed text.
 2. **Kelva’s register is a superset.** It adds what buildings report and the engine table lacks: Btu/h, tons of refrigeration, kWh, therms, gallons, psi, ft/min, ppm and so on. An unlisted pair is refused with a typed error, never passed through.
 3. **Absolute and difference never convert into each other.** 2 °F as a reading is 256.48 K; 2 °F as a difference is 1.11 K. Every deadband, deviation limit, setpoint adjustment, hysteresis and rate of change is stored as a difference, in the difference counterpart of its point’s unit.
 4. **Percent to fraction is a conversion.** Devices report 0 to 100 %; library routines take a fraction from 0 to 1 at every Real boundary (library schema rule RB-3). The binding names the `% → 1` step like any other, and a binding without it is refused by the unit check.
@@ -81,7 +81,7 @@ The first release ships in English, with every workspace string in a catalogue s
 | Currency (ISO 4217) | Set at install | No | New |
 | Language | English | Yes, once a second catalogue exists | Workspace note |
 
-These live in the `node` settings section of the configuration note (AIO-17), amended in this change to list them. The time zone is a site setting there and on the site record of the site model, the same value.
+These live in the `node` settings section of the configuration note (AIO-17), amended in this change to list them. The time zone lives in the `node` settings section only, not on the site row of the site model (DF5, AIO-201).
 
 ### Formats in the workspace
 
@@ -101,7 +101,7 @@ The node returns data and stable codes, not sentences, so a client can word them
 
 ### Exports
 
-CSV and JSON exports have one fixed format whatever the locale: a full stop for the decimal, no thousands separator, UTF-8, RFC 3339 times with their offset plus a UTC column, the unit in each column header and the zone and zone data version in the file’s header lines. A file that a script reads must not change shape with the reader’s language. A CSV cell that begins with `=`, `+`, `-` or `@` is prefixed with an apostrophe, because device text reaches exports and a spreadsheet would run it as a formula. A spreadsheet export formatted for a locale is later work.
+CSV and JSON exports have one fixed format whatever the locale: a full stop for the decimal, no thousands separator, UTF-8, RFC 3339 times with their offset plus a UTC column, the unit in each column header and the zone and zone data version in the file’s header lines. A file that a script reads must not change shape with the reader’s language. A text cell (not a numeric column) that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe, because device text reaches exports and a spreadsheet would run it as a formula. A spreadsheet export formatted for a locale is later work.
 
 ### The guide, the CLI and the terminal screens
 
@@ -115,7 +115,7 @@ Kelva records one timeline, UTC instants (microseconds in the store, RFC 3339 in
 
 | Clock | What it is | Used for |
 | --- | --- | --- |
-| Monotonic | Linux `CLOCK_BOOTTIME`: never steps, and counts time the machine spent suspended. Rust’s `std::time::Instant` does not count suspend on Linux or macOS, so the clock port must not be built on it (engine lead, 19 December) | Frames, alarm delays, command leases, override and shelve durations, timeouts, sample age, heartbeats |
+| Monotonic | Linux `CLOCK_BOOTTIME`: never steps, and counts time the machine spent suspended. Rust’s `std::time::Instant` does not count suspend on Linux or macOS, so on Linux the clock port must not be built on it (engine lead, 19 December); a build outside Linux falls back to `Instant`, as `clock.rs` does | Frames, alarm delays, command leases, override and shelve durations, timeouts, sample age, heartbeats |
 | Wall (the port’s civil time) | UTC as the operating system keeps it, disciplined by chrony; `Moment::civil()` in the clock port, and the `_utc_us` columns; read with the start counter and a sequence number | Stamps on samples, journal records, alarms, events, claims and demand events |
 | Local (site) time | Wall time plus the zone rules of the site’s IANA zone | Schedule lookups, day, week, month and billing buckets, report periods, everything shown to a person |
 
@@ -163,7 +163,7 @@ The risk is shrinking anyway. TAI−UTC has been 37 s since 1 January 2017, IERS
 
 ### Clock trust and steps
 
-Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from the operating system’s sync state; chrony with authenticated time (NTS) where the source offers it; a backward step over 2 seconds is a recorded clock event; sequence numbers, not wall times, order records. What an untrusted clock, a restart or a suspend does to schedules, leases and claims is in [command-authority.md](command-authority.md) (“What happens when things fail”, and which clock a lease runs on): within one boot the boot clock decides, so a suspend the operating system makes counts down leases and delays by the time away.
+Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from the operating system’s sync state; chrony with authenticated time (NTS) where the source offers it; a backward step over 2 seconds is a recorded clock event; sequence numbers, not wall times, order records. What an untrusted clock, a restart or a suspend does to schedules, leases and claims is in [command-authority.md](command-authority.md) (“Leases across a restart”, “Which clock a lease runs on” and “Fail-safe: what an output does when something is lost”): within one boot the boot clock decides, so a suspend the operating system makes counts down leases and delays by the time away.
 
 ### A paused virtual machine (AIO-361)
 
@@ -171,15 +171,15 @@ The runtime host note said a suspended virtual machine is seen as a gap. That ho
 
 The design settles it in three parts.
 
-1. **Lost time is found by the wall clock.** The clock port compares each sample’s wall and boot clock advance. When wall time moves forward by more than a limit (default 2 seconds, a site setting) that the boot clock did not see, the port reports *time lost* with the amount. A person setting the clock forward triggers it too, which errs on the safe side. This is the build lead’s suggested answer, taken as is.
-2. **What lost time does** is in [runtime-host.md](runtime-host.md) (“Lost time”, its two degrees) and [command-authority.md](command-authority.md). In short: values read before a confirmed loss are unusable until read again, frame trackers are told, and leases lose the confirmed amount; a possible loss, such as a cold boot’s first time sync, ends nothing. This note does not restate those rules.
-3. **A virtual machine must be able to tell.** The wall clock is corrected after a pause only if something corrects it at once. The install guide’s profile for a virtual machine adds a host time reference (the hypervisor’s PTP clock as a chrony reference clock, or its guest time service) and chrony’s `makestep 1 -1`, which steps any offset over a second at any time instead of slewing it for hours. Without the profile, automation writes are refused and a High node alarm is raised; reading and a person’s writes go on, and a site setting may relax the refusal with a named approver (decided, owner question 5). When and how often the profile is checked is in runtime-host.md (at start, every 60 s and after any loss).
+1. **Lost time is found by the wall clock.** The clock port compares each sample’s wall and boot clock advance. When wall time moves forward by more than a limit (default 2 seconds, a site setting; the node checks it against the bound in runtime-host.md, below half a frame period less twice the frame jitter, for the shortest period of any hosted instance, and refuses a setting or a deployment that breaks it) that the boot clock did not see, the port reports *time lost* with the amount. A person setting the clock forward triggers it too, which errs on the safe side. This is the build lead’s suggested answer, taken as is.
+2. **What lost time does** is in [runtime-host.md](runtime-host.md) (“Lost time”, its two degrees) and [command-authority.md](command-authority.md). In short: after any lost time every value is stale until read again, and frame trackers are told; only a confirmed loss shortens a lease, by the confirmed amount; a possible loss, such as a cold boot’s first time sync, ends none. This note does not restate those rules.
+3. **A virtual machine must be able to tell.** The wall clock is corrected after a pause only if something corrects it at once. The install guide’s profile for a virtual machine adds a host time reference (the hypervisor’s PTP clock as a chrony reference clock, or its guest time service) and chrony’s `makestep 1 -1`, which steps any offset over a second at any time instead of slewing it for hours. Without the profile, new automation claims and renewals are refused and a High node alarm is raised; a release or an expiry always goes ahead; reading and a person’s writes go on, and a site setting may relax the refusal with a named approver (decided, owner question 5). When and how often the profile is checked is in runtime-host.md (at start, every 60 s and after any loss).
 
 Two facts from the review go to AIO-361 itself: the release check must inspect the artefact that is shipped, because a test build links the simulated clock into the binaries; and a test in a Linux time namespace, where boot and ordinary monotonic clocks can differ, must guard the choice of clock.
 
 ## Gaps and conflicts
 
-Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. The most urgent are U11, since AIO-244 is being built now, and T6, which must be settled before v0.3 writes to real equipment.
+Fifteen findings, checked when the note was written against the accepted notes in `kelva/docs/design` at `02154b4`, the engine at `377524cf`, the library at `37b6f1f`, rusty-bacnet at `f7b6df9` and the theme at version `1797705099-7f08`. Three are conflicts with accepted work; the rest are gaps no note owns. When it was written the most urgent were U11 (AIO-244, since built with the fix) and T6, which must be settled before the node first writes to real equipment (v0.6 Operate).
 
 | # | Finding | Kind | Resolution and where it lands |
 | --- | --- | --- | --- |
@@ -219,7 +219,7 @@ These lines were written onto the issues in the AIO team; the milestones below a
 
 | Issue | What it gets | When |
 | --- | --- | --- |
-| AIO-244 (merged) | Boot clock, not `std::time::Instant`; the port gives UTC only; reword the daylight saving test | Now, before it merges |
+| AIO-244 (merged) | Boot clock, not `std::time::Instant`; the port gives UTC only; reword the daylight saving test | Done in the build of AIO-244 |
 | AIO-361 | Lost-time detection and handling as decided above; shipped-artefact check; time namespace test | v0.6 (moved 2026-12-20) |
 | AIO-7 note amendment | Runtime host note: replace the suspended virtual machine sentence and add a paused row to the failure table | With AIO-361 |
 | AIO-67 (merged) | The point’s unit field holds a register identity and a difference flag | v0.1 |
