@@ -240,7 +240,9 @@ async fn an_event_is_as_old_as_the_answer_and_not_as_the_question_to_the_store()
             let snapshot = tap.expect("snapshot").await;
             is_the_fault_and_not_older(now_and_event(&snapshot, "last_events"));
         } else {
-            assert_eq!(tap.expect("fault_event").await["event"]["sequence"], 3);
+            // What the rule says now can come first: nothing waits for the events that the client missed.
+            let missed = next_of(&mut tap, "fault_event").await.data;
+            assert_eq!(missed["event"]["sequence"], 3);
             let said = next_of(&mut tap, "fault_event").await.data;
             is_the_fault_and_not_older([&said["now"], &said["event"]]);
         }
