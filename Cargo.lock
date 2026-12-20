@@ -201,6 +201,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "bacnet-ops"
+version = "0.16.0"
+source = "git+https://github.com/jscott3201/rusty-bacnet?rev=f7b6df913b67ad191147909f02f1705f9cc3c8cc#f7b6df913b67ad191147909f02f1705f9cc3c8cc"
+dependencies = [
+ "bacnet-client",
+ "bacnet-encoding",
+ "bacnet-npdu",
+ "bacnet-ops-core",
+ "bacnet-services",
+ "bacnet-transport",
+ "bacnet-types",
+ "bytes",
+ "futures-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bacnet-ops-core"
+version = "0.16.0"
+source = "git+https://github.com/jscott3201/rusty-bacnet?rev=f7b6df913b67ad191147909f02f1705f9cc3c8cc#f7b6df913b67ad191147909f02f1705f9cc3c8cc"
+dependencies = [
+ "bacnet-bip-codec",
+ "bacnet-encoding",
+ "bacnet-mstp-codec",
+ "bacnet-npdu",
+ "bacnet-sc-codec",
+ "bacnet-services",
+ "bacnet-types",
+ "bytes",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bacnet-router-core"
 version = "0.16.0"
 source = "git+https://github.com/jscott3201/rusty-bacnet?rev=f7b6df913b67ad191147909f02f1705f9cc3c8cc#f7b6df913b67ad191147909f02f1705f9cc3c8cc"
@@ -700,6 +737,7 @@ dependencies = [
  "bacnet-encoding",
  "bacnet-objects",
  "bacnet-server",
+ "bacnet-services",
  "bacnet-transport",
  "bacnet-types",
  "bytes",
@@ -717,6 +755,20 @@ dependencies = [
 [[package]]
 name = "kelva-drivers"
 version = "0.1.0"
+dependencies = [
+ "bacnet-client",
+ "bacnet-encoding",
+ "bacnet-npdu",
+ "bacnet-ops",
+ "bacnet-services",
+ "bacnet-transport",
+ "bacnet-types",
+ "bytes",
+ "kelva-base",
+ "kelva-bench-device",
+ "proptest",
+ "tokio",
+]
 
 [[package]]
 name = "kelva-faults"
@@ -748,8 +800,12 @@ version = "0.1.0"
 name = "kelva-points"
 version = "0.1.0"
 dependencies = [
+ "bacnet-types",
  "kelva-base",
+ "kelva-bench-device",
+ "kelva-drivers",
  "proptest",
+ "tokio",
 ]
 
 [[package]]
