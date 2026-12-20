@@ -55,7 +55,9 @@ later decision, the note wins: tell the lead so this file is corrected.
   skips them in place and takes one longer step. From the end of the lease, or at once after a restart
   or a panic, it is an outage: inside its limit (5 min by default) the sequence continues with its
   timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it
-  (what counts as paused time is proposed, not settled).
+  (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
+  restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
+  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock as long as command authority does.
 - A fault rule continues after a restart only from an orderly stop and within a period and a
   quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
   which every input is current; so does the next frame on time after a late one, although it reads
