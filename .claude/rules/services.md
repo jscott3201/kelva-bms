@@ -9,6 +9,7 @@ paths:
 
 Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
 [`alarm-handling.md`](../../docs/design/alarm-handling.md) (AIO-438),
+[`notifications-escalation.md`](../../docs/design/notifications-escalation.md) (AIO-426),
 [`histories.md`](../../docs/design/histories.md) (AIO-55),
 [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
@@ -53,6 +54,26 @@ decision, the note wins: tell the lead so this file is corrected.
   alarm can hand them to the BMS (owner, 2026-12-19).
 - Agents group, rank and propose; a person accepts a bulk act in one step. Agents never acknowledge
   or shelve. Closing a work item never clears an alarm.
+
+## Notifications
+
+- The workspace is the truth; every other channel is a copy. A message never carries a credential
+  and never changes an alarm on its own. Acknowledging needs a signed-in session.
+- Only alarms escalate. Everything else is a subscription told once or folded into a digest.
+- A route step names a person, a role, a rota or "responsible for this place", resolved when the
+  step runs. Rotas are built in (v0.8 Sequences).
+- Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
+  only through a service the site runs, by webhook (owner, 2026-12-19). All outbound traffic goes
+  through the one egress guard.
+- Quiet hours, preferences and empty rotas move a message to a digest or the next step, never drop
+  it silently: a High or Critical alarm that reached nobody, not even by a digest, goes to the
+  role of last resort, then raises a Node alarm. A Low alarm in quiet hours wakes nobody.
+- Notification is a module of `kelva-alarms`; schedules and the egress guard reach it through
+  interfaces `kelva-node` wires. A delivery id is unique per recipient, step, repeat and channel,
+  and random; each outbox row also has a planning key for read-back.
+- Each recipient reads their own language, units and time format.
+- Every notice is journaled: who was told, by which channel, the result, who opened it and who
+  acknowledged. Agents read and propose; they never send, mute or acknowledge.
 
 ## Histories
 

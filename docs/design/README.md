@@ -50,3 +50,4 @@ piece of work differs from its issue's milestone in Linear, the issue's mileston
 | [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | the bench's Haystack lane (`kelva-field`) |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | `kelva-cli` behind the `tui` feature (`kelva-platform`) |
 | [Alarm handling and its workflows](alarm-handling.md) | AIO-438 | `kelva-alarms` (`kelva-services`), the alarm pages in `web/` |
+| [Notifications and escalation](notifications-escalation.md) | AIO-426 | the notification module in `kelva-alarms`, web push in `web/`, the outbox |

@@ -1,0 +1,503 @@
+# Kelva notifications and escalation (AIO-426)
+
+Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-426). This file is now the source: amend it by pull request.
+
+Accepted by the owner on 2026-12-19. Four of the six owner questions are answered; question 2 (reply codes) was deferred and is open, and question 6 (class quiet hours and High alarms) followed the build lead’s review and is open.
+
+**Since acceptance.** Question 2 (reply codes) stays open and is to be asked again before v0.8 Sequences, when rotas are built. Milestones were renamed on 2026-12-20: the rest of notification lands in v0.7 Notify, and rotas, web push and the morning brief in v0.8 Sequences; “v0.4” in the owner answers below is the old name. Amended after the build lead’s review on 2026-12-20: a delivery id is unique per recipient, step, repeat and channel and cannot be guessed; only returned to normal and mirrored normal send “cleared”; in commissioning keeps notifying the job’s team; notification is a module of `kelva-alarms`; timers wait on the monotonic clock; the outbox has a cap and drops lowest priority first; every route ends in a role of last resort; each build issue carries its own test rows. [alarms-events.md](alarms-events.md) still describes routes and delivery as first written; where it differs from this note, this note is the later one and wins.
+
+Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
+
+## Summary
+
+- **The workspace is the truth; every other channel is a copy.** A message never carries a credential and never changes an alarm on its own.
+- **Only alarms escalate.** Every other notice (work items, proposals, overrides ending, demand events) is a subscription that is told once, or folded into a digest.
+- **Routes resolve people, not addresses.** A step names a person, a role, an on-call rota or “responsible for this place”, filtered by place, equipment class and priority. The node works out who that is at the moment the step runs.
+- **On-call rotas are built in**, with handoffs, cover and a warning when a rota will be empty. A paging service is still reachable by webhook.
+- **Channels:** workspace, web push, email, signed webhook and work item. SMS, voice, chat and paging reach people through a service the site already runs, by webhook. All outbound traffic goes through the node’s one egress guard.
+- **Acknowledging needs a session.** A link opens the alarm page; the person signs in by the site’s rules (a second factor for every remote sign-in). Reply codes, which would pause escalation where nobody can reach the node from outside, are not built while owner question 2 is open.
+- **Fails toward telling people.** Quiet hours, personal preferences and empty rotas can move a message to a digest or the next step, never drop it. Every route ends in a role of last resort, and an alarm that reached nobody raises a Node alarm. A dead node is caught by the heartbeat.
+- **Each person reads their own language, units and time format,** from site defaults and personal overrides. The first release ships English, through catalogues.
+- **Everything is journaled:** who was told, by which channel, with what result, who opened it and who acknowledged. Agents read and propose; they never send, mute or acknowledge.
+
+## Scope and what is already settled
+
+This note covers notification in feature set FS-12 and the morning brief of story S14. It is design only. Hosted relays and paid services are outside it: every part here works on one site node with no cloud.
+
+### Settled elsewhere, kept as is
+
+| Settled | Where | What it means here |
+| --- | --- | --- |
+| A class holds a route of ordered steps; later steps run after a delay while unacknowledged | Alarm note, AIO-98 | Kept. Routes gain recipient kinds and filters |
+| Per-destination durable queue, at-least-once, backoff 10 s to 15 min, undelivered after 24 h | Alarm note, AIO-98 | Kept as the delivery rules of the one outbox. The delivery id changes: it is unique per recipient, step, repeat and channel, and random, so it cannot be guessed (amended 2026-12-20, with the alarm handling note) |
+| One outbox for every push delivery, bounded, signed, failures visible, health as points | AIO-316 | The notification channels are destinations of that outbox |
+| Quiet hours by a schedule or calendar; a bad schedule value means quiet hours do not apply; Critical ignores quiet hours | Alarm note, schedules note | Kept, and extended to personal quiet hours |
+| No acknowledgement by email reply; no user template language | Alarm note | Kept. Reply codes are not built while owner question 2 is open; if one ever is, it pauses and never acknowledges |
+| Agents may not acknowledge, shelve, change routes or send a notification on their own | Alarm note, decided | Kept, and extended to rotas and preferences |
+| A second factor is required for Administrator, Engineer and every remote sign-in | Threat model note, owner decision 2026-12-19 | Acknowledging from a phone off site therefore needs a second factor |
+| One egress guard: resolve and pin the address per connect, refuse private ranges unless allowed, no redirects, strip line breaks from mail headers | Threat model note F6, owner decision 2026-12-19 | Every channel goes through it |
+| “Since you were last here” is the AI-off twin of the morning brief | Operator workspace note | This note adds its delivery outside the workspace |
+| Units: site default plus personal override. Locale, clock format and week start: site setting plus personal override. English only, through catalogues | Operator workspace and units, locale and time notes | Messages are rendered per recipient with these |
+| The node holds as little personal data as it can; audit is readable by Auditor, Administrator and the person themself | Node lifecycle and security note | Contact details are kept apart from delivery records |
+| No product names where a general term will do | Owner, 2026-12-19 | A paging or messaging service is named by kind, never by product |
+
+### What this note changes
+
+The alarm note said on-call rotas would not be built in the first release. They are now built in, at v0.8 Sequences (owner question 1, decided for the milestone then called v0.4). SMS, voice, chat and paging stay behind a webhook, as the alarm note said (owner question 3, decided); web push is the one new channel the node sends itself. It also moves the emailed morning brief from “Next” into v0.8 Sequences (owner question 5).
+
+### The seam with alarm handling
+
+The sibling note on alarm handling ([alarm-handling.md](alarm-handling.md)) owns the alarm record: states, transitions, acknowledgement, shelving, suppression, out of service and their rights, chatter and flood detection, the attention list and work items. This note owns what happens once a notifiable entry is in the journal: who is told, how, when, and the record of it.
+
+1. A class names a route by id. Routes, rotas, quiet hours and preferences are notification objects.
+2. The notification planner reads the node journal by sequence number with a durable cursor, and writes its outbox rows and its cursor in one transaction. Nothing is lost across a restart, which is the guarantee “queued with the transition” gave, and fault cases, proposals and node conditions use the same machine.
+3. Escalation stops on acknowledgement, read from the journal.
+4. Acknowledging from a notification is the alarm service’s acknowledge operation, reached through a link and a session. This note owns the link and the sign-in; the alarm note owns what acknowledge means.
+
+Agreed with the alarm handling note on 2026-12-19. It adds: no “responding” state, since acknowledgement already names the person who owns the response; an occurrence owner, set by acknowledge and moved by “pass to” or “take over” (entry \`alarm.owner\_changed\`), which never touches escalation; and published facts this note routes on: \`alarm.flood\_on\` and \`flood\_off\`, \`chatter\_on\` and \`chatter\_off\`, presentation changes, and case attach and detach. In commissioning is a suppression cause that keeps notifying the job’s team only, through a route override keyed by that mark, which this note owns, and the stop rules below exempt it. In maintenance means no notices for the alarms it quiets; High alarms are never quieted by maintenance, and a Critical alarm the maintenance window does not name still notifies. The end of an occurrence is carried on `alarm.cleared` with its cause, and only returned to normal and mirrored normal send “cleared”. Phone actions match alarm handling: acknowledge, add a note, pass to and take over. Work items belong to alarm handling; sending one to a maintenance system is an integration event through the same outbox, with integration subscriptions owned by the API note.
+
+The node is the default notifier for every kind of alarm, mirrored controller alarms included, because a site may have no other supervisory system (owner decision on the alarm handling note, 2026-12-19). A site may set a kind of alarm to “the BMS notifies”; alarm handling then marks those occurrences in the journal, and the planner sends nothing for them.
+
+## Who gets told
+
+A route step names who, and the node resolves that to people at the moment the step runs, so a handoff at 18:00 changes who is told without editing any route.
+
+### Recipient kinds
+
+| Recipient | Resolves to | Example |
+| --- | --- | --- |
+| Person | That person | The chief engineer |
+| Role | Everyone holding one of the six node roles, optionally only those responsible for the place | Every Operator |
+| Responsible for the place | People named responsible for the alarm’s place, found by walking up the place tree from the point to equipment, space, floor, building and site; the nearest level that names someone wins | Building B’s technician, else whoever the site names at site level |
+| On-call rota | Whoever is on call in that rota now, with cover applied | Mechanical on-call |
+| Destination | A webhook, an email list, a paging or messaging service | The maintenance system’s inbox |
+
+“Responsible for” is a new assignment of a person to a place, with an optional system kind (HVAC, lighting, metering). It is site data, edited live and journaled, and it grants no rights: it only steers messages. It is an ask of the site model and identity notes (gap N1).
+
+### Routing filters
+
+Each step may narrow what it takes, on top of the class: a place (a building, floor or zone and everything under it), an equipment class or a single piece of equipment, a minimum priority, and which transitions (to active, back to normal, acknowledged, escalated). A site with two buildings and two teams keeps one Equipment class and writes two steps, one per building, instead of two classes.
+
+### On-call rotas
+
+A rota is an ordered list of people and a handoff rule. The first release offers two rules: rotate at a fixed day and time each week, or follow a named Boolean schedule from the schedules service, with one list for “on” and one for “off” (day staff and night staff).
+
+- **Cover.** A person may take another’s turn for a stated time; a supervisor may assign it. Cover is journaled and shown on the rota.
+- **Look ahead.** The node checks the next 7 days at every change and once a day. A gap where nobody is on call raises a Medium Node alarm naming the gap, days before it happens.
+- **Empty at run time.** If a rota resolves to nobody, its step is skipped at once and the next step runs, with the reason in the journal.
+- **Who is on call now** is one read operation and a line on the Now page. Times are handoffs in the site’s zone, so a daylight saving change moves the hour with the clock, as the schedules note requires.
+- **Not in the first release:** layered rotas, follow-the-sun across zones, and shift trading by request and approval. A site that needs them keeps its paging service behind a webhook.
+
+### Escalation chains
+
+A class’s route is the chain. Each step has a delay from the occurrence start, and runs if the occurrence is still unacknowledged when the delay ends.
+
+| Part | Rule |
+| --- | --- |
+| Delay | Minutes from the start of the occurrence. Step one is usually 0 |
+| Reminder | A step may repeat to the same people every N minutes until the next step, at most 3 times. Proposed default: Critical repeats every 5 minutes, others do not |
+| Last step | May repeat every N minutes until acknowledged, with no limit. The default route for Critical does; others stop |
+| Stops on | Acknowledgement, which also sets the occurrence’s owner. Any end of the occurrence before acknowledgement stops it for High, Medium and Low. A Critical that returns to normal runs on until acknowledged; a Critical ended by any other cause stops, since only a person holding the Critical shelve right can bring that about (the same rule as the alarm handling note). Shelving, suppression (except in commissioning, which reroutes), out of service, folding under a case (unless Critical) and a superseded occurrence also stop it. Passing ownership never restarts or pauses it |
+| End message | When an occurrence ends, everyone already told gets one message. It says “cleared” only when the cause is returned to normal or mirrored normal; any other cause, cleared by owner included, sends “ended: <cause>, by <who>”, such as a rule edited or removed. Out of service is an overlay, not an end cause: it stops the chain with “out of service, by <who>” |
+| Rule changed | If the change ends the occurrence, as above. If the occurrence stays active, its chain keeps its start time and follows the class’s route as it now stands; steps already run are not repeated |
+| Shelved or suppressed | Pending steps and reminders are cancelled; nothing more is sent until the alarm returns, and a new occurrence starts its route from step one. Suppression by commissioning is the exception: it reroutes to the job’s team |
+| Everyone skipped | If every recipient of a step is in quiet hours, muted or not on call, the step counts as run with nobody told, and the next step runs at once. A step that reaches nobody never holds the chain |
+| Last resort | For High and Critical only, every route ends in a role of last resort, Administrator unless the site sets another. If the last step reaches nobody, not even by a digest, that role is told regardless of quiet hours and mutes; if that too reaches nobody, the node raises a High Node alarm “alarm reached nobody” in the workspace and on any console session. A Medium or Low alarm held for a digest has reached someone, and wakes nobody |
+
+*Diagram: Escalation runs until a person acknowledges (escalation chain · one loop per step)*
+
+Each step resolves its people afresh, so a rota handoff between steps changes who is told next. Only acknowledgement, or one of the stop events above, ends the loop; a Critical alarm does not stop on clear.
+
+The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The six node roles are Viewer, Operator, Technician, Engineer, Administrator and Auditor; “facility manager” is a person named responsible, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
+
+Running timers wait on the monotonic clock, and the clock port decides when a step is due (pattern 14 of the data and service patterns note). Wall time is stored only so a due time survives a restart. The boot clock runs through a suspend but does not count a hypervisor pause, so on any possible or confirmed lost time the planner checks every pending step against wall time and runs the due ones at once.
+
+After a restart nothing is known to have ended until the first evaluation (pattern 13, start knows nothing). An overdue step for an occurrence found still active runs at once, coalesced into one message per person; an occurrence that the first evaluation finds ended sends its end message instead of its overdue steps; a Critical step runs at once without waiting. A long outage is downtime or lost time of more than 15 minutes, the default delay of a second step; after one, or a restore with automation stopped, each recipient gets one summary of what is open and nothing step by step. If the clock is not trusted, due times are measured from the boot clock and a step runs early rather than late.
+
+When a commit’s outcome is not known (the store could not say whether it landed), the planner reads back whether its outbox rows and cursor exist before it writes again. Each outbox row carries a planning key made from the journal sequence number, step, repeat, recipient and channel, under a unique index, with the random delivery id stored beside it, so the read-back finds the row by its key, so a step is neither lost nor sent twice.
+
+## Channels
+
+Every channel is a destination of the one outbox, and every outbound connection goes through the egress guard. Only the workspace needs no network beyond the site.
+
+| Channel | First release | How | Limits |
+| --- | --- | --- | --- |
+| Workspace | v0.3 Watch | The attention list, a counter in the header and a toast. An office console session (R8) may also sound a tone for Critical and High until acknowledged | Truth. Needs a session |
+| Web push | v0.8 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
+| Email | v0.7 Notify | The site’s mail relay over STARTTLS or TLS, plain text with a link | No acknowledgement by reply. No tracking pixel |
+| Webhook | v0.7 Notify | HTTPS POST of the stream’s event shape, signed over body and timestamp | As the alarm note set |
+| Paging or messaging service | v0.7 Notify | A webhook destination the site points at the service it already runs, which then sends SMS, calls or chat messages | That service owns its own delivery, replies and receipts |
+| Work item | v0.7 Notify | A class may open a light work item | Owned by alarm handling |
+| SMS, voice, chat sent by the node | No | Decided 2026-12-19: webhook only |  |
+
+### Paging and messaging services
+
+The node sends no SMS, voice call or chat message itself. A site that wants them points a webhook destination at the paging or messaging service it already runs, and that service reaches the phone. To let the service reach the right person:
+
+- A person’s contact plan may name a webhook destination, set by an Administrator, beside their email and push devices.
+- The webhook body names the recipient: their `us_` id and an external handle the site sets per person, such as their id in the paging service. A step that tells a role sends one body per person resolved.
+- The body carries the full form for the service’s own use and a `short_text` field of at most 160 characters, which the service can send as one text message.
+- The node does not read replies or delivery reports from the service. If the service has its own acknowledgement, it stays there; acknowledging in Kelva still needs a session.
+
+### Message forms
+
+| Form | Used by | Holds |
+| --- | --- | --- |
+| Full | Email, webhook, workspace | Priority, alarm name, place path, value and limit with units, since when, class, response steps, who else was told, link |
+| Short | Web push, and the webhook’s short\_text field | Priority, site short name, equipment name, condition in a few words, link. Fits 160 characters, so a paging service can send it as one text message; names are cut, never the priority or link |
+| Minimal | Any channel a site marks so | Priority, site short name, “1 new alarm”, link. No names leave the site |
+
+By default email and webhook carry the full form, and web push and the webhook’s short\_text field carry the short form; a site may switch any channel to minimal (owner question 4, decided 2026-12-19).
+
+### On the phone
+
+A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline data). The alarm page on a phone puts, top to bottom:
+
+1. A priority band with the alarm name and the place path, and “active 12 min” or “cleared 3 min ago”.
+2. The value against its limit, with units in the person’s units, and a 1-hour sparkline.
+3. Who owns it, or “not acknowledged”, and who has been told so far, with the channel and result.
+4. Actions as large buttons within a thumb’s reach: Acknowledge (with an optional note, required where the class says), Add a note, Pass to, Take over, and the response steps. Shelve and anything that commands equipment stay on the full page and follow their own rights.
+5. The equipment’s “why” panel one tap away.
+
+No action is taken by opening the link. Nothing on the lock screen beyond the short or minimal form.
+
+## Acting from a notification, securely
+
+A notification is a pointer, not a key: whoever holds the message learns that an alarm exists, and nothing more can be done with it. Acknowledging happens in a signed-in session under the same rules as at the desk.
+
+### The link
+
+- The link is the alarm’s stable address, `https://<node name>/alarms/al_…`, plus the delivery id as a query value. It carries no token, no session and nothing signed.
+- After sign-in, the delivery id lets the node record “opened” against that delivery, for that person only. A delivery id that belongs to someone else is ignored, not an error.
+- Opening the link takes no action. Acknowledge is a button press on the page, an Invoke on the named action, as the API note set.
+- A forwarded email therefore gives the reader a link to a sign-in page, nothing more.
+- Each delivery id is unique to one recipient, step, repeat and channel, and is 128 random bits from the node’s random source, so two people told of the same alarm hold different ids, a reminder carries a new one, and a made-up id records nothing.
+- The page a link opens names one occurrence, and acknowledging there acknowledges only that occurrence, never another of the same alarm or a group.
+
+### Sign-in from a phone
+
+- A remote sign-in needs a second factor (threat model, question 1). “Remote” is the session origin the identity note defines, so a phone on the site’s Wi-Fi follows the site rule and a phone on a VPN from home follows the remote rule.
+- An installed phone may keep a remembered session: proposed at 30 days, ended after 7 days unused, ended at once by the person or an Administrator from the sessions list. The second factor is proved at the start of that session, not on every acknowledge.
+- Acknowledge, note and pass to need a valid session only. Shelving, out of service and any equipment command keep their own freshness rules.
+- If the identity provider is down, the linked local credential works as the lifecycle note decided.
+
+### When nobody can reach the node from outside
+
+The node opens no inbound path to the internet, and the open product has no relay. Off site, a person reaches the workspace only if the site gives them a way in, such as its VPN. Where it does not, an on-call technician at home can be told but cannot acknowledge, so escalation would keep calling more people while the first one is already driving in.
+
+A possible answer, owner question 2, was a reply code that pauses escalation for 30 minutes, never acknowledges, and reaches the node only by outbound polling. It was deferred on 2026-12-19, and with SMS, voice and chat behind a webhook (question 3) the node has no channel to poll for replies. In the first release, a person off site with no way in is told and drives in; a paging service with its own acknowledgement may stop its own calls, but not Kelva’s escalation. When question 2 returns, alarm handling’s rule that acknowledgement is the one fact that stops escalation needs an amendment to admit a pause.
+
+### Through the egress guard
+
+- The guard is a node-level port that `kelva-node` builds and injects into the notification module at construction (threat model F6); the module holds no HTTP or mail client of its own.
+- Every channel resolves and pins the address at each connect, refuses private ranges unless allowed, follows no redirect and caps the response.
+- Mail headers are built from fixed fields with line breaks stripped. Names from the site model appear in the body, never in a header other than the subject, which is cut to 120 characters and cleaned.
+- The exposure statement lists every outbound host that notification may use: the mail relay, each webhook destination’s host and the browser push services if web push is on.
+- Only the administration right adds or changes a destination, a profile or a secret, with a fresh sign-in, as the API note set for webhooks.
+
+### Contact details
+
+- A person’s email address or push device is used only after a test message with a code proves it. This stops a typing error from sending alarms to a stranger, and stops one person from sending another’s alarms to a number they own.
+- Verification sends are limited to 5 a day per person, so the preferences page cannot be used to flood someone’s inbox.
+- An Administrator may enter and verify contact details for a person with no account of their own, such as a contractor on a rota.
+
+## Quiet hours, digests and the morning brief
+
+Quiet hours and digests decide when a person is told, never whether someone is told.
+
+### Two kinds of quiet hours
+
+| Kind | Set by | Applies to | Never holds back |
+| --- | --- | --- | --- |
+| Class quiet hours | Engineering right, on the class, by a schedule or calendar | Every recipient of that class’s steps | Critical; any step when the schedule’s value is not good |
+| Personal quiet hours | The person, as a weekly time range in the site’s zone | That person only | Critical while the person is on call; any step where the person is the only one left to tell |
+
+What quiet hours hold back goes into that person’s next digest. If quiet hours would leave a step with nobody to tell, the step falls through to the next one, as under escalation.
+
+Open for the owner (question 6): class quiet hours can hold a High alarm for a whole night. The proposal keeps that, since the class author chose it and the route’s last resort still applies.
+
+### Digests
+
+| Digest | When | Holds |
+| --- | --- | --- |
+| Held | At the end of the person’s or the class’s quiet hours | What quiet hours held back, grouped by place, then priority |
+| Flood | While alarm handling has `alarm.flood_on`, every 10 minutes per recipient | New, cleared and still active counts by equipment, the five newest, and a link to the grouped list. Critical still goes out singly |
+| Rate | When a recipient passes 10 messages in 10 minutes | As flood, for that recipient only. Critical never goes into a rate digest |
+| Subscription | Daily or weekly, at the person’s chosen time | Notices from subscriptions (below) set to digest |
+
+A digest is one message with its own delivery id, listing the delivery ids it replaces, so a receiver that deduplicates can still match each item. A digest body lists at most 50 items, then a count of the rest and a link.
+
+On `alarm.flood_off` the last flood digest goes out at once with the final counts, and single messages resume. On `alarm.chatter_on` the occurrence stops sending a message per transition and its recipients get one “chattering” notice; on `chatter_off` one notice says it settled, with the count of transitions.
+
+### Subscriptions, for everything that is not an alarm
+
+Only alarms escalate. Every other notice is something a person subscribes to, told once, or folded into a digest:
+
+| Notice | Default for whom |
+| --- | --- |
+| A work item assigned to me | The assignee, at once |
+| An alarm passed to me | The new owner, at once, by their alarm channels |
+| An occurrence I own reaches alarm handling’s 12-hour flag | The owner, at once |
+| A proposal waiting for my approval | People with the right to approve it, in the daily digest |
+| An override, lease or out-of-service period I set ends in the next 24 hours or passed its review date | The person who set it, at once |
+| A demand event announced or changed | The Operator role, and whoever is responsible for metering at the site, at once |
+| A comfort call follow-up due | Its owner, in the daily digest |
+| A place or equipment I follow changes condition | Nobody by default; any person can follow any place |
+| An update waiting, a backup made or failed | Administrators, in the daily digest (a failed backup is also a Node alarm) |
+
+A site may change these defaults per role. A person may change their own, to any channel, or to off.
+
+### The morning brief
+
+The morning brief is the “since you were last here” summary of the operator workspace note, sent to a person at a time they choose instead of waiting for them to open the Now page.
+
+- **AI off, always present.** The node builds it from the journal with no model: the fixed sections of the Now page (attention list, what changed since the last brief, overrides ending or past review, node conditions), the shift note, and who is on call today. It is complete on its own.
+- **AI on, a labelled paragraph above it.** If the site has an assistant, it may add a short paragraph marked as written by the assistant, which cites the rows below it. If the assistant does not answer within 60 seconds, the brief goes without it and says so. The brief is never held for a model. The paragraph is plain text: the node strips URLs and markup from it, so the only link in the brief is the node’s own, and field text it quotes stays untrusted.
+- **Bookmark.** Sending the brief does not move the person’s “since you were last here” bookmark; only “Mark as seen” in the workspace does, as the workspace note decided.
+- **Channel.** Email, in full form, by default. A short form by push says “3 new, 1 Critical” and links to the Now page.
+- **Data leaving the site.** The AI paragraph sends the brief’s rows to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
+
+The brief is sent outside the workspace from v0.8 Sequences, by email or push as each person chooses (owner question 5, decided 2026-12-19).
+
+## Delivery, receipts and what happens when things fail
+
+Delivery keeps the alarm note’s rules and adds receipts, fallback between channels, and a clear account of each failure.
+
+### How a notice travels
+
+1. The planner reads the next notifiable journal entry by sequence number.
+2. It finds the route (an alarm’s class, or the subscriptions for other notices) and the steps due now.
+3. It resolves each step’s recipients at that moment: rotas, responsibility, roles.
+4. It applies quiet hours, personal preferences and rate limits, and picks each person’s channels.
+5. It renders one message per person and channel, in that person’s language and units.
+6. It writes the outbox rows, the next due times and its cursor in one transaction. It reads at most 500 entries per pass and commits per batch, so its memory is bounded.
+7. A sender per destination takes rows in order, through the egress guard, and records each attempt.
+
+### Receipts
+
+| Receipt | Means | Comes from |
+| --- | --- | --- |
+| Queued | Written to the outbox | The planner |
+| Sent | The relay or provider accepted it | SMTP 250, HTTP 2xx |
+| Delivered | Reached the device | Not in the first release: the node opens no listener and polls no service, so a paging service keeps its own delivery reports |
+| Failed | Refused, or undelivered after 24 hours | The sender |
+| Opened | The person signed in through that link | The node itself, after sign-in |
+| Acknowledged | The person acknowledged the occurrence | Alarm handling |
+
+“Opened” is the only receipt a person cannot fake from outside, and the only one shown as proof that someone saw it. There is no email open tracking. The alarm page shows anyone who may read the alarm who was told, by which channel, and the result, never the address. The full timeline, with contact method ids, is read by Auditor and Administrator, and by each person for their own deliveries.
+
+### Retries and fallback
+
+- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note).
+- After 5 failed attempts in a row a destination is marked failing, and a Node alarm shows in the workspace only.
+- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped; Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
+- **Fallback by person.** Each person’s contact plan lists channels in order. If a message to that person on one channel fails or stays unsent for 2 minutes while its destination is failing, the next channel in their plan is tried. A Critical message to an on-call person always uses at least two channels where the person has two.
+- **Fallback by step.** A route step may name a fallback destination for when its own is failing, such as the paging service’s webhook when the mail relay is down.
+
+### When the node or the network fails
+
+| Failure | What happens | What a person sees |
+| --- | --- | --- |
+| Node restarts with messages queued | Each is delivered once more at most, with the same delivery id. Escalation steps whose time passed run at once, coalesced per person | Nothing extra beyond one “while the node restarted” line |
+| Mail relay down for two days | Email queue fills to its cap, lowest priority folded or dropped first and never Critical before lower, Node alarm in the workspace, people with a second channel are reached on it | A Node alarm; receipts show “failed” |
+| Site internet down | Every outbound channel queues. The workspace and an office console session still alarm on site | A Node alarm “notifications not leaving the site” with the queue length |
+| Outbox store full or not writable | The planner stops at its cursor, so nothing is lost; the journal keeps every transition. The node raises a Critical Node alarm in the workspace and the console | The list stays true; messages resume from the cursor when the store recovers |
+| Node down or hung | Nothing is sent. systemd restarts a hung node. The optional heartbeat stops, so an outside monitor the site chooses raises the alarm | Their monitor’s message, not Kelva’s |
+| Node clock not trusted | Quiet hours do not apply; escalation runs early rather than late | More messages, never fewer |
+
+The heartbeat (alarm note) is the open answer to a dead node. It goes to an address the site chooses, such as its own monitoring system or any uptime service that alarms on silence. A site with no outside monitor cannot learn of a dead node from the node, and the setup screen says so in those words.
+
+Gap N2: a local annunciator, a horn or beacon in the plant room driven by a binary output when Critical alarms go unacknowledged with no outbound path, would close the “site internet down at night” hole. It is a write to equipment, which the alarm note rules out for alarms, so it needs its own decision and the command path. Not in the first release.
+
+## Personal preferences and language
+
+Each person sets how they are reached, inside limits the site sets per role, so nobody can opt out of being told while they are on call.
+
+### What a person sets
+
+| Preference | Default | Site limit |
+| --- | --- | --- |
+| Contact methods | The account’s email | Each verified before use |
+| Contact plan per priority | Critical: push and the site’s paging service, where it has one, at once. High: push and email. Medium: email. Low: held digest | While on call, Critical and High need at least one channel that is not email |
+| Personal quiet hours | None | Cannot hold back Critical while on call |
+| Digest time | 07:00 site time | None |
+| Morning brief | Off; on for the Operator role if the site says so | None |
+| Subscriptions | The role’s defaults | None |
+| Mute an occurrence | None | Mutes that person for that occurrence only; the route still runs; not for Critical while on call |
+| Language, units, number and date format, 12 or 24-hour clock | The site’s settings | The first release ships English only |
+
+Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did.
+
+### Language and units per recipient
+
+The workspace renders in the browser from codes and data. Messages that leave the node are the one place the node builds words itself, so each is rendered per recipient:
+
+- **Text** from a message catalogue keyed by message id, in the recipient’s language, with the site’s language as the fallback. The candidate library is Project Fluent’s `fluent-bundle` 0.16.0, MIT OR Apache-2.0. A pseudo-locale test renders every message with lengthened, accented text to catch strings built by hand.
+- **Site data stays as written.** Alarm names, place names and response steps are what the site typed; they are not translated.
+- **Values** in the recipient’s units, with the point’s own unit kept in the webhook body, as the units note decided for the API.
+- **Times** in the site’s zone, with the zone’s abbreviation, because the person acts on the building’s clock. “12 min ago” beside it covers a person who is travelling.
+- **Short form length** is counted after rendering, at 160 characters, so a paging service can send it as one text message; names are cut first, never the priority or the link.
+- **Webhooks** are machine readable and not localized: codes, the point’s own units, UTC times with the offset.
+
+## Audit, storage, AI and agents
+
+The journal can answer “who was told about this, when, how, and what did they do” for any occurrence, years later, without keeping anyone’s phone number in it.
+
+### What is journaled
+
+| Entry | Holds |
+| --- | --- |
+| `notify.planned` | The journal entry it answers, the route and step, each recipient resolved and why (rota and who was on call, responsibility, role), who was skipped and why (quiet hours, muted, not verified) |
+| `notify.attempt` | Delivery id, destination, contact method id, channel, the first and last attempt with their results and the count between, provider’s message id, a digest of the body. Every attempt is kept in the `delivery_attempt` table, pruned with the outbox |
+| `notify.receipt` | Delivered, failed, opened, with time |
+| `notify.digest` | The delivery ids a digest replaced |
+| Changes | Routes, steps, rotas, cover, responsibility, destinations, contact methods, preferences, mutes: before and after, who, and a reason where the right requires one |
+
+No `notify.reply` entry exists until question 2 is answered. The `notify.*` kinds are added to the journal’s kinds (AIO-79), and each new table’s id prefix to the register in `kelva-base`, by the build issue that creates it.
+
+The email address or push device itself lives in the person’s contact record, not the journal; the journal names the contact method id. Deleting a person’s contact method leaves the history readable as “email to a removed address”. Message bodies are not kept beyond their digest, because the occurrence and the person’s settings at that time rebuild them.
+
+Readers: Auditor and Administrator, and each person for their own deliveries, as the lifecycle note set. An occurrence’s notification timeline is one read operation and part of its export for an incident review.
+
+### Storage and crate
+
+Tables in the node store: `route`, `route_step`, `rota`, `rota_member`, `rota_cover`, `responsibility`, `contact_method`, `contact_plan`, `subscription`, `quiet_hours`, `destination`, `notify_cursor`, `escalation_due`, `delivery_attempt`, plus the outbox’s own tables from AIO-316. They count against the node-store budget in the performance budget note.
+
+Settled with the build lead on 2026-12-20: notification is a module of `kelva-alarms`, as the alarm note placed it, not a new crate. It reads the journal for every notifiable kind (fault cases, proposals, overrides, demand events, integration events), so it needs only the journal in `kelva-base`. It reads schedules and calendars through an interface it declares, which `kelva-node` wires to `kelva-schedules`, so the services stay siblings. The egress guard reaches it the same way.
+
+Candidate libraries, to be checked against `deny.toml` when the build issues start: `lettre` 0.11.26 (MIT) for mail; `web-push-native` 0.6.0 (MIT OR Apache-2.0) for web push encryption and VAPID, which leaves the HTTP request to the node’s own client; `fluent-bundle` 0.16.0 for catalogues; `reqwest` 0.13.5 with rustls behind the egress guard. Read from crates.io on 2026-12-19.
+
+### AI on and off
+
+With AI off, everything in this note works: routes, rotas, channels, digests and the morning brief are fixed logic over the journal. With AI on, the assistant may add the labelled paragraph to the morning brief, and nothing else in notification waits for a model.
+
+### Agents
+
+| Agents may | Agents may not |
+| --- | --- |
+| Read routes, rotas, who is on call, receipts and the notification timeline | Send a notification on their own (alarm note, decided) |
+| Propose a route, rota or subscription change for a person to accept | Change routes, rotas, cover, responsibility, destinations, profiles or anyone’s preferences |
+| Ask for a person’s attention through the proposals inbox, which notifies by that person’s subscription | Acknowledge, reply to a code, mute or pause an escalation |
+| Write the labelled paragraph of a morning brief, where the site turned that on | Read contact details |
+
+## Cases the tests must cover
+
+Each row is a scenario test on the simulation bench, with a fake mail relay and a fake webhook receiver, and belongs to the build issue named in its first column; that issue carries it. The closing notify test (AIO-529) runs them end to end.
+
+| Issue | Scenario | Expected |
+| --- | --- | --- |
+| B1 | Rota handoff at 18:00 while a step is due at 18:00:30 | The step resolves the new person; the journal names the rota and who was on call |
+| B1 | High alarm returns to normal before acknowledgement | Escalation stops; one “cleared” message to everyone told |
+| B1 | High alarm ended by a rule edit before acknowledgement | Escalation stops; one “ended: rule changed, by <who>” to everyone told; never “cleared” |
+| B1 | Critical alarm clears before acknowledgement | Escalation runs on until acknowledged |
+| B1 | Ownership passed to another person | Escalation neither restarts nor pauses; the new owner is told at once |
+| B1 | Rule edited while the occurrence stays active | The chain keeps its start time and follows the new route; no step runs twice |
+| B1 | Alarm in commissioning | Only the job’s team is told, through the mark’s route override; the chain is not stopped |
+| B1 | Maintenance window that does not name a Critical alarm | The Critical alarm notifies as usual |
+| B1 | Last step reaches nobody | The role of last resort is told; if it too reaches nobody, a High Node alarm “alarm reached nobody” |
+| B1 | Node restarts with 3 escalation steps overdue | Each runs at once, one message per person, same delivery ids for anything already queued |
+| B1 | Occurrence ended while the node was down | Its overdue steps wait for the first evaluation, which finds it ended; no step is sent, and its end message goes once |
+| B1 | Node paused by its hypervisor for 20 minutes | Lost time is reported; due steps run at once; the outage is long, so each recipient gets one summary |
+| B1 | Critical ended by a rule edit by a person with the Critical shelve right | Escalation stops; “ended: rule changed, by <who>”; never “cleared” |
+| B1 | High alarm with every recipient muted | The role of last resort is told |
+| B4 | Low alarm in quiet hours | Held for the digest; nobody is woken and no Node alarm is raised |
+| B1 | Restore with automation stopped | Each recipient gets one summary; no step-by-step messages |
+| B1 | Node clock steps back 1 hour | Due times measured on the boot clock; no step runs twice and none is skipped |
+| B1 | Commit outcome not known | The planner reads back its rows; the step is sent exactly once |
+| B2 | Responsible person at the building, none at the floor | The building’s person is told |
+| B2 | Step filtered to building A, alarm in building B | The step does not take it |
+| B3 | Recipient’s language has no catalogue entry for a message | Site language used; the pseudo-locale test catches the missing id in the gate |
+| B3 | Alarm name with a line break and a mail header in it | Header unchanged; the name appears in the body only |
+| B3 | Long names in the short form | Names cut; priority and link kept; 160 characters at most |
+| B3 | Test message on each channel and form | Marked as a test in every form |
+| B4 | Every recipient of a step in personal quiet hours | The step falls through to the next step at once; held items reach the digest |
+| B4 | Critical at 03:00, on-call person has personal quiet hours | Told at once on two channels; quiet hours do not apply |
+| B4 | Schedule behind class quiet hours has bad quality | Quiet hours do not apply; every step that could run does |
+| B4 | Contact method never verified | Never used; the step journals “skipped, not verified” |
+| B4 | 6th verification email in a day | Refused |
+| B5 | Two people told of the same alarm | Different delivery ids |
+| B5 | Reminder to the same person | A new delivery id |
+| B5 | Made-up delivery id in the link | Nothing recorded |
+| B5 | Delivery id of another person in the link | Ignored after sign-in; no “opened” for either person |
+| B5 | Link opened and acknowledged | Only that occurrence is acknowledged |
+| B5 | Forwarded email link opened by a stranger | A sign-in page; no information beyond the link’s own text; no receipt recorded |
+| B5 | Remote sign-in from the link without a second factor | Refused; the alarm is not acknowledged |
+| B5 | Provider host resolves to a private address, or redirects | Refused by the egress guard |
+| B5 | Mail relay down two days; person has the paging service in their plan | Email marked failed; paging webhook sent within 2 minutes, naming the person’s handle; workspace-only Node alarm |
+| B5 | Paging service webhook answers 500 for an hour | Retries with backoff; failing after 5 in a row; each person falls back to their next channel; workspace-only Node alarm |
+| B5 | Outbox full with Low and Critical rows waiting | Low folded or dropped and journaled with a count; Critical sent |
+| B5 | Outbox full with only High and Critical rows | High folded into one digest per recipient; Critical uses the reserve; past it the planner stops at its cursor with a Critical Node alarm |
+| B5 | Outbox store not writable | Planner stops at its cursor; Critical Node alarm; resumes with no gap and no duplicate delivery id |
+| B5 | Person off site with no way in | Told; escalation continues; no reply path exists |
+| B6 | Flood on: 200 alarms in 5 minutes | Each recipient gets one flood digest per 10 minutes; Critical singly; nothing lost from the journal |
+| B6 | Flood off | The last flood digest goes at once; single messages resume |
+| B6 | Chatter on, then off | One “chattering” notice, then one “settled” notice with the count; no message per transition |
+| B6 | Recipient passes 10 messages in 10 minutes, then a Critical arrives | Rate digest for the rest; the Critical goes singly |
+| B6 | Digest of 300 items | 50 listed, a count of the rest and a link |
+| B6 | Occurrence I own reaches the 12-hour flag | The owner is told once |
+| B7 | Phone page actions | Acknowledge, add a note, pass to and take over; shelving and commands only on the full page |
+| B8 | Rota empty for the next shift | Medium Node alarm days ahead; at run time the step is skipped and the next step runs at once |
+| B8 | Rota handoff across a daylight saving change | The handoff moves with the site’s clock |
+| B12 | Assistant paragraph containing a URL or markup | Stripped; the only link is the node’s own |
+| B12 | Assistant does not answer in 60 seconds | The brief goes without the paragraph and says so |
+| All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
+
+## Owner questions
+
+One at a time, each with a recommendation.
+
+| # | Question | Recommendation | Status | Answer |
+| --- | --- | --- | --- | --- |
+| 1 | Build on-call rotas into the node in the first release? | Yes, at v0.4 (now v0.8 Sequences): weekly handoff or a schedule, cover, a 7-day look-ahead alarm. A paging service stays reachable by webhook | Decided | Decided 2026-12-19: built in at v0.4, as recommended |
+| 2 | May a reply code by SMS, chat or voice pause escalation, where nobody can reach the node from outside? | Yes, at v0.4: by outbound polling only, one 30-minute pause per occurrence (15 for Critical), never an acknowledgement | Open | Deferred 2026-12-19 (decide later): v0.4 ships without reply codes; providers are send-only; B11 is not cut |
+| 3 | Build SMS, voice and chat in, or keep them behind a webhook? | Build them in at v0.4 as provider profiles: data files, the site’s own account, one pinned host each | Decided | Decided 2026-12-19: webhook only, not as recommended. SMS, voice and chat go through the site’s paging or messaging service; the webhook names the recipient and carries a short\_text field |
+| 4 | How much alarm detail leaves the site by default? | Full form by email and webhook, short form by web push and in the webhook’s short\_text field, and a minimal form any site can choose per channel | Decided | Decided 2026-12-19: as recommended |
+| 5 | Send the morning brief outside the workspace in the first release? | Yes, at v0.4 (now v0.8 Sequences), by email or push, chosen per person; the factual summary always, the AI paragraph only where AI is on | Decided | Decided 2026-12-19: as recommended |
+| 6 | May class quiet hours hold a High alarm for a whole night? | Yes: the class author chose it, and the route’s last resort still applies | Open | To ask before v0.7 Notify is Ready |
+
+## Gaps
+
+| Id | Gap | Where it goes |
+| --- | --- | --- |
+| N1 | “Responsible for a place” is a new assignment of a person to a place; the site model and identity notes do not have it | Site model and identity, as an amendment |
+| N2 | A local annunciator for Critical alarms when nothing can leave the site would need a write to equipment, which alarms may not make | Its own decision, after the first release |
+| N3 | Off site, with no way in, a person can be told but cannot acknowledge | Accepted for the open product; a site that wants more gives its people a VPN. Reply codes are not built while question 2 is open |
+| N4 | A site with no paging or messaging service reaches people off site only by email and web push; no SMS or call comes from the node | Owner decision 2026-12-19 (webhook only) |
+| N5 | Web push on a phone needs the node’s certificate trusted, egress to the browser makers’ push services, and, on some phones, the workspace installed to the home screen | Setup checklist and exposure statement |
+| N6 | A contractor on a rota may have no account; identity has no contact-only person | Identity, as an amendment |
+| N7 | Layered rotas, follow-the-sun, shift trading by request, and BACnet notifications out are not built | Later |
+| N8 | Catalogues exist, but only English is written | Later, per demand |
+
+## Open core
+
+Everything in this note is open and works on one node with no cloud: routes, rotas, every channel through the site’s own accounts, digests, the morning brief, receipts and audit. Reserved for a paid portfolio service and not designed here: a hosted relay, and rotas or alarm consoles across sites.
+
+## Build issues
+
+| Id | Issue | Project | Milestone |
+| --- | --- | --- | --- |
+| B1 | Notification planner on the journal: cursor, escalation due times, subscriptions, the seam entries (AIO-427) | Site services | v0.7 Notify |
+| B2 | Recipients: persons, roles, “responsible for”, route filters by place, equipment and priority (AIO-428) | Site services | v0.7 Notify |
+| B3 | Per-recipient rendering: catalogues, full, short and minimal forms, short-form length, pseudo-locale test (AIO-429) | Site services | v0.7 Notify |
+| B4 | Contact methods with verification, contact plans, personal quiet hours, mutes (AIO-430); the preferences page (AIO-524) | Site services and Web workspace | v0.7 Notify |
+| B5 | Receipts, fallback by person and by step, the notification timeline read and “who was told” on the alarm page (AIO-431) | Site services | v0.7 Notify |
+| B6 | Digests: held, flood, rate, subscription (AIO-432) | Site services | v0.7 Notify |
+| B7 | Phone alarm page and remembered phone sessions | Web workspace and Node platform | v0.7 Notify |
+| B8 | On-call rotas: handoff rules, cover, look-ahead, “who is on call”, Now page line (question 1; AIO-434) | Site services | v0.8 Sequences |
+| B9 | Not cut: SMS, voice and chat stay behind a webhook (question 3). The recipient handle and short\_text field are part of B5 | Site services | None |
+| B10 | Web push: VAPID keys, device subscriptions, service worker (AIO-435) | Site services and Web workspace | v0.8 Sequences |
+| B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
+| B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.8 Sequences |
+
+The bench scenarios that were B13 now sit with the issue each tests, in the table above.
+
+Amendments with them: AIO-98 loses “no on-call rota” if question 1 is yes and points at B1 to B6; AIO-316 lists the notification channels and the integration events as its destinations; the alarm note gains this note’s seam; the exposure statement (AIO-268) lists notification hosts.
+
+## Sources and what was checked
+
+- Accepted Kelva design notes on the `development` branch, read on 2026-12-19: alarms and events, operator workspace, API and agent interface, configuration and identity, node lifecycle and security, AI-optional control.
+- The threat model and the units, locale and time notes, 2026-12-19, and the operator’s day review.
+- Linear AIO-98 and AIO-316, read on 2026-12-19.
+- The [alarm handling](alarm-handling.md) note, section “The seam with notifications and escalation”, agreed 2026-12-19.
+- crates.io, 2026-12-19: [lettre](https://crates.io/crates/lettre), [web-push-native](https://crates.io/crates/web-push-native), [fluent-bundle](https://crates.io/crates/fluent-bundle), [reqwest](https://crates.io/crates/reqwest).
+- Not checked here, from working knowledge: the web push RFCs (8030, 8291, 8292), which phones need a home-screen install for web push, and any paging service’s webhook format.

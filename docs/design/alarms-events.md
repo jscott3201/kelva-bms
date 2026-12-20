@@ -271,6 +271,8 @@ Alarm rules are edited live by a person with the right, and each change is journ
 
 ## Routing, escalation and notification
 
+Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in (v0.8 Sequences), web push is sent by the node itself, routes can name people by place (“responsible for the place”), each delivery id is unique per recipient and cannot be guessed, and SMS, voice and chat stay behind a webhook.
+
 The list in the workspace is always the truth and needs no network beyond the site. Email and webhook are best-effort copies of it. The node never depends on a cloud service to alarm.
 
 ### Routes
@@ -296,7 +298,8 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 | Email | Yes | Through the site’s mail relay. Plain text with a link to the alarm. No acknowledgement by reply |
 | Webhook | Yes | HTTPS POST of a JSON document, signed with a shared secret, with a timestamp and a delivery id |
 | Work item | Yes | A class can open a light work item on the node (FS-17) |
-| SMS, push, pager | Through a webhook | To a paging or messaging service the site already uses |
+| SMS, voice, chat, pager | Through a webhook | To a paging or messaging service the site already uses |
+| Web push | Yes, sent by the node | Changed by the notifications note: the node sends web push itself, off until a site turns it on |
 | BACnet notification out | Later | With the BACnet point mirror |
 
 ### Delivery
@@ -304,7 +307,7 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 Each destination has its own durable queue in the node’s database, so one slow mail relay never delays a webhook or the list. This takes the per-destination queue idea from an earlier private prototype.
 
 - A notification is written to the queue in the same transaction as the transition that caused it.
-- Delivery is at least once. Every message carries a delivery id made from the alarm, the occurrence and the transition, so a receiver can drop repeats.
+- Delivery is at least once. Every message carries a delivery id, so a receiver can drop repeats. Amended by the notifications note: the id is unique per recipient, step, repeat and channel, and random, so it cannot be guessed.
 - Retries back off from 10 seconds to 15 minutes. After 24 hours a message is marked undelivered.
 - A failing destination raises a Node alarm, shown in the workspace only, so a dead mail relay cannot cause a storm of mail about itself.
 - Each recipient has a rate limit, proposed at 10 messages in 10 minutes, then a digest.
