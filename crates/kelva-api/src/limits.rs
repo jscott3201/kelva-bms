@@ -1,4 +1,16 @@
 //! The bounds of the API. Everything a caller can make the node hold or wait for ends at one of them.
+//!
+//! They are for all callers together, and keep the rest of the node safe from the API. They do not keep callers
+//! safe from each other: without sign-in nobody can tell one from another. A program on this machine can keep
+//! others out
+//!
+//! - of the streams, with as many slow ones as there may be. One lasts as long as it takes a message within
+//!   [`slow_reader`](Limits::slow_reader).
+//! - of everything, with as many requests as there may be connections, each for a long page that it takes
+//!   slowly. One lasts for [`request_time`](Limits::request_time), and the program can ask again.
+//!
+//! That is accepted for version 0.1, which is for the simulator. Shares and rates for each caller come with
+//! sign-in.
 
 use std::num::NonZeroUsize;
 use std::time::Duration;
@@ -31,7 +43,8 @@ pub(crate) struct Limits {
     /// How many connections are open at once. Each one takes a file handle from the rest of the node.
     pub(crate) connections: usize,
     /// How long one question to the event store may take, with the wait for its turn. It is longer than
-    /// the five seconds after which SQLite itself says that the file is busy.
+    /// the five seconds after which SQLite itself says that the file is busy. A store that hangs counts as
+    /// readable for that long, and the streams say otherwise then.
     pub(crate) store_time: Duration,
     /// How many streams are open at once.
     pub(crate) streams: usize,
@@ -39,8 +52,8 @@ pub(crate) struct Limits {
     pub(crate) stream_points: usize,
     /// How often the points and the rules are read for the streams, and the event store asked for news.
     pub(crate) tick: Duration,
-    /// How old a reading of the points may be when a stream begins with it, and how long a stream waits
-    /// for the next one. Without one nothing that it said is known to hold, so it ends.
+    /// How long a stream goes on after the last reading of the points. Without another one nothing that it
+    /// said is known to hold, so it ends.
     pub(crate) silent_after: Duration,
     /// How long a stream waits until its reader has taken the last message.
     pub(crate) slow_reader: Duration,
@@ -48,7 +61,7 @@ pub(crate) struct Limits {
     pub(crate) heartbeat: Duration,
     /// How long the requests that run may take to end when the node stops.
     pub(crate) stop_time: Duration,
-    /// How long the listener may fail without a break before serving ends with the error.
+    /// How long the listener may do nothing but fail before serving ends with the error.
     pub(crate) accept_time: Duration,
 }
 

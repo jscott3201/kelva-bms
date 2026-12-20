@@ -428,6 +428,37 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_event_that_waits_while_the_page_is_read_is_told_whenever_it_waited() {
+    for waits_before in [true, false] {
+        let mut site = Site::new();
+        site.until_clear();
+        let mut api = Api::new(&site);
+        site.let_storing_fail(true);
+        if waits_before {
+            site.until_fault_waits();
+        }
+        let hanging = api.app.events.hang().await;
+        let meanwhile = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if waits_before {
+                site.let_storing_fail(false);
+                site.wait_for_events(4);
+            } else {
+                site.until_fault_waits();
+            }
+            drop(hanging);
+        };
+        let (page, ()) = tokio::join!(list(&mut api, ""), meanwhile);
+        let log = &page["event_log"];
+        assert_eq!(
+            (&log["is"], &log["events_waiting"]),
+            (&json!("incomplete"), &json!(1)),
+            "{waits_before}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_disk_that_hangs_keeps_no_point_from_a_caller() {
     let site = Site::new();
     let mut api = Api::new(&site);

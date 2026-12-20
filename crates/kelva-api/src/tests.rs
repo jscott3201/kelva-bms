@@ -8,6 +8,7 @@ mod document;
 mod door;
 mod events;
 mod following;
+mod listening;
 mod points;
 mod schema;
 mod serving;

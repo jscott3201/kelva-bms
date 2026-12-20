@@ -68,6 +68,7 @@ mod event_id;
 mod http;
 mod limits;
 pub mod openapi;
+mod place;
 mod problem;
 mod serve;
 mod stream;

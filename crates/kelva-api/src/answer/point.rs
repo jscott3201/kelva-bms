@@ -29,8 +29,9 @@ pub(crate) struct PointAnswer {
     kind: KindAnswer,
     /// How long a value of this point can be used after it arrived, in milliseconds.
     stale_after_ms: u64,
-    /// When this was judged. The ages are of this moment, so a client that keeps the answer adds the time
-    /// that went by since.
+    /// When the node read this, for people. The ages are of this moment or one right after it. A client that
+    /// keeps the answer adds the time since it arrived, from a clock of its own that never goes back. The way
+    /// to the client took time too, so a value is at least that old.
     at: Utc,
     state: StateAnswer,
     /// How the last answer of the device came, whether its value was good or not. Null when none came
@@ -202,7 +203,7 @@ pub(crate) struct FlagsAnswer {
 }
 
 impl PointAnswer {
-    /// `at` is a reading of the civil clock from right after the point was read.
+    /// `at` is a reading of the civil clock from right before the point was read.
     pub(crate) fn new(reading: &Reading, at: SystemTime) -> Self {
         let point = reading.point();
         Self {

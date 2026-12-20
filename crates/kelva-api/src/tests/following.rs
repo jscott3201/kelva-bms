@@ -1,6 +1,8 @@
 //! The stream, as a client follows it.
 
 mod going_on;
+mod store;
+mod timing;
 
 use std::time::Duration;
 
@@ -139,8 +141,9 @@ async fn a_fault_comes_as_an_event_and_as_what_the_rule_says_now() {
         let said = follower.next().await.unwrap();
         match &*said.event {
             "fault_event" => {
-                assert_eq!(said.id.as_deref(), said.data["id"].as_str());
-                event = Some(said.data);
+                assert_eq!(said.id.as_deref(), said.data["event"]["id"].as_str());
+                assert_eq!(said.data["now"]["answer"], said.data["event"]["answer"]);
+                event = Some(said.data["event"].clone());
             }
             "changes" if said.data["rules"] != json!([]) => {
                 rule = Some(said.data["rules"][0].clone());

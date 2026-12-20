@@ -9,6 +9,7 @@
 
 pub(crate) mod fault;
 pub(crate) mod point;
+pub(crate) mod recording;
 
 use std::borrow::Cow;
 use std::fmt;

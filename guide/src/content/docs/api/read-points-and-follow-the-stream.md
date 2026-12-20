@@ -60,6 +60,20 @@ Look at `quality` first. Only a point that is `ok` has a `value`:
 A point that is stale, bad or down can have a `last_good` value with its own age. Nobody knows whether
 it is still true, so show it as old and never act on it.
 
+### Keep a value
+
+A value gets older while you hold it. Count that yourself:
+
+1. When the answer arrives, start a clock of your own that never goes back, such as
+   `performance.now()` in a browser.
+2. Add the time on that clock to `age_ms`.
+3. Treat the value as stale once the sum is over `stale_after_ms`.
+
+Do not subtract `at` from the time of your computer. The two clocks can differ, and either can be set.
+
+The way to you takes time too, and nobody counts it. So a value is at least as old as the sum. Read what
+comes at once: a message that waits in a buffer gets older without a sign.
+
 ## Read the fault events
 
 1. Get the events, oldest first:
@@ -79,6 +93,21 @@ is a fault, and `reason` says why.
 
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
+
+Look at `event_log` before you take a list without a fault for good news:
+
+| `event_log.is` | Meaning |
+| --- | --- |
+| `complete` | Every event since the node started is stored and can be read. |
+| `incomplete` | Events are missing here, or may be. |
+| `unavailable` | The events cannot be read now. Only the stream says this: the list is refused instead. |
+
+When it is `incomplete`, these say why:
+
+- `events_waiting`: so many events are not stored yet. They come later.
+- `events_lost`: so many were given up. They never come.
+- `frames_dropped`: a rule ran so many times and nobody took down what it said.
+- `file_is_gone`: the file of the events was deleted, moved or replaced. No new event is stored.
 
 Two marks change what an answer is worth:
 
@@ -103,7 +132,7 @@ Two marks change what an answer is worth:
    curl -N -H "Last-Event-ID: 4.1.1800000040000000" http://127.0.0.1:8470/api/v0/stream
    ```
 
-   You get the fault events that you missed and then a new snapshot.
+   You get a new snapshot at once, and after it the fault events that you missed.
 
 These are the messages:
 
@@ -111,22 +140,32 @@ These are the messages:
 | --- | --- |
 | `snapshot` | Replace everything you hold of points and rules. |
 | `changes` | Replace the points and rules that it names. |
-| `fault_event` | Add the event. Each one comes once, in its order. |
+| `fault_event` | Add `event` to your events. Each one comes once, in its order. |
 | `unreadable_event` | Show that there is an event that cannot be read. |
-| `event_log` | While it says `unavailable`, treat the list of events as incomplete. |
-| `reset` | Drop your events and read them again. The node does not know your last `id`. |
+| `event_log` | Unless it says `complete`, show that your events may have gaps. |
+| `reset` | Drop your events and read them again. The node does not know your last `id`. A snapshot follows. |
 | `heartbeat` | Every point and rule still stands as you were last told. It comes every 15 seconds. |
 | `closing` | Connect again. `code` says why the stream ends. |
+
+:::caution[An event can be older than what you know]
+The events that you missed come after the snapshot, between the changes. Some can be hours old. Never
+take the answer in `event` for how things stand. `now` in the same message says what the rule says now.
+:::
+
+The `last_events` of a snapshot hold the last event of each rule. An event there can come as a
+`fault_event` too, with the same `id`.
+
+A snapshot has an `event_log` of its own, with the meanings above. Points and rules never wait for the
+events. While the events cannot be read, `event_log` says
+`unavailable` and the rest goes on. Every event comes once they can be read again. The node takes about
+8 seconds to find out that its disk hangs.
 
 When nothing comes for 30 seconds, treat everything you hold as unknown and connect again. The stream
 also ends for a client that takes nothing for 10 seconds.
 
-Values get older between messages. Add the time since `at` to each age, and treat a value as stale once
-its age is over `stale_after_ms`.
-
 ## If a request is refused
 
-Every refusal is a JSON document with a `code` that stays the same, and a `detail` for people to read:
+A refusal is a JSON document with a `code` that stays the same, and a `detail` for people to read:
 
 ```json
 {
@@ -139,8 +178,24 @@ Every refusal is a JSON document with a `code` that stays the same, and a `detai
 }
 ```
 
+`sent_to_device` says whether anything went to a device. It is always `false` here, as no operation sends
+anything.
+
 `foreign-host` means that the address in the request is not the node's own. Use `127.0.0.1` or
 `localhost` with the port. `foreign-origin` means that a web page from somewhere else made the request,
 and the node answers none of those.
+
+Two refusals have no document:
+
+- A request that is not proper HTTP, or whose head is over 64 KiB or 256 lines, gets a status alone.
+- A connection that sends no whole request head within 10 seconds is closed without an answer.
+
+## What the node can carry
+
+At most 8 streams and 128 connections are open at once. `too-many-streams` and `too-many-connections` say
+that there is no room. A request that is no stream lasts 60 seconds at most.
+
+These limits are for all programs together. One program on the same machine can use them up and keep
+others out, until there is sign-in.
 
 The file `crates/kelva-api/openapi.json` in the repository describes every operation, message and code.

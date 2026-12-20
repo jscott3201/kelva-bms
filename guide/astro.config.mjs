@@ -38,6 +38,7 @@ export default defineConfig({
         { label: 'Product', items: ['index'] },
         { label: 'Configure', items: [{ autogenerate: { directory: 'configure' } }] },
         { label: 'Develop', items: [{ autogenerate: { directory: 'develop' } }] },
+        { label: 'API', items: [{ autogenerate: { directory: 'api' } }] },
       ],
       customCss: ['./src/styles/kelva.css'],
       // A plain mark in the primary colour until the design system has a logo.

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::schema::wrong;
 use super::support::*;
 use crate::catalog::{FOR_ANY_REQUEST, OPERATIONS, Operation};
-use crate::limits::Limits;
+use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS};
 use crate::openapi::{Examples, document};
 use crate::problem::{Code, Problem};
 
@@ -208,10 +208,10 @@ async fn examples() -> Examples {
     let last_id = clear["events"][0]["id"].as_str().unwrap().to_owned();
     site.until_fault();
     site.take(SUPPLY_AIR, PointValue::Number(14.5));
-    // A client that comes back: the event that it missed, how everything stands, and what changes then.
+    // A client that comes back: how everything stands, the event that it missed, and what changes then.
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
-    follower.expect("fault_event").await;
     follower.expect("snapshot").await;
+    follower.expect("fault_event").await;
     site.take(SUPPLY_AIR, PointValue::Number(14.25));
     follower.expect("changes").await;
     api.stop();
@@ -267,11 +267,17 @@ async fn the_document_that_is_checked_in_is_current() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_heartbeat_interval_and_the_bounds_that_the_texts_name_are_the_real_ones() {
+async fn the_bounds_that_the_texts_and_the_guide_name_are_the_real_ones() {
     let limits = Limits::default();
     assert_eq!(limits.heartbeat, Duration::from_secs(15));
     assert_eq!(limits.slow_reader, Duration::from_secs(10));
     assert_eq!(limits.tick, Duration::from_secs(1));
     assert_eq!(limits.accept_time, Duration::from_secs(30));
     assert_eq!(limits.stop_time, Duration::from_secs(5));
+    assert_eq!(limits.silent_after, Duration::from_secs(5));
+    assert_eq!(limits.store_time, Duration::from_secs(8));
+    assert_eq!(limits.head_time, Duration::from_secs(10));
+    assert_eq!(limits.request_time, Duration::from_secs(60));
+    assert_eq!((limits.streams, limits.connections), (8, 128));
+    assert_eq!((MOST_HEAD_BYTES, MOST_HEAD_FIELDS), (64 * 1024, 256));
 }

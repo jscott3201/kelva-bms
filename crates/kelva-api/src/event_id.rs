@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kelva_faults::event::StoredEvent;
-use kelva_faults::reader::{EventReader, Page};
+use kelva_faults::reader::EventReader;
 use kelva_faults::store::StoreError;
 
 /// A place among the events, as a client gives it back.
@@ -27,9 +27,6 @@ pub(crate) enum EventId {
         /// Microseconds since 1970, as the store holds them.
         read_at_us: i128,
     },
-    /// An event with this number is there and cannot be read, so nothing can tell it from another. The node
-    /// does not know this id when it comes back, and the client starts again.
-    Unreadable(u64),
 }
 
 impl EventId {
@@ -41,7 +38,7 @@ impl EventId {
         }
     }
 
-    /// `None` for a text that the node never gave, and for that of an event that could not be read.
+    /// `None` for a text that the node never gave.
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let id = if text == "0" {
             Self::Beginning
@@ -65,7 +62,7 @@ impl EventId {
     pub(crate) const fn sequence(self) -> u64 {
         match self {
             Self::Beginning => 0,
-            Self::Event { sequence, .. } | Self::Unreadable(sequence) => sequence,
+            Self::Event { sequence, .. } => sequence,
         }
     }
 
@@ -73,7 +70,6 @@ impl EventId {
     pub(crate) fn is_in(self, events: &EventReader) -> Result<bool, StoreError> {
         let before = match self {
             Self::Beginning => return Ok(true),
-            Self::Unreadable(_) => return Ok(false),
             Self::Event { sequence: 0, .. } => return Ok(false),
             Self::Event { sequence, .. } => sequence - 1,
         };
@@ -83,40 +79,6 @@ impl EventId {
             Err(error) => Err(error),
         }
     }
-
-    /// The events after this one, oldest first, or `None` when the store is no longer the one that this id is
-    /// from. An event that cannot be read is known by its number alone here.
-    pub(crate) fn those_after(
-        self,
-        events: &EventReader,
-        limit: NonZeroUsize,
-    ) -> Result<Option<Page>, StoreError> {
-        let is_known = matches!(self, Self::Unreadable(_)) || self.is_in(events)?;
-        if !is_known {
-            return Ok(None);
-        }
-        let page = events.after(self.sequence(), limit)?;
-        Ok((page.newest >= self.sequence()).then_some(page))
-    }
-
-    /// The id of the newest event that the store has now.
-    pub(crate) fn newest(events: &EventReader) -> Result<Self, StoreError> {
-        let newest = newest(events)?;
-        let Some(before) = newest.checked_sub(1) else {
-            return Ok(Self::Beginning);
-        };
-        match events.after(before, NonZeroUsize::MIN) {
-            Ok(page) => Ok(page.events.first().map_or(Self::Beginning, Self::of)),
-            Err(StoreError::Unreadable { sequence, .. }) => Ok(Self::Unreadable(sequence)),
-            Err(error) => Err(error),
-        }
-    }
-}
-
-/// The number of the newest event, and 0 when there is none.
-pub(crate) fn newest(events: &EventReader) -> Result<u64, StoreError> {
-    // No event is after this number, so only the count is read.
-    Ok(events.after(u64::MAX, NonZeroUsize::MIN)?.newest)
 }
 
 impl fmt::Display for EventId {
@@ -128,7 +90,6 @@ impl fmt::Display for EventId {
                 session,
                 read_at_us,
             } => write!(f, "{sequence}.{session}.{read_at_us}"),
-            Self::Unreadable(sequence) => write!(f, "{sequence}.unreadable"),
         }
     }
 }

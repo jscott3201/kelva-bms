@@ -2,32 +2,30 @@
 
 use std::io::Write;
 
-use axum::body::Bytes;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Serialize;
 
 use crate::answer::Utc;
-use crate::answer::fault::{FaultEvent, RuleAnswer, StoreTrouble};
+use crate::answer::fault::{FaultEvent, NowAnswer, RuleAnswer};
 use crate::answer::point::PointAnswer;
+use crate::answer::recording::EventLog;
 use crate::event_id::EventId;
 
 /// A message of a stream. Its name stands in its `event` line and the JSON in its `data` line.
 pub(crate) trait Message: Serialize + JsonSchema {
     const NAME: &str;
 
-    /// The message in the form of Server-Sent Events. With an `id` it is the place that a client comes back
-    /// to, so it is given only when every event up to that one was sent.
-    fn to_bytes(&self, id: Option<EventId>) -> Bytes {
-        let mut text = Vec::new();
+    /// Adds the message to `words` in the form of Server-Sent Events. With an `id` it is the place that a
+    /// client comes back to, so it is given only when every event up to that one was sent.
+    fn write(&self, id: Option<EventId>, words: &mut Vec<u8>) {
         // Writing to memory does not fail, and nothing in a message can fail to become JSON. JSON has no line
         // break in it, so the data is one line.
         if let Some(id) = id {
-            let _ = writeln!(text, "id: {id}");
+            let _ = writeln!(words, "id: {id}");
         }
-        let _ = write!(text, "event: {}\ndata: ", Self::NAME);
-        let _ = serde_json::to_writer(&mut text, self);
-        text.extend_from_slice(b"\n\n");
-        text.into()
+        let _ = write!(words, "event: {}\ndata: ", Self::NAME);
+        let _ = serde_json::to_writer(&mut *words, self);
+        words.extend_from_slice(b"\n\n");
     }
 }
 
@@ -50,15 +48,16 @@ macro_rules! messages {
 messages! {
     Snapshot = "snapshot";
     Changes = "changes";
-    FaultEvent = "fault_event";
+    StreamedEvent = "fault_event";
     UnreadableEvent = "unreadable_event";
-    EventLog = "event_log";
+    EventLogNews = "event_log";
     Reset = "reset";
     Heartbeat = "heartbeat";
     Closing = "closing";
 }
 
-/// How everything stands. It replaces all that the client knew of points and rules.
+/// How everything stands. It replaces all that the client knew of points and rules. It comes first on every
+/// stream, and after a `reset`. Events that a client missed come after it, though they are older.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct Snapshot {
     pub(crate) at: Utc,
@@ -66,9 +65,10 @@ pub(crate) struct Snapshot {
     pub(crate) points: Vec<PointAnswer>,
     /// Every fault rule, with what it says now.
     pub(crate) rules: Vec<RuleAnswer>,
-    /// The last event of each rule that has one in the session that runs, for what led to what it says now.
-    /// Null when they cannot be read.
+    /// The last event of each rule that has one in the session that runs, for what led to what it says now. One
+    /// of them can come again as a `fault_event`, with the same id. Null when they cannot be read.
     pub(crate) last_events: Option<Vec<FaultEvent>>,
+    pub(crate) event_log: EventLog,
 }
 
 /// What stands otherwise than the stream said last. Whatever is not here stands as before, and is older.
@@ -82,6 +82,18 @@ pub(crate) struct Changes {
     pub(crate) rules: Vec<RuleAnswer>,
 }
 
+/// A fault event. It says what was *then*: one that the client missed can be hours old, and come after newer
+/// words about the same rule. What the rule says now is beside it.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub(crate) struct StreamedEvent {
+    /// When `now` was so. It is not the time of the event.
+    pub(crate) at: Utc,
+    /// What the rule says now. Show this, and never the answer of the event, as how things stand.
+    pub(crate) now: NowAnswer,
+    /// What the rule said then.
+    pub(crate) event: FaultEvent,
+}
+
 /// An event is there and cannot be read. The stream goes on after it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct UnreadableEvent {
@@ -89,13 +101,13 @@ pub(crate) struct UnreadableEvent {
     pub(crate) sequence: u64,
 }
 
-/// Whether the events can be read. While they cannot, the stream sends none, and nobody knows whether there
-/// are any. They all come when it works again.
+/// Whether the events are all there. It comes when that changes. While the store cannot be read the stream
+/// goes on without events, and every one of them comes when it can be read again.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
-#[serde(tag = "is", rename_all = "snake_case")]
-pub(crate) enum EventLog {
-    Readable { at: Utc },
-    Unavailable { at: Utc, cause: StoreTrouble },
+#[schemars(rename = "EventLogMessage")]
+pub(crate) struct EventLogNews {
+    pub(crate) at: Utc,
+    pub(crate) event_log: EventLog,
 }
 
 /// The node does not know the event that the client wants to go on from, or the events are no longer those that
@@ -138,6 +150,7 @@ pub(crate) enum ClosingCode {
     TooSlow,
     /// The node stops.
     Stopping,
-    /// The points are no longer read for the streams. It is a defect of the node.
+    /// The node has not read the points for 5 seconds, or does not read them any more. It is a defect of the
+    /// node.
     PointsStopped,
 }

@@ -16,6 +16,7 @@ use serde_json::{Value as Json, json};
 
 use super::stored;
 use crate::answer::fault::{FaultEvent, RuleAnswer};
+use crate::answer::recording::{EventLog, StoreTrouble};
 use crate::tests::document::check_schema;
 use crate::tests::support::*;
 
@@ -277,6 +278,168 @@ fn a_rule_tells_how_its_recording_goes() {
             })
         );
     }
+}
+
+/// A rule that runs, and whose events all reach the disk.
+fn all_is_well() -> Status {
+    Status {
+        session: 1,
+        now: Now::Says {
+            answer: Answer::Clear,
+            out_of_service_input: false,
+            read_at: start(),
+        },
+        evaluated: Evaluated {
+            last: Some(start()),
+            not_since: None,
+        },
+        frames_dropped: 0,
+        frames_refused: 0,
+        events_waiting: 0,
+        events_lost: 0,
+        last_error: None,
+        file_is_gone: false,
+    }
+}
+
+fn answer(status: &Status) -> RuleAnswer {
+    RuleAnswer::new(RULE, equipment(1), status)
+}
+
+#[test]
+fn whatever_changes_of_a_rule_or_its_recording_is_news_but_for_the_time_of_its_frames() {
+    let before = all_is_well();
+    let later = start() + PERIOD;
+    let mut next_frame = all_is_well();
+    next_frame.evaluated.last = Some(later);
+    next_frame.now = Now::Says {
+        answer: Answer::Clear,
+        out_of_service_input: false,
+        read_at: later,
+    };
+    assert!(answer(&next_frame).says_the_same_as(&answer(&before)));
+
+    let failed = |error, at| Some(WriteError { error, at });
+    type Change = fn(&mut Status);
+    let changes: [(&str, Change); 10] = [
+        ("session", |status| status.session = 2),
+        ("now", |status| {
+            status.now = Now::Unknown(Unknown::Ended);
+        }),
+        ("answer", |status| {
+            status.now = Now::Says {
+                answer: Answer::Fault,
+                out_of_service_input: false,
+                read_at: start(),
+            };
+        }),
+        ("by hand", |status| {
+            status.now = Now::Says {
+                answer: Answer::Clear,
+                out_of_service_input: true,
+                read_at: start(),
+            };
+        }),
+        ("not since", |status| {
+            status.evaluated.not_since = Some(start());
+        }),
+        ("dropped", |status| status.frames_dropped = 1),
+        ("refused", |status| status.frames_refused = 1),
+        ("waiting", |status| status.events_waiting = 1),
+        ("lost", |status| status.events_lost = 1),
+        ("gone", |status| status.file_is_gone = true),
+    ];
+    for (name, change) in changes {
+        let mut after = all_is_well();
+        change(&mut after);
+        assert!(!answer(&after).says_the_same_as(&answer(&before)), "{name}");
+    }
+    let mut first = all_is_well();
+    first.last_error = failed(StoreError::Busy, start());
+    assert!(!answer(&first).says_the_same_as(&answer(&before)));
+    for (error, at) in [(StoreError::Full, start()), (StoreError::Busy, later)] {
+        let mut second = all_is_well();
+        second.last_error = failed(error, at);
+        assert!(!answer(&second).says_the_same_as(&answer(&first)));
+    }
+}
+
+#[test]
+fn what_stands_beside_an_event_is_what_its_own_rule_says_now() {
+    let say = |answer| {
+        let mut status = all_is_well();
+        status.now = Now::Says {
+            answer,
+            out_of_service_input: false,
+            read_at: start(),
+        };
+        status
+    };
+    let rules = [
+        RuleAnswer::new(RULE, equipment(1), &say(Answer::Clear)),
+        RuleAnswer::new(RULE, equipment(2), &say(Answer::Fault)),
+        RuleAnswer::new("another.rule", equipment(3), &say(Answer::Clear)),
+    ];
+    let mut event = any_event();
+    let mut now_of = |rule: &str, number| {
+        event.event.subject.rule = rule.into();
+        event.event.subject.equipment = equipment(number);
+        serde_json::to_value(RuleAnswer::now_of(&FaultEvent::new(&event), &rules)).unwrap()
+    };
+    assert_eq!(now_of(RULE, 1)["answer"]["says"], "clear");
+    assert_eq!(now_of(RULE, 2)["answer"]["says"], "fault");
+    assert_eq!(now_of("another.rule", 3)["answer"]["says"], "clear");
+    let nothing = json!({"is": "unknown", "because": {"code": "no_such_rule"}});
+    for (rule, number) in [(RULE, 3), ("another.rule", 1), ("a.third.rule", 1)] {
+        assert_eq!(now_of(rule, number), nothing, "{rule} {number}");
+    }
+}
+
+#[test]
+fn the_events_are_complete_only_when_nothing_is_wrong_with_any_recording() {
+    let well = all_is_well();
+    let log = |trouble, rules: &[&Status]| {
+        let rules: Vec<_> = rules.iter().map(|status| answer(status)).collect();
+        let log = serde_json::to_value(EventLog::new(trouble, &rules)).unwrap();
+        check_schema(&log, "EventLog");
+        log
+    };
+    let complete = json!({"is": "complete"});
+    assert_eq!(log(None, &[]), complete);
+    assert_eq!(log(None, &[&well, &well]), complete);
+    // These say that something was wrong once, and that the engine did not run. No event is missing for that.
+    let mut once = all_is_well();
+    once.frames_refused = 3;
+    once.last_error = Some(WriteError {
+        error: StoreError::Busy,
+        at: start(),
+    });
+    assert_eq!(log(None, &[&once]), complete);
+
+    let incomplete = |[waiting, lost, dropped]: [u64; 3], is_gone: bool| {
+        json!({
+            "is": "incomplete",
+            "events_waiting": waiting,
+            "events_lost": lost,
+            "frames_dropped": dropped,
+            "file_is_gone": is_gone,
+        })
+    };
+    let mut bad = [(); 4].map(|()| all_is_well());
+    bad[0].events_waiting = 2;
+    bad[1].events_lost = 3;
+    bad[2].frames_dropped = 4;
+    bad[3].file_is_gone = true;
+    assert_eq!(log(None, &[&well, &bad[0]]), incomplete([2, 0, 0], false));
+    assert_eq!(log(None, &[&bad[1], &well]), incomplete([0, 3, 0], false));
+    assert_eq!(log(None, &[&bad[2]]), incomplete([0, 0, 4], false));
+    assert_eq!(log(None, &[&well, &bad[3]]), incomplete([0, 0, 0], true));
+    let all: Vec<_> = bad.iter().chain(&bad).collect();
+    assert_eq!(log(None, &all), incomplete([4, 6, 8], true));
+
+    let unavailable = json!({"is": "unavailable", "cause": "busy"});
+    assert_eq!(log(Some(StoreTrouble::Busy), &[&well]), unavailable);
+    assert_eq!(log(Some(StoreTrouble::Busy), &all), unavailable);
 }
 
 #[test]

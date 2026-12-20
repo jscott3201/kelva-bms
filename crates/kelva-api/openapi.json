@@ -156,7 +156,7 @@
           },
           {
             "const": "points-stopped",
-            "description": "The points are no longer read for the streams. It is a defect of the node.",
+            "description": "The node has not read the points for 5 seconds, or does not read them any more. It is a defect of the\nnode.",
             "type": "string"
           }
         ]
@@ -216,31 +216,63 @@
         "type": "object"
       },
       "EventLog": {
-        "description": "Whether the events can be read. While they cannot, the stream sends none, and nobody knows whether there\nare any. They all come when it works again.",
+        "description": "Whether the events here are all that there are. Unless it is `complete`, a fault may have come and gone\nthat no event here tells of.",
         "oneOf": [
           {
+            "description": "Every event since the start of the node was stored, and the store can be read. What is missing from\nbefore the start stands in `missing_before` of the events.",
             "properties": {
-              "at": {
-                "format": "date-time",
+              "is": {
+                "const": "complete",
                 "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The store can be read, and events are missing in it, or may be. The numbers are those of all rules\ntogether since the start of the node.",
+            "properties": {
+              "events_lost": {
+                "description": "How many events were given up because they could not be stored. They never come.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "events_waiting": {
+                "description": "How many events wait to be stored. They come once they are.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "file_is_gone": {
+                "description": "Whether the file of the events is no longer at its place, because it was deleted, moved or\nreplaced. No event is stored then, and those that can be read are from before.",
+                "type": "boolean"
+              },
+              "frames_dropped": {
+                "description": "How many times a rule ran and nobody took down what it said.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
               },
               "is": {
-                "const": "readable",
+                "const": "incomplete",
                 "type": "string"
               }
             },
             "required": [
               "is",
-              "at"
+              "events_waiting",
+              "events_lost",
+              "frames_dropped",
+              "file_is_gone"
             ],
             "type": "object"
           },
           {
+            "description": "The store cannot be read, and nobody knows whether there are new events. They all come when it can be\nread again.",
             "properties": {
-              "at": {
-                "format": "date-time",
-                "type": "string"
-              },
               "cause": {
                 "$ref": "#/components/schemas/StoreTrouble"
               },
@@ -251,16 +283,36 @@
             },
             "required": [
               "is",
-              "at",
               "cause"
             ],
             "type": "object"
           }
         ]
       },
+      "EventLogMessage": {
+        "description": "Whether the events are all there. It comes when that changes. While the store cannot be read the stream\ngoes on without events, and every one of them comes when it can be read again.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event_log": {
+            "$ref": "#/components/schemas/EventLog"
+          }
+        },
+        "required": [
+          "at",
+          "event_log"
+        ],
+        "type": "object"
+      },
       "EventPage": {
         "description": "Some events that follow one another, oldest first, and what the rules say now.",
         "properties": {
+          "event_log": {
+            "$ref": "#/components/schemas/EventLog",
+            "description": "Whether the events here are all that there are. Look at it before taking a list without a fault for\ngood news."
+          },
           "events": {
             "description": "What the rules said *then*. For what holds now see `rules`: the node may have been down since.",
             "items": {
@@ -279,7 +331,7 @@
             "type": "integer"
           },
           "rules": {
-            "description": "What each rule says now, and whether its events reach the disk. Events that do not are not in\n`events`.",
+            "description": "What each rule says now, and whether its events reach the disk.",
             "items": {
               "$ref": "#/components/schemas/Rule"
             },
@@ -290,6 +342,7 @@
           "events",
           "newest",
           "more",
+          "event_log",
           "rules"
         ],
         "type": "object"
@@ -764,7 +817,7 @@
         "description": "A point as it stood at one moment.",
         "properties": {
           "at": {
-            "description": "When this was judged. The ages are of this moment, so a client that keeps the answer adds the time\nthat went by since.",
+            "description": "When the node read this, for people. The ages are of this moment or one right after it. A client that\nkeeps the answer adds the time since it arrived, from a clock of its own that never goes back. The way\nto the client took time too, so a value is at least that old.",
             "format": "date-time",
             "type": "string"
           },
@@ -1183,7 +1236,7 @@
         ]
       },
       "Recording": {
-        "description": "Whether the events of a rule reach the disk. While anything here is not 0, false or null, the list of events\nis not complete or may not be.",
+        "description": "Whether the events of a rule reach the disk. `event_log` says the same of all rules together.",
         "properties": {
           "events_lost": {
             "description": "How many events of this session were given up.",
@@ -1193,7 +1246,7 @@
           },
           "events_waiting": {
             "description": "How many events wait to be stored.",
-            "format": "uint",
+            "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
@@ -1499,14 +1552,17 @@
         "type": "string"
       },
       "Snapshot": {
-        "description": "How everything stands. It replaces all that the client knew of points and rules.",
+        "description": "How everything stands. It replaces all that the client knew of points and rules. It comes first on every\nstream, and after a `reset`. Events that a client missed come after it, though they are older.",
         "properties": {
           "at": {
             "format": "date-time",
             "type": "string"
           },
+          "event_log": {
+            "$ref": "#/components/schemas/EventLog"
+          },
           "last_events": {
-            "description": "The last event of each rule that has one in the session that runs, for what led to what it says now.\nNull when they cannot be read.",
+            "description": "The last event of each rule that has one in the session that runs, for what led to what it says now. One\nof them can come again as a `fault_event`, with the same id. Null when they cannot be read.",
             "items": {
               "$ref": "#/components/schemas/FaultEvent"
             },
@@ -1534,7 +1590,8 @@
           "at",
           "points",
           "rules",
-          "last_events"
+          "last_events",
+          "event_log"
         ],
         "type": "object"
       },
@@ -1570,6 +1627,30 @@
             "type": "string"
           }
         ]
+      },
+      "StreamedEvent": {
+        "description": "A fault event. It says what was *then*: one that the client missed can be hours old, and come after newer\nwords about the same rule. What the rule says now is beside it.",
+        "properties": {
+          "at": {
+            "description": "When `now` was so. It is not the time of the event.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/FaultEvent",
+            "description": "What the rule said then."
+          },
+          "now": {
+            "$ref": "#/components/schemas/Now",
+            "description": "What the rule says now. Show this, and never the answer of the event, as how things stand."
+          }
+        },
+        "required": [
+          "at",
+          "now",
+          "event"
+        ],
+        "type": "object"
       },
       "Unit": {
         "description": "What a number is in.",
@@ -1628,6 +1709,19 @@
             "properties": {
               "code": {
                 "const": "ended",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The node does not have this rule on this equipment any more, only its events.",
+            "properties": {
+              "code": {
+                "const": "no_such_rule",
                 "type": "string"
               }
             },
@@ -1799,7 +1893,7 @@
   "paths": {
     "/api/v0/events": {
       "get": {
-        "description": "An event says what a fault rule said then. What the rules say now is beside the events, in `rules`.",
+        "description": "An event says what a fault rule said then. What the rules say now is beside the events, in `rules`. Whether the events are all there is in `event_log`.",
         "operationId": "events.list",
         "parameters": [
           {
@@ -1830,6 +1924,9 @@
             "content": {
               "application/json": {
                 "example": {
+                  "event_log": {
+                    "is": "complete"
+                  },
                   "events": [
                     {
                       "answer": {
@@ -2439,7 +2536,7 @@
     },
     "/api/v0/stream": {
       "get": {
-        "description": "Server-Sent Events: a snapshot, and then what changes, looked at once a second. Every fault event comes, in its order. A client that comes back with the last id it got is sent the events it missed, and then a new snapshot. An id that the node does not know gives a `reset` first. A `heartbeat` comes every 15 seconds. The name of a message is in its `event` line and JSON is in its `data` line.",
+        "description": "Server-Sent Events: a snapshot, and then what changes, looked at once a second. Every fault event comes, in its order. A client that comes back with the last id it got is sent a new snapshot at once, and after it the events it missed, between the changes. So an event can be older than what the stream said before of the same rule: it says what was then, and `now` beside it says what the rule says now. An id that the node does not know gives a `reset` and another snapshot. While the store of the events cannot be read the points and rules go on, `event_log` says so, and the events come later. A `heartbeat` comes every 15 seconds. The name of a message is in its `event` line and JSON is in its `data` line.",
         "operationId": "stream.follow",
         "parameters": [
           {
@@ -2456,7 +2553,7 @@
           "200": {
             "content": {
               "text/event-stream": {
-                "example": "id: 4.1.1800000040000000\nevent: fault_event\ndata: {\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}\n\nid: 4.1.1800000040000000\nevent: snapshot\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_0000000000040g2081040g2081\",\"name\":{\"untrusted\":\"Supply fan command\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":15,\"flags\":null}},{\"id\":\"pt_0000000000081040g2081040g2\",\"name\":{\"untrusted\":\"Supply fan status\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":16,\"flags\":null}},{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.5,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":17,\"flags\":null}}],\"rules\":[{\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"session\":1,\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"recording\":{\"events_waiting\":0,\"events_lost\":0,\"frames_dropped\":0,\"frames_refused\":0,\"file_is_gone\":false,\"last_error\":null}}],\"last_events\":[{\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}]}\n\nevent: changes\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.25,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":18,\"flags\":null}}],\"rules\":[]}\n\nevent: closing\ndata: {\"code\":\"stopping\"}\n\n",
+                "example": "event: snapshot\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_0000000000040g2081040g2081\",\"name\":{\"untrusted\":\"Supply fan command\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":15,\"flags\":null}},{\"id\":\"pt_0000000000081040g2081040g2\",\"name\":{\"untrusted\":\"Supply fan status\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":16,\"flags\":null}},{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.5,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":17,\"flags\":null}}],\"rules\":[{\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"session\":1,\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"recording\":{\"events_waiting\":0,\"events_lost\":0,\"frames_dropped\":0,\"frames_refused\":0,\"file_is_gone\":false,\"last_error\":null}}],\"last_events\":[{\"id\":\"3.1.1800000020000000\",\"sequence\":3,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"clear\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:20.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:20.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":3,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}],\"event_log\":{\"is\":\"complete\"}}\n\nid: 4.1.1800000040000000\nevent: fault_event\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"event\":{\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}}\n\nevent: changes\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.25,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":18,\"flags\":null}}],\"rules\":[]}\n\nevent: closing\ndata: {\"code\":\"stopping\"}\n\n",
                 "schema": {
                   "type": "string"
                 },
@@ -2468,10 +2565,10 @@
                     "$ref": "#/components/schemas/Closing"
                   },
                   "event_log": {
-                    "$ref": "#/components/schemas/EventLog"
+                    "$ref": "#/components/schemas/EventLogMessage"
                   },
                   "fault_event": {
-                    "$ref": "#/components/schemas/FaultEvent"
+                    "$ref": "#/components/schemas/StreamedEvent"
                   },
                   "heartbeat": {
                     "$ref": "#/components/schemas/Heartbeat"
@@ -2580,7 +2677,7 @@
                 }
               }
             },
-            "description": "- `too-many-streams`: Too many streams are open.\n- `events-unavailable`: The events cannot be read now.\n- `too-many-connections`: Too many connections are open."
+            "description": "- `too-many-streams`: Too many streams are open.\n- `too-many-connections`: Too many connections are open."
           }
         },
         "summary": "Follow the points, the rules and the fault events",

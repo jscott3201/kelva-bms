@@ -11,7 +11,7 @@ use kelva_base::clock::SimulatedClock;
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Now, Recorder, Recording};
+use kelva_faults::recorder::{Now, Recorder, Recording, Status};
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::Intake;
@@ -23,7 +23,7 @@ use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
 use crate::app::{State, WatchedRule};
-use crate::event_id::newest;
+use crate::place::newest;
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 pub const RULE: &str = "AHU-0039";
@@ -197,9 +197,8 @@ impl Site {
         let is_evaluated = matches!(frame.answer, Answer::Fault | Answer::Clear);
         self.queue.deliver(frame);
         // Until the monitor has taken it in, so that a test sees the same each time.
-        let monitor = self.recording.monitor();
         wait_until(|| {
-            let status = monitor.status();
+            let status = self.status();
             let said_at = match status.now {
                 Now::Says { read_at, .. } => Some(read_at),
                 Now::Unknown(_) => None,
@@ -214,6 +213,42 @@ impl Site {
                 })
         });
         self.clock.advance(PERIOD);
+    }
+
+    /// The same while the events cannot be stored. It does not wait for the event.
+    pub fn frame_unstored(&mut self) {
+        let frame = self.next_frame();
+        let read_at = frame.read_at.civil();
+        self.queue.deliver(frame);
+        wait_until(
+            || matches!(self.status().now, Now::Says { read_at: last, .. } if last == read_at),
+        );
+        self.clock.advance(PERIOD);
+    }
+
+    /// The frames of [`until_fault`](Self::until_fault) while the events cannot be stored. Event 4 waits then.
+    pub fn until_fault_waits(&mut self) {
+        for _ in 0..4 {
+            self.take(COMMAND, Value::Boolean(true));
+            self.take(STATUS, Value::Boolean(false));
+            self.frame_unstored();
+        }
+        wait_until(|| self.status().events_waiting == 1 && self.status().last_error.is_some());
+    }
+
+    /// Keeps every new event from being stored, or ends that.
+    pub fn let_storing_fail(&self, fails: bool) {
+        let statement = if fails {
+            "CREATE TRIGGER fail BEFORE INSERT ON faults_event BEGIN SELECT RAISE(ABORT, 'no'); END"
+        } else {
+            "DROP TRIGGER fail"
+        };
+        self.sqlite().execute_batch(statement).unwrap();
+    }
+
+    /// How the rule and its recording stand.
+    pub fn status(&self) -> Status {
+        self.recording.monitor().status()
     }
 
     fn next_frame(&mut self) -> Frame {
@@ -250,8 +285,7 @@ impl Site {
         let reader = self.reader();
         wait_until(|| newest(&reader).unwrap() >= count);
         assert_eq!(newest(&reader).unwrap(), count);
-        let monitor = self.recording.monitor();
-        wait_until(|| monitor.status().events_waiting == 0);
+        wait_until(|| self.status().events_waiting == 0);
     }
 
     /// Stops the node and starts it again a minute later, on the same file. Every value is gone.

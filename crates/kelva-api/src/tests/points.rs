@@ -2,11 +2,14 @@
 
 use std::time::Duration;
 
-use kelva_points::sample::{DeviceFlags, Value};
+use kelva_base::clock::Clock;
+use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
+use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
 use serde_json::{Value as Json, json};
 
 use super::support::*;
+use crate::app::read_points;
 
 /// What `points.read` says of a point, which the list says too.
 async fn read(api: &mut Api, number: u8) -> Json {
@@ -362,5 +365,25 @@ async fn a_query_is_taken_word_for_word_or_refused() {
         "/api/v0/events?before=3".to_owned(),
     ] {
         assert_eq!(api.get(&path).await.code(), "unknown-parameter", "{path}");
+    }
+}
+
+#[test]
+fn the_time_of_an_answer_is_never_later_than_the_moment_of_its_ages() {
+    let clock = Clock::system();
+    let intake = Intake::new(records(), clock.clone(), 1).unwrap();
+    let arrived = clock.now();
+    let observation = Observation {
+        value: Ok(Value::Boolean(true)),
+        flags: None,
+        via: Via::Poll,
+        arrived,
+    };
+    intake.take(point(STATUS), observation).unwrap();
+    for _ in 0..100 {
+        let (at, readings) = read_points(&clock, &intake.latest_values(), [point(STATUS)]);
+        // Who adds the time since `at` to the age must not get a value that is too young.
+        let by_the_time = at.monotonic().checked_duration_since(arrived.monotonic());
+        assert!(readings[0].sample_age().unwrap() > by_the_time.unwrap());
     }
 }

@@ -11,7 +11,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
@@ -27,10 +27,15 @@ use crate::stream::news::{News, NewsDesk, Tick};
 const PAUSE: Duration = Duration::from_millis(100);
 
 /// Serves the API on `listener` until `stop` is ready, and then ends in order: it takes nothing new, tells
-/// the streams, and gives the requests that run five seconds. It returns when nothing of it runs any more.
+/// the streams, and gives the requests that run five seconds. Then no connection and no task of it is left.
+///
+/// One thing can be left all the same: a question to the store of the events on a disk that hangs. Nothing
+/// can end it. It is waited for five seconds more, and then keeps one blocking thread of the runtime and the
+/// file of the events until the disk answers. So shut the runtime down with a time limit.
 ///
 /// The listener must be bound to a loopback address. There is no sign-in, so whoever reaches the port can ask
-/// anything.
+/// anything. There is no share for each caller either: a program on this machine that opens eight streams, or
+/// asks for many long pages and takes them slowly, keeps others out for as long as it goes on.
 ///
 /// It needs a Tokio runtime with time and I/O, and starts tasks on it. Dropping the future ends all of them
 /// at once. It reads no file and opens no connection to anywhere.
@@ -84,9 +89,45 @@ impl Error for ServeError {
     }
 }
 
+/// Where connections come from.
+pub(crate) trait Listen: Send {
+    /// Waits for the next one.
+    fn accept(&mut self) -> impl Future<Output = io::Result<TcpStream>> + Send;
+}
+
+impl Listen for TcpListener {
+    async fn accept(&mut self) -> io::Result<TcpStream> {
+        Self::accept(self).await.map(|(stream, _)| stream)
+    }
+}
+
+/// The time for which a listener has done nothing but fail.
+#[derive(Debug, Default)]
+struct Failing {
+    /// The first error and the last one.
+    since: Option<(Instant, Instant)>,
+}
+
+impl Failing {
+    /// It failed now. Gives for how long it has.
+    fn again(&mut self) -> Duration {
+        let now = Instant::now();
+        // It is asked again after each pause and fails at once then, or it works and waits for a connection. So
+        // after a longer time without an error something new is wrong.
+        let goes_on = |(_, last): &(Instant, Instant)| now.duration_since(*last) <= PAUSE * 10;
+        let first = self.since.filter(goes_on).map_or(now, |(first, _)| first);
+        self.since = Some((first, now));
+        now.duration_since(first)
+    }
+
+    fn is_over(&mut self) {
+        self.since = None;
+    }
+}
+
 /// A listener with everything behind it.
-pub(crate) struct Server {
-    listener: TcpListener,
+pub(crate) struct Server<Listener = TcpListener> {
+    pub(crate) listener: Listener,
     pub(crate) parts: Parts,
 }
 
@@ -149,9 +190,14 @@ impl Server {
             parts: Parts::new(address, state, limits, operations),
         })
     }
+}
 
+impl<Listener: Listen> Server<Listener> {
     pub(crate) async fn run(self, stop: impl Future<Output = ()>) -> Result<(), ServeError> {
-        let Self { listener, parts } = self;
+        let Self {
+            mut listener,
+            parts,
+        } = self;
         let Parts {
             app,
             front,
@@ -162,8 +208,7 @@ impl Server {
         readers.spawn(desk.run(Arc::clone(&app)));
         let mut connections = Connections::new(front, &app);
         let mut stop = pin!(stop);
-        // Since when the listener has failed without a break.
-        let mut failing_since = None;
+        let mut failing = Failing::default();
 
         loop {
             tokio::select! {
@@ -172,13 +217,12 @@ impl Server {
                 _ = readers.join_next() => return Err(ServeError::ReaderDied),
                 () = connections.one_ended() => {}
                 accepted = listener.accept() => match accepted {
-                    Ok((stream, _)) => {
-                        failing_since = None;
+                    Ok(stream) => {
+                        failing.is_over();
                         connections.take(stream);
                     }
                     Err(error) => {
-                        let since = *failing_since.get_or_insert_with(Instant::now);
-                        if since.elapsed() >= app.limits.accept_time {
+                        if failing.again() >= app.limits.accept_time {
                             return Err(ServeError::Listener(error));
                         }
                         // Every connection that ends gives its file handle back.

@@ -5,21 +5,23 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{Clock, Moment};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Monitor;
 use kelva_faults::store::StoreError;
-use kelva_points::table::LatestValues;
+use kelva_points::table::{LatestValues, Reading};
 use tokio::sync::{Mutex, Semaphore, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
-use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer, StoreTrouble};
+use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer};
 use crate::answer::point::{PointAnswer, PointPage};
+use crate::answer::recording::{EventLog, StoreTrouble};
 use crate::event_id::EventId;
 use crate::limits::Limits;
+use crate::place::Place;
 use crate::problem::{Code, Problem};
 use crate::stream::news::News;
 
@@ -87,6 +89,20 @@ pub(crate) enum After {
     Event(EventId),
 }
 
+/// Reads points, and says when. Those that the node does not have are left out.
+///
+/// The clock is read first. Whoever adds the time since then to the age of a value makes it too old by a moment,
+/// and never too young.
+pub(crate) fn read_points(
+    clock: &Clock,
+    points: &LatestValues,
+    ids: impl IntoIterator<Item = PointId>,
+) -> (Moment, Vec<Reading>) {
+    let at = clock.now();
+    let readings = points.read_many(ids);
+    (at, readings.into_iter().flatten().collect())
+}
+
 impl App {
     /// The points after the one with the id `after`, which need not be there.
     pub(crate) fn list_points(&self, page: Page<Option<PointId>>) -> PointPage {
@@ -97,25 +113,22 @@ impl App {
         let has_more = ids.len() > limit;
         ids.truncate(limit);
         let next = ids.last().filter(|_| has_more).map(ToString::to_string);
-        let readings = self.points.read_many(ids);
-        // It comes after the points were read, so no age is of a later moment.
-        let at = self.clock.now().civil();
-        let points = readings
-            .iter()
-            .flatten()
-            .map(|reading| PointAnswer::new(reading, at))
-            .collect();
+        let (at, readings) = read_points(&self.clock, &self.points, ids);
+        let points = readings.iter();
+        let points = points.map(|reading| PointAnswer::new(reading, at.civil()));
+        let points = points.collect();
         PointPage { points, next }
     }
 
     pub(crate) fn read_point(&self, point: PointId) -> Result<PointAnswer, Problem> {
-        let reading = self.points.read(point).map_err(|_| {
+        let (at, readings) = read_points(&self.clock, &self.points, [point]);
+        let reading = readings.first().ok_or_else(|| {
             Problem::new(
                 Code::UnknownPoint,
                 "The id has the right form, and no point has it.",
             )
         })?;
-        Ok(PointAnswer::new(&reading, self.clock.now().civil()))
+        Ok(PointAnswer::new(reading, at.civil()))
     }
 
     pub(crate) async fn list_events(&self, page: Page<After>) -> Result<EventPage, Problem> {
@@ -126,6 +139,8 @@ impl App {
             )
         };
         let Page { after, limit } = page;
+        let rules = || -> Vec<_> { self.rules.iter().map(WatchedRule::now).collect() };
+        let before = EventLog::new(None, &rules());
         let found = self
             .events
             .ask(move |events| match after {
@@ -133,32 +148,36 @@ impl App {
                     let page = events.after(sequence, limit)?;
                     Ok((page.newest >= sequence).then_some(page))
                 }
-                After::Event(id) => id.those_after(events, limit),
+                After::Event(id) => Place::after(id).those_after(events, limit),
             })
             .await?;
         let found = found.ok_or_else(unknown)?;
         let last = found.events.last().map(|stored| stored.sequence);
+        let rules = rules();
+        // One that waited before the page was read and is stored by now may not be in the page. One that came
+        // since then is not in it either.
+        let event_log = match before {
+            EventLog::Complete => EventLog::new(None, &rules),
+            before => before,
+        };
         Ok(EventPage {
             more: last.is_some_and(|last| last < found.newest),
             newest: found.newest,
             events: found.events.iter().map(FaultEvent::new).collect(),
-            rules: self.rules.iter().map(WatchedRule::now).collect(),
+            event_log,
+            rules,
         })
     }
 
-    /// Those of the `last` events that are of the session that runs. One of an earlier session says nothing
-    /// about what a rule says now.
-    pub(crate) fn of_this_session(&self, last: &[StoredEvent]) -> Vec<FaultEvent> {
-        let is_of_this_session = |stored: &&StoredEvent| {
-            let event = &stored.event;
-            self.rules.iter().any(|watched| {
-                watched.rule == event.subject.rule
-                    && watched.equipment == event.subject.equipment
-                    && watched.monitor.status().session == event.session
-            })
-        };
-        let last = last.iter().filter(is_of_this_session);
-        last.map(FaultEvent::new).collect()
+    /// Whether the event is of a session that runs. One of an earlier session says nothing about what a rule
+    /// says now.
+    pub(crate) fn is_of_this_session(&self, stored: &StoredEvent) -> bool {
+        let event = &stored.event;
+        self.rules.iter().any(|watched| {
+            watched.rule == event.subject.rule
+                && watched.equipment == event.subject.equipment
+                && watched.monitor.status().session == event.session
+        })
     }
 }
 
@@ -219,6 +238,16 @@ impl EventStore {
     /// Waits until no question runs.
     pub(crate) async fn is_free(&self) {
         drop(self.reader.lock().await);
+    }
+}
+
+impl From<NoAnswer> for StoreTrouble {
+    fn from(no_answer: NoAnswer) -> Self {
+        match no_answer {
+            NoAnswer::Trouble(trouble) => trouble,
+            // For a question that is not for this event.
+            NoAnswer::Unreadable(_) => Self::Failed,
+        }
     }
 }
 

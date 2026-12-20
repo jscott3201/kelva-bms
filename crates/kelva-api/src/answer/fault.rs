@@ -3,7 +3,6 @@
 use kelva_base::id::EquipmentId;
 use kelva_faults::event::{AnswerEvent, Evaluated, StoredEvent};
 use kelva_faults::recorder::{Now, Status, Unknown};
-use kelva_faults::store::StoreError;
 use kelva_points::sample::Value;
 use kelva_runtime::continuity::{Break, Reason};
 use kelva_runtime::frame::{
@@ -13,6 +12,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::point::{FlagsAnswer, QualityAnswer};
+use super::recording::{EventLog, RecordingAnswer};
 use super::{UntrustedText, Utc};
 use crate::event_id::EventId;
 
@@ -25,8 +25,10 @@ pub(crate) struct EventPage {
     pub(crate) newest: u64,
     /// Whether there are more events after these. Ask again at once, with the `id` of the last one as `after`.
     pub(crate) more: bool,
-    /// What each rule says now, and whether its events reach the disk. Events that do not are not in
-    /// `events`.
+    /// Whether the events here are all that there are. Look at it before taking a list without a fault for
+    /// good news.
+    pub(crate) event_log: EventLog,
+    /// What each rule says now, and whether its events reach the disk.
     pub(crate) rules: Vec<RuleAnswer>,
 }
 
@@ -299,65 +301,8 @@ pub(crate) enum UnknownAnswer {
     },
     /// The rule or its recording ended.
     Ended,
-}
-
-/// Whether the events of a rule reach the disk. While anything here is not 0, false or null, the list of events
-/// is not complete or may not be.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
-#[schemars(rename = "Recording")]
-pub(crate) struct RecordingAnswer {
-    /// How many events wait to be stored.
-    events_waiting: usize,
-    /// How many events of this session were given up.
-    events_lost: u64,
-    /// How many times the rule ran and nobody took down what it said.
-    frames_dropped: u64,
-    /// How many times the engine refused to run the program in this session.
-    frames_refused: u64,
-    /// Whether the file of the events is no longer at its place. Nothing is stored then.
-    file_is_gone: bool,
-    /// The last time that an event could not be stored. It stays when storing works again.
-    last_error: Option<RecordingError>,
-}
-
-/// An event could not be stored.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
-pub(crate) struct RecordingError {
-    cause: StoreTrouble,
-    at: Utc,
-}
-
-/// What is wrong with the store of the events.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum StoreTrouble {
-    /// Something else keeps the file busy.
-    Busy,
-    DiskFull,
-    ReadOnly,
-    /// The file was deleted, moved or replaced.
-    Gone,
-    /// The file is not one of this version of the node.
-    WrongFile,
-    /// It did not answer in time.
-    TookTooLong,
-    Failed,
-}
-
-impl From<&StoreError> for StoreTrouble {
-    fn from(error: &StoreError) -> Self {
-        match error {
-            StoreError::Busy => Self::Busy,
-            StoreError::Full => Self::DiskFull,
-            StoreError::ReadOnly => Self::ReadOnly,
-            StoreError::Gone => Self::Gone,
-            StoreError::OtherShape | StoreError::NoTable => Self::WrongFile,
-            // The words of SQLite can hold a path or a statement, so they do not leave the node.
-            StoreError::Setting(_) | StoreError::Unreadable { .. } | StoreError::Sqlite(_) => {
-                Self::Failed
-            }
-        }
-    }
+    /// The node does not have this rule on this equipment any more, only its events.
+    NoSuchRule,
 }
 
 impl FaultEvent {
@@ -582,18 +527,25 @@ impl RuleAnswer {
             },
             last_evaluated_at: last.map(Utc),
             not_evaluated_since: not_since.map(Utc),
-            recording: RecordingAnswer {
-                events_waiting: status.events_waiting,
-                events_lost: status.events_lost,
-                frames_dropped: status.frames_dropped,
-                frames_refused: status.frames_refused,
-                file_is_gone: status.file_is_gone,
-                last_error: status.last_error.as_ref().map(|failed| RecordingError {
-                    cause: (&failed.error).into(),
-                    at: Utc(failed.at),
-                }),
-            },
+            recording: status.into(),
         }
+    }
+
+    /// What the rule of an event says now, whatever the event says.
+    pub(crate) fn now_of(event: &FaultEvent, rules: &[Self]) -> NowAnswer {
+        let of_the_event =
+            |rule: &&Self| rule.rule == event.rule && rule.equipment == event.equipment;
+        let found = rules.iter().find(of_the_event);
+        found.map_or(
+            NowAnswer::Unknown {
+                because: UnknownAnswer::NoSuchRule,
+            },
+            |rule| rule.now.clone(),
+        )
+    }
+
+    pub(super) const fn recording(&self) -> RecordingAnswer {
+        self.recording
     }
 
     /// Whether the two say the same but for the times at which the rule ran, which move with every frame.

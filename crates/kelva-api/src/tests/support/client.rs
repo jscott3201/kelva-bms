@@ -1,16 +1,19 @@
 //! The API without a port, and a client that asks it with the bytes of a request.
 
 use std::cell::Cell;
+use std::collections::VecDeque;
+use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::Request;
 use axum::response::{IntoResponse, Response};
 use axum::routing::on;
 use serde::Deserialize;
 use serde_json::Value as Json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex};
+use tokio::sync::mpsc::Receiver;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
@@ -22,6 +25,8 @@ use crate::limits::Limits;
 use crate::problem::Problem;
 use crate::serve::Parts;
 use crate::serve::connections::Connections;
+use crate::serve::patient::Line;
+use crate::stream::session;
 use crate::tests::document;
 
 /// The port that the API in memory believes it listens on.
@@ -238,8 +243,10 @@ async fn panics() -> Response {
 /// A stream as a client reads it.
 pub struct Follower<Io = DuplexStream> {
     connection: Io,
-    /// What came and is not a whole message yet.
+    /// What came and is not a whole chunk yet.
     bytes: Vec<u8>,
+    /// What came and was not asked for yet.
+    waiting: VecDeque<Said>,
     pub status: u16,
     /// Everything that came, as it came.
     pub raw: Vec<u8>,
@@ -271,6 +278,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
         let mut follower = Self {
             connection,
             bytes: Vec::new(),
+            waiting: VecDeque::new(),
             status: 0,
             raw: Vec::new(),
             last_id: None,
@@ -310,8 +318,19 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
 
     /// The next message. `None` at the end of the stream.
     pub async fn next(&mut self) -> Option<Said> {
+        while self.waiting.is_empty() {
+            self.next_chunk().await?;
+        }
+        let said = self.waiting.pop_front()?;
+        if said.id.is_some() {
+            self.last_id.clone_from(&said.id);
+        }
+        Some(said)
+    }
+
+    /// Takes the next chunk apart. It holds one or more messages, and each of them whole.
+    async fn next_chunk(&mut self) -> Option<()> {
         loop {
-            // Each message is one chunk, whole or not there yet.
             let line = self.bytes.windows(2).position(|two| two == b"\r\n");
             if let Some(line) = line {
                 let length = str::from_utf8(&self.bytes[..line]).unwrap();
@@ -321,17 +340,13 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
                 }
                 let end = line + 2 + length;
                 if self.bytes.len() >= end + 2 {
-                    let message = self.bytes[line + 2..end].to_vec();
+                    let chunk = self.bytes[line + 2..end].to_vec();
                     self.bytes.drain(..end + 2);
-                    self.raw.extend_from_slice(&message);
+                    self.raw.extend_from_slice(&chunk);
                     // On the paused clock a test that waits in vain would run for ever.
                     assert!(self.raw.len() < 10_000_000, "what it waits for never comes");
-                    let said = Said::parse(str::from_utf8(&message).unwrap());
-                    if said.id.is_some() {
-                        self.last_id.clone_from(&said.id);
-                    }
-                    document::check_message(&said);
-                    return Some(said);
+                    self.waiting.extend(Said::all(&chunk));
+                    return Some(());
                 }
             }
             if !self.read().await {
@@ -343,7 +358,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
     /// The next message, which has this name.
     pub async fn expect(&mut self, event: &str) -> Json {
         let said = self.next().await.unwrap_or_else(|| panic!("no {event}"));
-        assert_eq!(said.event, event, "{said:?}");
+        assert_eq!(said.event, event, "{said}");
         said.data
     }
 
@@ -354,7 +369,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
             if said.event == event {
                 return said.data;
             }
-            assert_eq!(said.event, "heartbeat", "{said:?}");
+            assert_eq!(said.event, "heartbeat", "{said}");
         }
     }
 }
@@ -372,10 +387,64 @@ impl Follower {
     }
 }
 
+impl fmt::Display for Said {
+    /// Only the beginning: a snapshot is long.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let data = self.data.to_string();
+        let beginning: String = data.chars().take(200).collect();
+        write!(f, "{} {:?} {beginning}", self.event, self.id)
+    }
+}
+
+/// A stream without a connection between, to see each thing in the moment in which the stream says it.
+pub struct Tap {
+    words: Receiver<Bytes>,
+    waiting: VecDeque<Said>,
+}
+
+impl Tap {
+    pub async fn open(api: &Api, last_id: Option<&str>) -> Self {
+        let last_id = last_id.map(str::as_bytes);
+        let words = session::open(&api.app, last_id, Line::default()).await;
+        Self {
+            words: words.unwrap(),
+            waiting: VecDeque::new(),
+        }
+    }
+
+    /// All that is said next in one moment. `None` at the end of the stream.
+    pub async fn next_all(&mut self) -> Option<Vec<Said>> {
+        let words = self.words.recv().await?;
+        Some(Said::all(&words))
+    }
+
+    /// The next message. `None` at the end of the stream.
+    pub async fn next(&mut self) -> Option<Said> {
+        if self.waiting.is_empty() {
+            self.waiting = self.next_all().await?.into();
+        }
+        self.waiting.pop_front()
+    }
+
+    /// The next message, which has this name.
+    pub async fn expect(&mut self, event: &str) -> Json {
+        let said = self.next().await.unwrap_or_else(|| panic!("no {event}"));
+        assert_eq!(said.event, event, "{said}");
+        said.data
+    }
+}
+
 impl Said {
+    /// Every message in what was said at one time, and all of them as the OpenAPI document has them.
+    pub fn all(words: &[u8]) -> Vec<Self> {
+        let words = str::from_utf8(words).unwrap().strip_suffix("\n\n");
+        let all: Vec<_> = words.unwrap().split("\n\n").map(Self::parse).collect();
+        all.iter().for_each(document::check_message);
+        all
+    }
+
     /// Takes a message apart as the standard for Server-Sent Events says.
     fn parse(message: &str) -> Self {
-        let message = message.strip_suffix("\n\n").unwrap();
         let mut said = Self {
             id: None,
             event: String::new(),

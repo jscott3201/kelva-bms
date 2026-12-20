@@ -1,29 +1,33 @@
-//! A client that goes on from the last event it got, and a store that does not do what it should.
+//! A client that goes on from the last event it got.
 
 use std::time::Duration;
 
 use kelva_points::sample::Value;
-use serde_json::{Value as Json, json};
+use serde_json::json;
 
 use super::until_open;
-use crate::event_id::newest;
+use crate::limits::Limits;
+use crate::place::newest;
 use crate::tests::support::*;
 
-/// The numbers of the events that come before the next snapshot.
-async fn missed(follower: &mut Follower) -> Vec<u64> {
+/// The numbers of the events that come after the first snapshot, as long as there are any.
+pub(super) async fn missed(follower: &mut Follower) -> Vec<u64> {
+    follower.expect("snapshot").await;
     let mut numbers = Vec::new();
     loop {
         let said = follower.next().await.unwrap();
         match &*said.event {
-            "fault_event" => numbers.push(said.data["sequence"].as_u64().unwrap()),
-            "snapshot" => return numbers,
-            _ => panic!("{said:?}"),
+            "fault_event" => numbers.push(said.data["event"]["sequence"].as_u64().unwrap()),
+            "changes" => {}
+            // It comes 15 seconds after the beginning. All that was missed is there by then.
+            "heartbeat" => return numbers,
+            _ => panic!("{said}"),
         }
     }
 }
 
 /// The ids of all events, beginning with the first.
-async fn ids(api: &mut Api) -> Vec<String> {
+pub(super) async fn ids(api: &mut Api) -> Vec<String> {
     let page = api.get("/api/v0/events").await.json();
     let events = page["events"].as_array().unwrap().iter();
     events
@@ -87,7 +91,59 @@ async fn one_that_was_cut_off_after_any_event_goes_on_with_the_next() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_event_of_a_moment_ago_comes_before_the_snapshot_that_rests_on_it() {
+async fn what_was_missed_comes_after_a_snapshot_and_with_what_the_rule_says_now() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_fault();
+    // It is over again by the time that the client comes back.
+    for _ in 0..4 {
+        site.frame(true, true);
+    }
+    let mut api = Api::new(&site);
+    let ids = ids(&mut api).await;
+    let mut follower = Follower::open(&mut api, Some(&ids[2])).await;
+
+    let snapshot = follower.next().await.unwrap();
+    assert_eq!(snapshot.event, "snapshot");
+    // It has no id: the client is not that far yet.
+    assert_eq!(snapshot.id, None);
+    let now = &snapshot.data["rules"][0]["now"];
+    assert_eq!(now["answer"]["says"], "clear");
+    let last = snapshot.data["last_events"][0]["sequence"].as_u64();
+    assert_eq!(last, Some(ids.len() as u64));
+
+    for (number, id) in ids.iter().enumerate().skip(3) {
+        let said = follower.next().await.unwrap();
+        assert_eq!((&*said.event, &said.id), ("fault_event", &Some(id.clone())));
+        assert_eq!(said.data["event"]["sequence"], number + 1);
+        assert_eq!(said.data["event"]["id"], **id);
+        // Whatever it says of then.
+        assert_eq!(&said.data["now"], now);
+        assert_eq!(said.data["at"], snapshot.data["at"]);
+    }
+    follower.expect("heartbeat").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_event_of_a_rule_that_the_node_no_longer_has_says_that_nothing_is_known() {
+    let mut site = Site::new();
+    site.until_clear();
+    let mut state = site.state();
+    state.rules.clear();
+    let mut api = Api::of(state, Limits::default());
+    let mut follower = Follower::open(&mut api, Some("0")).await;
+    follower.expect("snapshot").await;
+    for _ in 0..3 {
+        let said = follower.expect("fault_event").await;
+        assert_eq!(
+            said["now"],
+            json!({"is": "unknown", "because": {"code": "no_such_rule"}})
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_event_of_a_moment_ago_is_not_left_out() {
     let mut site = Site::new();
     site.until_clear();
     let mut api = Api::new(&site);
@@ -99,8 +155,25 @@ async fn an_event_of_a_moment_ago_comes_before_the_snapshot_that_rests_on_it() {
     assert!(follower.last_id.unwrap().starts_with("4."));
 }
 
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_with_now_gets_an_event_that_the_node_has_not_noticed_yet() {
+    let mut site = Site::new();
+    site.until_clear();
+    let mut api = Api::new(&site);
+    ids(&mut api).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    site.until_fault();
+    let mut follower = Follower::open(&mut api, None).await;
+    let snapshot = follower.next().await.unwrap();
+    // The event is not among the last ones, so it must come.
+    assert_eq!(snapshot.data["last_events"][0]["sequence"], 3);
+    assert!(snapshot.id.unwrap().starts_with("3."));
+    let said = follower.expect("fault_event").await;
+    assert_eq!(said["event"]["sequence"], 4);
+}
+
 /// A site with more events than the buffers of a connection hold, and how many they are.
-fn with_many_events() -> (Site, u64) {
+pub(super) fn with_many_events() -> (Site, u64) {
     let mut site = Site::new();
     // Each of these frames says something else than the one before.
     for number in 0..230 {
@@ -146,6 +219,9 @@ async fn an_id_that_the_node_does_not_know_begins_again_and_says_so() {
         "x".repeat(5000),
     ] {
         let mut follower = Follower::open(&mut api, Some(&unknown)).await;
+        // Points do not wait until the node has looked for the event.
+        follower.expect("snapshot").await;
+        assert_eq!(follower.last_id.as_ref(), Some(&unknown));
         let reset = follower.expect("reset").await;
         assert_eq!(reset, json!({"because": "unknown_event"}), "{unknown}");
         follower.expect("snapshot").await;
@@ -159,6 +235,7 @@ async fn an_id_that_the_node_does_not_know_begins_again_and_says_so() {
         let connection = api.connect(1 << 20);
         let mut follower = Follower::with_lines(connection, &lines).await;
         assert_eq!(follower.status, 200);
+        follower.expect("snapshot").await;
         follower.expect("reset").await;
         follower.expect("snapshot").await;
     }
@@ -176,25 +253,10 @@ async fn after_the_store_was_replaced_by_an_older_copy_a_client_begins_again() {
     other.until_fault();
     let mut api = Api::new(&other);
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    follower.expect("snapshot").await;
     follower.expect("reset").await;
     let snapshot = follower.expect("snapshot").await;
     assert_eq!(snapshot["last_events"][0]["sequence"], 4);
-}
-
-#[tokio::test(start_paused = true)]
-async fn when_events_go_missing_under_a_stream_it_begins_again() {
-    let mut site = Site::new();
-    site.until_clear();
-    let mut api = Api::new(&site);
-    let mut follower = Follower::open(&mut api, None).await;
-    follower.expect("snapshot").await;
-    let delete = "DELETE FROM faults_event WHERE sequence > 1";
-    site.sqlite().execute(delete, []).unwrap();
-    let reset = follower.expect_after_heartbeats("reset").await;
-    assert_eq!(reset, json!({"because": "events_replaced"}));
-    let snapshot = follower.expect("snapshot").await;
-    assert_eq!(snapshot["last_events"][0]["sequence"], 1);
-    assert!(follower.last_id.unwrap().starts_with("1."));
 }
 
 #[tokio::test(start_paused = true)]
@@ -213,95 +275,6 @@ async fn after_a_restart_the_last_event_of_before_is_not_shown_as_what_led_to_no
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_store_that_fails_is_told_and_its_events_come_when_it_works_again() {
-    let mut site = Site::new();
-    site.until_clear();
-    let mut api = Api::new(&site);
-    let mut follower = Follower::open(&mut api, None).await;
-    follower.expect("snapshot").await;
-
-    let hanging = api.app.events.hang().await;
-    let trouble = follower.expect("event_log").await;
-    assert_eq!(
-        (&trouble["is"], &trouble["cause"]),
-        (&json!("unavailable"), &json!("took_too_long"))
-    );
-    // The points go on all the same.
-    site.until_fault();
-    let changes = follower.expect_after_heartbeats("changes").await;
-    assert_eq!(changes["rules"][0]["now"]["answer"]["says"], "fault");
-
-    drop(hanging);
-    let readable = follower.expect_after_heartbeats("event_log").await;
-    assert_eq!(readable["is"], "readable");
-    let event = follower.expect("fault_event").await;
-    assert_eq!(event["sequence"], 4);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_stream_is_not_opened_when_the_events_cannot_be_read() {
-    let site = Site::new();
-    let mut api = Api::new(&site);
-    let _hanging = api.app.events.hang().await;
-    let answer = api.get("/api/v0/stream").await;
-    assert_eq!(answer.code(), "events-unavailable");
-    until_open(&api, 0).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_event_that_cannot_be_read_is_named_and_the_next_ones_come() {
-    let mut site = Site::new();
-    site.until_clear();
-    site.until_fault();
-    let spoil = "UPDATE faults_event SET outputs = 'nonsense' WHERE sequence = 2";
-    site.sqlite().execute(spoil, []).unwrap();
-    let mut api = Api::new(&site);
-    let mut follower = Follower::open(&mut api, Some("0")).await;
-    let mut said: Vec<(String, Json)> = Vec::new();
-    while said.last().is_none_or(|(event, _)| event != "snapshot") {
-        let next = follower.next().await.unwrap();
-        said.push((next.event, next.data["sequence"].clone()));
-    }
-    let expected = [
-        ("fault_event", json!(1)),
-        ("unreadable_event", json!(2)),
-        ("fault_event", json!(3)),
-        ("fault_event", json!(4)),
-        ("snapshot", Json::Null),
-    ];
-    assert_eq!(
-        said,
-        expected.map(|(event, number)| (event.to_owned(), number))
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_newest_event_that_cannot_be_read_is_no_place_to_come_back_to() {
-    let mut site = Site::new();
-    site.until_clear();
-    let spoil = "UPDATE faults_event SET outputs = 'nonsense' WHERE sequence = 3";
-    site.sqlite().execute(spoil, []).unwrap();
-    let mut api = Api::new(&site);
-    let mut follower = Follower::open(&mut api, None).await;
-    let snapshot = follower.expect("snapshot").await;
-    // Which event is the last one is not known then.
-    assert_eq!(snapshot["last_events"], Json::Null);
-    let last_id = follower.last_id.clone();
-    assert_eq!(last_id.as_deref(), Some("3.unreadable"));
-    let mut follower = Follower::open(&mut api, last_id.as_deref()).await;
-    follower.expect("reset").await;
-    follower.expect("snapshot").await;
-    site.until_fault();
-    loop {
-        let said = follower.next().await.unwrap();
-        if said.event == "fault_event" {
-            break assert_eq!(said.data["sequence"], 4);
-        }
-        assert!(["changes", "heartbeat"].contains(&&*said.event), "{said:?}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn one_with_much_to_catch_up_on_does_not_hold_up_the_end_of_the_node() {
     let (site, count) = with_many_events();
     let mut api = Api::new(&site);
@@ -310,6 +283,7 @@ async fn one_with_much_to_catch_up_on_does_not_hold_up_the_end_of_the_node() {
     // It takes as much as fits on the way, and then waits for its reader.
     tokio::time::sleep(Duration::from_secs(1)).await;
     api.stop();
+    follower.expect("snapshot").await;
     let mut events = 0;
     let last = loop {
         let said = follower.next().await.unwrap();
