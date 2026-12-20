@@ -145,8 +145,8 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
 RFC 3339), `boot` (kernel boot id), `build` (version), `event` (`start` or `end`), `clean` (on an end) and `cause`
 (short text). The node writes the start line before it opens the store; the unit's `ExecStopPost=` writes the end line
 from the exit status systemd passes, so a killed node still gets one. Restart counting reads this file and never opens
-the store, so an update helper outside the node, if the platform split pass adopts one, can read the same counts. An
-unclean end inside a post-update health window belongs to that window: it returns to the previous build and is not
+the store, so the update helper `kelva-updater` (its own unit, started by a path unit on `/var/lib/kelva/updates/request`; it owns the build switch, the health-window return and the restore swap, as the lifecycle note's amendment defines; owner, 2026-12-20) reads the same counts. An
+unclean end inside a post-update health window belongs to that window: `kelva-updater` returns to the previous build and the end is not
 counted below; the count runs on a committed build, starts afresh after a return, and a return that also fails the
 window counts.
 
