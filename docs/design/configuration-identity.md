@@ -440,6 +440,7 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Back up | Take and download a bundle |
 | Restore and update | Restore a bundle, install an update, run recovery steps |
 | Read audit | Read the audit trail and sign-in history |
+| Read logs | Read the node log ([logging.md](logging.md)); held by Technician and up |
 | Manage secrets | Write a secret. No right reads one back |
 | Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, and the console rotations of the data key, recovery key, node authority and node signing key. Never granted by name, never held by an agent ([certificates-and-keys.md](certificates-and-keys.md)) |
 | Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
@@ -455,7 +456,7 @@ Six built-in roles are proposed, read from the eleven personas and the roles the
 | --- | --- | --- |
 | Viewer | Owner, energy manager, data specialist | Read |
 | Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits |
-| Technician | Service technician | Operator, plus test writes and commissioning actions. Usually granted for a visit |
+| Technician | Service technician | Operator, plus test writes, commissioning actions and Read logs. Usually granted for a visit |
 | Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, and Change settings for the groups the settings note gives the Engineer |
 | Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
 | Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |

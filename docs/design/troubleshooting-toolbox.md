@@ -32,7 +32,7 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
 | Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits; paced priority array survey; a table that shares a slot with another writer is refused |
 | Operator workspace (AIO-175) | The “why” panel on every point, place-organised pages, the report view, WCAG 2.2 AA |
-| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the journal only; a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
+| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the node's log store, warnings also to the system journal ([logging.md](logging.md)); a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
 | Data flow review | One audit journal at the bottom of the crate order; quality kept apart from device flags |
 | AI-optional note | Every tool works with AI off; agents reach the node only through the API with the same checks as people |
 

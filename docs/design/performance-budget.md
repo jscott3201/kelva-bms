@@ -110,7 +110,8 @@ The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux 
 | Drivers, with exchange logs of 2 MB a network | 64 MB | Troubleshooting note |
 | API, event stream, TLS, agents’ route, web files | 128 MB | Guess |
 | Alarms, schedules, faults, journal | 64 MB | Guess |
-| Total steady | 804 MB, budget 1 GB |  |
+| Log queue, flight recorder, log destinations | 16 MB | Flight recorder 8 MB on the edge class (64 MB on a server); up to 2 MB of buffers per destination ([logging.md](logging.md)) |
+| Total steady | 820 MB, budget 1 GB |  |
 | Peak extras: one seal, reads and exports at their limits | 320 MB, budget 0.5 GB | Read limits bound a query’s memory |
 
 The 4 GB floor holds this with room. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot store index is about 3 GB (1,700 samples a second for 1.25 days), inside its 12 GB.

@@ -124,7 +124,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Faults | Trial length, severity overrides, which cases post alarms | Engineer |
 | History and energy | Recording policy, retention rules, interval tolerance, degree-day bases, month close, blended rates, emissions basis | Engineer |
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
-| Diagnostics | Capture bounds, counters promoted to health points | Engineer |
+| Diagnostics | Capture bounds, counters promoted to health points; log levels per category and scope, timed raises, flight-recorder triggers, log store limits ([logging.md](logging.md)). A raise of `auth`, `api` or a category with personal fields above info, or one over 24 hours, is a looser change. Log destinations are site configuration, not settings: Administrator, as a looser change | Engineer |
 | Command and safety | Override defaults and ceilings, review dates, agent refusal threshold, behaviour on loss, safe values, node-held ranges, Emergency priority, commands per minute | Administrator |
 | Device actions | Each device action enabled per network or device | Administrator |
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
