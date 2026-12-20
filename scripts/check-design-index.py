@@ -7,6 +7,10 @@
 path rule that leads to no file. A note that is added or renamed therefore cannot drop out of the
 index, and a rule cannot keep pointing at a note that moved.
 
+It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket
+targets with spaces are not checked. Links in fenced code and in inline code are quoted text, not
+links.
+
 Run with no argument it checks its own cases first, then the tree.
 """
 
@@ -19,14 +23,15 @@ from pathlib import Path
 
 # An inline Markdown link or image: the target runs to the first closing parenthesis or space.
 LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-# Fenced code is quoted text, not a link.
-FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+# Fenced code and inline code are quoted text, not links. A fence closes on the same run of marks.
+FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1", re.S | re.M)
+INLINE_CODE = re.compile(r"`[^`\n]*`")
 
 
 def targets(text: str) -> list[str]:
     """The relative link targets in one Markdown text, without their anchors."""
     found = []
-    for target in LINK.findall(FENCE.sub("", text)):
+    for target in LINK.findall(INLINE_CODE.sub("", FENCE.sub("", text))):
         if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
             continue  # a URL, a mail address or an anchor in the same file
         found.append(target.split("#", 1)[0])
@@ -41,15 +46,21 @@ def problems(root: Path) -> list[str]:
         return ["docs/design/README.md: the design index is missing"]
     found: list[str] = []
     linked: set[Path] = set()
-    sources = [index, *sorted(design.glob("*.md")), *sorted((root / ".claude" / "rules").glob("*.md"))]
-    for source in dict.fromkeys(sources):
-        for target in targets(source.read_text(encoding="utf-8")):
+    notes = [note for note in sorted(design.glob("*.md")) if note.is_file()]
+    rules = [rule for rule in sorted((root / ".claude" / "rules").glob("*.md")) if rule.is_file()]
+    for source in dict.fromkeys([index, *notes, *rules]):
+        try:
+            text = source.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            found.append(f"{source.relative_to(root)}: cannot be read ({type(error).__name__})")
+            continue
+        for target in targets(text):
             path = (source.parent / target).resolve()
             if source == index:
                 linked.add(path)
             if not path.exists():
                 found.append(f"{source.relative_to(root)}: the link to {target} leads to no file")
-    for note in sorted(design.glob("*.md")):
+    for note in notes:
         if note != index and note.resolve() not in linked:
             found.append(f"docs/design/{note.name}: the design index does not link this note")
     return found
@@ -65,9 +76,12 @@ def self_test() -> None:
         rules.mkdir(parents=True)
         (design / "README.md").write_text(
             "| [A](a.md) | [Gone](gone.md) | [Site](https://example.org/x.md) | [Up](#top) |\n"
-            "```\n[quoted](nowhere.md)\n```\n",
+            "```\n[quoted](nowhere.md)\n```\n````\n```\n[deeper](nowhere.md)\n````\n"
+            "Inline `[code](nowhere.md)` is quoted too.\n",
             encoding="utf-8",
         )
+        (design / "folder.md").mkdir()
+        (design / "latin.md").write_bytes(b"caf\xe9 [a](a.md)\n")
         (design / "a.md").write_text("See [b](b.md#part) and [c](c.md).\n", encoding="utf-8")
         (design / "b.md").write_text("Back to [a](a.md).\n", encoding="utf-8")
         (rules / "x.md").write_text(
@@ -77,12 +91,15 @@ def self_test() -> None:
         expected = [
             "docs/design/README.md: the link to gone.md leads to no file",
             "docs/design/a.md: the link to c.md leads to no file",
+            "docs/design/latin.md: cannot be read (UnicodeDecodeError)",
             ".claude/rules/x.md: the link to ../../docs/design/old.md leads to no file",
             "docs/design/b.md: the design index does not link this note",
+            "docs/design/latin.md: the design index does not link this note",
         ]
         got = problems(root)
         if got != expected:
             sys.exit("check-design-index self-test failed:\n  got " + "\n      ".join(got))
+        (design / "latin.md").unlink()
         (design / "README.md").write_text("[A](a.md) and [B](b.md)\n", encoding="utf-8")
         (design / "a.md").write_text("See [b](b.md#part).\n", encoding="utf-8")
         (rules / "x.md").write_text("Source: [a](../../docs/design/a.md).\n", encoding="utf-8")

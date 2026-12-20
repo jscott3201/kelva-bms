@@ -5,8 +5,9 @@ pull request that edits the note, and the Linear issue links the file. A new not
 topic, opened as a pull request by the design lead and merged before the work that needs it is
 built.
 
-Read the notes under [Start here](#start-here) before a first change anywhere: they hold for every
-crate. Then read the notes of the layer you touch. The layers follow the dependency stack in
+Know what each note under [Start here](#start-here) settles before a first change anywhere, since
+they hold for every crate, and read the sections your issue touches. Then read the notes of the
+layer you touch. The layers follow the dependency stack in
 [`AGENTS.md`](../../AGENTS.md), from the bottom crate up, and each names its path rule in
 [`.claude/rules/`](../../.claude/rules/), which restates its notes and loads when you touch those
 paths. Where a rule and its note disagree, the note wins and the rule is corrected. Where two notes
@@ -15,7 +16,9 @@ disagree, the later accepted one wins ([How the notes are kept](#how-the-notes-a
 ## Start here
 
 Notes that hold for every crate. The path rules [`data.md`](../../.claude/rules/data.md) and
-[`security.md`](../../.claude/rules/security.md) restate them and load for every crate.
+[`security.md`](../../.claude/rules/security.md) load for every crate and restate three of them:
+data and service patterns, configuration and identity, and the threat model. The rules of the
+layers restate the parts of the others that bind them.
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
@@ -33,8 +36,11 @@ workspace manifests. Configuration and identity, under Start here, is this layer
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
-| [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | The node as one Linux service with one HTTPS listener and the BACnet port; only builds the project signed install, each proven beside the running build inside a short health window; backup, restore and hardening |
+| [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | The node as one Linux service with one HTTPS listener and the BACnet port; only builds the project signed install, each proven on the box beside the running build before it takes over and stepped back on its own only inside a short health window; backup, restore and hardening |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
+
+Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
+commands, and the [troubleshooting toolbox](troubleshooting-toolbox.md) for its diagnose commands.
 
 ## Field: `kelva-drivers`
 
@@ -55,6 +61,9 @@ Path rule: [`points.md`](../../.claude/rules/points.md).
 | --- | --- | --- |
 | [Command authority](command-authority.md) | AIO-15 | Every write to equipment goes through one service that checks the right and the bounds and records the intent before a driver touches a device: levels, leases, release and the stop switches |
 
+Also read: [Driver binding](driver-binding.md) for how a driver carries out an approved write, and
+[running beside a BMS](bms-coexistence.md) for who owns each write while both systems run.
+
 ## Site model: `kelva-model`
 
 Path rule: [`model.md`](../../.claude/rules/model.md).
@@ -73,9 +82,13 @@ Path rule: [`runtime.md`](../../.claude/rules/runtime.md), which also covers `EN
 | [Sequence deployment](sequence-deployment.md) | AIO-31 | Every sequence and fault rule as a program: an immutable revision with an immutable binding, deployed in shadow or active, promoted and rolled back on evidence from the bench |
 | [Fault detection](fault-detection.md) | AIO-16 | The library's fault rules turned into findings and cases a person can act on, with gates and no rule logic of its own; the suggested gates are [`fault-gates.json`](fault-gates.json) |
 
+Also read: [running beside a BMS](bms-coexistence.md) for shadow runs against equipment the BMS
+still commands, and handover unit by unit.
+
 ## Site services: alarms, history, schedules, demand and energy
 
-Path rule: [`services.md`](../../.claude/rules/services.md).
+Path rule: [`services.md`](../../.claude/rules/services.md). Its paths cover the alarm, history and
+schedule crates; the demand and energy crates join it when they exist.
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
@@ -106,6 +119,10 @@ Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands f
 | [Workspace theme](workspace-theme.md) | AIO-175 | The workspace's look (colours, type, spacing and the parts every page is built from) and how `web/` builds it; the theme's files are in [`workspace-theme/`](workspace-theme/) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | Commissioning as one job per site that ends in a handover the owner accepts: point checkout, functional tests, a readiness board and the handover package |
 
+Also read: [Alarm handling](alarm-handling.md) for the alarm pages,
+[notifications and escalation](notifications-escalation.md) for web push, and the
+[troubleshooting toolbox](troubleshooting-toolbox.md) for its pages.
+
 ## Simulation bench: `bench/`
 
 Path rule: [`bench.md`](../../.claude/rules/bench.md).
@@ -122,7 +139,7 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
   changed since and on whose decision. A decision is in force when it stands in a note or in the
   text of its issue, not in a comment.
 - **Decisions and questions.** An owner decision names who decided and when. An open question is
-  marked open, and nothing is built on it.
+  marked open, and work that depends on it waits for the answer.
 - **Changes to other notes.** A change one note needs in another is listed in the note that needs
   it, then made by pull request to the other note. Until then the note that asks wins, and the
   other points to it.
@@ -134,9 +151,9 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
 - **Wording.** Rules 13 and 14 of `AGENTS.md` apply: a general term rather than another company's
   product name, and never text from a licensed standard.
 - **Where they came from.** The first twenty notes were exported on 2026-12-19 from the documents
-  in which they were written and accepted. The originals stay with the design lead and still hold
-  the diagrams the export left out; a line in italics marks where each one stands. So do the other
-  documents the notes name, such as the reviews and the platform outline.
+  in which they were written and accepted. The originals stay with the design lead, and so do the
+  other documents the notes name, such as the reviews and the platform outline. The originals still
+  hold the diagrams the export left out; in a note, a line in italics marks where each one stands.
 
 **Milestone names.** On 2026-12-20 the owner replaced the six milestones with ten: v0.1 Thin slice,
 v0.2 Collect, v0.3 Watch, v0.4 Command, v0.5 Commission, v0.6 Operate, v0.7 Notify, v0.8 Sequences,
