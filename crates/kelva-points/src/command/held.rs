@@ -55,6 +55,8 @@ pub(super) struct Held {
     /// The claim that this one took the place of, as it was before, until the slot was seen with this one's
     /// value. If that never comes about, the earlier one is in force again.
     pub(super) earlier: Option<Claim>,
+    /// Whether the ledger has the end of the earlier claim. A start may decide one that is not stored.
+    is_earlier_end_stored: bool,
     /// Since when its end is decided, or since the start of the node if that is later.
     ending_since: Option<MonotonicTime>,
     /// Until when the write may still land, if the slot did not prove that it has. A slot that was asked for
@@ -76,6 +78,7 @@ impl Held {
         Self {
             claim,
             earlier,
+            is_earlier_end_stored: false,
             ending_since: None,
             may_land_until: None,
             read_back_until: None,
@@ -111,6 +114,7 @@ impl Held {
         held.may_empty_until = (held.claim.release.sent != Sent::No).then_some(until);
         resume(&mut held.claim, boot, now);
         if let Some(earlier) = &mut held.earlier {
+            held.is_earlier_end_stored = earlier.ending.is_some();
             earlier.over_at = None;
             earlier.state = ClaimState::Unconfirmed;
             resume(earlier, boot, now);
@@ -220,7 +224,7 @@ impl Held {
     }
 
     /// Decides the end of the claim that this one took the place of, if it is `id` and may still come back.
-    /// Gives it as it stands now, and how the ledger has it until then if that is new.
+    /// Gives it as it stands now, and how the ledger has it until then if it has to store that.
     pub(super) fn end_earlier(
         &mut self,
         id: ClaimId,
@@ -229,11 +233,11 @@ impl Held {
         now: Moment,
     ) -> Option<(Claim, Option<Claim>)> {
         let earlier = self.earlier.as_mut().filter(|earlier| earlier.id == id)?;
-        let is_new = earlier.ending.is_none();
-        if is_new {
+        if earlier.ending.is_none() {
             end(earlier, EndCause::Released, Some(by), reason, now);
         }
-        let row = is_new.then(|| replaced(earlier, &self.claim));
+        let is_stored = std::mem::replace(&mut self.is_earlier_end_stored, true);
+        let row = (!is_stored).then(|| replaced(earlier, &self.claim));
         Some((earlier.clone(), row))
     }
 

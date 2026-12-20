@@ -341,6 +341,16 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
     // Whoever comes second changes nothing.
     let again = held.end_earlier(earlier.id, person(), None, after(13 * MINUTE));
     assert_eq!(again, Some((ending.clone(), None)));
+    // An end that a start without a clock has decided is not in the ledger before somebody asks for it.
+    for (kept, is_stored) in [(earlier.clone(), false), (row.clone(), true)] {
+        let boot = boot("second", false);
+        let mut held = Held::resumed(held.claim.clone(), Some(kept), &boot, IN_FLIGHT, now);
+        let (ending, row) = held.end_earlier(earlier.id, person(), None, now).unwrap();
+        assert_eq!(row.is_none(), is_stored);
+        assert!(row.is_none_or(|row| row.ending == ending.ending));
+        let (_, again) = held.end_earlier(earlier.id, person(), None, now).unwrap();
+        assert_eq!(again, None);
+    }
 
     let before = levels(&[(SLOT, Some(18.0))]);
     let restarted = Held::resumed(

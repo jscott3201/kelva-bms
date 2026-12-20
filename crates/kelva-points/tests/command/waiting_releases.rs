@@ -361,6 +361,31 @@ async fn a_claim_that_is_released_while_a_write_takes_its_place_does_not_come_ba
     assert_eq!(site.sent(), (1, 1));
 }
 
+/// In a boot without a clock it counts as ended before anybody releases it, and the ledger has that only then.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_the_claim_before_is_in_the_ledger_when_its_release_is_answered() {
+    let (site, node) = Site::with_node().await;
+    let first = site.claim(&node, set("a", 21.0)).await;
+    node.halt(Halt::BeforeWrite);
+    let write = tokio::spawn(node.commands.write(set("b", 24.0)));
+    site.pass(SECOND).await;
+    node.crash(&site).await;
+    write.abort();
+
+    let node = site.start_node(boot("second", false)).await;
+    for _ in 0..2 {
+        let ending = site.release(&node, first.id).await.unwrap();
+        assert_eq!((ending.state, ending.is_recorded), (ENDING, true));
+        let end = ending.ending.unwrap();
+        assert_eq!(end.cause, EndCause::Restarted);
+        assert_eq!(site.look_up(&node, first.id).await.ending, Some(end));
+    }
+    site.pass(20 * SECOND).await;
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(site.held().await, None);
+    assert_eq!(site.sent(), (1, 1));
+}
+
 /// Both claims of the point are released between the commit of the later one and its write.
 #[tokio::test(start_paused = true)]
 async fn a_claim_that_is_released_right_before_its_write_goes_out_ends_right_after_it() {
