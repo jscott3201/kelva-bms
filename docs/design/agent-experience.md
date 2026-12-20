@@ -241,7 +241,7 @@ rusty-bacnet.
 
 | Milestone | Work |
 | --- | --- |
-| v0.3 Watch | `--json` and stable exit codes on every `kelva` command |
+| v0.5 Commission | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
 | v0.9 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
 | v0.10 First release | Browser sign-in for sponsored agents; Alarm watch, Fault analyst and Network doctor |
 
