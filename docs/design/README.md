@@ -16,19 +16,20 @@ disagree, the later accepted one wins ([How the notes are kept](#how-the-notes-a
 ## Start here
 
 Notes that hold for every crate. The path rules [`data.md`](../../.claude/rules/data.md) and
-[`security.md`](../../.claude/rules/security.md) load for every crate and restate three of them:
-data and service patterns, configuration and identity, and the threat model. The rules of the
+[`security.md`](../../.claude/rules/security.md) load for every crate and restate four of them:
+data and service patterns, configuration and identity, the threat model and remote administration. The rules of the
 layers restate the parts of the others that bind them.
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [AI-optional control](ai-optional-control.md) | AIO-6 | AI is an optional client of the node, never part of the control loop: every building runs, alarms and is fully operable with AI off |
-| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, fourteen service patterns and the term ledger |
+| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, fifteen service patterns and the term ledger |
 | [Configuration and identity](configuration-identity.md) | AIO-17 | One revisioned site configuration in the node's store, ids that never change, and the files, the backup bundle and the running node checked against each other by digest |
 | [Settings and rights](settings-and-rights.md) | AIO-548 | One settings register and one rights register declared in code: every tunable's default, bounds, safer direction and scopes; who changes each settings group; which rights an agent may never hold; how settings meet Cedar |
 | [Threat model and security test plan](threat-model.md) | AIO-409 | Who attacks the node and how, findings F1 to F10, suites S1 to S12, and the security gate each milestone must pass |
 | [Performance budget per hardware class](performance-budget.md) | AIO-393 | What the node must carry on three classes of hardware (memory, flash writes, timing) and what the bench proves before each milestone tag |
 | [Units, locale and time](units-locale-time.md) | AIO-408 | Values kept in the point's own unit and times as UTC instants, converted only where a person or a caller reads them; the clocks and lost time |
+| [Remote administration](remote-administration.md) | AIO-560 | How the node tells remote from local: origin remote for every road from outside (a remote interface, declared remote ranges, the site link), decided per request; the remote flag, access windows and the remote ceiling with its fixed floors; identity providers marked by party; passkeys; the toolbox engineering mode and BACnet routing sessions |
 
 ## Platform: `kelva-base`, `kelva-node`, `kelva-cli`
 
@@ -39,6 +40,7 @@ workspace manifests. Configuration and identity, under Start here, is this layer
 | --- | --- | --- |
 | [Node lifecycle and platform security](node-lifecycle-security.md) | AIO-177 | The node as one Linux service with one HTTPS listener and the BACnet port; only builds the project signed install, each proven on the box beside the running build before it takes over and stepped back on its own only inside a short health window; backup, restore and hardening |
 | [The node updater](node-updater.md) | AIO-546 | The one root helper outside the node process: it alone installs builds, switches, returns from a failed health window and swaps a store, acting only on its own copies and records, crash-safe at every step |
+| [Certificates, keys and post-quantum readiness](certificates-and-keys.md) | AIO-576 | Hybrid post-quantum key exchange on every TLS surface, backup bundles to a post-quantum recipient, the offline site authority with separate listener and BACnet/SC issuing CAs, the dual signing pair, certificate lives and revocation lists, the key register and the Manage certificates right |
 | [Terminal screens in the kelva tool](terminal-screens.md) | AIO-388 | Where terminal screens fit in the `kelva` tool (setup, the console, `diag watch`), behind its `tui` feature |
 | [Supervision, restart and recovery](supervision-recovery.md) | AIO-537 | Every running part is a supervised child of class core, service or job: a service restarts in place and is parked past its limit while the core runs on, a core fault restarts the process with its claims kept, and a crash loop ends in a restricted start that stops automation and releases first |
 
@@ -110,6 +112,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
+| [Agent experience and the MCP surface](agent-experience.md) | AIO-569 | The four doors (HTTP, MCP, the `kelva` tool, the assistant), how agent hosts sign in and reach `/mcp`, tool rules 11 to 18, the specialist roles and the checks that keep AI-off parity |
 
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
 

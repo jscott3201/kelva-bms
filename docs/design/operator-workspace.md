@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all six owner questions answered as recommended. Design only; nothing is built or measured. The build issues are listed under the follow-up issues.
 
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The administration page lists open sessions with origin and road, and open access windows, where an administrator ends them. A remote session banner is a site setting, off by default. Where this note says a session came “through the site link”, read “remote”.
+
 ## Summary
 
 The operator workspace is one web application, served by the node, that shows the building by place and puts what needs a person first. It is built from six shared parts that every screen reuses (the shell, the point display, the “why” panel, the attention list, the trend view and the report view), so a value, an alarm or a report looks and behaves the same everywhere. The engineering workspace (AIO-176) builds on the same shell and parts.
