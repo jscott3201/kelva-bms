@@ -362,7 +362,10 @@ any it does not meet is an issue in that repository before the build starts: tha
 can be a port of the hosted router, beside the admission hook on forwarded requests (GitHub
 #3162); that the table reads can be refused (at f7b6df9 the hosted BBMD answers them
 unconditionally); that Distribute-Broadcast-To-Network can be handed to the router alone, with no
-re-broadcast before a router hook; and that the port can drop datagrams from any other source.
+re-broadcast before a router hook; that the port can drop datagrams from any other source; and
+that the router's startup announcements (Network-Number-Is and I-Am-Router-To-Network, which at
+f7b6df9 it queues on every port when it starts) can be kept off the tunnel port or sent to the
+registered tool alone, so the port still broadcasts nothing on the remote link.
 
 ## Site settings
 
