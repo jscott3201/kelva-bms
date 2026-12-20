@@ -225,6 +225,11 @@ impl Board {
         }
     }
 
+    /// How often the device was lost so far, also because the driver failed.
+    pub(super) fn losses(&self) -> u64 {
+        self.state().device.losses
+    }
+
     /// The task opens its link.
     pub(super) fn starting(&self) {
         let at = self.clock.now();
@@ -261,6 +266,7 @@ impl Board {
         state.last_failure = Some(failure);
         state.network_is(NetworkState::Down { next_start }, at);
         state.late = false;
+        state.device.losses += 1;
         state.device.missed = 0;
         if !state.device.is_replaced {
             state.device.lost = None;

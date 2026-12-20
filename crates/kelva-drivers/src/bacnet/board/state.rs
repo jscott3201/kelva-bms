@@ -55,6 +55,8 @@ pub(super) struct Device {
     pub(super) lost: Option<DownReason>,
     /// The last call to it brought no answer of any kind.
     pub(super) is_silent: bool,
+    /// How often it was lost, whatever the reason.
+    pub(super) losses: u64,
     pub(super) replacements: u64,
     pub(super) last_replacement: Option<Replacement>,
     /// Another device answered at its address, and it has not answered itself since.
@@ -131,6 +133,7 @@ impl Device {
             last_error: None,
             lost: None,
             is_silent: false,
+            losses: 0,
             replacements: 0,
             last_replacement: None,
             is_replaced: false,

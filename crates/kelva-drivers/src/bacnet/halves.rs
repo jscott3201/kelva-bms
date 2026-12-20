@@ -1,4 +1,4 @@
-//! The halves of the BACnet driver.
+//! The halves of the BACnet driver that change nothing on a device.
 
 use std::collections::BTreeMap;
 use std::panic::resume_unwind;
@@ -23,8 +23,8 @@ use crate::contract::{
     CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
     DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
     NetworkHealth, NotOffered, Operation, Outcome, Pending, PointAddress, PointSource, Principal,
-    PropertyProblem, ReadHalf, ReadProblem, ReleaseOrder, Sample, ScanScope, ToolReport,
-    UnreadObject, Updates, Value, WatchRefused, WriteBlocked, WriteHalf, WriteOrder, WriteOutcome,
+    PropertyProblem, ReadHalf, ReadProblem, Sample, ScanScope, ToolReport, UnreadObject, Updates,
+    WatchRefused,
 };
 
 /// What an inventory asks the device about itself.
@@ -399,27 +399,6 @@ fn text_of(reading: Option<&Reading>, longest: usize) -> Result<DeviceText, Read
     let found = "something other than text";
     let text = value.as_str().ok_or(ReadProblem::WrongType { found })?;
     Ok(DeviceText::new(text, longest))
-}
-
-/// The write half, which writes nothing yet (AIO-71).
-pub(super) struct Writer<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);
-
-impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
-    fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
-        self.0.board.may_write(device)
-    }
-
-    fn apply(&self, _order: WriteOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>> {
-        not_offered("apply")
-    }
-
-    fn release(&self, _order: ReleaseOrder) -> Pending<'_, Result<WriteOutcome, NotOffered>> {
-        not_offered("release")
-    }
-
-    fn inspect(&self, _point: PointId) -> Pending<'_, Result<Vec<(u8, Value)>, NotOffered>> {
-        not_offered("inspect")
-    }
 }
 
 pub(super) struct Diagnoser<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);

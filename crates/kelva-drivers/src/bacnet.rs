@@ -1,4 +1,4 @@
-//! The BACnet driver: one network, one device, read by polling.
+//! The BACnet driver: one network, one device, read by polling and written to on order.
 //!
 //! [`start`] opens a BACnet/IP port and gives the driver's halves. [`start_on`] does the same over
 //! any other link of the stack, which is how tests run it in memory.
@@ -21,7 +21,10 @@
 //! - A scan is one local Who-Is for the range of instances in its scope. Before the first Who-Is of
 //!   a BACnet/IP port the stack also asks the local network, once, for its number
 //!   (What-Is-Network-Number). That question is in no account and no exchange record.
-//! - Nothing else. It subscribes to nothing, announces nothing and writes nothing.
+//! - Nothing else by itself. It subscribes to nothing and announces nothing.
+//! - A write or a release that command authority orders is one WriteProperty of the present value, at the
+//!   priority of the order. It goes out between two reads of the device's identity and the priority array,
+//!   and never a second time. The link lets nothing else out that could change anything, whoever sends it.
 //!
 //! A cycle of reads that takes longer than the poll interval counts in
 //! [`NetworkHealth::late_polls`], and the network is degraded for as long as that goes on.
@@ -135,12 +138,14 @@
 
 mod board;
 mod connection;
+mod gate;
 mod halves;
 mod listening;
 mod network;
 mod scanning;
 mod settings;
 mod values;
+mod writing;
 
 use std::sync::Arc;
 
@@ -151,9 +156,10 @@ use kelva_base::clock::Clock;
 use tokio::sync::oneshot;
 
 use board::Board;
-use halves::{Diagnoser, Reader, Writer};
+use halves::{Diagnoser, Reader};
 use network::{Network, supervise};
 pub use settings::{DeviceSettings, InvalidSettings, IpPort, Limits, NetworkSettings};
+use writing::Writer;
 
 use crate::contract::{Driver, DriverTask};
 

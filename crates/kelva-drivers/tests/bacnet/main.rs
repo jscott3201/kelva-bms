@@ -17,3 +17,4 @@ mod replaced;
 mod segments;
 mod silent_objects;
 mod support;
+mod writing;

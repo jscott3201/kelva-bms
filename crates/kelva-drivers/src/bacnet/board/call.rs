@@ -104,9 +104,9 @@ impl Call<'_> {
         charged(Arc::clone(&self.account), part).await
     }
 
-    /// Whether the call sent more than one request so far.
-    pub(in crate::bacnet) fn took_several_requests(&self) -> bool {
-        self.account.requests() > 1
+    /// How many requests the call sent so far.
+    pub(in crate::bacnet) fn requests(&self) -> u32 {
+        self.account.requests()
     }
 
     /// When the values of the call arrived, which ended at `ended`.
@@ -121,7 +121,7 @@ impl Call<'_> {
             .checked_duration_since(self.began.at.monotonic());
         let took = took.map(|took| took.saturating_sub(self.account.throttled()));
         let is_prompt = took.is_some_and(|took| took <= request_timeout);
-        if !self.took_several_requests() && is_prompt {
+        if self.requests() <= 1 && is_prompt {
             ended
         } else {
             self.began.at

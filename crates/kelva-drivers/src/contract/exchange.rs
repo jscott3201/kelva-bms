@@ -109,6 +109,12 @@ pub enum Operation {
     ReadNow,
     /// Asking a lost device whether it is back.
     Probe,
+    /// Writing one value, with the reads of its slot before and after.
+    Write,
+    /// Releasing one slot, with the reads of it before and after.
+    Release,
+    /// Reading who holds a point.
+    Inspect,
 }
 
 /// What came of a request, or of all the requests of a call.

@@ -1,4 +1,5 @@
-//! The link under the stack's client, with a sign of when it hears nothing any more.
+//! The link under the stack's client, with a sign of when it hears nothing any more, and a gate for what
+//! goes out.
 
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -15,6 +16,8 @@ use bacnet_types::sc_port::ScPortStatus;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::AbortHandle;
 
+use super::gate::Gate;
+
 /// Frames that wait between the transport and the client, as many as the transports queue.
 const QUEUE_FRAMES: usize = 256;
 
@@ -23,9 +26,13 @@ const QUEUE_FRAMES: usize = 256;
 /// The stack's UDP port stops to receive when a read from its socket fails, and goes on to send. The
 /// client says nothing of it: every request from then on looks like one that a device left
 /// unanswered. The one sign is the end of the channel that carries the received frames, so the frames
-/// pass through here. Nothing else is changed: every other method answers for the transport itself.
+/// pass through here.
+///
+/// What the client sends passes the [`Gate`], so that nothing goes out that could change a device unless an
+/// order has opened it. Nothing else is changed: every other method answers for the transport itself.
 pub(super) struct Listening<T> {
     transport: T,
+    gate: Arc<Gate>,
     ended: Arc<Notify>,
     relay: Option<AbortHandle>,
 }
@@ -33,10 +40,11 @@ pub(super) struct Listening<T> {
 impl<T> Listening<T> {
     /// Wraps `transport`, which has not started. The second value is notified once when nothing
     /// more can come through: the transport ended its side, or the client dropped its own.
-    pub(super) fn new(transport: T) -> (Self, Arc<Notify>) {
+    pub(super) fn new(transport: T, gate: Arc<Gate>) -> (Self, Arc<Notify>) {
         let ended = Arc::new(Notify::new());
         let listening = Self {
             transport,
+            gate,
             ended: Arc::clone(&ended),
             relay: None,
         };
@@ -93,30 +101,36 @@ impl<T: TransportPort> TransportPort for Listening<T> {
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
+        self.gate.pass(npdu)?;
         self.transport.send_unicast(npdu, mac).await
     }
 
-    fn send_unicast_with_data_attributes<'a>(
+    async fn send_unicast_with_data_attributes<'a>(
         &'a self,
         npdu: &'a [u8],
         mac: &'a [u8],
         data_attributes: &'a [DataAttribute],
-    ) -> impl Future<Output = Result<(), Error>> + Send + 'a {
+    ) -> Result<(), Error> {
+        self.gate.pass(npdu)?;
         self.transport
             .send_unicast_with_data_attributes(npdu, mac, data_attributes)
+            .await
     }
 
     async fn send_broadcast(&self, npdu: &[u8]) -> Result<(), Error> {
+        self.gate.pass(npdu)?;
         self.transport.send_broadcast(npdu).await
     }
 
-    fn send_broadcast_with_data_attributes<'a>(
+    async fn send_broadcast_with_data_attributes<'a>(
         &'a self,
         npdu: &'a [u8],
         data_attributes: &'a [DataAttribute],
-    ) -> impl Future<Output = Result<(), Error>> + Send + 'a {
+    ) -> Result<(), Error> {
+        self.gate.pass(npdu)?;
         self.transport
             .send_broadcast_with_data_attributes(npdu, data_attributes)
+            .await
     }
 
     fn data_link(&self) -> Option<DataLink> {

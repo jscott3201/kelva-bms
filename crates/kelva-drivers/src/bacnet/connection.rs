@@ -15,6 +15,7 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use super::board::{Board, Call, Mark, Place, Target};
+use super::gate::Gate;
 use super::listening::Listening;
 use super::settings::Checked;
 use super::values::{
@@ -52,6 +53,8 @@ const LONGEST_ERROR: usize = 256;
 pub(super) struct Connection<T: TransportPort + 'static> {
     pub(super) client: Client<Listening<T>>,
     pub(super) device: Device<Listening<T>>,
+    /// What lets a request out that writes.
+    pub(super) gate: Arc<Gate>,
     identity: ObjectIdentifier,
     /// Notified when the link hears nothing any more.
     ended: Arc<Notify>,
@@ -120,7 +123,8 @@ impl<T: TransportPort + 'static> Connection<T> {
             requests,
             ..ClientConfig::default()
         };
-        let (transport, ended) = Listening::new(transport);
+        let gate = Arc::new(Gate::default());
+        let (transport, ended) = Listening::new(transport, Arc::clone(&gate));
         let client = BACnetClient::start(config, transport).await?;
         let identity = settings.identity;
         let instance = identity.instance_number();
@@ -130,6 +134,7 @@ impl<T: TransportPort + 'static> Connection<T> {
         Ok(Self {
             client,
             device,
+            gate,
             identity,
             ended,
         })
@@ -188,9 +193,10 @@ impl<T: TransportPort + 'static> Connection<T> {
     ) -> Result<Vec<Reading>, (Why, String)> {
         let name = PropertyRef::new(self.identity, PropertyIdentifier::OBJECT_IDENTIFIER);
         let wanted = std::iter::once(name).chain(any).chain(wanted).collect();
+        let before = call.requests();
         let readings = self.request(call, wanted).await?;
         self.is_configured(any, &readings)?;
-        if call.took_several_requests() {
+        if call.requests() > before + 1 {
             let last = self.request(call, vec![name]).await?;
             self.is_configured(None, &last)?;
         }

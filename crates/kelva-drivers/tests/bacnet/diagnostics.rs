@@ -8,12 +8,12 @@ use bacnet_encoding::npdu::decode_npdu;
 use bacnet_types::enums::{ConfirmedServiceChoice, PropertyIdentifier, UnconfirmedServiceChoice};
 use bacnet_types::primitives::PropertyValue;
 use bytes::Bytes;
-use kelva_base::id::{ClaimId, PersonId};
+use kelva_base::id::PersonId;
 use kelva_bench_device::{Instead, Point};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    CallError, Cause, Covers, DownReason, NotOffered, Operation, Outcome, Principal, ReleaseOrder,
-    ScanScope, Spent, Update, Value, Via, Wire, WriteOrder,
+    CallError, Cause, Covers, DownReason, NotOffered, Operation, Outcome, Principal, ScanScope,
+    Spent, Update, Value, Via, Wire,
 };
 
 use crate::support::{
@@ -179,7 +179,7 @@ fn asked(frame: Bytes) -> Asked {
 }
 
 #[tokio::test(start_paused = true)]
-async fn whatever_is_asked_of_the_driver_only_reads_and_one_who_is_leave_the_node() {
+async fn without_an_order_to_write_only_reads_and_one_who_is_leave_the_node() {
     let (bench, device) = Bench::with_device().await;
     let updates = bench.watch(&Point::ALL);
     bench.pass(12 * SECOND).await;
@@ -192,26 +192,11 @@ async fn whatever_is_asked_of_the_driver_only_reads_and_one_who_is_leave_the_nod
         .await
         .unwrap();
 
-    // The write half is there and sends nothing.
-    let claim = ClaimId::mint(UNIX_EPOCH, [1; 10]).unwrap();
-    let apply = WriteOrder {
-        claim,
-        point: point(1),
-        value: Value::Boolean(true),
-        level: Some(16),
-        deadline: bench.now().monotonic().saturating_add(SECOND),
-    };
-    let release = ReleaseOrder {
-        claim,
-        point: point(1),
-        written: Value::Boolean(true),
-        level: Some(16),
-    };
+    // The write half only reads as well, until it gets an order.
+    let place = bench.write.place_of(point(1)).unwrap();
+    let inspected = bench.write.inspect(point(1), place).await;
+    assert_eq!(inspected.unwrap().in_control(), None);
     let refused = |call| NotOffered { call };
-    assert_eq!(bench.write.apply(apply).await, Err(refused("apply")));
-    assert_eq!(bench.write.release(release).await, Err(refused("release")));
-    let inspected = bench.write.inspect(point(1)).await;
-    assert_eq!(inspected, Err(refused("inspect")));
     let principal = Principal::Person(PersonId::mint(UNIX_EPOCH, [1; 10]).unwrap());
     let tool = bench.diagnose.run_tool("probe", principal).await;
     assert_eq!(tool, Err(refused("run_tool")));
