@@ -200,7 +200,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 | Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files | Yes | Every act as a typed operation |
 | BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
-### Toolbox engineering mode (v0.5 Commission)
+### Toolbox engineering mode (v0.7 Commission)
 
 Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
 
@@ -338,18 +338,18 @@ something, so no setting undoes them.
 
 | Work | Milestone |
 | --- | --- |
-| Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.4 Command |
-| Remote flag on grants and the remote ceiling in the decision function, with matrix cases | v0.4 Command |
-| Access windows, remote idle limit, sessions and windows on the administration page | v0.6 Operate |
-| Several identity providers marked by party | v0.6 Operate |
-| Toolbox engineering mode | v0.5 Commission |
-| BACnet routing sessions and the service role | v0.10 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
-| Passkeys when reached by a name | v0.10 First release |
+| Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.6 Command |
+| Remote flag on grants and the remote ceiling in the decision function, with matrix cases | v0.6 Command |
+| Access windows, remote idle limit, sessions and windows on the administration page | v0.8 Operate |
+| Several identity providers marked by party | v0.8 Operate |
+| Toolbox engineering mode | v0.7 Commission |
+| BACnet routing sessions and the service role | v0.12 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
+| Passkeys when reached by a name | v0.12 First release |
 | Remote tunnels; the site link | After the first release |
 
-The gaps between these milestones are intended. Until v0.4 the HTTPS listener knows no remote
+The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
-the v0.10 pilot, and the v0.3 Watch node opens no command path. Until v0.6 there are no access
+the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
 windows and identity providers are not marked by party, so outside parties hold no remote flag at
 all: a grant's remote flag is for owner staff only until windows exist.
 
@@ -363,7 +363,7 @@ all: a grant's remote flag is for owner staff only until windows exist.
 | 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
 | 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |
 | 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
-| 6a | Grow the toolbox? | Engineering mode in v0.5 Commission through command authority (as recommended) |
+| 6a | Grow the toolbox? | Engineering mode in v0.7 Commission through command authority (as recommended) |
 | 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
 | 6c | Which remote tunnels, and when? | BACnet, inside an access window, after the first release; the TCP tunnel is left out of v1 (owner, 2026-12-20, on review) |
 | 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode (owner, 2026-12-20, on review) |
