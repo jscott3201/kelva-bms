@@ -107,6 +107,15 @@ fn events_do_not_count_as_stored_when_the_log_is_deleted() {
     assert_eq!(worker.run().unstored, 1);
 }
 
+/// The file went away right after the oldest event that waits was stored, and is back.
+fn store_and_leave_in_doubt(folder: &Folder, recorder: &mut Recorder) {
+    let waits = &mut recorder.waiting[0];
+    waits.may_be_stored = true;
+    let mut writer = store::open_to_record(&folder.store()).unwrap();
+    let stores = writer.change(|transaction| store::insert(transaction, &waits.event));
+    assert_eq!(stores, Ok(()));
+}
+
 #[test]
 fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
     let folder = Folder::new();
@@ -140,18 +149,37 @@ fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert_eq!(stored(&folder).len(), 2);
 
-    // And once it is there: the file went away right after the last step, and is back.
+    // And once it is there.
     take(&mut recorder);
-    let waits = &mut recorder.waiting[0];
-    waits.may_be_stored = true;
-    let mut writer = store::open_to_record(&folder.store()).unwrap();
-    let stores = writer.change(|transaction| store::insert(transaction, &waits.event));
-    assert_eq!(stores, Ok(()));
+    store_and_leave_in_doubt(&folder, &mut recorder);
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert_eq!(recorder.store_next(), None);
     take(&mut recorder);
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert_eq!(stored(&folder).len(), 4);
+}
+
+#[test]
+fn a_gap_of_which_nobody_knows_is_not_told_again_by_the_next_one() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let mut recorder = recorder(&folder);
+    let mut take_after = |recorder: &mut Recorder, dropped| {
+        let _dropped = fan.frames(dropped, false, false);
+        let change = recorder.changes.take(fan.frame(false, false)).unwrap();
+        let is_only_a_gap = change.is_only_a_gap;
+        recorder.keep(change);
+        is_only_a_gap
+    };
+    take_after(&mut recorder, 4);
+    assert_eq!(recorder.store_next(), Some(Ok(())));
+    assert!(take_after(&mut recorder, 5));
+    store_and_leave_in_doubt(&folder, &mut recorder);
+    assert!(take_after(&mut recorder, 6));
+    while recorder.store_next().is_some() {}
+    let events = stored(&folder).into_iter();
+    let lost: Vec<u64> = events.map(|stored| stored.event.lost.frames).collect();
+    assert_eq!(lost, [0, 5, 6]);
 }
 
 #[test]
