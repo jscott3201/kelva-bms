@@ -404,7 +404,7 @@
       "not_covered": [
         {
           "obligation": "No frame where outdoor and return air read the same.",
-          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the library and engine fix lands (library ask 6)."
+          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the pinned library includes library #322 (the pin-only release on engine 0.13.0, AIO-283), whose pull request removes this expected refusal."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -611,7 +611,7 @@
         },
         {
           "obligation": "No frame where outdoor and return air read the same.",
-          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the library and engine fix lands (library ask 6)."
+          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the pinned library includes library #322 (the pin-only release on engine 0.13.0, AIO-283), whose pull request removes this expected refusal."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -1148,7 +1148,7 @@
       "not_covered": [
         {
           "obligation": "No frame where outdoor and return air read the same.",
-          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the library and engine fix lands (library ask 6)."
+          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the pinned library includes library #322 (the pin-only release on engine 0.13.0, AIO-283), whose pull request removes this expected refusal."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
