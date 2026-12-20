@@ -29,7 +29,8 @@ facility operators and integrators use every day, served by the node binary.
    rules and the UI decisions behind them.
    The notes behind them are in `docs/design/`: `operator-workspace.md` and `engineering-commissioning.md`. Read the sections your issue
    touches; the note wins where a rule is shorter.
-3. The design theme and the persona the issue is for, as the brief names them.
+3. The design theme, `docs/design/workspace-theme.md` with its tokens, part contracts and prototype
+   pictures, and the persona the issue is for, as the brief names them.
 
 ## How you work
 

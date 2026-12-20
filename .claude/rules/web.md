@@ -6,6 +6,7 @@ paths:
 # web: the operator and integrator workspace
 
 Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspace.md) (AIO-175),
+[`workspace-theme.md`](../../docs/design/workspace-theme.md) (the look, its tokens and prototypes),
 [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
@@ -22,3 +23,9 @@ decision, the note wins: tell the lead so this file is corrected.
 - WCAG 2.2 AA for every v1 screen.
 - The workspace works with AI off; an AI brief is a labelled paragraph, never the only way to see
   something.
+- Parts are shadcn/ui components on the React Aria base, styled with Tailwind. Every colour, size
+  and font comes from the theme's `tokens.json` through generated CSS; none is written into a part.
+- Build a part to its props in `docs/design/workspace-theme/components.d.ts` and its look in
+  `reference/` and `prototypes/`. Where a picture and a note disagree, the note wins.
+- Colour is never the only signal: priorities have shapes, states have words. Every page opens in
+  the Simple view.
