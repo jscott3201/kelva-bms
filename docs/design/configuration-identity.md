@@ -121,7 +121,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 | Kind | What it is | Where it lives | How it changes | In the text export | In the bundle |
 | --- | --- | --- | --- | --- | --- |
-| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, log level | One TOML file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
+| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, and the log level, which is needed before the store opens | One TOML file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
 | Site configuration | What the building is and what the node should do with it | Typed tables in the store, under revisions | Draft, plan, publish, apply | Yes | Yes |
 | Secrets | Device passwords, certificate keys, the identity provider’s client secret, token and password hashes | A separate encrypted table; configuration refers to a secret by its id | Written through the API by an administrator; never read back | Never. Only the reference | Yes, encrypted |
 | Operating state | Claims and the ledger, latest values, history, alarm and case state, the override register, engine snapshots, the audit trail | The store and the history files | By the node as it runs, and by operators acting within their rights | No | Yes, except engine snapshots |
@@ -142,7 +142,7 @@ Everything else moves into the store: site settings into site configuration, so 
 | `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |
 | `services` | Configured: alarm classes and the fault rule gate. Operated, kept here but never moving a revision: alarm rules and routes, recording policy, schedule and calendar content, snoozes and exclusions. Fault rule tuning belongs to the control section, through its deployment | AIO-10, AIO-55, AIO-16, AIO-56 |
 | `access` | People and their identity links, agents, applications, roles, grants, policies, sign-in settings | This note |
-| `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency, backup schedule ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks; box settings tagged with their node id | [settings-and-rights.md](settings-and-rights.md) |
+| `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency, backup schedule ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks. Site settings only: box settings are box state in the store, outside site revisions | [settings-and-rights.md](settings-and-rights.md) |
 
 ### Configured or operated
 
@@ -438,8 +438,8 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Restore and update | Restore a bundle, install an update, run recovery steps |
 | Read audit | Read the audit trail and sign-in history |
 | Manage secrets | Write a secret. No right reads one back |
-| Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change needs Administer access and a fresh sign-in ([settings-and-rights.md](settings-and-rights.md)) |
-| Administer node | Change box settings; park, unpark and restart parts |
+| Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
+| Administer node | Change box settings; park, unpark and restart parts, each with a fresh sign-in |
 
 Every right, including those other notes name, is declared once in the rights register of [settings-and-rights.md](settings-and-rights.md).
 
@@ -450,10 +450,10 @@ Six built-in roles are proposed, read from the eleven personas and the roles the
 | Role | For | Holds |
 | --- | --- | --- |
 | Viewer | Owner, energy manager, data specialist | Read |
-| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits |
 | Technician | Service technician | Operator, plus test writes and commissioning actions. Usually granted for a visit |
-| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, and binding and deployment work |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Back up, Restore and update, Manage secrets, Read audit |
+| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, and Change settings for the groups the settings note gives the Engineer |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
 | Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
@@ -689,7 +689,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
 10. The permission engine is Cedar (owner decision, 2026-12-20, after the trial in AIO-59). “The permission engine: Cedar” under roles and grants says how the node uses it (AIO-113).
-11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 52.
+11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 61.
 
 ## Sources, and what was not checked
 

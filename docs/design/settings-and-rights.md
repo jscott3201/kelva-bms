@@ -2,6 +2,8 @@
 
 Status: accepted by the owner on 2026-12-20, with all eight owner questions answered as recommended (see Owner decisions). Design only: nothing here is built. Tracked on AIO-548. It extends the configuration and identity note (AIO-17) and changes one of its decisions: site-defined roles move into the first release.
 
+**Since acceptance.** The build lead's first review (2026-12-20) added the agent column to the rights register and the rights the landed notes name, made every change in a safety group an authority change, moved the time zone out of the label class, required both rights for a looser change, added typed refusals and cases 53 to 61, and marked the remote administration rules open until their note lands. Shelve Critical as a right of its own is a design-lead amendment of the same date.
+
 ## Summary
 
 Every tunable value in the node comes from **one settings register**, declared once in code, with a shipped default, bounds, the direction that is safer, the scopes where it may be set and the settings group it belongs to. Every right comes from **one rights register** beside it. Cedar's schema, the roles, the workspace settings pages, the API's settings operations and the guide's settings reference are generated from the two registers.
@@ -12,7 +14,7 @@ The owner's stance (2026-12-20): tighter controls are fine, but most parts of th
 2. **Scopes, most specific wins.** Shipped default, site, building or class or equipment (or network and device, or deployment), role, then person for personal preferences. Explain shows where a value comes from.
 3. **Three homes.** The node settings file keeps only what the node needs before its store opens. Box settings and site settings live in the store, change while the node runs, and are journaled.
 4. **Tighter controls are settings too.** An Administrator may narrow a setting's range for the site and lock it.
-5. **Safer is easy, looser is authority.** A change toward the safer side needs the group's right. A looser change needs Administrator, a fresh sign-in and a written reason.
+5. **Safer is easy, looser is authority.** A change toward the safer side needs the group's right. A looser change, and every change in a safety group, needs the group's right and Administer access, a fresh sign-in and a written reason.
 6. **Fixed floors are not settings.** A bound that keeps a fault from reaching equipment, or keeps "local" meaning local, is a constant the register shows and no one changes.
 
 ## Decisions this note respects
@@ -22,9 +24,10 @@ The owner's stance (2026-12-20): tighter controls are fine, but most parts of th
 | Four kinds of data; the store is the authority; configured and operated fields ([configuration-identity.md](configuration-identity.md)) | Settings are site configuration or box state in the store, each field configured or operated |
 | Changes to grants, limits and the level table need Administer access and a fresh sign-in; narrowing authority applies first ([command-authority.md](command-authority.md)) | The safer-direction rule below is the same asymmetry, applied to every setting |
 | Cedar is the permission engine; shipped refusals are forbid policies with reason codes; grants become permits built from typed fields (AIO-59, AIO-113) | Settings add resources, actions and shipped rules in the same form |
-| Agents publish only label and additive changes (AIO-17 question 3) | Settings are neither, so agents only draft them |
+| Agents publish only label and additive changes (AIO-17 question 3) | Settings are neither. Every settings row in a publish is checked as a settings change, so an agent's label publishing never carries a setting |
 | Node settings, interface roles, recover and decommission stay console only (owner, 2026-12-20, AIO-177) | The node settings file keeps that rule; box settings in the store are a separate home |
-| Remote administration: changes that widen remote reach are never made from a remote session (remote administration design pass, 2026-12-20) | A shipped rule below |
+| Remote administration: the owner's answers of 2026-12-20 that changes widening remote reach are never made from a remote session. **Open:** no remote administration note is in the repository yet; these answers stand pending that note | A shipped rule below, with its acceptance case held until that note lands |
+| A second factor on every remote sign-in, whatever the role's setting ([threat-model.md](threat-model.md), L4) | A fixed floor, not a setting |
 | Formats stay at revision 1 until 1.0 | The register and the `settings/` files of the site directory change in place |
 
 ## What a setting declares
@@ -34,10 +37,10 @@ A setting is a typed value with a key, a default and rules, declared in a regist
 | Field | Meaning | Example: shelve length |
 | --- | --- | --- |
 | Key | Stable dotted name, never reused | `alarms.shelve.length` |
-| Type and unit | Duration, count, rate, ratio, choice, flag, list or range, with units as the units note defines | Duration |
+| Type and unit | Duration, count, bytes, rate, ratio, choice, flag, list or range. A list declares its maximum length; a choice, list or range declares its order where it has a safer direction | Duration |
 | Default | The shipped value | 8 h |
 | Bounds | The range a site may choose from. A value outside is refused with the reason, never clamped | 5 min to 7 d |
-| Safer direction | Lower, higher, on, off, or none | Lower |
+| Safer direction | Lower, higher, on, off, a declared order of choices, or none. A setting in a safety group has no "none": every change there is an authority change (see Safer and looser changes) | Lower |
 | Fixed floor | A limit no setting can pass, where one exists | None |
 | Scopes | Where it may be set | Site, class, role |
 | Personal | Whether a person may set it for themselves | No |
@@ -46,7 +49,9 @@ A setting is a typed value with a key, a default and rules, declared in a regist
 | Takes effect | At once, next cycle, next start of a part, or node restart | At once, for new shelves |
 | Owning note | The design note that explains it | Alarm handling |
 
-From the register the build generates the JSON Schema of the `settings/` part of the site directory, the workspace settings pages, the API's settings operations, the guide's settings reference and the Cedar schema attributes. A gate check refuses a setting with no bounds, no owning note or no guide row.
+From the register the build generates the JSON Schema of the `settings/` part of the site directory, the workspace settings pages, the API's settings operations, the guide's settings reference and the Cedar schema attributes. A gate check refuses a setting with no bounds, no owning note or no guide row, a list with no maximum length, and a setting in a safety group that declares no safer direction.
+
+**Units across the crate boundary.** `kelva-base` depends on no other node crate, so the register types the base kinds itself: duration, count, bytes, ratio and rate. A physical unit (a temperature limit, a pressure deadband) is named by its key in the unit register as text, and a test in `kelva-points` checks that every unit key in the settings register resolves.
 
 **Constants in code.** A duration, rate, count or size that a site might tune is read from the register. A constant may stay in code only if it is a protocol limit or a bound against hostile input, and it is then listed in the register as a fixed floor so the guide shows it.
 
@@ -66,8 +71,8 @@ A setting may be set at the scopes it declares. The most specific value wins:
 
 | Home | Holds | Changes | In export and bundle |
 | --- | --- | --- | --- |
-| Node settings file (`/etc/kelva/node.toml`) | What is needed before the store opens: data directory, listeners and ports, interface roles, certificate paths, trusted proxies | On the box, through `kelva-node --check`, at restart; console only | Bundle only, as a reference copy |
-| Box settings, in the store | Per-node tuning: supervision figures, runtime sizes, the API overload limit, parser child limits, scan threads | Live, through the API, with the Administer node right; journaled | Bundle; the site directory tags them with the node id |
+| Node settings file (`/etc/kelva/node.toml`) | What is needed before the store opens: data directory, listeners and ports, interface roles, certificate paths, trusted proxies, and the log level, which is needed before the store opens | On the box, through `kelva-node --check`, at restart; console only | Bundle only, as a reference copy |
+| Box settings, in the store | Per-node tuning: supervision figures, runtime sizes, the API overload limit, parser child limits, scan threads | Live, through the API, with the Administer node right; journaled | Bundle only. They are box state, outside site revisions, so the site directory and its `settings` section never hold them |
 | Site settings, in the store | Every other setting, at site and narrower scopes, and personal preferences | Configured ones through a published revision; operated ones at once | Both, as `settings/` in the site directory |
 
 A systemd figure the unit itself reads (`WatchdogSec`, the restart delay, `MemoryHigh`, `MemoryMax`) is a box setting whose wanted value the node records; the node runs sandboxed and cannot write its own unit, so the node updater writes the drop-in, checking the bounds again, before the next restart. It takes effect at that restart, and the settings page says so. The hardware watchdog is an install-time setting the node only shows (supervision-recovery.md, Settings). A restore onto other hardware lists the box settings for a person to keep or reset instead of applying them, because runtime sizes and memory limits belong to the box.
@@ -85,13 +90,21 @@ Adding a range or a lock is a safer change. Removing one, or widening a site ran
 
 The node works out the direction of every change from the register, never from the caller (owner question 3).
 
+**Safety groups.** In Command and safety, Device actions, Access and sessions, Remote access, AI and agents, Supervision and resources, and Platform, every change is an authority change, whichever way it moves. A setting there cannot declare no safer direction.
+
+**Elsewhere.** A setting with an order (lower, higher, on, off, or a declared order of choices or list entries) is safer or looser by that order. A choice, list or range with no declared order counts as looser in every change, so only display settings and collection read settings are neutral, and each says so in the register.
+
 | Change | Class (configuration note) | Who |
 | --- | --- | --- |
 | A personal preference | Operated, own row | The person |
-| A setting with no safer direction (units, locale, poll class, report targets) | Label for display settings; read behaviour for collection settings | The group's right |
+| A display setting with no direction (units of display, locale, clock format) | Label | The group's right |
+| A collection setting with no direction (poll class, report target) | Read behaviour | The group's right |
 | Toward the safer side, adding a range or a lock | Applied first and at once, like any narrowing of authority | The group's right |
-| Away from the safer side, removing a lock, widening a site range | Authority: Administer access, a fresh sign-in and a written reason | Administrator |
-| How people reach the node (listeners, identity providers, remote ranges) | Reachability, with the confirm window | Administrator, local where the remote rules say so |
+| Away from the safer side, any change in a safety group, removing a lock, widening a site range | Authority: a fresh sign-in and a written reason | Both the group's Change settings right and Administer access |
+| The site time zone | Authority, because it moves every schedule; the plan lists each schedule, calendar and window it shifts | Administrator |
+| Identity providers; remote address ranges once the remote administration note lands | Reachability, with the confirm window ([configuration-identity.md](configuration-identity.md), "The confirm window") | Administrator, under the remote rules above |
+
+Listeners and interface roles are in the node settings file, so they are console only and never a store setting. The host firewall profile follows the interfaces and is shown only.
 
 ## Settings groups and who changes them
 
@@ -99,12 +112,12 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 
 | Group | Holds settings such as | Change settings right held by |
 | --- | --- | --- |
-| Display and locale | Units of display, locale, clock, first day of week, time zone, energy totals unit, fiscal year | Administrator for the site; each person for their own |
+| Display and locale | Units of display, locale, clock, first day of week, time zone, energy totals unit, fiscal year | Administrator for the site; each person for their own. The site time zone is an authority change |
 | Collection | Poll classes, request budgets and rates, timeouts, misses before offline, inventory limits, subscription sizes, lost time limit, event information poll | Engineer |
 | Runtime and sequences | Warming limit, continuation limit, frame continuity tolerance, settling time, input gate reactions, schedule hold limit, the closed-loop bench waiver | Engineer, per deployment through its revision |
 | Alarm philosophy | Priority bands, classes and acknowledgement rules, chatter, metric targets, which fault severities post alarms, who notifies for mirrored alarms | Engineer |
 | Alarm operations | Shelve, maintenance, out of use and commissioning lengths and ceilings | Engineer |
-| Notifications | Routes and steps, repeats, rate limits, detail form per channel, quiet hours, role default subscriptions | Engineer |
+| Notifications | Routes and steps, repeats, rate limits, detail form per channel, quiet hours, role default subscriptions | Engineer. Destinations, profiles and their secrets are not settings: Administer access with a fresh sign-in ([notifications-escalation.md](notifications-escalation.md)) |
 | Faults | Trial length, severity overrides, which cases post alarms | Engineer |
 | History and energy | Recording policy, retention rules, interval tolerance, degree-day bases, month close, blended rates, emissions basis | Engineer |
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
@@ -114,43 +127,54 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
 | Remote access | The remote administration settings | Administrator |
 | Supervision and resources | The supervision note's settings | Administrator, through Administer node |
-| Platform | Update check and window, host firewall profile, chain head sent off the box, backup schedule | Administrator |
+| Platform | Update check and window, chain head sent off the box, backup schedule. The host firewall profile is shown only | Administrator |
 | AI and agents | AI on or off per site, role and capability | Administrator |
 | Integration | Allowed browser origins, the read-only Haystack and Brick view, demand response programs and reports, the Load Control object | Administrator |
 
-A looser change in any group still needs Administrator under the rule above, so an Engineer tunes collection, alarms, faults, history and commissioning daily without holding Administrator, and the owner's Administrator keeps everything that loosens safety, access or the node.
+A looser change in any group needs Administer access as well as the group's right, so an Engineer tunes collection, alarms, faults, history and commissioning daily toward the safer side without holding Administrator, and the owner's Administrator keeps everything that loosens safety, access or the node.
 
 ## The rights register
 
-Every right the notes name is declared once, with the roles that hold it and whether it is for people only or granted by name only. Cedar's action groups, the six roles, site-defined roles and the authorization matrix (AIO-410) are generated from it.
+Every right the notes name is declared once, with the roles that hold it, whether an agent may ever hold it, and whether it is granted by name only. Cedar's action groups, the six roles, site-defined roles and the authorization matrix (AIO-410) are generated from it. "Never" in the agent column is a shipped forbid rule: no grant, role or sponsor gives that right to an agent.
 
-| Right | Allows | Held by role |
-| --- | --- | --- |
-| Read | Read points, model, alarms, history | Viewer and up |
-| Write, with a level ceiling | Claim a point | Operator and up, ceiling per role |
-| Invoke | Operator actions | Operator and up |
-| Operate alarms | Acknowledge, shelve, maintenance, out of use, within the site's bounds | Operator and up |
-| Shelve Critical | Shelve or end an active Critical alarm | By name only |
-| Diagnose | Passive toolbox tools, traces, probes | Technician and up |
-| Capture | Start a frame capture | Technician and up |
-| Test write and commissioning | Test writes, stroke runs, checkout | Technician and up |
-| Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write | None by default; one right each |
-| Edit drafts, Publish | Draft and publish configuration | Engineer and up |
-| Accept, Promote | Accept a class; promote a deployment | Engineer and up; people only |
-| Engineer alarms | Alarm rules, classes, routes, testing a rule | Engineer and up |
-| Change settings, one per group | That group's settings, toward the safer side or where no direction exists | As the groups table says |
-| Administer node | Box settings; parts operations | Administrator |
-| Administer access | People, agents, roles, grants, limits, the allow list, the level table; reset a stop switch; any looser setting change; site ranges and locks | Administrator |
-| Back up; Restore and update; Manage secrets; Read audit | As the configuration note defines | Administrator; Read audit also Auditor |
-| Emergency level; Until released | As the command authority note defines | By name only, to a person |
+| Right | Allows | Held by role | Agent may hold |
+| --- | --- | --- | --- |
+| Read | Read points, model, alarms, history, settings and their explanation | Viewer and up | Under a grant |
+| Write, with a level ceiling | Claim a point | Operator and up, ceiling per role | Under a grant, at its autonomy level and bounds ([command-authority.md](command-authority.md)) |
+| Invoke | Operator actions | Operator and up | Under a grant |
+| Trip a stop switch | Trip Stop agents or Stop automation | Operator and up ([command-authority.md](command-authority.md)) | Never |
+| Acknowledge and ownership | Acknowledge; pass to, take over and hand over occurrences | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never: agents note and propose ([alarms-events.md](alarms-events.md), question 7) |
+| Operate alarms | Shelve and set maintenance, within the site's bounds | Operator and up | Never |
+| Out of service | Take an alarm out of service, with a reason and a review date | Operator and up; its own right so a site role can leave it out ([alarms-events.md](alarms-events.md)) | Never |
+| Tune alarm limits | Change an alarm rule's limits, delays and deadbands, live, with a reason | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never; an agent proposes the edit |
+| Shelve Critical | Shelve, include in maintenance, or end an active Critical alarm by any act | No starter role; granted to a person by name | Never |
+| Diagnose | Passive toolbox tools, traces, probes | Technician and up | Under a grant ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)) |
+| Capture | Start a frame capture or a survey | Technician and up | Never: surveys and captures need a person |
+| Test write and commissioning | Test writes, stroke runs, checkout | Technician and up | Never |
+| Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write | None by default; one right each | Never ([threat-model.md](threat-model.md), W9) |
+| Edit drafts, Publish | Draft and publish configuration, binding and deployment work | Engineer and up | Edit drafts under a grant; Publish of label and additive changes only, never a settings row |
+| Accept, Promote | Accept a class; promote a deployment | Engineer and up | Never |
+| Engineer alarms | Alarm rules, classes, routes, testing a rule | Engineer and up | Never; an agent proposes |
+| Change settings, one per group | That group's settings, toward the safer side or where no direction exists | As the groups table says | Never; an agent drafts |
+| Administer node | Box settings; parts operations (park, unpark, restart a part), each with a fresh sign-in | Administrator | Never |
+| Administer access | People, agents, roles, grants, limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
+| Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
+| Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
+| Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
+
+**Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note asked for it "by name"; this note records it as its own register entry so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
+
+**Proposals.** Where the agent column says never, an agent may still raise a proposal (AIO-158) that a person with the right approves. For an operated setting the proposal names key, scope, value and reason, and the approving person's rights decide.
 
 ## Site-defined roles
 
 The six fixed roles still ship. From the first release (`v0.10`), a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
 
 - A site-defined role is a named set of rights from the register, built as a Cedar action group.
-- It never holds a by-name right (Emergency level, until released, Shelve Critical) and never a people-only right for an agent.
-- It is never wider than Administrator, and nobody can create a role wider than their own rights.
+- It never holds a by-name right (Emergency level, Until released, Shelve Critical). A publish-time check refuses a role that names one.
+- A role assigned to an agent never holds a right whose agent column says never; the same check refuses it.
+- It is never wider than Administrator, and nobody creates or edits a role wider than their own rights.
+- Editing a role you hold counts as a grant to yourself and is refused; another Administrator publishes it.
 - A role is part of the `access` section: an authority change, published by a person with Administer access and a fresh sign-in.
 
 ## How settings meet Cedar
@@ -158,10 +182,10 @@ The six fixed roles still ship. From the first release (`v0.10`), a site may als
 Settings use Cedar the way grants do: typed rows become entities and policies built from their fields, never policy text.
 
 - **Schema.** A resource type `Setting` whose parent is a `SettingGroup`, under the site tree, so a grant can scope to a group and to a building or class. A personal preference is a resource owned by the person.
-- **Actions.** One action per group (`settings.change.collection` and so on) inside an action group "Change settings". `settings.read` and `settings.explain` sit in Read. Box settings and parts operations sit in "Administer node".
+- **Actions.** One action per group (`settings.change.collection` and so on) inside an action group "Change settings". The operations are list, explain and change; the action `settings.read` covers list and explain and sits in Read. Box settings and parts operations sit in "Administer node".
 - **Context the node computes.** Before the engine is asked, Rust reads the register and works out the change's direction (safer, looser, neutral), whether it adds or removes a lock or widens a site range, and whether it widens remote reach. That joins the context beside origin, freshness and second factor.
-- **Bounds first, in Rust.** A value outside the register's bounds, a site range or a lock is refused before Cedar with `setting.out_of_bounds`, `setting.outside_site_range` or `setting.locked`. A fixed floor is not a setting, so no policy reaches it.
-- **Shipped forbid rules.** A looser change needs Administer access and a fresh sign-in (`setting.loosen_needs_admin`). A change that widens remote reach is refused from a remote session (`setting.remote_cannot_widen`). An agent may not change a setting (`setting.agent`, owner question 5). A person changes their own preferences and nobody else's (`setting.not_yours`).
+- **Shape and bounds first, in Rust.** Before Cedar, the node refuses with a typed code: a key the register does not hold (`setting.unknown`), a value of the wrong type or unit, or a list longer than its maximum (`setting.wrong_type`), a scope the setting does not declare (`setting.scope_not_allowed`), an attempt to change a fixed floor (`setting.fixed_floor`), a value outside the register's bounds (`setting.out_of_bounds`), outside a site range (`setting.outside_site_range`) or under a lock (`setting.locked`). A profile, a plan or a site directory holding one unknown key is refused whole, never applied in part.
+- **Shipped forbid rules.** A looser change, and any change in a safety group, needs the group's right and Administer access, a fresh sign-in and a reason (`setting.loosen_needs_admin`). A change that widens remote reach is refused from a remote session (`setting.remote_cannot_widen`; open until the remote administration note lands). An agent may not change a setting (`setting.agent`, owner question 5). A person changes their own preferences and nobody else's (`setting.not_yours`).
 - **Settings the shipped rules read.** Which origins count as local, second factor per role, agent publishing, second person per section: attributes of the site and role entities, rebuilt at each publish. A setting that must bite on the next request, such as agent publishing switched off, is given with each request like the stop switches.
 - **Proofs.** The solver proofs extend to two more safety rules: no grant set lets a looser change pass without Administer access and freshness, and no grant set lets an agent change a setting.
 
@@ -172,21 +196,30 @@ These extend the forty cases of the configuration note and belong to the accepta
 | # | Principal | Request | Context | Expected |
 | --- | --- | --- | --- | --- |
 | 41 | Engineer | Shorten a network's poll interval | Inside the register's bounds | Allow |
-| 42 | Engineer | Raise the network request rate above the default | Looser | Refuse: needs Administrator |
+| 42 | Engineer | Raise the network request rate above the default | Looser | Refuse: `setting.loosen_needs_admin` |
 | 43 | Administrator | Raise the request rate | Fresh sign-in, reason given | Allow |
 | 44 | Engineer | Set shelve length to 3 days | Site range is at most 24 h | Refuse: outside site range |
 | 45 | Operator | Set their own units to US customary | Personal preference | Allow |
 | 46 | Operator | Change the site units of display | No Display right | Refuse: right |
 | 47 | Person | Set their own clock format | Locked by the site | Refuse: locked |
-| 48 | Administrator | Declare a new remote address range | Remote session | Refuse: remote cannot widen |
+| 48 | Administrator | Declare a new remote address range | Remote session | Refuse: remote cannot widen. Held until the remote administration note lands |
 | 49 | Agent | Change any setting | Holds every grant its sponsor holds | Refuse: agent |
 | 50 | Administrator | Raise a service's restart limit to 20 in 10 min | Fresh sign-in, reason given | Allow, journaled with old and new value |
-| 51 | Administrator | Turn off restricted start | Fresh sign-in | Refuse: fixed floor |
-| 52 | Engineer | Add a history delete rule | Looser | Refuse: needs Administrator |
+| 51 | Administrator | Turn off restricted start | Fresh sign-in | Refuse: `setting.fixed_floor` |
+| 52 | Engineer | Add a history delete rule | Looser | Refuse: `setting.loosen_needs_admin` |
+| 53 | Administrator | Lower the commands-per-minute limit | Safer, but in the Command and safety group; no fresh sign-in | Refuse: a safety group change is an authority change |
+| 54 | Administrator | Change the site time zone | Fresh sign-in, reason; plan lists the shifted schedules | Allow, as an authority change |
+| 55 | Engineer | Set `collection.poll.intervall` | Key not in the register | Refuse: `setting.unknown` |
+| 56 | Engineer | Set a poll interval to "fast" | Duration expected | Refuse: `setting.wrong_type` |
+| 57 | Person | Set their own request rate | Not a personal setting | Refuse: `setting.scope_not_allowed` |
+| 58 | Administrator | Publish a site role that holds Shelve Critical | By-name right | Refuse at publish |
+| 59 | Administrator | Assign an agent a site role that holds Operate alarms | Agent column says never | Refuse at publish |
+| 60 | Administrator | Add Restore and update to a role they hold | Self-grant | Refuse: another Administrator publishes |
+| 61 | Agent | Publish a label change that also carries a settings row | Agent label publishing on | Refuse: `setting.agent` |
 
 ## Agents
 
-Agents read and explain every setting, and may fill a draft of settings changes that a person publishes (owner question 5). An agent changes no setting itself, whatever its grants. A standalone agent follows the same rule.
+Agents read and explain every setting, and may fill a draft of settings changes that a person publishes (owner question 5). For an operated setting, which has no draft, an agent raises a proposal (AIO-158) that a person with the right approves. An agent changes no setting itself, whatever its grants, and its label publishing never carries a settings row. A standalone agent follows the same rule.
 
 ## Audit, history and profiles
 
@@ -229,7 +262,7 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | Work | Milestone |
 | --- | --- |
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
-| Rights register and the Cedar schema generated from it; blocks AIO-113 | `v0.3` |
+| Rights register and the Cedar schema generated from it, as part of the permission check (AIO-113) and in its milestone | With AIO-113 |
 | Settings operations (list, explain, change) with direction, bounds and cases 41 to 52 | `v0.3` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.3` to `v0.4` |
@@ -238,4 +271,4 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | Settings profiles | `v0.6` |
 | Site-defined roles | `v0.10` |
 
-Notes on open landing branches (alarm handling, notifications, threat model, units and time, supervision, remote administration) take their settings groups from this note when they land.
+The supervision, node updater and remote administration notes, still on open branches, take their settings groups from this note when they land.

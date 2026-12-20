@@ -64,10 +64,13 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
   is listed as a fixed floor. A value outside bounds, a site range or a lock is refused with a
-  reason code, never clamped. A looser change needs Administer access, a fresh sign-in and a
-  reason; agents never change a setting. Box settings live in the store under Administer node.
-- Rights: every right is declared once in the rights register; roles, Cedar action groups and
-  the authorization matrix are generated from it.
+  reason code, never clamped. A looser change, and every change in a safety group, needs the
+  group's right and Administer access, a fresh sign-in and a reason; agents never change a
+  setting. Box settings live in the store under Administer node; units are typed as base kinds
+  in `kelva-base` and physical units named by unit-register key.
+- Rights: every right is declared once in the rights register, with whether an agent may ever
+  hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
+  role never holds a by-name right, and editing a role you hold is refused.
 - Every act passes one decision function with Cedar behind it (AIO-113). Roles are action groups;
   the shipped refusals are forbid policies with reason codes; each grant row becomes one permit
   built as JSON, never pasted text; the policy set is validated strictly at publish and at every
