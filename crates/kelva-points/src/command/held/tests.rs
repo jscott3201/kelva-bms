@@ -195,6 +195,21 @@ fn after_a_restart_the_boot_clock_decides_in_the_same_run_and_the_civil_clock_in
     assert_eq!(held.claim.ending.unwrap().cause, EndCause::Restarted);
 }
 
+/// Whatever the row says: somebody may have changed it, and a clock may have been wrong.
+#[test]
+fn after_a_restart_no_claim_has_more_time_left_than_it_was_given() {
+    let mut longer = claim(1);
+    let hold = longer.hold.as_mut().unwrap();
+    hold.ends = hold.ends.saturating_add(1000 * MINUTE);
+    hold.ends_at = hold.ends_at.map(|ends_at| ends_at + 1000 * MINUTE);
+    let now = after(15 * MINUTE);
+    for boot in [boot("first", false), boot("second", true)] {
+        let held = Held::resumed(longer.clone(), None, &boot, IN_FLIGHT, now);
+        let left = held.claim.time_left(&boot.id, now.monotonic());
+        assert_eq!(left, Some(30 * MINUTE), "{boot:?}");
+    }
+}
+
 #[test]
 fn an_end_that_was_decided_stands_after_any_restart() {
     let mut ending = in_force(1, 21.0);
