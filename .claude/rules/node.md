@@ -83,7 +83,7 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
   runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
-  update or restore. A return stop releases this start's claims. A stop signal is always a
+  update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a
   planned shutdown: release automation claims, list operator overrides. Never read intent from
   the signal. One `end` line per start: the node writes it when it exits itself, else
   `ExecStopPost=`.

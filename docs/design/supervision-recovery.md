@@ -179,14 +179,16 @@ itself:
 - `node.restart` and the `kelva` tool ask the node, which ends with its own exit code for a planned restart. The unit
   restarts on failure, so the service manager brings it back; the node never asks the service manager to restart its
   own unit, which its sandbox would not allow.
-- `kelva-updater` asks over the console socket to stop for an update, a return or a restore (updater note,
-  `node-updater.md`). The node ends cleanly, and the updater starts the unit again when its step is done.
+- `kelva-updater` asks over the console socket to stop for an update, a return, a restore or a rollback, naming the
+  reason (updater note, `node-updater.md`). The node ends cleanly, the unit restarts on failure only so a clean end is
+  not restarted mid-swap, and the updater starts the unit again when its step is done.
 
 | What ends the process | Claims |
 | --- | --- |
 | A planned restart (`node.restart`, its own exit code) | Kept and checked at the next start (command authority) |
 | A core fault, ending the process from inside | Kept and checked at the next start (question 1) |
-| A stop for an update or a restore (console request) | Kept and checked at the next start (updater note) |
+| A stop for an update (console request) | Kept and checked at the next start (updater note) |
+| A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
 | A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
