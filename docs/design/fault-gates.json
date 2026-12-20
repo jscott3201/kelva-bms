@@ -21,13 +21,13 @@
     "states": "the G36 operating states an in test accepts, os1 to os5",
     "steady_for_s": "the point's value has not changed for at least this long (G36 ModeDelay); the clock starts again at every change of value",
     "held_for_s": "the condition's test has been true continuously for at least this long; the clock starts again when the test turns false",
-    "clocks": "a condition has at most one of steady_for_s and held_for_s. Both count frame times, like the rest of the runtime. A point that is not good starts the clock again, and so does a restart of the instance: the clock starts from zero",
+    "clocks": "a condition has at most one of steady_for_s and held_for_s. Both count frame times, like the rest of the runtime. A point that is not good starts the clock again, and so does a fresh start of the instance: the clock starts from zero. The clocks and the moment the gate opened are saved with the rule's snapshot, so a rule that continues after an orderly stop continues with its gate",
     "gate_open_for_span": "the gate opens when every condition holds, its steady_for_s or held_for_s included; answers count only once the gate has stayed open for the rule's warm-up span. The two add up: an operating state steady for 1800 s and a span of 1800 s wait an hour after each change, as G36 waits its ModeDelay and then its alarm delay. Until then the answer is not evaluated, reason gate unmet",
     "optional": "used when the site has such a point; otherwise the fact named in if_absent_fact is confirmed instead",
     "if_absent_fact": "the installation fact a person confirms when an optional condition's point does not exist on the site",
     "note": "a remark on one condition, for the reader",
     "bound_by_hand": "the point has no confirmed library dictionary row; a person picks the site point, and the text says why",
-    "point_not_good": "a gate point that is stale, down or missing makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
+    "point_not_good": "a gate point that the input gate would refuse as an input of the rule (stale, down, out of range, never read, device fault) or that is missing makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
   },
   "entry_keys": {
     "tier": "first: offered to a new site and proven in v0.2. operating-state: needs an operating state point, proven in v0.3. later: not admitted from this file",
