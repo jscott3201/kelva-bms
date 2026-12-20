@@ -179,7 +179,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | B8 | Modbus write or restore fooled by a forged response | A1 | Restore only if the register still holds the node’s value (AIO-15) | Same as F2; rusty-modbus fuzzing exists (5 targets) |
 | B9 | The node used as a pivot between management and field | A2, A7 | Listeners bound by interface role; no routing; install warns if IP forwarding is on (AIO-177) | F3, question 3 |
 | B10 | Decrypted BACnet/SC traffic leaks through a capture | A3 | SC frames never exported; capture right only, 7 days (toolbox) | Test S8 |
-| B11 | A BACnet/SC certificate revoked at the site still works | A1 | 90-day SC certificates by default, ceiling 397 days; the site authority writes a revocation list with every signing batch (AIO-576) | The stack checks no lists yet: asked of rusty-bacnet |
+| B11 | A BACnet/SC certificate revoked at the site still works | A1 | 90-day SC certificates by default, ceiling 398 days; the site authority writes a revocation list with every signing batch (AIO-576) | The stack checks no lists yet: asked of rusty-bacnet |
 
 ### 6. The site link (after the first release)
 

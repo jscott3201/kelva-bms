@@ -97,8 +97,9 @@ corrected.
   brings an issuer not already trusted for its purpose, is refused or held from a remote session.
   The four key rotations (data key, recovery key, node authority, node signing key) are console
   only. A refused or ended BACnet/SC certificate is a link loss for that network only. Revocation
-  follows the note's failure policy: whole chain; unknown status allowed only until an issuer's
-  first list; an expired list stays in use with an alarm.
+  follows the note's failure policy: whole chain; for site authority chains, unknown status allowed only
+  until an issuer's first list; outside chains (identity provider, webhooks, Haystack, update
+  checks) are not checked for revocation; an expired list stays in use with an alarm.
 
 ## Tests
 
