@@ -53,11 +53,21 @@ wins: tell the lead so this file is corrected.
 
 - Every write is a claim recorded in the ledger (writer, point, named level, value, reason,
   expiry) and committed **before any device I/O**. Outcomes: applied, shadowed, refused, failed.
-- Named levels map to BACnet priorities by a per-site table. Shipped default: Emergency 7,
+- Named levels map to slots (the BACnet priorities) by a per-site table. Shipped default: Emergency 7,
   Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15. Writes stay off until the
   table is confirmed on site. Priorities 1, 2 and 6 are never written; 5 only per device after a
   slot survey shows it unused; 16 is avoided. The order rule is checked on every edit.
 - Each level is mirrored to its own BACnet slot.
+- Every commandable point has one priority array: sixteen slots with a holder each (a claim, a foreign
+  writer, or unknown), a relinquish default, the slot in control and the present value (AIO-780, owner,
+  2026-12-20). A device array (BACnet, Haystack) is read and mirrored. A virtual array (Modbus, OPC UA,
+  readable KNX, echoed Sparkplug, a BACnet property with no array, a node-held point) lives in the
+  ledger, resolves as Clause 19.2 does, and the driver writes only the resolved value, only if the device
+  still holds the node's last written value; otherwise mark an outside value and write nothing.
+- A virtual array's relinquish default is set at the allow list, seeded from a read, changed only by the
+  configured value act. With none, emptying the array writes nothing. No prior-value snapshot.
+- The level table gives each level one slot on every array, device or virtual. Slots 1, 2, 5, 6 and 16
+  stay empty on virtual arrays too.
 - A published change of a point's driver binding (its device or object) voids the point's write
   qualification; a new address for the same device instance and object keeps it (owner,
   2026-12-20).

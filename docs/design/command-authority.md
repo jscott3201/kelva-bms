@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19 with all eight decisions answered, a
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** “Local” for the Emergency level means console or site network, never any remote road: a VPN interface on the host, an address in a declared remote range, or the site link. Any Administrator may reset a stop switch from a remote session with a second factor in the last 5 minutes.
 
+**Amended by the priority array pass (AIO-780, owner, 2026-12-20).** Every commandable point has one priority array of sixteen slots with a relinquish default. A device array is the device's own, mirrored as before; a virtual array is kept by the node where the protocol has none. The section “One priority array for every point” states the model, and the level table maps levels to slots used on every point.
+
 ## Summary and recommendation
 
 Every write to equipment on a Kelva site node goes through one service, command authority, which checks the right, checks the bounds, records the intent and only then lets a driver touch a device. No driver accepts a device-changing call from anywhere else. People, schedules, sequences, demand response and agents all use it the same way.
@@ -82,9 +84,37 @@ The point table has three source kinds in one pt\_ id space, with one quality se
 | Published | One named node service, never through the ledger | No command levels; the publisher sets its quality. Schedule outputs, demand state, instance outputs, derived points (AIO-194) |
 | Node-held, writable | The ledger only | The levels resolve on the node: the strongest live claim, else the point’s default (AIO-165) |
 
-Rules for writable node-held points: each declares a unit, a range, a fastest change and a default. A value out of range is refused, never clamped; a site may narrow the range, never widen it. They are exempt from the on-site test write and meet every other gate, including both stop switches. On loss the point falls to the next claim or the default. The default is an operated field (AIO-17), changed by a person with a recorded act. The default and standing claims survive a restart, and a fall-back to the default is recorded, never silent. They are not served over BACnet in the first release. The demand target is the first user. Release v0.6 at the earliest.
+Rules for writable node-held points: each declares a unit, a range, a fastest change and a default. A value out of range is refused, never clamped; a site may narrow the range, never widen it. They are exempt from the on-site test write and meet every other gate, including both stop switches. On loss the point falls to the next claim or the default. The default is the relinquish default of the point’s virtual array, an operated field (AIO-17), changed by a person with a recorded act. The default and standing claims survive a restart, and a fall-back to the default is recorded, never silent. They are not served over BACnet in the first release. The demand target is the first user. Release v0.6 at the earliest.
 
-A binding that needs the value beneath a level (AIO-166, after the first release) reads the node’s own lower claims from the ledger, then foreign lower slots from the device’s priority array, then Relinquish\_Default. It has its own age limit, the input gate holds when the slots cannot be read, and the binding records the slot it resolved to. Strategies prefer offsets and level targets, and ask for the value beneath only where they cannot be written otherwise.
+A binding that needs the value beneath a level (AIO-166, after the first release) reads the point’s priority array below that level: the node’s own lower claims and foreign lower slots, then the relinquish default. Device and virtual arrays answer the same way. It has its own age limit, the input gate holds when the slots cannot be read, and the binding records the slot it resolved to. Strategies prefer offsets and level targets, and ask for the value beneath only where they cannot be written otherwise.
+
+### One priority array for every point
+
+Decided by the owner on 2026-12-20 (AIO-780): every commandable point, whatever its protocol, has one priority array in the shape the BACnet standard defines for a commandable object (Clause 19.2): sixteen slots, the strongest that holds a value wins, and a relinquish default when none does. The ledger, the driver contract, the API, the override register, the dry run and the workspace read this one shape.
+
+| Part | Meaning |
+| --- | --- |
+| Slots 1 to 16 | Each empty or holding a value and its holder: a claim of the node (its cl\_ id), a foreign writer (named where the device reports it), or unknown |
+| Relinquish default | The value when every slot is empty |
+| In control | The slot that wins, the relinquish default, or nothing |
+| Present value | What the device reports, with its read problem if any |
+| Outside value | Virtual arrays only: the device holds a value the array did not resolve to |
+
+There are two kinds of array.
+
+- **Device array.** The device keeps it: a BACnet commandable object, a Haystack writable point (16 levels and a default, patterned on BACnet). The node reads it, mirrors each of its levels to its own slot and reads the holders where the device reports them (Value\_Source\_Array on BACnet, Clause 19.5; the writer column of a Haystack write array). Every rule of this note about other writers applies.
+- **Virtual array.** The node keeps it in the ledger, for a point whose protocol has no array: a Modbus register or coil, a BACnet property with no priority array, an OPC UA variable, a readable KNX object, an echoed Sparkplug metric, and every writable node-held point. Only node claims occupy its slots. The node resolves it exactly as Clause 19.2 does, and when the resolved value changes the driver writes it, with the point’s deadband and minimum interval, the read back, and the check that the device still holds the node’s last written value. When that check fails the node writes nothing, marks the outside value and raises the drift alert. A node-held point is a virtual array with no driver.
+
+Rules for virtual arrays:
+
+- The site’s level table applies unchanged, so a level has the same slot on every point, and slots 1, 2, 5, 6 and 16 stay empty. One table fits every point.
+- The relinquish default is set when the point joins the allow list, seeded from the value read then and confirmed by the person. It changes later only through the configured value act (AIO-293): the Engineer right by default, a reason, a read before and after, and an audit record. A person may choose no relinquish default: emptying the array then leaves the device as it is, and the site’s risk page lists the point. The prior-value snapshot of earlier drafts is gone. On a device array the node never writes Relinquish\_Default in the first release.
+- Slot 6 stays reserved. A minimum on and off time for binary points on virtual arrays, run by the node at slot 6 as Clause 19.2.3 describes for a device, is a per-point setting after the first release, off by default.
+- After a restart the array is rebuilt from the ledger. The first write compares with the device and marks an outside value rather than overwrite a change made while the node was down.
+- A point whose write model is “none” (an MQTT command topic with no state topic, a KNX object that cannot be read) shows a virtual array, but no claim can be placed on it.
+- The hard stop is unchanged: a node that dies leaves the last value it wrote on the device, so device-side fallbacks stay the mitigation.
+
+A slot number reads the same on every point: “Operator, slot 8” on a Modbus setpoint means what it means on a BACnet one. Code, grants and rights still name levels, never numbers.
 
 ## The arbiter and the per-site level table
 
@@ -92,7 +122,7 @@ The node ranks writers by named levels and keeps numbers at the protocol edge. C
 
 ### The levels
 
-| Level | Who holds it | Candidate default BACnet priority | Note |
+| Level | Who holds it | Candidate default slot (the BACnet priority) | Note |
 | --- | --- | --- | --- |
 | Emergency | A person at the site with the Emergency right | 7 | Never an agent, never a remote session. Decided 2026-12-19: 7, so it never replaces or clears a device’s interlock at 5 or its minimum on and off at 6; 5 only per device, after the slot survey shows it unused |
 | Operator | People: manual and timed overrides | 8 | The standard’s manual operator level |
@@ -104,7 +134,7 @@ The node ranks writers by named levels and keeps numbers at the protocol edge. C
 
 Priorities 1 and 2 (life safety) and 6 (minimum on and off, which the device itself uses) are never written by the node and cannot be assigned in the table. Priority 5 (critical equipment control) is not written by default; a site may map Emergency to it on one device only after the slot survey shows slot 5 unused there, and the node widens its write policy for that device alone (owner, 2026-12-19). Priority 16 is avoided because a write with no priority lands there on a commandable object, so it is the slot most likely to hold someone else’s value.
 
-The numbers are a candidate for the standard default, drawn from the two archived designs. Decided by the owner on 2026-12-19: a new site starts from this table, and writes stay off until a person confirms or edits it for the site.
+The numbers are a candidate for the standard default, drawn from the two archived designs. Decided by the owner on 2026-12-19: a new site starts from this table, and writes stay off until a person confirms or edits it for the site. The table gives each level its slot on every priority array, device or virtual, not only on BACnet (AIO-780).
 
 ### Rules the table must always satisfy
 
@@ -140,7 +170,7 @@ Mirroring is kept cheap by writing only on change, with a minimum interval and a
 
 ### Plain points
 
-A Modbus register or a BACnet property with no priority array has no slots. The node resolves the levels itself and writes the winning value. It is the only arbiter such a point has, and it cannot stop another master writing the same register. That shows up as drift, which is reported, not hidden.
+A Modbus register or a BACnet property with no priority array has no slots on the device. The node keeps a virtual array for it (“One priority array for every point”), resolves it as a device would and writes only the result. It is the only arbiter such a point has, and it cannot stop another master writing the same register. That shows up as an outside value over the array, which is reported, not hidden.
 
 ### Other writers on the same device
 
@@ -293,7 +323,7 @@ A write that cannot be ended cleanly should not be started. The archived designs
 | --- | --- | --- |
 | BACnet commandable object | Read the slot. Write NULL only if it still holds the value the device reported after the node’s write. Read back to confirm it is empty | Retry with a growing wait. After 24 hours mark the claim abandoned, raise an alarm and keep it listed for a person |
 | BACnet slot that now holds another value | Do not write. End the claim and record that another writer replaced it | Nothing to retry |
-| Modbus register or coil, or a BACnet property with no priority array | If the point has a configured release value, write it. Otherwise restore the value stored from before the claim. Either way, only if the register still holds the node’s value | If someone changed it, leave it and raise an alert |
+| A point with a virtual array: a Modbus register or coil, a BACnet property with no priority array, an OPC UA variable, a readable KNX object, an echoed Sparkplug metric | Remove the claim from the virtual array. The next slot, or the relinquish default, becomes the resolved value, and the node writes it only if the device still holds the node’s last written value. With no relinquish default the device is left as it is | If someone changed it, leave it, mark the outside value and raise an alert |
 | Haystack writable point | Write null at the node’s level on the remote server, then read the write array back | As for BACnet. Detail belongs to AIO-8 |
 
 The comparison uses the value the device reported after the write, so a device that rounds or clamps does not defeat it. The value that was sent counts as the node’s beside it, because a value of the node that stays on the equipment is worse than the release of the same value of somebody else. When the read after the write gets lost, the first read that succeeds counts in its place, for as long as a request may be on its way and the device was not lost. Later nobody can tell a rounded number from another system’s: the claim ends, and the slot is listed for a person.
@@ -480,7 +510,7 @@ Very little is new. The drivers already expose the calls this design composes, a
 What this note asks of other platform notes:
 
 - **AIO-7, the runtime host:** the hold decision for a stale frame, and the supervisor that restarts the node.
-- **AIO-8, driver binding:** the allow list fields per point (limits, deadband, minimum interval, behaviour on loss, release value), the device lanes, and the slow read of priority arrays.
+- **AIO-8, driver binding:** the allow list fields per point (limits, deadband, minimum interval, behaviour on loss, and the relinquish default of a virtual array), the device lanes, and the slow read of priority arrays.
 - **AIO-9, the site model:** equipment classes and point roles as grant scopes.
 - **AIO-10, alarms and events:** the events this note raises: contested point, abandoned release, outside override seen, stop switch tripped, override about to expire.
 - **AIO-17, configuration and identity:** identities for people, agents and services, and the fresh sign-in step.
@@ -562,6 +592,10 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 15. An approved agent proposal performs the act the person chose, as that person (G8; AIO-158). Limits are stored in the point’s unit (DF11).
 
 Stop automation also releases Request claims already in place and refuses new ones, like the other node automation; a point whose behaviour on loss is Hold keeps its value (owner decision 2026-12-19, AIO-159). Two requests on one point: the latest wins and restarts its duration, the bound is measured from the value beneath so requests never stack, and an opposite request cancels (owner decision 2026-12-19, AIO-159).
+
+### Amendment for one priority array (AIO-780)
+
+Made on 2026-12-20 in the text above, by owner decision: one sixteen-slot priority array with a relinquish default for every commandable point, mirrored from the device where it has one and kept by the node as a virtual array where it does not. Plain points no longer restore a value stored from before the claim: their virtual array falls to the next slot or to its relinquish default, which the configured value act sets. Node-held points are virtual arrays with no driver. The level table speaks of slots used on every point. Agreed with the scheduling pass the same day: the Schedule level is unchanged, and the slot a field Schedule object writes is shown as that schedule, observed or managed.
 
 ### Amendment on the clock of a lease
 
