@@ -17,8 +17,9 @@ Read in this order before the first change, as the lead session or as a speciali
 1. This file.
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
    Linear, team `AIO`.
-3. The design note behind the crate you touch, in [`docs/design/`](docs/design/README.md). Each
-   crate's `//!` header names it.
+3. The design notes: those under "Start here" in [the index](docs/design/README.md), which hold
+   for every crate, then the note behind the crate you touch. Each crate's `//!` header names it,
+   and the index lists the notes by layer with the path rule that restates them.
 
 A decision is settled when it stands in the issue text, which says what a piece delivers, or in the
 design note, which says how it works and why. The lead puts every decision there before it writes a
