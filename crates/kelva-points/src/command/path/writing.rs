@@ -51,18 +51,21 @@ impl CommandPath {
             claim.key = None;
             let text = "the key belongs to another request";
             let why = refused(Refusal::KeyOfAnotherRequest, text);
-            return self.not_made(claim, None, why, now).await;
+            return self.not_made(claim, None, why).await;
         }
         let allowed = self.spots.get(&request.point);
         let allowed = allowed.and_then(|spot| spot.allowed.as_ref());
         let checked = check(&request, &self.table, allowed, now.civil());
         let made = match checked {
-            Ok(length) => self.target(&request).await.map(|target| (target, length)),
+            Ok(length) => match self.unreadable(request.point) {
+                None => self.target(&request).await.map(|target| (target, length)),
+                Some(why) => Err(why),
+            },
             Err(why) => Err(why),
         };
         match made {
             Ok((target, length)) => self.make(claim, target, length, now).await,
-            Err(why) => self.not_made(claim, None, why, now).await,
+            Err(why) => self.not_made(claim, None, why).await,
         }
     }
 
@@ -117,9 +120,20 @@ impl CommandPath {
         may_write.map_err(|blocked| refusal(NotSent::Blocked(blocked)))?;
 
         self.notice_losses(self.clock.now()).await;
-        self.read_what_is_unread().await;
         if self.is_unsettled(request) {
             self.visit(point).await;
+        }
+        // To take its place here would leave its value there, with nobody to release it. It may be one that the
+        // node cannot end: the device has another name in the settings now.
+        if let Some(hold) = self.hold(point)
+            && (hold.slot != slot || hold.place != place.to_string())
+        {
+            let text = format!(
+                "this write goes to slot {slot} at {place}, and the claim on the point is in slot {} at {}: it \
+                 has to be released there first",
+                hold.slot, hold.place
+            );
+            return Err(refused(Refusal::PointMoved, text));
         }
         if self.is_unsettled(request) {
             return Err(refused(
@@ -127,17 +141,28 @@ impl CommandPath {
                 self.why_unsettled(point),
             ));
         }
-        // To take its place here would leave its value there, with nobody to release it.
-        if let Some(hold) = self.hold(point)
-            && hold.place != place.to_string()
-        {
-            let text = format!(
-                "the point is at another place now, and its claim at {} has to be released first",
-                hold.place
-            );
-            return Err(refused(Refusal::PointMoved, text));
-        }
         Ok(Target { place, slot, value })
+    }
+
+    /// Why nothing is written to `point`, if the ledger has a claim that the node cannot read and that may be on
+    /// it.
+    fn unreadable(&self, point: PointId) -> Option<Refused> {
+        let view = self.ledger.view();
+        let mut claims = view.unreadable_claims().iter();
+        let claim = claims.find(|claim| claim.point.is_none_or(|on| on == point))?;
+        let row = claim.row;
+        let text = if claim.point.is_some() {
+            format!(
+                "the claim in row {row} of the ledger cannot be read, so nobody knows what the node left on \
+                 the point"
+            )
+        } else {
+            format!(
+                "the claim in row {row} of the ledger cannot be read, and not even on which point it is: \
+                 nothing is written to any"
+            )
+        };
+        Some(refused(Refusal::EarlierClaimUnreadable, text))
     }
 
     /// Whether the point has a claim whose slot is in doubt or not released yet, or one of which something may
@@ -172,22 +197,6 @@ impl CommandPath {
         }
     }
 
-    /// Reads the slot of every claim that was not read since the start or since the device was lost, before
-    /// anything new is written to the device. It stops at the first that cannot be read.
-    async fn read_what_is_unread(&mut self) {
-        loop {
-            let mut spots = self.spots.iter();
-            let unread = spots.find(|(_, spot)| spot.is_unread && spot.held.is_some());
-            let Some((&point, _)) = unread else {
-                return;
-            };
-            self.visit(point).await;
-            if self.spots.get(&point).is_some_and(|spot| spot.is_unread) {
-                return;
-            }
-        }
-    }
-
     /// Commits the claim, and only then gives the order to the driver.
     async fn make(
         &mut self,
@@ -216,7 +225,7 @@ impl CommandPath {
         claim.replaces = earlier.as_ref().map(|earlier| earlier.id);
         let over = earlier.as_ref().map(|earlier| replaced(earlier, &claim));
         let rows = std::iter::once(claim.clone()).chain(over).collect();
-        if let Err(error) = self.ledger.commit(rows, now.monotonic()).await {
+        if let Err(error) = self.ledger.commit(rows).await {
             // The disk may have the claim after all. So the ledger is put right as soon as that is possible,
             // and the key is free for the same request.
             claim.key = None;
@@ -234,7 +243,7 @@ impl CommandPath {
                     refused(Refusal::StorageNotKnown, text)
                 }
             };
-            return self.not_made(claim, earlier, why, now).await;
+            return self.not_made(claim, earlier, why).await;
         }
 
         let order = WriteOrder {
@@ -271,20 +280,14 @@ impl CommandPath {
 
     /// Refuses a request that nothing was sent for, and records that. `earlier` is the claim on the point
     /// that the ledger may have as over by now.
-    async fn not_made(
-        &mut self,
-        mut claim: Claim,
-        earlier: Option<Claim>,
-        why: Refused,
-        now: Moment,
-    ) -> Answer {
+    async fn not_made(&mut self, mut claim: Claim, earlier: Option<Claim>, why: Refused) -> Answer {
         // Nothing was tried to be stored then either.
         if !self.ledger.has_room() {
             return unrecorded(why);
         }
         refuse(&mut claim, why);
         let rows = earlier.into_iter().chain([claim.clone()]).collect();
-        self.record(rows, now).await;
+        self.record(rows).await;
         self.shown(claim).into()
     }
 }

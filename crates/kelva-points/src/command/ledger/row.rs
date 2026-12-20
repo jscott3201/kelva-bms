@@ -12,10 +12,12 @@ use rusqlite::{Connection, Row, params_from_iter};
 use super::failed;
 use crate::command::claim::{
     Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Outcome,
-    Refusal, Refused, Sent, Slot,
+    Refusal, Refused, Sent, Slot, UnreadableClaim,
 };
 use crate::command::level::Level;
-use crate::command::request::{AskedEnd, PersonName, RequestKey, WriteRequest, Writer};
+use crate::command::request::{
+    AskedEnd, LONGEST_LEASE, PersonName, RequestKey, WriteRequest, Writer,
+};
 use crate::command::settings::LedgerError;
 use crate::point::{PointUnit, Scale, Unit};
 use crate::sample::Value;
@@ -102,10 +104,10 @@ pub(super) const INDEXES: &[(&str, &str)] = &[
         "points_claim_by_key",
         "CREATE UNIQUE INDEX points_claim_by_key ON points_claim (request_key)",
     ),
-    // However the node fails, the file never holds two claims on one level of one point that are open.
+    // However the node fails, the file never holds two claims on one point that are open.
     (
         "points_claim_open",
-        "CREATE UNIQUE INDEX points_claim_open ON points_claim (point, level)
+        "CREATE UNIQUE INDEX points_claim_open ON points_claim (point)
     WHERE state NOT IN ('over', 'refused')",
     ),
 ];
@@ -275,16 +277,42 @@ pub(super) fn read(row: &Row<'_>) -> Result<Claim, LedgerError> {
 }
 
 /// That `column` of `row` cannot be read.
-pub(super) fn unreadable(row: &Row<'_>, column: &'static str) -> LedgerError {
+fn unreadable(row: &Row<'_>, column: &'static str) -> LedgerError {
     match row.get("sequence") {
         Ok(sequence) => LedgerError::Unreadable { sequence, column },
         Err(error) => failed(error),
     }
 }
 
+/// What `row` still says of its claim, of which `column` cannot be right.
+pub(super) fn what_is_left(
+    row: &Row<'_>,
+    column: &'static str,
+) -> Result<UnreadableClaim, LedgerError> {
+    let place: Option<String> = get(row, "place").ok();
+    // The end in UTC is there only for a claim that was made while the clock was trusted.
+    let made_at = time(row, "made_utc_us").ok().flatten();
+    let length = length(row, "length_ns").ok().flatten();
+    let ends_at = time(row, "ends_utc_us").ok().flatten();
+    Ok(UnreadableClaim {
+        row: row.get("sequence").map_err(failed)?,
+        column,
+        claim: parsed(row, "claim").ok(),
+        point: parsed(row, "point").ok(),
+        level: coded(row, "level", Level::from_code).ok(),
+        slot: slot(row).ok().flatten(),
+        place: place.map(|place| FieldText::new(&place)),
+        ends_at: ends_at.or_else(|| made_at?.checked_add(length?)),
+    })
+}
+
 /// The claim, or the name of the column that cannot be read.
 fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
     let state = state(row)?;
+    let hold = hold(row)?;
+    if state.is_open() && hold.is_none() {
+        return Err("slot");
+    }
     Ok(Claim {
         id: parsed(row, "claim")?,
         key: optional::<String>(row, "request_key")?
@@ -303,7 +331,7 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
             boot: boot(row, "made_in_boot")?,
             clock_was_trusted: get(row, "clock_trusted")?,
         },
-        hold: hold(row)?,
+        hold,
         replaces: optional_coded(row, "replaces", |id| id.parse().ok())?,
         outcome: outcome(row)?,
         state,
@@ -342,18 +370,28 @@ fn asked_end(row: &Row<'_>) -> Result<AskedEnd, &'static str> {
 }
 
 fn hold(row: &Row<'_>) -> Result<Option<Hold>, &'static str> {
-    let Some(slot) = optional(row, "slot")? else {
+    let Some(slot) = slot(row)? else {
         return Ok(None);
     };
+    // No claim is made that lasts longer, so this is not one that the node has made.
+    let length = length(row, "length_ns")?.filter(|length| *length <= LONGEST_LEASE);
     Ok(Some(Hold {
         slot,
         place: get(row, "place")?,
         sent: coded(row, "sent_value", value_from)?,
-        length: length(row, "length_ns")?.ok_or("length_ns")?,
+        length: length.ok_or("length_ns")?,
         ends: instant_from(row, "ends_boot_ns")?.ok_or("ends_boot_ns")?,
         boot: boot(row, "ends_in_boot")?,
         ends_at: time(row, "ends_utc_us")?,
     }))
+}
+
+fn slot(row: &Row<'_>) -> Result<Option<u8>, &'static str> {
+    let slot = optional(row, "slot")?;
+    match slot {
+        Some(0 | 17..) => Err("slot"),
+        _ => Ok(slot),
+    }
 }
 
 fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {

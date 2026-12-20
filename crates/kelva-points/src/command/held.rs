@@ -585,6 +585,8 @@ fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
     let is_before_it_was_made =
         claim.made.boot == boot.id && now.monotonic() < claim.made.on_boot_clock;
     if hold.boot == boot.id && !is_before_it_was_made {
+        // No claim has more time left than it was given.
+        hold.ends = hold.ends.min(now.monotonic().saturating_add(hold.length));
         return;
     }
     if let (Some(ends_at), true) = (hold.ends_at, boot.clock_is_trusted) {

@@ -26,6 +26,7 @@ use kelva_points::command::{
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
+use rusqlite::Connection;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
@@ -145,7 +146,7 @@ pub fn end_of(claim: ClaimId) -> ReleaseRequest {
 pub struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut random = [0; 8];
         getrandom::fill(&mut random).unwrap();
         let name = format!("kelva-command-{:016x}", u64::from_ne_bytes(random));
@@ -422,7 +423,8 @@ impl Site {
         self.folder.carry(true);
         self.pass(3 * SECOND).await;
         let open = || node.map(|node| node.commands.open_claims());
-        while !open().iter().flatten().all(|claim| claim.is_recorded) {
+        let fails = || node.is_some_and(|node| node.commands.storage_error().is_some());
+        while fails() || !open().iter().flatten().all(|claim| claim.is_recorded) {
             self.pass(SECOND).await;
         }
         self.wire.storage_fails(false);
@@ -439,6 +441,20 @@ impl Site {
             });
             rows.unwrap().map(Result::unwrap).collect()
         })
+    }
+
+    /// Changes the node's file as somebody does who edits it by hand. Gives how many rows have changed.
+    pub fn edit_ledger(&self, statement: &str) -> usize {
+        let file = Connection::open(self.folder.file()).unwrap();
+        file.execute(statement, []).unwrap()
+    }
+
+    /// The number of the row of `claim`.
+    pub fn number_of(&self, claim: ClaimId) -> i64 {
+        let number = "SELECT sequence FROM points_claim WHERE claim = ?1";
+        let claim = [claim.to_string()];
+        self.wire
+            .in_ledger(|ledger| ledger.query_row(number, claim, |row| row.get(0)).unwrap())
     }
 
     /// The requests that wrote a value, and those that released a slot.

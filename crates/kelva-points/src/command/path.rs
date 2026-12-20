@@ -167,7 +167,8 @@ impl CommandPath {
     ///
     /// # Errors
     ///
-    /// [`StartRefused`], also when a claim that is not over cannot be read: nobody could end it.
+    /// [`StartRefused`]. A claim that cannot be read is no reason: every other one has to end in time. It is
+    /// [listed](Commands::unreadable_claims), and nothing is written to its point.
     pub fn open(
         settings: CommandSettings,
         device: Box<dyn WriteHalf>,
@@ -187,7 +188,8 @@ impl CommandPath {
                 }
             }
         }
-        let (mut ledger, open) = Ledger::open(store).map_err(StartRefused::Ledger)?;
+        let (mut ledger, open) =
+            Ledger::open(store, clock.clone()).map_err(StartRefused::Ledger)?;
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
@@ -243,7 +245,7 @@ impl CommandPath {
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
-        self.ledger.retry(now.monotonic()).await;
+        self.ledger.retry().await;
         if let Some(point) = self.due(now.monotonic()) {
             self.visit(point).await;
         }
@@ -312,7 +314,7 @@ impl CommandPath {
                 changed.push(held.claim.clone());
             }
         }
-        self.record(changed, now).await;
+        self.record(changed).await;
     }
 
     /// Decides every end whose time has come. This alone ends a claim by time, and by the boot clock alone.
@@ -330,12 +332,12 @@ impl CommandPath {
                 spot.hurry(now.monotonic());
             }
         }
-        self.record(changed, now).await;
+        self.record(changed).await;
     }
 
-    async fn record(&mut self, claims: Vec<Claim>, now: Moment) {
+    async fn record(&mut self, claims: Vec<Claim>) {
         if !claims.is_empty() {
-            self.ledger.record(claims, now.monotonic()).await;
+            self.ledger.record(claims).await;
         }
     }
 
@@ -418,7 +420,7 @@ impl CommandPath {
             ours: held.ours(),
         };
         let claim = held.claim.clone();
-        self.ledger.record(vec![claim], now.monotonic()).await;
+        self.ledger.record(vec![claim]).await;
         let result = self.device.release(order).await;
 
         let now = self.clock.now();
@@ -472,7 +474,7 @@ impl CommandPath {
         if let Some(orphans) = orphans {
             self.ledger.view().show_orphans(point, orphans);
         }
-        self.record(changed, now).await;
+        self.record(changed).await;
     }
 
     /// The slots of the node's levels that hold a value, but for the one of the claim.
@@ -526,12 +528,12 @@ impl CommandPath {
                 let is_new = held.end(EndCause::Released, Some(by), reason, now);
                 let claim = held.claim.clone();
                 if is_new {
-                    self.record(vec![claim.clone()], now).await;
+                    self.record(vec![claim.clone()]).await;
                 }
                 return Ok(self.release(point).await.unwrap_or(claim));
             }
             if let Some((earlier, row)) = held.end_earlier(claim, by.clone(), reason.clone(), now) {
-                self.record(vec![row], now).await;
+                self.record(vec![row]).await;
                 let is_recorded = self.ledger.view().shown(claim).is_none();
                 return Ok(Claim {
                     is_recorded,
@@ -553,6 +555,6 @@ impl CommandPath {
         let changed = held
             .flat_map(|held| held.shorten(length, now.monotonic()))
             .collect();
-        self.record(changed, now).await;
+        self.record(changed).await;
     }
 }

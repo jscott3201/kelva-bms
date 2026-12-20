@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::spawn_blocking;
 
 use super::check::refused;
-use super::claim::{Claim, Orphan, Outcome, Refusal, Sent};
+use super::claim::{Claim, Orphan, Outcome, Refusal, Sent, UnreadableClaim};
 use super::ledger::View;
 use super::request::{ReleaseRequest, WriteRequest};
 use super::settings::LedgerError;
@@ -149,6 +149,14 @@ impl Commands {
     #[must_use]
     pub fn open_claims(&self) -> Vec<Claim> {
         self.view.open_claims()
+    }
+
+    /// The claims in the ledger that are not over and that the node could not take up at the start, in the order
+    /// of their rows. Normally there are none. Each needs a person: the node does not end it, and writes nothing
+    /// to its point.
+    #[must_use]
+    pub fn unreadable_claims(&self) -> Vec<UnreadableClaim> {
+        self.view.unreadable_claims().to_vec()
     }
 
     /// The slots of the node's own levels that hold a value without a claim, as they were read last.

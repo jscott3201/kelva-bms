@@ -60,12 +60,16 @@ async fn a_claim_of_which_nobody_knows_whether_it_is_stored_is_not_sent_and_can_
     let held = site.claim(&node, set("a", 20.0)).await;
     let other = Connection::open(site.folder.file()).unwrap();
     other.execute_batch(FAIL_AT_THE_END).unwrap();
-    for (key, request) in [("b", set("b", 22.0)), ("c", turn("c", true))] {
+    // The second one comes in the pause after the first, and is not even tried.
+    for (request, code) in [
+        (set("b", 22.0), "storage_not_known"),
+        (turn("c", true), "storage_failed"),
+    ] {
         let answer = site.write(&node, request).await;
         let Outcome::Refused(why) = &answer.outcome else {
             panic!("{answer:?}");
         };
-        assert_eq!(why.rule.code(), "storage_not_known", "{key}");
+        assert_eq!(why.rule.code(), code);
         assert_eq!(answer.sent, Sent::No);
         assert!(!answer.claim.unwrap().is_recorded);
     }

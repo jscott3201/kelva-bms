@@ -1,9 +1,12 @@
 //! A node that loses its power at any moment, and what it does when it starts again.
 
+use std::time::UNIX_EPOCH;
+
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::id::ClaimId;
 use kelva_points::command::{
-    ClaimState, CommandSettings, EndCause, Level, Outcome, Sent, StartRefused,
+    ClaimState, CommandSettings, EndCause, Level, LevelTable, Outcome, PersonName, Sent,
+    StartRefused,
 };
 use kelva_points::point::Point;
 
@@ -270,6 +273,63 @@ async fn a_claim_on_a_point_that_is_somewhere_else_now_is_released_where_it_was_
     let claim = site.claim(&node, again).await;
     assert_eq!(claim.outcome, Outcome::Applied);
     assert_eq!(site.held().await, Some(21.0));
+}
+
+/// To write to the new slot would leave the value in the old one, with nobody to release it.
+#[tokio::test(start_paused = true)]
+async fn a_claim_in_another_slot_than_its_level_has_now_is_released_there_first() {
+    let (site, node) = Site::with_node().await;
+    let claim = site
+        .claim(&node, lasting(10 * MINUTE, set("a", 20.0)))
+        .await;
+    node.crash(&site).await;
+    let table = LevelTable::new([7, 9, 10, 12, 13, 14, 15]).unwrap();
+    let grace = PersonName::new("Grace").unwrap();
+    let changed = CommandSettings {
+        table: table.confirmed(grace, UNIX_EPOCH),
+        ..settings(boot("first", false))
+    };
+    let node = site.start_node_with(changed).await.unwrap();
+    let refused = site.claim(&node, set("b", 22.0)).await;
+    let Outcome::Refused(why) = &refused.outcome else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(why.rule.code(), "point_moved");
+    let text = "this write goes to slot 9 at bacnet:1001/2:1/85, and the claim on the point is in slot 8 at \
+                bacnet:1001/2:1/85: it has to be released there first";
+    assert_eq!(why.text, text);
+    assert_eq!(site.sent(), (1, 0));
+    assert_eq!(
+        site.look_up(&node, claim.id).await.state,
+        ClaimState::Applied
+    );
+    site.release(&node, claim.id).await.unwrap();
+    assert_eq!(site.slots(SETPOINT).await, []);
+    assert_eq!(site.sent(), (1, 1));
+}
+
+/// As when the number of the device was corrected in the settings.
+#[tokio::test(start_paused = true)]
+async fn a_claim_on_a_device_that_has_another_number_now_keeps_the_point_and_says_where_it_is() {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, lasting(MINUTE, set("a", 20.0))).await;
+    node.crash(&site).await;
+    let changed = site.edit_ledger("UPDATE points_claim SET place = 'bacnet:7/2:1/85'");
+    assert_eq!(changed, 1);
+    let node = site.start_node(boot("first", false)).await;
+    for key in ["b", "c"] {
+        let refused = site.claim(&node, set(key, 22.0)).await;
+        let Outcome::Refused(why) = &refused.outcome else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(why.rule.code(), "point_moved");
+        assert!(why.text.contains("slot 8 at bacnet:7/2:1/85"), "{why:?}");
+        // The second one comes when the claim is to end, and cannot.
+        site.pass(MINUTE).await;
+    }
+    let now = site.look_up(&node, claim.id).await;
+    assert!(matches!(now.state, ClaimState::Ending { .. }), "{now:?}");
+    assert_eq!(site.sent(), (1, 0));
 }
 
 #[tokio::test(start_paused = true)]

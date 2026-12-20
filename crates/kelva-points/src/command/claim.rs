@@ -371,10 +371,13 @@ pub enum Refusal {
     NoReason,
     /// The reason is longer than 256 bytes.
     ReasonTooLong,
+    /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
+    /// the node left there is not known, and nobody ends it.
+    EarlierClaimUnreadable,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,
-    /// The point is at another place now than a moment ago, or than its earlier claim, which has to be
-    /// released there first.
+    /// The point is at another place now than a moment ago. Or its earlier claim is at another place, or in
+    /// another slot than that of the level now, and has to be released there first.
     PointMoved,
     /// The device cannot hold the value, such as the state 0.
     ValueNotHeld,
@@ -401,7 +404,7 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
@@ -414,6 +417,7 @@ impl Refusal {
         Self::EndTooFar,
         Self::NoReason,
         Self::ReasonTooLong,
+        Self::EarlierClaimUnreadable,
         Self::NotCommandable,
         Self::PointMoved,
         Self::ValueNotHeld,
@@ -444,6 +448,7 @@ impl Refusal {
             Self::EndTooFar => "end_too_far",
             Self::NoReason => "no_reason",
             Self::ReasonTooLong => "reason_too_long",
+            Self::EarlierClaimUnreadable => "earlier_claim_unreadable",
             Self::AnotherDevice => "another_device",
             Self::DeviceUnreachable => "device_unreachable",
             Self::NotCommandable => "not_commandable",
@@ -579,6 +584,35 @@ pub struct Orphan {
     pub held: Slot,
     /// When it was seen last, in UTC.
     pub seen: SystemTime,
+}
+
+/// A row of the ledger whose claim the node does not take up, although it is not over.
+///
+/// Something in the row is not what the node writes: the file was damaged, or somebody has changed it. The node
+/// does not release the slot of such a claim, because it cannot know that the value there is its own, and it
+/// never changes the row. It is listed for a person until the row is put right and the node started again.
+///
+/// What is `None` cannot be read either.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadableClaim {
+    /// The number of the row: `sequence` in the table `points_claim`.
+    pub row: i64,
+    /// The first column that cannot be right. It is `point` as well when an earlier row has an open claim on
+    /// the same point: a point has one at most.
+    pub column: &'static str,
+    /// The claim.
+    pub claim: Option<ClaimId>,
+    /// The point. Nothing new is written to it, and to no point at all when this is `None`.
+    pub point: Option<PointId>,
+    /// The level.
+    pub level: Option<Level>,
+    /// The slot on the device.
+    pub slot: Option<u8>,
+    /// The place on the device, in the driver's words.
+    pub place: Option<FieldText>,
+    /// When the claim was to end, in UTC, by the clock of the machine when it was made. That clock may have been
+    /// wrong.
+    pub ends_at: Option<SystemTime>,
 }
 
 #[cfg(test)]

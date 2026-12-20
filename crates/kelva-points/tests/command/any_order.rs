@@ -177,14 +177,20 @@ fn any_event() -> impl Strategy<Value = Event> {
     ]
 }
 
+/// What the node has answered.
+enum Told {
+    Write(Answer),
+    Release(Result<Claim, ReleaseRefused>),
+}
+
 /// The building and what was asked of its node.
 struct World {
     site: Site,
     node: Option<Node>,
     boots: u32,
     requests: Vec<(Ask, u16)>,
-    answers: Vec<JoinHandle<Answer>>,
-    releases: Vec<JoinHandle<Result<Claim, ReleaseRefused>>>,
+    /// What was asked of the node and not answered yet, the oldest first. The answers come in this order too.
+    calls: Vec<JoinHandle<Told>>,
     /// Every claim that the node has ever told of, with its end when that came.
     told: BTreeMap<String, Claim>,
     /// The claims that a person has ended, as the node has told that person.
@@ -207,8 +213,7 @@ impl World {
             node: Some(node),
             boots: 0,
             requests: Vec::new(),
-            answers: Vec::new(),
-            releases: Vec::new(),
+            calls: Vec::new(),
             told: BTreeMap::new(),
             ended: BTreeSet::new(),
             answer: Answers::Promptly,
@@ -228,12 +233,14 @@ impl World {
         let length = Duration::from_secs(lasts.into());
         let request = lasting(length, ask.request(number));
         let answer = self.node().commands.write(request);
-        self.answers.push(tokio::spawn(answer));
+        let call = tokio::spawn(async move { Told::Write(answer.await) });
+        self.calls.push(call);
     }
 
     fn release(&mut self, claim: &Claim) {
         let answer = self.node().commands.release(end_of(claim.id));
-        self.releases.push(tokio::spawn(answer));
+        let call = tokio::spawn(async move { Told::Release(answer.await) });
+        self.calls.push(call);
     }
 
     /// Releases the claim of the request with this number as soon as there is one, however the write goes.
@@ -316,8 +323,7 @@ impl World {
                     self.site.pass(5 * SECOND).await;
                 }
                 self.node.take().unwrap().crash(&self.site).await;
-                self.answers.clear();
-                self.releases.clear();
+                self.calls.clear();
                 // What was only in its memory is gone with it, such as an end that the disk did not take.
                 self.told.retain(|_, claim| claim.is_recorded);
                 self.set_disk(true).await;
@@ -388,27 +394,10 @@ impl World {
     async fn check(&mut self) {
         self.site.wire.check();
         // What was answered is older than what is open now.
-        let answers = finished(&mut self.answers).await;
-        let releases = finished(&mut self.releases).await;
+        let answers = finished(&mut self.calls).await;
         let (open, on_disk) = self.open().await;
         for answer in answers {
-            let Some(claim) = answer.claim else {
-                continue;
-            };
-            assert_eq!(answer.outcome, claim.outcome);
-            assert_eq!(answer.sent, claim.write.sent);
-            self.take(claim);
-        }
-        for claim in releases.into_iter().flatten() {
-            let is_in_force = !matches!(
-                claim.state,
-                ClaimState::Ending { .. } | ClaimState::Over(_) | ClaimState::Refused
-            );
-            assert!(!is_in_force, "it was released: {claim:?}");
-            if claim.is_recorded {
-                self.ended.insert(claim.id.to_string());
-            }
-            self.take(claim);
+            self.take_answer(answer);
         }
         for claim in open.iter().cloned() {
             self.take(claim);
@@ -417,7 +406,7 @@ impl World {
         let is_open = |id: &str| open.iter().any(|claim| claim.id.to_string() == id);
         for id in on_disk.iter().filter(|id| !is_open(id)) {
             // It is being stored for somebody who still waits, or the node knows that it is over.
-            let is_under_way = !self.answers.is_empty();
+            let is_under_way = !self.calls.is_empty();
             if !is_under_way {
                 let known = self.site.look_up(self.node(), id.parse().unwrap()).await;
                 assert!(!known.is_open(), "{known:?}");
@@ -426,6 +415,34 @@ impl World {
         for point in [SETPOINT, FAN] {
             self.check_slot(point).await;
         }
+    }
+
+    fn take_answer(&mut self, answer: Told) {
+        let claim = match answer {
+            Told::Write(answer) => {
+                let Some(claim) = answer.claim else {
+                    return;
+                };
+                assert_eq!(answer.outcome, claim.outcome);
+                assert_eq!(answer.sent, claim.write.sent);
+                claim
+            }
+            Told::Release(answer) => {
+                let Ok(claim) = answer else {
+                    return;
+                };
+                let is_in_force = !matches!(
+                    claim.state,
+                    ClaimState::Ending { .. } | ClaimState::Over(_) | ClaimState::Refused
+                );
+                assert!(!is_in_force, "it was released: {claim:?}");
+                if claim.is_recorded {
+                    self.ended.insert(claim.id.to_string());
+                }
+                claim
+            }
+        };
+        self.take(claim);
     }
 
     /// A value that the node wrote is in the slot only while a claim on the point is open.
@@ -480,7 +497,8 @@ impl World {
             && !(was_seen && claim.write.after == Some(Slot::Holds(held)))
     }
 
-    /// The claims that are open as the node says, and those that are open on its disk. They are the same, unless the node says that it is not recorded.
+    /// The claims that are open as the node says, and those that are open on its disk. They are the same, unless
+    /// the node says that it is not recorded.
     async fn open(&self) -> (Vec<Claim>, BTreeSet<String>) {
         let mut tries = 0;
         loop {
@@ -556,8 +574,7 @@ impl World {
         // not done what it was to do.
         self.site.pass(90 * SECOND).await;
         self.check().await;
-        assert!(self.answers.is_empty());
-        assert!(self.releases.is_empty());
+        assert!(self.calls.is_empty());
         // The end of one may have come at this very moment.
         if !self.node().commands.open_claims().iter().all(is_seen) {
             self.site.pass(3 * SECOND).await;

@@ -10,7 +10,9 @@ use kelva_points::command::{
 use kelva_points::point::{Accepts, Point};
 use kelva_points::sample::Value;
 
-use crate::support::{MINUTE, Node, SECOND, SETPOINT, Site, boot, id, set, setpoint, settings};
+use crate::support::{
+    MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, id, set, setpoint, settings,
+};
 
 /// A device with the setpoint and some mode selectors.
 struct Selectors {
@@ -137,24 +139,34 @@ async fn what_is_to_end_comes_before_what_is_only_looked_at() {
     assert_eq!(node.commands.open_claims().len(), 10);
 }
 
+/// A write reads the slot of its own point before it writes. The others wait for their turn.
 #[tokio::test(start_paused = true)]
-async fn after_a_start_every_claim_is_read_before_anything_new_is_written() {
-    let selectors = Selectors::new(12).await;
+async fn after_a_loss_a_person_does_not_wait_until_every_other_claim_was_read() {
+    let selectors = Selectors::new(40).await;
     let (site, node) = (&selectors.site, selectors.start_node().await);
-    for number in 2..=12 {
+    for number in 2..=40 {
         selectors.choose(&node, number, AskedEnd::Default).await;
     }
-    node.crash(site).await;
     site.device.answer_after(SECOND / 2);
-    let node = selectors.start_node().await;
-    assert!(unconfirmed(&node) > 5);
-    let write = tokio::spawn(node.commands.write(set("new", 21.0)));
-    while site.sent().0 == 11 {
-        site.pass(SECOND / 20).await;
-    }
+    node.device_was_lost();
+    site.pass(SECOND).await;
+    let asked = site.now();
+    let write = tokio::spawn(node.commands.write(set("now", 21.0)));
+    // The last one that would be read.
+    let claims = node.commands.open_claims().into_iter();
+    let last = claims.max_by_key(|claim| claim.point).unwrap();
+    let release = tokio::spawn(node.commands.release(end_of(last.id)));
+    let write = site.finish(write).await.unwrap();
+    assert_eq!(write.outcome, Outcome::Applied);
+    let released = site.finish(release).await.unwrap().unwrap();
+    assert_eq!(released.state, ClaimState::Over(EndCause::Released));
+    let took = site.now().checked_duration_since(asked).unwrap();
+    // A read that was under way, one of the driver, three requests for the write and four for the release, and
+    // one more that is due between the two.
+    assert!(took < 8 * SECOND, "{took:?}");
+    assert!(unconfirmed(&node) > 20, "{}", unconfirmed(&node));
+    site.pass(60 * SECOND).await;
     assert_eq!(unconfirmed(&node), 0);
-    let claim = site.finish(write).await.unwrap().claim.unwrap();
-    assert_eq!(claim.outcome, Outcome::Applied);
 }
 
 #[tokio::test(start_paused = true)]
