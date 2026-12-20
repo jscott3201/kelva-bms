@@ -262,7 +262,10 @@ fn a_claim_is_taken_up_with_the_one_before_unless_its_own_value_was_seen() {
             }
         };
         assert_eq!(unreadable, [expected], "{damage}");
-        assert_eq!(open.len(), usize::from(is_unreadable), "{damage}");
+        // What it wrote itself is known all the same when the other row is not there.
+        let is_alone = is_unreadable || damage.contains("SET claim");
+        let expected = is_alone.then(|| (later.clone(), None));
+        assert_eq!(open, Vec::from_iter(expected), "{damage}");
     }
 }
 

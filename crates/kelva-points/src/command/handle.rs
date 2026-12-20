@@ -162,7 +162,8 @@ impl Commands {
 
     /// The claims in the ledger that are not over and that the node could not take up at the start, in the order
     /// of their rows. Normally there are none. Each needs a person: the node does not end it, and writes nothing
-    /// to its point.
+    /// to its point. One whose `replaces` names a claim that is not there is listed and ends in time
+    /// [all the same](UnreadableClaim).
     #[must_use]
     pub fn unreadable_claims(&self) -> Vec<UnreadableClaim> {
         self.view.unreadable_claims().to_vec()

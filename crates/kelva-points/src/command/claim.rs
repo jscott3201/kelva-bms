@@ -241,9 +241,15 @@ pub enum EndCause {
     Replaced,
     /// Its slot holds a value that is not the node's. Nothing was written over it.
     ///
-    /// It may be the node's after all in one case: the device made another number of the one that it was sent,
-    /// and no read told the node so in time, because the device was lost or the node stopped right after the
-    /// write. The slot is then [listed](Orphan) for a person.
+    /// It may be the node's after all when the device made another number of the one that it was sent, and no
+    /// read told the node so in time:
+    ///
+    /// - the device was lost, or the node stopped, right after the write;
+    /// - the answer to the write was lost, so nobody knows whether the number has anything to do with it;
+    /// - the device said yes, and its slot still looked as before at the first read after that;
+    /// - every read failed for as long as the write may have been on its way.
+    ///
+    /// The slot is then [listed](Orphan) for a person.
     ReplacedByAnotherWriter,
     /// Its slot was found empty although nobody ended the claim: the device started anew, or somebody
     /// emptied it. The value is not written again.
@@ -617,6 +623,9 @@ pub struct Orphans {
 /// Something in the row is not what the node writes: the file was damaged, or somebody has changed it. The node
 /// does not release the slot of such a claim, because it cannot know that the value there is its own, and it
 /// never changes the row. It is listed for a person until the row is put right and the node started again.
+///
+/// In one case the node takes the claim up all the same, and ends it in time: its `replaces` names a claim that is
+/// not in the ledger any more. It is listed because nobody knows what that one left in the slot.
 ///
 /// What is `None` cannot be read either.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -389,7 +389,12 @@ fn open_claims(
                         unreadable.push(rest);
                         None
                     }
-                    _ => {
+                    // The same when its row is not there. This claim ends in time all the same.
+                    None => {
+                        unreadable.push(row::what_is_left(row, "replaces")?);
+                        None
+                    }
+                    Some(Ok(_)) => {
                         unreadable.push(row::what_is_left(row, "replaces")?);
                         continue;
                     }

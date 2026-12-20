@@ -7,7 +7,9 @@ use kelva_points::command::{
     ClaimState, EndCause, LedgerError, Outcome, ReleaseRefused, StartRefused,
 };
 
-use crate::support::{FAN, MINUTE, Node, SECOND, Site, boot, id, lasting, set, settings, turn};
+use crate::support::{
+    FAN, Halt, MINUTE, Node, SECOND, Site, boot, id, lasting, set, settings, turn,
+};
 
 /// The code with which a write is refused.
 async fn refusal(site: &Site, node: &Node, request: kelva_points::command::WriteRequest) -> String {
@@ -70,6 +72,43 @@ async fn one_row_that_cannot_be_read_keeps_no_other_claim_from_its_end_and_is_le
     let over = site.look_up(&node, damaged.id).await;
     assert_eq!(over.state, ClaimState::Over(EndCause::Restarted));
     assert_eq!(site.slots(FAN).await, []);
+}
+
+/// What the first one left is not known any more, and what the later one wrote is.
+#[tokio::test(start_paused = true)]
+async fn a_claim_whose_row_before_is_gone_ends_in_time_and_its_point_is_left_to_a_person() {
+    let (site, node) = Site::with_node().await;
+    site.claim(&node, lasting(10 * MINUTE, set("a", 18.0)))
+        .await;
+    node.halt(Halt::AfterWrite);
+    let later = tokio::spawn(node.commands.write(lasting(MINUTE, set("b", 21.0))));
+    site.pass(3 * SECOND).await;
+    node.crash(&site).await;
+    later.abort();
+    let deleted = site.edit_ledger("DELETE FROM points_claim WHERE state = 'over'");
+    assert_eq!(deleted, 1);
+    let node = site.start_node(boot("first", false)).await;
+    let open = node.commands.open_claims();
+    let [claim] = &open[..] else {
+        panic!("{open:?}");
+    };
+    assert_eq!(claim.state, ClaimState::Applied);
+    let [row] = &node.commands.unreadable_claims()[..] else {
+        panic!("{:?}", node.commands.unreadable_claims());
+    };
+    assert_eq!(
+        (row.row, row.column, row.claim),
+        (site.number_of(claim.id), "replaces", Some(claim.id))
+    );
+    site.pass(MINUTE).await;
+    let over = site.look_up(&node, claim.id).await;
+    assert_eq!(over.state, ClaimState::Over(EndCause::Expired));
+    assert_eq!(site.held().await, None);
+    let refused = refusal(&site, &node, set("c", 22.0)).await;
+    assert!(
+        refused.starts_with("earlier_claim_unreadable: "),
+        "{refused}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -58,8 +58,12 @@ const MOST_WAITING: usize = 64;
 /// regular reads of the driver go on beside it.
 ///
 /// [`run`](Self::run) has to run for as long as the node does. **Without it no write ends in time**: treat
-/// its end as a failure of the node. It can be dropped at any moment, which is the same to the ledger and
-/// the device as a loss of power.
+/// its end as a failure of the node.
+///
+/// **One path for each process and store, for as long as the process runs.** To the ledger and the device its end
+/// together with the process is the same as a loss of power, at any moment. To drop it and open another one in the
+/// same process is not: a change that the disk has not answered yet goes on by itself, and may come after the new
+/// path has read the ledger.
 pub struct CommandPath {
     device: Box<dyn WriteHalf>,
     clock: Clock,
@@ -163,7 +167,8 @@ impl CommandPath {
     /// Opens the ledger in the node's `store`, and takes up every claim in it that is not over. The table is
     /// made when it is not there. Nothing is sent before [`run`](Self::run).
     ///
-    /// It waits for the disk, and up to five seconds for another connection. Open one at a time for a store.
+    /// It waits for the disk, and up to five seconds for another connection. Open one only for a store, and no
+    /// second one after it in the same process.
     ///
     /// # Errors
     ///
