@@ -23,8 +23,8 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 ## The bottom crate
 
 - `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
-  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244) and the
-  node journal (AIO-79). The port will also report lost time: wall time that went forward without the
+  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244), the
+  node journal (AIO-79) and the field-text character classes that `FieldText` and the screens share. The port will also report lost time: wall time that went forward without the
   boot clock (AIO-405).
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
