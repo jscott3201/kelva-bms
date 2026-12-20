@@ -15,7 +15,8 @@ paths:
 # kelva-base, kelva-node, kelva-cli and the repository tooling
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
-(AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+(AIO-17), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
+[`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
@@ -52,11 +53,24 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 ## The node
 
 - `kelva-node` is the only crate that wires the others together.
-- Four kinds of data: node settings (a small TOML file per box), site configuration (revisioned,
+- Four kinds of data: node settings (a small TOML file per box, only what the node needs before
+  its store opens; console only), site configuration (revisioned,
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
 - A restored node starts with automation stopped and writes off until an administrator resets them.
-- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles.
+- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles; site-defined
+  roles from the rights register join them in the first release.
+- Settings: every tunable is declared once in the settings register in `kelva-base` (default,
+  bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
+  might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
+  is listed as a fixed floor. A value outside bounds, a site range or a lock is refused with a
+  reason code, never clamped. A looser change, and every change in a safety group, needs the
+  group's right and Administer access, a fresh sign-in and a reason; agents never change a
+  setting. Box settings live in the store under Administer node; units are typed as base kinds
+  in `kelva-base` and physical units named by unit-register key.
+- Rights: every right is declared once in the rights register, with whether an agent may ever
+  hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
+  role never holds a by-name right, and editing a role you hold is refused.
 - Every act passes one decision function with Cedar behind it (AIO-113). Roles are action groups;
   the shipped refusals are forbid policies with reason codes; each grant row becomes one permit
   built as JSON, never pasted text; the policy set is validated strictly at publish and at every
