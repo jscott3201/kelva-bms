@@ -60,7 +60,9 @@ corrected.
 - A grant without the remote flag is refused on every remote road. An outside party works remotely
   only inside an access window; a remote session ends at the remote idle limit.
 - A remote session may not make a change that widens remote reach (Cedar rule
-  `setting.remote_cannot_widen`); the settings that count are marked in the note's "Site settings".
+  `setting.remote_cannot_widen`). The mark lives in the settings register and any owning note sets
+  it; it also covers acts that are not settings, such as adding a trust anchor (`kelva certs trust
+  add`).
   Agents are never local; an agent's grant needs the remote flag to act over a remote road.
 - BACnet routing sessions are read-only, and none exists until the BACnet stack can refuse forwarded
   writes; no write ever reaches equipment except through command authority. They are off by
