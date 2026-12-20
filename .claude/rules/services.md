@@ -37,12 +37,14 @@ decision, the note wins: tell the lead so this file is corrected.
   and never changes an alarm on its own. Acknowledging needs a signed-in session.
 - Only alarms escalate. Everything else is a subscription told once or folded into a digest.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
-  step runs. Rotas are built in at v0.4.
+  step runs. Rotas are built in (v0.8 Sequences). Every route ends in a role of last resort.
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
   only through a service the site runs, by webhook (owner, 2026-12-19). All outbound traffic goes
   through the one egress guard.
 - Quiet hours, preferences and empty rotas move a message to a digest or the next step, never drop
-  it. Each recipient reads their own language, units and time format.
+  it silently: an alarm that reached nobody raises a Node alarm. Notification is a module of
+  `kelva-alarms`; schedules and the egress guard reach it through interfaces `kelva-node` wires.
+  A delivery id is unique per recipient, step, repeat and channel, and random. Each recipient reads their own language, units and time format.
 - Every notice is journaled: who was told, by which channel, the result, who opened it and who
   acknowledged. Agents read and propose; they never send, mute or acknowledge.
 

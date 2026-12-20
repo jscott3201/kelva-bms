@@ -271,7 +271,7 @@ Alarm rules are edited live by a person with the right, and each change is journ
 
 ## Routing, escalation and notification
 
-Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in at v0.4, and SMS, voice and chat stay behind a webhook.
+Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in (v0.8 Sequences), web push is sent by the node itself, routes can name people by place (“responsible for the place”), each delivery id is unique per recipient and cannot be guessed, and SMS, voice and chat stay behind a webhook.
 
 The list in the workspace is always the truth and needs no network beyond the site. Email and webhook are best-effort copies of it. The node never depends on a cloud service to alarm.
 
@@ -298,7 +298,8 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 | Email | Yes | Through the site’s mail relay. Plain text with a link to the alarm. No acknowledgement by reply |
 | Webhook | Yes | HTTPS POST of a JSON document, signed with a shared secret, with a timestamp and a delivery id |
 | Work item | Yes | A class can open a light work item on the node (FS-17) |
-| SMS, push, pager | Through a webhook | To a paging or messaging service the site already uses |
+| SMS, voice, chat, pager | Through a webhook | To a paging or messaging service the site already uses |
+| Web push | Yes, sent by the node | Changed by the notifications note: the node sends web push itself, off until a site turns it on |
 | BACnet notification out | Later | With the BACnet point mirror |
 
 ### Delivery
