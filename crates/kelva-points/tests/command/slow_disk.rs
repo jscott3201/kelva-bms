@@ -17,7 +17,7 @@ use kelva_points::command::{
 };
 use kelva_points::point::Point;
 use rusqlite::Connection;
-use tokio::runtime::Builder;
+use tokio::runtime::{Builder, Runtime};
 use tokio::time::sleep;
 
 use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
@@ -211,6 +211,30 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
     });
 }
 
+/// A runtime that waits for no thread when it goes, also when an assertion fails. A thread that never comes back
+/// ends with the process.
+struct Unwaited(Option<Runtime>);
+
+impl Unwaited {
+    fn new() -> Self {
+        Self(Some(
+            Builder::new_current_thread().enable_time().build().unwrap(),
+        ))
+    }
+
+    fn block_on(&self, test: impl Future<Output = ()>) {
+        self.0.as_ref().unwrap().block_on(test);
+    }
+}
+
+impl Drop for Unwaited {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
 /// From here on a change of a claim never ends.
 const NEVER_ENDS: &str = "\
     CREATE VIEW forever AS WITH RECURSIVE number (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM number) \
@@ -219,7 +243,7 @@ const NEVER_ENDS: &str = "\
 
 #[test]
 fn claims_end_also_while_a_call_to_the_disk_never_returns() {
-    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    let runtime = Unwaited::new();
     runtime.block_on(async {
         let (folder, slots) = (Folder::new(), Slots::default());
         let (commands, end) = claims_that_end_together(&folder, &slots).await;
@@ -239,6 +263,4 @@ fn claims_end_also_while_a_call_to_the_disk_never_returns() {
         assert!(asked.elapsed() < 2 * SECOND);
         assert!(slots.held.lock().unwrap().is_empty());
     });
-    // It waits for no thread. This one ends with the process.
-    runtime.shutdown_background();
 }

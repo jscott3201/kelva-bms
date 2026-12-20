@@ -363,6 +363,12 @@ mod tests {
                 before: before.as_ref(),
                 answer: answer.as_ref(),
             };
+            // The node's are the value that was sent, the one that was found in the slot first, and while there
+            // is none of those, both values of the claim before.
+            let earlier_ones = earlier.iter().flatten().filter(|_| found.is_none());
+            let ours = earlier_ones.chain(&found).chain([&sent]);
+            let expected = ours.into_iter().any(|one| holds(&slot, one));
+            prop_assert_eq!(known.is_ours(&slot), expected);
             match known.later(&slot) {
                 Verdict::InForce(value) => {
                     prop_assert_eq!(&slot, &Slot::Holds(value));

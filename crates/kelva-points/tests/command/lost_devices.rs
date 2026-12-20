@@ -311,6 +311,30 @@ async fn a_device_that_only_counts_as_lost_is_released_when_a_claim_ends() {
     assert_eq!(site.sent(), (1, 1));
 }
 
+/// One try there can take many seconds, in which nothing else is done.
+#[tokio::test(start_paused = true)]
+async fn a_release_to_a_device_that_counts_as_lost_is_tried_every_five_minutes() {
+    let (site, node) = Site::with_node().await;
+    let claim = site
+        .claim(&node, lasting(10 * MINUTE, set("a", 21.0)))
+        .await;
+    node.crash(&site).await;
+    let silent = Simulated::SupplyFanCommand;
+    let settings = settings(boot("first", false));
+    let node = site.start_node_on(settings, &[silent]).await.unwrap();
+    site.device.ignore(silent.object());
+    site.wire.writes_are(Fate::Lost);
+    site.pass(10 * MINUTE).await;
+    // The waits have grown to their longest by then.
+    site.pass(15 * MINUTE).await;
+    let before = site.look_up(&node, claim.id).await;
+    assert_eq!(before.state, ENDING);
+    site.pass(60 * MINUTE).await;
+    let after = site.look_up(&node, claim.id).await;
+    let tries = after.release_tries - before.release_tries;
+    assert!((11..=12).contains(&tries), "{tries}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn another_device_at_the_address_gets_no_write_and_no_release() {
     let (mut site, node) = Site::with_node().await;
