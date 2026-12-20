@@ -114,3 +114,32 @@ async fn a_terminal_that_closes_stops_the_node_in_order() {
         assert!(!site.fan_is_held().await);
     }
 }
+
+/// Somebody presses Ctrl+C and closes the terminal while the node is still at its releases. That is no second signal,
+/// however late it comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_closes_during_the_stop_does_not_cut_it_short() {
+    let site = Site::new().await;
+    let mut node = site.start();
+    node.turn_on_the_fan();
+    // One release takes several requests, and each of them this long.
+    site.device.answer_after(Duration::from_secs(1));
+    node.signal(Signal::INT);
+    node.until_line("told to stop");
+    let began = Instant::now();
+    // Past the second in which any signal would belong to the first.
+    while node
+        .lines_with("told to stop again, and the stop goes on")
+        .is_empty()
+    {
+        assert!(began.elapsed() < LONG, "{:#?}", node.log);
+        node.signal(Signal::HUP);
+        node.until_line("told to stop again");
+        thread::sleep(PAUSE);
+    }
+    assert!(began.elapsed() >= Duration::from_millis(900));
+    site.device.answer_after(Duration::ZERO);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    assert!(node.lines_with("a second time").is_empty());
+    assert!(!site.fan_is_held().await);
+}

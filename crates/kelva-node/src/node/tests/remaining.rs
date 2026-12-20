@@ -5,13 +5,13 @@ use std::time::UNIX_EPOCH;
 use kelva_base::id::Id;
 use kelva_bench_device::Point as Simulated;
 use kelva_drivers::bacnet::NetworkSettings;
-use kelva_points::command::{ClaimState, EndCause};
+use kelva_points::command::{ClaimState, EndCause, Outcome, Sent};
 use kelva_points::sample::Value;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, mode};
-use crate::node::{NotStarted, StartFailed, Stopped};
+use crate::node::{ClaimsLeft, NotStarted, StartFailed, Stopped};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -205,6 +205,31 @@ async fn a_claim_that_is_over_is_listed_when_the_store_does_not_know_that() {
     assert!(stopped.is_in_order(), "{stopped:?}");
     let ledger = building.ledger();
     assert_eq!(ledger, ["over - - replaced_by_another_writer"]);
+}
+
+/// The store is gone, so the command is refused and nothing is sent for it. The store does not know of it either, and
+/// that matters to nobody.
+#[tokio::test(start_paused = true)]
+async fn a_refused_command_that_the_store_does_not_have_neither_holds_the_stop_nor_counts() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    building.take_store_away();
+    let answer = node.write("refused", fan(), Value::Boolean(true)).await;
+    assert!(matches!(answer.outcome, Outcome::Refused(_)), "{answer:?}");
+    assert_eq!(answer.sent, Sent::No);
+    let commands = &node.node.parts.authority.as_ref().unwrap().commands;
+    let unrecorded = commands.unrecorded_claims().into_iter();
+    let states: Vec<_> = unrecorded.map(|claim| claim.state).collect();
+    assert_eq!(states, [ClaimState::Refused]);
+
+    let began = Instant::now();
+    let stopped = node.node.stop().await;
+    let took = began.elapsed();
+    assert!(took < 5 * SECOND, "{took:?}");
+    assert_eq!(stopped.claims, Some(ClaimsLeft::default()));
+    assert!(stopped.is_in_order(), "{stopped:?}");
+    assert!(log.with("a claim").is_empty(), "{:?}", log.with("a claim"));
+    assert_eq!(building.slot(FAN).await, None);
 }
 
 /// Neither the device nor the store takes the end.

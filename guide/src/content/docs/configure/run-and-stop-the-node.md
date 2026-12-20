@@ -43,8 +43,9 @@ priority that has a value on the device. A value that somebody else wrote in the
 The node also stops when its terminal closes (`SIGHUP`), even if you started it with `nohup`. To keep it running without
 a terminal, run it under a service manager.
 
-Do not send a second signal. If it comes more than a second after the first one, the node ends at once. Its values then
-stay on the equipment until the next start.
+Do not press Ctrl+C or send `SIGTERM` a second time. If that comes more than a second after the first signal, the node
+ends at once. Its values then stay on the equipment until the next start. A terminal that closes during the stop does
+not cut it short.
 
 ### What is left after a stop
 
@@ -65,8 +66,8 @@ releases it, so release it on the device yourself. It still counts at every stop
 | Situation | Time |
 | --- | --- |
 | The device answers | About half a second for each value, so about 2 minutes for 250 values. |
-| The device is `offline` already | About 5 seconds for a few values, and 30 seconds for 250. The node tries once more and does not wait for the device. |
-| The device stops answering just before the stop | About 25 seconds, until the node counts it as `offline`. |
+| The device is `offline` already | Less than 1 minute. The node tries once more and does not wait for the device. |
+| The device stops answering just before the stop | About 1 minute at most. The node goes on until it counts the device as `offline`. |
 | The device answers, but releases no value for 20 seconds | The node stops trying after these 20 seconds. |
 | The device releases its values slowly | The node stops trying after 3 minutes. |
 | The disk does not take the records | 3 minutes. |
@@ -118,5 +119,15 @@ The line `the node does not start` gives the cause:
 | `another node has the store open` | Two nodes cannot share a store. Stop the other one, or give this one a `path` of its own. |
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
 | `the store cannot be opened` | The file belongs to another program, is damaged, or the disk is full. |
-| `command authority does not start`, or `the fault events in the store cannot be opened` | A table in the store is not as this version of the node makes it. Give the node a new `path`. First release the values that the old store still has, with the version that made it. |
+| `command authority does not start`, or `the fault events in the store cannot be opened` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
+
+### When the store cannot be used
+
+The old store may still have values that are on the equipment. Release them before you give the node a new `path`. A node
+with a new store does not know of them.
+
+| Words after the colon | What it means | How to release the values |
+| --- | --- | --- |
+| `has another shape than this node's` | Another version of the node made the store. | Run that version with the old store, and stop it. |
+| `database disk image is malformed` | The file is damaged, and no version can read it. | Release them on the device yourself. |

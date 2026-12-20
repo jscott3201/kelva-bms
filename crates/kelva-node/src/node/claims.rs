@@ -43,7 +43,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// What the node still knows of its claims when it has stopped. A stop that leaves nothing gives none of either.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClaimsLeft {
-    /// Every claim that is not over, and every one whose last state the store does not have, also when it is over.
+    /// Every claim that is not over, and every one whose last state the store does not have, also when it is over. A
+    /// command that was refused is not among them: nothing was sent for it.
     pub claims: Vec<ClaimLeft>,
     /// The claims whose rows in the ledger could not be read at the start. The node has released none of them.
     pub unreadable: Vec<UnreadableClaim>,
@@ -52,8 +53,7 @@ pub struct ClaimsLeft {
 impl ClaimsLeft {
     /// Looks at the ledger. Nothing may change it any more.
     pub(super) fn of(commands: &Commands) -> Self {
-        let over = commands.unrecorded_claims().into_iter();
-        let over = over.filter(|claim| !claim.is_open());
+        let over = unrecorded(commands).filter(|claim| !claim.is_open());
         let claims = commands.open_claims().into_iter().chain(over);
         Self {
             claims: claims.map(ClaimLeft::from).collect(),
@@ -171,16 +171,23 @@ pub(super) async fn release_all(commands: &Commands, by: &Writer, driver: &dyn R
         () = until_all_are_over(commands, by, driver) => {}
         () = until_none_ends(commands) => {}
     }
-    let unrecorded = commands.unrecorded_claims().len();
-    if unrecorded > 0 {
+    let waiting = unrecorded(commands).count();
+    if waiting > 0 {
         info!(
-            unrecorded,
+            unrecorded = waiting,
             "waiting until the store has the ends of the claims"
         );
     }
-    while !commands.unrecorded_claims().is_empty() {
+    while unrecorded(commands).next().is_some() {
         sleep(LOOK).await;
     }
+}
+
+/// The claims whose last state the disk does not have, without the commands that were refused. Nothing was sent for such
+/// a one, so it left nothing on the equipment that the next start would have to know of.
+fn unrecorded(commands: &Commands) -> impl Iterator<Item = Claim> + use<> {
+    let claims = commands.unrecorded_claims().into_iter();
+    claims.filter(|claim| claim.state != ClaimState::Refused)
 }
 
 /// Asks for the ends of all claims until each one is decided. That needs no device, and a claim that has its end in

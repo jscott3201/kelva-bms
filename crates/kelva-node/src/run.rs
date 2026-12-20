@@ -23,6 +23,9 @@ use crate::log::Log;
 /// has sent to both already.
 const ONE_SIGNAL: Duration = Duration::from_secs(1);
 
+/// The signal of a terminal that closes.
+const HANG_UP: &str = "SIGHUP";
+
 /// How long the last lines of the log have to get out.
 const LAST_LINES: Duration = Duration::from_secs(1);
 
@@ -176,12 +179,13 @@ impl Signals {
         tokio::select! {
             _ = self.terminate.recv() => "SIGTERM",
             _ = self.interrupt.recv() => "SIGINT",
-            _ = self.hang_up.recv() => "SIGHUP",
+            _ = self.hang_up.recv() => HANG_UP,
         }
     }
 }
 
-/// The first signal asks the node to stop. The second one ends the process at once.
+/// The first signal asks the node to stop. The second one ends the process at once, unless it is only that the terminal
+/// closes: nobody asks for an end without the releases by that.
 async fn follow_signals(mut signals: Signals, ask: watch::Sender<bool>, log: Log) {
     let signal = signals.next().await;
     let until = Instant::now() + ONE_SIGNAL;
@@ -193,7 +197,12 @@ async fn follow_signals(mut signals: Signals, ask: watch::Sender<bool>, log: Log
             "told to stop again within a second, which counts as once"
         );
     }
-    let signal = signals.next().await;
+    let signal = loop {
+        match signals.next().await {
+            HANG_UP => info!(signal = HANG_UP, "told to stop again, and the stop goes on"),
+            signal => break signal,
+        }
+    };
     error!(
         signal,
         "told to stop a second time, so the node ends now; the next start goes on with the claims that are left"
