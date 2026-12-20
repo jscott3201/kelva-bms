@@ -1,6 +1,6 @@
 # Design note: how the assistant runs beside the node (AIO-779)
 
-Status: all four owner questions answered on 2026-12-20, each as recommended. Design only: nothing here
+Status: accepted by the owner on 2026-12-20, with all four owner questions answered as recommended. Design only: nothing here
 is built or measured, and every timing and size is a starting value for the bench and the performance
 budget to confirm. It builds on the [agent experience note](agent-experience.md) (AIO-569), the
 [API and agent interface note](api-agent-interface.md) (AIO-18), the [site link note](site-link.md)
