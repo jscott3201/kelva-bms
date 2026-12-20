@@ -200,7 +200,9 @@ that repository's own process.
 
 ## Not set up yet
 
-- Live bench tools: a program that runs the simulated device (only tests start it today), the bench
-  profile for the `bacnet` MCP server, and visual checks of the web workspace in a browser.
+- Live bench tools: the bench profile for the `bacnet` MCP server, and visual checks of the web
+  workspace in a browser. The simulated device runs outside a test as `kelva-bench-device`
+  (`cargo run -p kelva-bench-device`), on loopback only, for the guide page that runs the node
+  against it by hand.
 - Hooks: the guards are permission rules today. A hook that enforces each agent's paths can follow
   once the slots have run for a milestone and show where they stray.
