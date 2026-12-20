@@ -17,7 +17,8 @@ paths:
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
 [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
-[`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388), the budgets per
+[`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
+[`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
@@ -39,6 +40,12 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   sits beside `kelva-node`: neither depends on the other, and it never opens the node store.
 - It prints one JSON document on stdout and text for a person on stderr, and exits 0 (yes), 1 (no) or
   2 (error), as [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) says.
+  The JSON carries the problem document's `code` and an `outcome` of refused, failed or unknown, so an
+  agent driving the terminal branches on the same codes as `/mcp`. Run with an agent credential, the
+  agent is the principal.
+- `kelva mcp connect` bridges a stdio agent host to the node's `/mcp`: it holds the agent's renewal
+  secret (from an environment variable or a file, never an argument), renews the access token, and
+  holds no tools, caches nothing and answers nothing itself.
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
   at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic. `kelva-node` gains no

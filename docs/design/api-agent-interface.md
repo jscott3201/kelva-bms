@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothing here is built or measured. All eight owner decisions at the end were answered on 2026-12-19. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
-**Since acceptance.** The [agent experience note](agent-experience.md) (AIO-569, accepted 2026-12-20) corrected four statements in “What the Rust SDK gives us” that the 2026-07-28 protocol revision and the SDK's defaults overtook: watching is the `kelva_watch` tool, not subscriptions; sampling is deprecated and elicitation travels inside multi round-trip requests, and none is used; serving every revision statelessly needs the SDK's legacy session mode off; and `/mcp` publishes OAuth protected resource metadata. That note also settles how agent hosts sign in, self-serve sponsored agents, how the workspace reaches the assistant, the stdio bridge in the `kelva` tool and agents on a remote road; where the two disagree, it wins.
+**Since acceptance.** The [agent experience note](agent-experience.md) (AIO-569, accepted 2026-12-20) corrected four statements in “What the Rust SDK gives us” that the 2026-07-28 protocol revision and the SDK's defaults overtook: watching is the `kelva_watch` tool, not subscriptions; sampling is deprecated and elicitation travels inside multi round-trip requests, and none is used; serving every revision statelessly needs the SDK's legacy session mode off; and `/mcp` publishes OAuth protected resource metadata. In review it also changed four rows here: a person may make their own Observe agent under the Connect own agent right; the credential is exchanged with the client credentials grant and lasts 15 minutes on a remote road; `kelva_watch` has no subscription form; and `kelva_stop_agents` is removed, because the rights register says an agent never trips a stop switch. That note also settles how agent hosts sign in, self-serve sponsored agents, how the workspace reaches the assistant, the stdio bridge in the `kelva` tool and agents on a remote road; where the two disagree, it wins.
 
 ## Summary and recommendation
 
@@ -188,7 +188,7 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 | Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. | Any holder of Invoke on that action. |
 | Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts and publishes. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
-| Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. |
+| Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. One exception for people: a person holding Connect own agent makes one sponsored agent for themselves at Observe ([agent-experience.md](agent-experience.md)). |
 
 ### Plan and commit
 
@@ -241,7 +241,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | Scope | Equipment classes and point roles from the site model, as in the command authority grant. |
 | Autonomy | A level from 0 to 4 per kind of action, set by an administrator. See the table below. |
 | Budgets | A request rate, and the device write budgets command authority enforces. `describe.me` shows what is left. |
-| Credential | An access token that lasts at most an hour, renewed with a secret held by the agent’s host. The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
+| Credential | An access token that lasts at most an hour (15 minutes on a remote road), renewed with a secret held by the agent’s host through the OAuth client credentials grant ([agent-experience.md](agent-experience.md)). The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
 | Off switches | Three: the sponsor (if there is one) or an administrator disables the one agent; anyone with the operator right trips Stop agents for the site; an administrator turns AI off for the site. |
 | Misbehaviour | Repeated refusals in a short window suspend the agent to observe only. A person restores it. |
 | Never | Create an agent, a grant or a token. Raise its own level. Approve its own proposal. Use the Emergency level. Be treated as on site. |
@@ -302,15 +302,14 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_alarms` | Alarms and events | 1 |
 | `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
-| `kelva_watch` | Changes to a set of points since a cursor, or a subscription where the host supports one | 1 |
+| `kelva_watch` | Changes to a set of points since a cursor, at most 500 points and a 30-second wait ([agent-experience.md](agent-experience.md)) | 1 |
 | `kelva_plan` | Dry run of a command or an action | 2 |
 | `kelva_propose` | Hand a plan to a person | 2 |
 | `kelva_commit` | Carry out a plan | 3 |
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings in a draft | 4 |
-| `kelva_stop_agents` | Trip the Stop agents switch. It cannot reset it. | 1 |
 
-Never offered as a tool: promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, resetting a stop switch, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
+Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
 
 ### The existing MCP servers
 

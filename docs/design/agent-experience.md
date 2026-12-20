@@ -1,6 +1,6 @@
 # Design note: agent experience and the MCP surface (AIO-569)
 
-Status: accepted by the owner on 2026-12-20, with all five owner questions answered as recommended. Design only: nothing here is built. It
+Status: accepted by the owner on 2026-12-20, with all five owner questions answered as recommended. Amended in review the same day: a register right for self-serve, AIO-18's one-hour token kept, the second factor for remote agents, the assistant's own principal, and no stop switch tool. Design only: nothing here is built. It
 builds on the [API and agent interface note](api-agent-interface.md) (AIO-18) and the
 [AI-optional control note](ai-optional-control.md) (AIO-6), corrects four statements of AIO-18 that the
 2026-07-28 revision of the Model Context Protocol (MCP) and the SDK's defaults overtook, and lands the
@@ -19,12 +19,12 @@ that keep AI-off parity true as the catalog grows.
 | --- | --- |
 | Surfaces | Four doors, one catalog: HTTP and JSON, MCP at `/mcp`, the `kelva` tool, the workspace assistant. No door has an operation the HTTP door lacks. |
 | SDK | `rmcp`, server role, Streamable HTTP, stateless for every protocol revision, default features off, exact pin with a two-week ageing rule, only in `kelva-api` and `kelva-cli`. |
-| Agent sign-in | v0.9: agent credentials made in the workspace, sent as a bearer header, with protected resource metadata published. v0.10: browser sign-in for sponsored agents (owner question 1, decided). |
-| Self-serve | A person may connect their own agent host as a sponsored agent at Observe; a site setting turns this off (question 2, decided). |
+| Agent sign-in | v0.9: an agent credential made in the workspace is a renewal secret the host exchanges for access tokens of at most an hour, with protected resource metadata published. v0.10: browser sign-in for sponsored agents (owner question 1, decided). |
+| Self-serve | A person holding the Connect own agent right may connect their own agent host as a sponsored agent at Observe; a site setting turns this off (question 2, decided). |
 | Assistant | Conversations are node records; the node never connects to the assistant (question 3, decided). |
 | Laptop hosts | `kelva mcp connect` bridges a stdio host to `/mcp` and holds no tools (question 4, decided). |
-| Remote agents | An agent's grant carries the remote flag a person's grant carries (question 5, decided). |
-| Tools | The sixteen tools of AIO-18 and its ten rules, plus rules 11 to 18 below. |
+| Remote agents | An agent's grant carries the remote flag a person's grant carries (question 5, decided); an administrator with a fresh second factor sets it. |
+| Tools | The tools of AIO-18 less `kelva_stop_agents`, its ten rules, plus rules 11 to 18 below. |
 | Parity | Checks P1 to P4 in the gate. |
 
 ## Decisions this note respects
@@ -37,10 +37,10 @@ that keep AI-off parity true as the catalog grows.
 | The model runs outside the node in the assistant package, its own package at the node's version, with two provider kinds first: the Anthropic API and any OpenAI-compatible endpoint | AIO-18 question 3, AIO-161 |
 | Sponsored agents capped by the sponsor at each call; standalone agents created by an administrator | AIO-18 question 4 |
 | Autonomy levels 0 to 4, budgets, expiring credentials, two stop switches; agents never hold administrator operations, never promote, publish model facts or approve | AIO-18, [command-authority.md](command-authority.md) |
-| Agents read, explain and draft settings and change none; the rights register's agent column, "never" shipped as a Cedar forbid | `settings-and-rights.md` (PR 68), question 5 |
+| Agents read, explain and draft settings and change none; the rights register's agent column, "never" shipped as a Cedar forbid | [settings-and-rights.md](settings-and-rights.md), question 5 |
 | Specialist roles on one shared model run by the assistant package; bring-your-own endpoints are open | AIO-345, questions 1 to 4 |
 | Model text quotes server facts and never computes them: a facts bundle per call, a deterministic check, one retry, then the facts without prose | AIO-161, AIO-346, owner card of 2026-12-20 |
-| Per-role call budgets and per-tool output caps, enforced in the runner and in the node's MCP route; a run record per run | AIO-346, owner card of 2026-12-20 |
+| Per-principal call budgets and per-tool output caps, enforced in the runner and in the node's MCP route; a run record per run | AIO-346, owner card of 2026-12-20 |
 
 ## The surfaces
 
@@ -58,8 +58,10 @@ same through every door.
    catalog entry, and no entry is agent-only (check P1).
 2. **Errors read the same everywhere.** The problem document's stable `code`, the allowed range and
    `next` reach an MCP result and the `kelva` tool's JSON output unchanged.
-3. **The terminal is an agent surface.** Every `kelva` command takes `--json`, exits with one status
-   per error class (refused, failed, unknown), and pages as the API does. Run with an agent
+3. **The terminal is an agent surface.** Every `kelva` command prints its JSON document on stdout,
+   exits 0 (yes), 1 (no: findings or a refusal) or 2 (error) as
+   [engineering-commissioning.md](engineering-commissioning.md) settles, puts the problem document's
+   `code` and an `outcome` of refused, failed or unknown in that JSON, and pages as the API does. Run with an agent
    credential, the agent is the principal, never the person whose shell it is.
 4. **No door for a model provider.** The node never calls a model and never receives a call from one.
 5. **Connectors run from a provider's cloud wait for the site link.** They need a public HTTPS
@@ -82,6 +84,7 @@ since 3.0.0 on 2026-07-28 and three majors in 2026, and it needs Rust 1.88 or la
 | Body | `max_request_body_bytes` set from the API's request limit; `json_response` on | One limit for both doors; plain JSON replies where nothing streams |
 | Tools | Registered at start from the catalog with `ToolRoute::new_dyn` | One schema per operation by construction |
 | Principal | Resolved by the node's own middleware and handed to the tool through the request parts | One sign-in check for both doors |
+| Load | `/mcp` sits in the last shedding group of [supervision-recovery.md](supervision-recovery.md): under load a call answers `503` with `Retry-After`, except `kelva_release`, which always takes the reserved lane | An agent never crowds out the field |
 
 Not used in v0.9: `subscriptions/listen`, multi round-trip requests, elicitation, the tasks extension,
 sampling (deprecated), roots and logging (deprecated), and skills. The route advertises cache hints
@@ -90,8 +93,11 @@ and answers `server/discover`, which the SDK supplies.
 ### Signing in (owner question 1, decided)
 
 - **v0.9, agent credentials.** An agent record gets a credential when it is made in the workspace,
-  shown once. An agent host sends it as `Authorization: Bearer`. It is an opaque string stored hashed,
-  as AIO-18 decided, and it expires with the agent record.
+  shown once and stored hashed. It is the renewal secret of AIO-18, never a bearer: the host
+  exchanges it at the node's token endpoint (the OAuth client credentials grant) for an access token
+  that lasts at most an hour, and sends that token as `Authorization: Bearer`. The secret expires with
+  the agent record. A host that can only send a fixed header connects through `kelva mcp connect`,
+  which holds the secret and renews the token. Threat model G3 holds unchanged.
 - **Discovery.** The node serves OAuth protected resource metadata (RFC 9728) for `/mcp` and answers
   an unauthenticated call with 401 and `WWW-Authenticate` naming it, as the specification requires of
   a protected HTTP server. A refused right is 403 with the operation's code.
@@ -99,21 +105,41 @@ and answers `server/discover`, which the SDK supplies.
   for its own `/mcp` only: authorization code with PKCE, Client ID Metadata Documents, no dynamic
   client registration, the resource indicator checked. The person signs in as they do for the
   workspace and the result is a sponsored agent capped by that person. Standalone agents keep
-  credentials. This passes the v0.10 security pass before it ships.
+  credentials. A client metadata document is fetched through the S6 egress guard of
+  [threat-model.md](threat-model.md): private ranges refused, the address checked at connect time,
+  no redirects, at most 5 seconds and 16 kB. This passes the v0.10 security pass before it ships.
 - A token the node did not issue is never accepted, and a node token is never passed on.
 
 ### Self-serve sponsored agents (owner question 2, decided)
 
-A signed-in person may make their own sponsored agent at Observe, without an
-administrator. It reads only within that person's rights, expires after 30 days at most, is listed
-on the administrator's agent page, and is disabled by the person or an administrator. Any level above
-Observe needs an administrator. A setting in the AI and agents group turns self-serve off.
+A person holding the **Connect own agent** right may make one sponsored agent for themselves at
+Observe, without an administrator. The right is a new row in the rights register of
+[settings-and-rights.md](settings-and-rights.md): held by every starter role for which AI is on, and
+never by an agent, so an agent cannot make another. The agent reads only within that person's
+rights, expires after 30 days at most, is listed on the administrator's agent page, and is disabled
+by the person or an administrator. Any level above Observe, and the remote flag, need an
+administrator under Administer access. A setting in the AI and agents group turns self-serve off;
+self-serve agents already made are refused on their next call.
 
 ### Agents off the site network (owner question 5, decided)
 
-An agent's grant carries the same remote flag as a person's grant
-(the remote administration design, whose note has not landed yet). Without it, calls that
-arrive on a remote road are refused. The assistant beside the node is on the site network.
+An agent's grant carries the same remote flag as a person's grant (the remote administration note,
+AIO-560). Without it, calls that arrive on a remote road are refused. With it, the agent holds only
+its grant's rights inside the remote ceiling. Threat model L4 asks for a second factor on every
+remote sign-in; an agent never signs in interactively, so L4 holds for it this way:
+
+- The remote flag on an agent grant, and any credential usable over a remote road, is set or issued
+  only by an administrator whose session had a second factor in the last 5 minutes. It is an
+  authority change and is audited.
+- A self-serve agent never carries the flag and never inherits its sponsor's.
+- On a remote road an access token lasts at most 15 minutes; the renewal secret never travels as a
+  bearer.
+- An agent never counts as a fresh second factor, so every act that needs one (a stop switch reset,
+  an update, an authority change) stays refused to it.
+- Being on the site network never makes an agent "on site" (AIO-18): every local-only act is refused
+  to it whatever road it takes.
+
+The assistant beside the node is on the site network.
 
 ## Tool rules
 
@@ -125,15 +151,24 @@ The ten rules of AIO-18 stand. Eight more:
 13. `describe.me` returns a digest of the tool list the caller sees, and the gate holds the checked-in
     list, so a host or a reviewer can pin the definitions and notice a change.
 14. Every result carries a `cost` block: rows read, time spent, what is left of the call budget and
-    of the role's output cap.
+    of the principal's output cap.
 15. Text output is cut at about 24 kB and structured output at about 64 kB per call, with a cursor.
+    Every cursor, for paging or for a watch, is signed by the node and bound to the principal and the
+    operation, as AIO-18 settles for lists.
 16. A call that needs a person returns an ordinary result naming the proposal it made and where it is
     approved, never an `input_required` round trip that a host could answer for the person.
 17. Tool names and descriptions are written by the catalog's authors, never built from site data.
 18. Tool names, descriptions and error codes are English and stable across sites; localisation is
     for people's screens.
 
-Watching points uses `kelva_watch` with a cursor. It is the one way to watch in v0.9.
+Watching points uses `kelva_watch` with a cursor. It is the one way to watch in v0.9. One watch covers
+at most 500 points and waits at most 30 seconds for a change before it answers with none; an open
+watch counts against the caller's open-stream cap of AIO-18. Both figures are first guesses for the
+performance budget to confirm.
+
+`kelva_stop_agents` is not offered. The rights register says an agent never trips a stop switch, and
+that holds over AIO-18's first tool set: a person trips Stop agents in the workspace or with the
+`kelva` tool. An agent that wants to stop itself ends its own session.
 
 ## Rights and audit
 
@@ -145,7 +180,9 @@ model choose; the grant in the node is the control.
 One audit record per call, from the catalog dispatch: operation, principal, sponsor or creating
 administrator, interface, autonomy level, outcome (allowed, refused with code, failed, unknown) and a
 digest of what the agent was shown. Agent reads are recorded per call and summarised per agent and
-hour on the agent activity page. The assistant package keeps a run record (model, quantization,
+hour on the agent activity page. Read records are written in batches through the journal, at most
+one write a second per agent, and age out on the audit retention setting, so a busy agent does not
+wear the store. The assistant package keeps a run record (model, quantization,
 provider, prompt digest, tool calls, tokens), and each audit record carries its run id.
 
 ## The assistant and the specialist roles
@@ -154,10 +191,19 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
 
 - The panel shows only when AI is on for the site and the person's role and an assistant is present.
 - **Conversations are node records** (owner question 3, decided). The person's question is
-  an API call that adds a turn. The assistant, subscribed to the stream with its own credential,
-  answers by adding a turn through MCP as that person's sponsored agent, and keeps a heartbeat record
-  while it runs. Nothing in the node connects to the assistant. Transcripts are audited, follow the
-  person across devices and have a retention setting.
+  an API call that adds a turn. Nothing in the node connects to the assistant. Transcripts are
+  audited, follow the person across devices and have a retention setting.
+- **The assistant's own principal.** The assistant runs as one standalone agent, made by an
+  administrator, whose grant holds only two operations: read the queue of turns waiting for the
+  assistant, and write its heartbeat. On that credential alone it can read no point, no alarm and no
+  conversation's history, and can act for no one.
+- **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
+  desk agent, sponsored by the person and capped by their rights at each call, and puts an access
+  token for it in the queued turn: bound to that conversation, lasting at most an hour, renewed by the
+  person's next turn. The assistant answers through MCP with that token. The node refuses a turn
+  written with it to any other conversation, and refuses it once the conversation ends, the person
+  signs out or is disabled, or Stop agents trips. One process therefore acts only for the people who
+  asked it something, only in their conversations, and only within their rights.
 - Each reply shows the facts it quoted and links the records it read, and is labelled as AI output.
 - Proposals are diffs built by the node from the plan, with the role's words as a marked note.
 - When the assistant is absent, slow or refused, the panel says so and links the manual page (P3).
@@ -173,7 +219,7 @@ own agent principal with its own grant, level and budget, and knows nothing else
 | Front desk | Sponsored by the signed-in person | A person asks | The person's rights, level 2 by default | v0.9 |
 | Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.10 |
 | Fault analyst | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.10 |
-| Network doctor | Standalone | Device and network health events | 3 within the diagnose share; no device writes | v0.10 |
+| Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.10 |
 | Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; additive publish if granted | After the first release |
 | Program author | Sponsored | A person's ask, requalification | 4; never promotes | After the first release |
 | Energy steward | Standalone | Hourly, demand state | 3 within schedule agent limits; never starts or ends a shed | After the first release |
@@ -233,9 +279,15 @@ rusty-bacnet.
   request (its "Since acceptance" line lists them): watching is `kelva_watch`; sampling is deprecated
   and elicitation travels inside multi round-trip requests, none used; stateless for every revision
   needs `legacy_session_mode` off; `/mcp` publishes protected resource metadata.
-- `settings-and-rights.md` (PR 68): the AI and agents group gains "self-serve
-  sponsored agents" (question 2).
-- The remote administration note, when it lands: agents carry the remote flag (question 5).
+- [settings-and-rights.md](settings-and-rights.md), amended by this pull request: the register gains
+  the Connect own agent right (agent column never); the AI and agents group gains the setting
+  "self-serve sponsored agents" (question 2).
+- [api-agent-interface.md](api-agent-interface.md), also amended here: the administrator operations
+  row says a person makes their own Observe agent under Connect own agent; the credential row says how
+  the renewal secret is exchanged; `kelva_watch` has no subscription form; `kelva_stop_agents` is
+  removed from the first tool set, since the register's never wins.
+- The remote administration note (AIO-560): agents carry the remote flag, and L4 holds for them as
+  "Agents off the site network" says (question 5).
 
 ## Build order
 
