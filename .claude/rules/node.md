@@ -17,6 +17,7 @@ paths:
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
 [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
+[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576),
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
@@ -82,6 +83,17 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
 - Releases are signed keylessly in CI (no TUF in v1).
+- Certificates and keys ([`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md)):
+  every TLS surface takes its groups and suites from the one crypto policy, spelled out, never a
+  library default; the listener is TLS 1.3 only unless the TLS 1.2 setting (off) is on, and then
+  AEAD suites only; hybrid key exchange first; never a downgrade retry. Bundles go only to age's
+  hybrid recipient, with the `age` crate's default features off. The node signing key is a pair,
+  Ed25519 and ML-DSA-65, and a document passes only when both signatures verify. Every key and
+  certificate is a row in the key register (`ky_`, `ce_`); no API answer, log or export carries
+  private key bytes. Certificates, chains, batches, revocation lists and CA interchange archives
+  are hostile input with the note's size, count and depth bounds. The node authority signs only the
+  listener certificate; the node never signs for another device. `kelva authority` refuses to run
+  where a node store exists.
 - Only the node updater (`kelva-updater`, package-owned, its own oneshot unit, root with no capabilities, no
   listener, no keys; [`node-updater.md`](../../docs/design/node-updater.md)) writes installed builds under
   `/var/lib/kelva/builds/`, moves the build links and writes the node unit's settings drop-in. Every step on node

@@ -77,8 +77,9 @@ needs no screen recording to be fully auditable.
 - **They cannot be changed remotely.** Interface roles live in the node settings file, so they
   change only at the console (AIO-177). Remote ranges are a store setting changed by an
   Administrator from a local session or the console, a reachability change with the confirm window.
-  From a remote session either is refused as a fixed floor (`setting.fixed_floor`), because a
-  remote session could otherwise make itself local.
+  From a remote session a range change is refused as a fixed floor (`setting.fixed_floor`); interface
+  roles cannot be reached from any session at all. Either would otherwise let a remote session make
+  itself local.
 - **The honest limit.** The node sees only the address a request comes from. A VPN the site never
   declares still looks local. So does a VPN that translates its users onto an ordinary management
   address, and so does a site VPN user who comes through a named proxy, since the node then sees
@@ -217,8 +218,9 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
 
 This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept every tool
 read-only: the read-only tools stay as they are, and engineering mode is a separate class whose
-every act is a command authority action. A maker's proprietary programming cannot be replaced;
-routing and tunnels exist for it.
+every act is a command authority action. A maker's proprietary programming that needs writes
+outside these operations is not offered through the node in v1: read-only routing lets a maker's
+tool look, and every change goes through engineering mode.
 
 ### BACnet routing sessions (first release)
 
@@ -228,16 +230,25 @@ and the firewall profile keeps every other protocol apart.
 
 - A new interface role, **service**, for a spare port or VLAN where a technician plugs in. A site
   setting may also allow routing sessions from the management network. The service role is the
-  default.
+  default. From the management network, only a source address outside every declared remote range
+  may use the session; a request from inside one is refused, so a site VPN user never reaches the
+  field through a routing session (the remote ceiling).
 - A person with the Engineer right opens a routing session. Routing is off by default, one session
   at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
   number, and the field networks it reaches.
 - Every forwarded request is recorded by source, device and service, and every refusal with it.
-- **Read-only, always.** A routing session forwards reads and refuses writes, device control,
-  object create and delete, file writes and the unconfirmed services that change devices, such as
-  time synchronization and WriteGroup; notifications from devices pass back to the tool. A refused
-  request gets an error in the device's name, so the tool shows a refusal, not a timeout. Writes
-  are made in Kelva's engineering mode, through command authority (owner, 2026-12-20).
+- **Read-only, always, by an allow list.** From the tool toward the field, the router forwards
+  only these services and refuses every other: confirmed ReadProperty, ReadPropertyMultiple,
+  ReadRange, AtomicReadFile, GetEventInformation, GetAlarmSummary and GetEnrollmentSummary;
+  unconfirmed Who-Is and Who-Has. Everything else is refused, including every write, device
+  control, object create and delete, list element changes, AtomicWriteFile, AcknowledgeAlarm,
+  LifeSafetyOperation, subscriptions, time synchronization, WriteGroup, You-Are and both private
+  transfer services, and every network-layer message toward field routers except the router's own
+  answers to Who-Is-Router-To-Network and What-Is-Network-Number. From the field toward the tool,
+  replies to forwarded requests, I-Am, I-Have and event and COV notifications pass. A refused
+  confirmed request gets an error in the device's name, so the tool shows a refusal, not a timeout.
+  A service added to the protocol later is refused until this list names it. Writes are made in
+  Kelva's engineering mode, through command authority (owner, 2026-12-20).
 - **No routing session before the stack can filter.** rusty-bacnet has a hosted multi-port router
   (`bacnet-network`, `BACnetRouter` over `bacnet-router-core`); its control policy gates only
   routing-table messages, and forwarded APDUs pass with no hook (read at dev f7b6df9). An admission
@@ -250,11 +261,11 @@ and the firewall profile keeps every other protocol apart.
   apply; its time box and early close do that work.
 - **Bounds.** Forwarded traffic has its own request budget, separate from the node's polling budget,
   so a tool on the service network cannot starve collection; a request past the budget is dropped and
-  counted. Audit records of forwarded requests are bounded per session: every write and every refused
-  request is kept, and reads are kept up to a cap, then counted by device and service.
-- **Stop switches.** Tripping a stop switch that covers a device ends every routing session that
-  reaches it, and tripping the site stop switch ends them all, so a session cannot keep writing
-  after the switch.
+  counted. Audit records of forwarded requests are bounded per session: every refused request is
+  kept up to a cap and then counted, and reads are kept up to a cap, then counted by device and
+  service.
+- **Stop switches.** A routing session writes nothing, so neither stop switch (Stop agents, Stop
+  automation) has anything in it to stop; tripping either leaves an open session as it is.
 
 ### Remote tunnels (after the first release)
 
@@ -277,9 +288,11 @@ group of the settings register ([settings-and-rights.md](settings-and-rights.md)
 note owns the mechanics: changing one needs Administrator; a looser change also needs a fresh
 sign-in and a written reason; agents change none. The shipped Cedar forbid rule
 `setting.remote_cannot_widen` refuses, from a remote session, a change that widens remote reach,
-and only that: the settings marked "widens remote reach" below, when moved in their looser
-direction. Other looser settings may be changed remotely under the register's usual rules. Remote
-ranges and interface roles are refused from a remote session as fixed floors (`setting.fixed_floor`,
+and only that: a setting the register marks as widening remote reach, such as those marked below,
+moved in its looser direction. The mark lives in the register, and any owning note may set it: certificates-and-keys.md
+marks every looser change in its group, adding a trust anchor included. Other looser settings may be
+changed remotely under the register's usual rules. A remote range change from a remote session is
+refused as a fixed floor (`setting.fixed_floor`,
 case 48 of settings-and-rights.md).
 
 | Setting | Default | Range or choices |

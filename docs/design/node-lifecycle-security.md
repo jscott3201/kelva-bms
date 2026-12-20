@@ -6,6 +6,8 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Interface roles become management, field, both, remote and service. A remote interface serves HTTPS with origin remote and never BACnet; a service interface serves no HTTPS. The rule that the node never routes between management and field now holds for IP only: an Engineer may open a time-boxed, audited, read-only BACnet routing session from a service interface, or from the management network where a site setting allows, once the BACnet stack can refuse forwarded writes. Every write still passes command authority. Remote ranges and interface roles cannot be changed from a remote session. The exposure statement and firewall profile list remote and service interfaces and any open routing session.
 
+**Amended 2026-12-20 by [certificates-and-keys.md](certificates-and-keys.md)** (AIO-576, owner questions 1 to 8 of that note): the HTTPS listener is TLS 1.3 only by default, with TLS 1.2 an off setting; the node signing key is a pair, Ed25519 and ML-DSA-65; the site authority is the offline `kelva authority`, with one issuing CA for the listener and one for BACnet/SC; node-issued listener certificates live 90 days. Where this note and that one differ on certificates, keys or key exchange, that one wins.
+
 ## Summary and recommendation
 
 The node is one Linux service that opens one HTTPS listener and the BACnet port, sends nothing anywhere unless a person sets it up, and only ever installs a build signed by the project. Every update is proven on the box beside the running build before it takes over, and it steps back on its own only inside a short health window. This note covers the parts of FS-24 (platform security) and FS-28 (node lifecycle) that the configuration note (AIO-17) left open.
@@ -121,7 +123,7 @@ Roles also fix origin. A request on a management listener has origin “site net
 
 Not opened in the first release: plain HTTP of any kind (no redirect on port 80, which teaches people to type an unencrypted address), a metrics port (health is published as points through the API), a BACnet/SC hub or direct-connect listener, and any Haystack or Modbus server. SSH belongs to the host, not the node; the install guide says to keep it to the management interface with keys only, or off.
 
-TLS on the HTTPS listener is version 1.3, with 1.2 kept for older API clients and AEAD suites only. Request limits and lockouts belong to the API security pass (AIO-155).
+TLS on the HTTPS listener is version 1.3 only by default, with hybrid post-quantum key exchange first; TLS 1.2, with AEAD suites only, is a setting that is off (amended 2026-12-20; [certificates-and-keys.md](certificates-and-keys.md), "One crypto policy"). Request limits and lockouts belong to the API security pass (AIO-155).
 
 The workspace is served under rules the operator workspace note (AIO-175) relies on:
 
@@ -175,11 +177,11 @@ Decided 2026-12-19 (owner question 2): at first boot the node makes a small auth
 
 The node’s authority signs nothing but the node’s own listener certificate. A site with its own authority replaces it: from the workspace or the `kelva` tool, an administrator asks the node for a signing request, takes it to the site’s authority, and uploads the issued chain. The node checks that the chain matches its key and names, swaps it in without a restart, and audits the change. ACME with a DNS challenge follows after the first release, because it adds outbound access and a stored DNS credential.
 
-The node renews its listener certificate a month before it ends, and re-issues it when an address changes, from the same authority, so devices that trust it see no change. Not checked: that every current browser honours name constraints on an authority installed by hand. Where one does not, the limit is kept by the node, not enforced by the browser.
+The node renews its node-issued listener certificate at half its 90-day life (amended 2026-12-20, [certificates-and-keys.md](certificates-and-keys.md)), and re-issues it when an address changes, from the same authority, so devices that trust it see no change. Not checked: that every current browser honours name constraints on an authority installed by hand. Where one does not, the limit is kept by the node, not enforced by the browser.
 
 ### The node signing key
 
-At first boot the node also makes an Ed25519 signing key. It signs what the node hands to people: the commissioning handover package (AIO-176), audit exports and their chain head, the decommission record, and the support bundle’s manifest. Its public key is on the recovery sheet and in the node’s self-description, and the `kelva` tool checks a signature off the node. It never signs a release or anything the node takes in. It is also the room AIO-17 left for signing audit records for regulated sites.
+At first boot the node also makes a signing key pair, Ed25519 and ML-DSA-65, and signs with both (amended 2026-12-20; [certificates-and-keys.md](certificates-and-keys.md), "Signatures that must last"). Below, "the signing key" means the pair. It signs what the node hands to people: the commissioning handover package (AIO-176), audit exports and their chain head, the decommission record, and the support bundle’s manifest. Its public key is on the recovery sheet and in the node’s self-description, and the `kelva` tool checks a signature off the node. It never signs a release or anything the node takes in. It is also the room AIO-17 left for signing audit records for regulated sites.
 
 ### What the protocol stacks take
 
