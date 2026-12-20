@@ -6,7 +6,7 @@ candidates compared and the sources checked, is the bench tooling document, kept
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
-The node goes into a pilot building only for the v0.6 run, so v0.1 to v0.5 are proven on this
+The node goes into a pilot building only for the v0.10 run, so v0.1 to v0.9 are proven on this
 bench. No real controller and no building management system (BMS) are used: the bench is simulation only.
 
 ## Decisions
@@ -19,7 +19,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | v0.2 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
-The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.5.
+The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.3 to v0.9.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
 Spawn ships Linux x86-64 and Windows binaries only. BOPTEST's test case, point list and KPI
 definitions are reused.

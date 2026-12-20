@@ -16,7 +16,8 @@ paths:
 
 Source: [`docs/design/configuration-identity.md`](../../docs/design/configuration-identity.md)
 (AIO-17), [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
-`AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
+the budgets per hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md)
+(AIO-393), `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
 
 ## The bottom crate

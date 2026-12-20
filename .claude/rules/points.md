@@ -58,6 +58,11 @@ wins: tell the lead so this file is corrected.
   table is confirmed on site. Priorities 1, 2 and 6 are never written; 5 only per device after a
   slot survey shows it unused; 16 is avoided. The order rule is checked on every edit.
 - Each level is mirrored to its own BACnet slot.
+- A published change of a point's driver binding (its device or object) voids the point's write
+  qualification; a new address for the same device instance and object keeps it (owner,
+  2026-12-20).
+- Until v0.4 Command closes, every write to a device that is not on loopback is refused, with no
+  switch (owner, 2026-12-20; AIO-536 builds it, AIO-526 lifts it).
 - Closed by default: a per-point allow list and grants, with Read, Write and Invoke as separate
   rights. The permission check (Cedar) answers who, where, at which level and under which switch;
   a bound that depends on a live value is checked here after it allows, and the refusal states the

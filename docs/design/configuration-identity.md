@@ -95,6 +95,7 @@ A later entity takes a prefix from its own note and registers it here. Two thing
 - **Names are labels.** A name can change at any time in one action. Two siblings with the same name are allowed and flagged, never refused.
 - **Addresses are attributes.** A BACnet object identifier, a device instance or a Modbus register belongs to the point’s address row. Re-addressing changes no id.
 - **One id in every surface.** The API, the event stream, the text files, the history store and the audit trail all use the same id. A URL may accept a name for convenience, and the node resolves it to the id before anything is stored.
+- **Which records get an id.** Immutable content is named by its SHA-256. Anything another crate, the API, a URL, an export or the journal names gets a prefix, registered by the issue that builds it. A row reached only through its parent is keyed by the parent id and an ordinal, and a surrogate integer key never leaves its crate. The rule, and the nine prefixes it proposes for records the notes name without one, are in [Data schema and service patterns](data-and-service-patterns.md#identity) (accepted 2026-12-19).
 
 ### Cases a name-based system gets wrong
 
@@ -577,7 +578,7 @@ The library package already exports its engine pin and its ontology pins as cons
 
 The repository’s standing rule says formats change in place with no importer. That is right while every store is a developer’s or the bench’s and can be rebuilt. It cannot hold once a building’s history and audit trail live in a store.
 
-The recommendation: conversions begin with the first build installed at a real site, which the release plan puts at the `v0.6` pilot. From then each release ships one forward conversion from the release before, tested against a stored copy of that release’s fixture site. Until then nothing is converted and nothing is promised. The rule in the repository is reworded to say so. This is owner question 7.
+The recommendation: conversions begin with the first build installed at a real site, which the release plan puts at the `v0.10` pilot. From then each release ships one forward conversion from the release before, tested against a stored copy of that release’s fixture site. Until then nothing is converted and nothing is promised. The rule in the repository is reworded to say so. This is owner question 7.
 
 A conversion is not a second reader. The updater converts the store and then the new binary starts; no running node accepts two layouts. Updates go release by release, and the updater refuses a jump it has no chain for and names the releases in between. There is no downgrade: going back means restoring the bundle taken before the update, with the earlier binary.
 
@@ -638,7 +639,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 | 4 | Which sign-in paths are in the first release? | OpenID Connect and local accounts. SAML later | Decided 2026-12-19: OpenID Connect and local accounts, as recommended |
 | 5 | Who holds the site recovery key by default? | The building owner, on a recovery sheet made at setup. Others are added as visible recipients | Decided 2026-12-19: the building owner, as recommended |
 | 6 | How does a restored node start? | With all automation stopped and driver writes off until an administrator reviews the boot sweep and resets the stop. A copy also gets a new site id and disabled networks | Decided 2026-12-19: stopped until reviewed, as recommended |
-| 7 | When do store conversions begin? | With the first build installed at a real site, planned as the `v0.6` pilot. Before that, formats change in place and stores are rebuilt | Decided 2026-12-19: from the first real site, as recommended |
+| 7 | When do store conversions begin? | With the first build installed at a real site, planned as the `v0.10` pilot. Before that, formats change in place and stores are rebuilt | Decided 2026-12-19: from the first real site, as recommended |
 | 8 | Must an outside party’s access carry an end date? | Yes. Default 90 days, renewable, with no hidden support account | Decided 2026-12-19: yes, 90 days by default, as recommended |
 | 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended |
 
@@ -665,8 +666,8 @@ Implementation issues are cut only after the owner’s answers. Expected, by mil
 - `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
 - `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; first boot, local accounts, OpenID Connect sign-in and sessions; the audit envelope; drift findings.
 - `v0.2`, added by owner decision of 2026-12-19 (roles ship with sign-in): grants, roles and the one decision function on Cedar, with fresh sign-in (AIO-113). The confirm window is AIO-470.
-- `v0.5`: agent principals, sponsors and tokens.
-- `v0.6`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
+- `v0.9`: agent principals, sponsors and tokens.
+- `v0.10`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
 
 Handoffs to other notes: which fields are operated (AIO-56 schedules, AIO-10 alarms, AIO-55 histories, AIO-16 fault rule settings); the configuration epoch mark on a point’s history (AIO-55); how an agent client obtains its token and the `/api/v0` path (AIO-18); drift findings as an alarm source (AIO-10); delivery and signing of updates and the handling of key material (the platform security and node lifecycle notes, which are not yet opened).
 
