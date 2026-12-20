@@ -49,8 +49,11 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles.
 - Every act passes one decision function with Cedar behind it (AIO-113). Roles are action groups;
   the shipped refusals are forbid policies with reason codes; each grant row becomes one permit
-  built as JSON, never pasted text; the policy set is validated strictly at publish. The sponsor
-  ceiling and the explain step stay in Rust around the engine.
+  built as JSON, never pasted text; the policy set is validated strictly at publish and at every
+  start. Any error in the engine's answer refuses, with its own reason code, and is journaled.
+  Stop switches, session, sign-in freshness and time are request context, and the principal and
+  sponsor are read fresh per request, never from the copy rebuilt at publish. The sponsor ceiling
+  and the explain step stay in Rust around the engine.
 - Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
