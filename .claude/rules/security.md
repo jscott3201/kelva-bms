@@ -73,7 +73,14 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   statement the node signing key signs; the signing key never signs a live challenge. Pairing is
   local only; unpairing may be remote with a fresh second factor.
 - An inspection authority is trusted for the outer tunnel only, never for an inner session.
-- Off-site copies pull by cursor; the node adds no push outbox for them. 0-RTT stays off.
+- Writes through the link are a site setting (Remote access), off by default; off means read,
+  acknowledge, shelve, note and trip a stop switch only. Emergency, restore, node settings and
+  recovery are never reached through the link.
+- Pairing and unpairing need Administer access and a fresh sign-in; never an agent.
+- Our own clients pin the node's listener key through its signed statement; a relay-name
+  certificate alone is not trusted by them.
+- Off-site copies pull by cursor; the node adds no push outbox for them. A reader past retention
+  restarts from a snapshot. 0-RTT stays off on both layers. Remote tunnels never ride the link.
 
 ## Tests
 

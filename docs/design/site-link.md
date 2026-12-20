@@ -1,6 +1,6 @@
 # Design note: the site link
 
-Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Design only: nothing here is built or
+Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Question 8, raised in the build lead's review, is open. Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
 
 The site link lets people, agents and services off site reach a node without a VPN and without an
@@ -27,13 +27,15 @@ rules.
 | The outbound site link and a self-hosted relay are open; a hosted relay is a separate service | AIO-51 |
 | QUIC first on UDP 443 with a required WebSocket over TLS fallback on TCP 443; a bench spike chooses the QUIC library and may drop QUIC if its burden outweighs its use | AIO-51, AIO-356 |
 | A blind relay with end-to-end TLS to the node; the node holds a certificate for its relay name, obtained by a delegated ACME DNS challenge, and watches Certificate Transparency for it | AIO-381 |
-| Writes through the site link are a site setting, off by default; Emergency and restore stay local | [command-authority.md](command-authority.md), owner question 8; [configuration-identity.md](configuration-identity.md), case 35 |
+| Writes through the site link are a site setting, off by default | Owner decision of 2026-12-19, recorded in the Decision log; scoped in "Control in" below |
+| Emergency stays local; restore is refused remotely | [command-authority.md](command-authority.md), owner question 8; [configuration-identity.md](configuration-identity.md), case 35 |
 | Requirements L1 to L7 | [threat-model.md](threat-model.md), section 6 |
 | Origin remote, road `site-link`; the remote flag on grants; access windows for outside parties | `remote-administration.md` |
 | History off the node is a manifest cursor and a fetch by digest | [histories.md](histories.md) |
 | The event stream resumes from the node's one journal by sequence number | [api-agent-interface.md](api-agent-interface.md) |
 | Agent writes carry a lease of at most 60 minutes, released by the node when not renewed | command-authority.md, Leases |
 | `/mcp` admits agent principals only; remote calls need the remote flag | `agent-experience.md` |
+| The key register (`ky_`), the Manage certificates right, the safety group "Certificates and cryptography", trust anchors by purpose | `certificates-and-keys.md` (pull request 74) |
 
 ## Two layers
 
@@ -56,8 +58,34 @@ rules.
 5. **When UDP is blocked**, the node carries the same QUIC packets over one WebSocket to the relay
    on TCP 443 (decided 2026-12-20, owner question 2). Nothing above step 1 changes.
 
-The relay can route, count and drop. It cannot read a session, forge a command or sign in as anyone
-(requirement L2).
+The relay can route, count and drop. It cannot read a session or forge a command while the client
+checks the node's key, which our own clients do; for a browser on a name in the relay's domain, see
+"The relay operator and the node's name" below (requirement L2).
+
+The link carries only the listener's routes. The remote tunnels of `remote-administration.md`
+(BACnet foreign device and the single-device TCP relay, AIO-568) never ride it; carrying them would
+be its own decision.
+
+## The relay operator and the node's name
+
+Whoever runs the relay controls the DNS of the relay's domain, so it can pass an ACME DNS challenge
+for the node's name itself and end an inner session with a valid public certificate. That would
+expose passwords, relayed second-factor codes, and passkeys bound to that name. Watching Certificate
+Transparency only finds it afterwards.
+
+- **Our own clients pin the node's key.** The `kelva` tool, the `kelva mcp connect` bridge, agent
+  hosts that use the node's published keys and our cloud services check the listener key against the
+  node's signed statement, chained to the node signing key, and refuse a session with any other key,
+  whatever the certificate says.
+- **A site may name its node in its own DNS zone**, pointed at the relay. The relay operator then
+  cannot pass the challenge for that name, and the exposure closes for browsers too.
+- **What remains:** a browser that reaches the node by a name in the relay's domain trusts whoever
+  that domain's owner lets a public authority certify. For the hosted relay that is us; for a
+  self-hosted relay, the site owner. The workspace, once loaded, can check the key for its API
+  calls, but it cannot protect its own first load or the sign-in page.
+
+Whether the owner accepts that remaining exposure, or requires a site's own name for browser access,
+is owner question 8, open.
 
 ## Transports
 
@@ -75,7 +103,8 @@ change, and one handshake for many sessions. The rest were weighed and set aside
 The spike (AIO-356) chooses between quinn with our own relay and iroh with a self-hosted relay, and
 measures the WebSocket path at 2% loss and behind a TLS-inspecting proxy. Enterprise proxies often
 block UDP 443, so the WebSocket path will be the normal path at many commercial buildings, not an
-edge case.
+edge case. The spike also confirms that the chosen library lets the relay route a browser's TLS
+connection by server name onto a stream of the node's tunnel, as the two layers need.
 
 ## Pairing and keys
 
@@ -96,6 +125,17 @@ can chain the link key to the node's published keys. Rotating the link key is a 
    so a mis-issued public certificate alone cannot impersonate the relay (requirement L6). A
    self-hosted relay meets the same checks (L7).
 5. Unpairing narrows, so it is allowed remotely with a fresh second factor. Pairing again is local.
+
+**Rights.** Pairing and unpairing need the Administer access right and a fresh sign-in; an agent may
+never pair or unpair. Both are reachability changes, but neither uses the confirm window of
+[configuration-identity.md](configuration-identity.md): pairing is made locally and confirmed by the
+first tunnel handshake inside 10 minutes, or undone; unpairing narrows and is applied at once, so the
+session that asked for it may end without confirming.
+
+**Relay key rotation.** The relay may publish a successor key signed by its current key with both
+algorithms; the node checks both signatures, re-pins and audits the change, with no site visit. A
+relay whose current key is lost or exposed cannot do this, and every node it serves pairs again on
+site.
 
 **Mutual authentication through an inspecting proxy.** After the outer TLS handshake, node and relay
 each sign the other's fresh challenge with their pinned keys, Ed25519 and ML-DSA-65, and both
@@ -131,17 +171,28 @@ the node pushes to (decided 2026-12-20, owner question 1). One API, one set of r
 
 A reader states its cursor on each read. The node keeps three health points for the link (AIO-382):
 link state, path (QUIC or TCP), and, per paired off-site reader, how far its copy lags. A Node alarm
-warns when a lag nears the retention of the hot store, so nothing is pruned before the reader has
-it. Store-and-forward needs nothing more: journal, history and audit are already durable on the
-node.
+warns when a lag nears the retention of the hot store, the journal or the audit trail. Retention
+still applies: a reader whose cursor falls past it starts again from a snapshot and the sealed files
+still on the node, and the gap is recorded. Store-and-forward needs nothing more, since journal,
+history and audit are already durable on the node.
+
+A **paired off-site reader** is a service principal or an agent that an Administrator registers as
+an off-site copy of the node's data. The registration names it, the data it copies and its grant;
+only registered readers get a lag point and the alarm.
 
 ## Control in
 
 A write through the link is a write from origin remote, road `site-link`.
 
-- Refused unless the site setting allows writes through the link. The floors of
-  `remote-administration.md` stay: no Emergency, no restore, node settings and recovery at the
-  console.
+- **What "writes" covers.** The site setting "Writes through the site link" (settings group Remote
+  access, off by default) covers every act that changes equipment or the site: point claims and
+  overrides, device actions, test writes, drafts, publish and promotion, settings and authority
+  changes, updates. With it off, road `site-link` reads what the grant allows, acknowledges, shelves
+  and notes, and trips a stop switch, since lowering authority is never blocked. With it on, the
+  remote ceiling of `remote-administration.md` applies to the road exactly as to the VPN roads, and
+  that note's table gains a `site-link` line saying so.
+- The floors of `remote-administration.md` stay whatever the setting: no Emergency, no restore, node
+  settings and recovery at the console.
 - Every check of [command-authority.md](command-authority.md) applies: right, level, bounds, write
   budget, qualification and both stop switches.
 - An agent's write rides its lease. When the link drops the agent cannot renew, and the node
@@ -151,8 +202,10 @@ A write through the link is a write from origin remote, road `site-link`.
 
 ## Behaviour on a bad network
 
-The link task is supervised like a driver: it may fail, and it never holds up a scan thread, a store
-writer or a release.
+The link task is a service in the sense of [supervision-recovery.md](supervision-recovery.md): it runs
+on the service runtime, restarts in place after a back-off and is parked past its limit, and the
+API's load shedding applies to sessions that arrive through it. The core runs on without it; it never
+holds up a scan thread, a store writer, a lease timer or a release.
 
 | Behaviour | Starting value | Why |
 | --- | --- | --- |
@@ -162,15 +215,16 @@ writer or a release.
 | Idle timeout | 45 s without a packet | Three missed keepalives |
 | Reconnect | 1 s, doubling to 5 minutes, with full jitter | A relay restart brings no thundering herd |
 | Address change | QUIC connection migration; on TCP, reconnect | A DHCP renewal or a failover uplink keeps sessions on QUIC |
-| 0-RTT | Off | Replayable early data has no place on a path that carries commands |
-| Streams accepted | 64 at once, 8 per client address the relay reports | One noisy client cannot crowd out the rest |
+| 0-RTT | Off on both layers, outer tunnel and inner sessions | Replayable early data has no place on a path that carries commands |
+| Streams accepted | 256 at once, 32 per client address the relay reports | An office behind one NAT fits; one noisy client cannot crowd out the rest |
 | Priority | Sessions and `/mcp`, then the event stream, then history files | A backfill never delays a click or a release |
 | Bulk rate | Capped by a site setting, 25% of the measured path by default | The link shares the building's uplink |
 
 QUIC's own flow control works per stream and per connection, so a slow reader stalls only its own
 stream. On the WebSocket path the same flow control rides inside, with TCP's head-of-line blocking
-across streams; the spike measures that cost. The link's memory counts in the performance budget's
-async edge.
+across streams; the spike measures that cost. The link's memory counts in the line
+"API, event stream, TLS, agents' route, web files" of [performance-budget.md](performance-budget.md),
+"Edge memory, line by line".
 
 ## Agents over the link
 
@@ -184,19 +238,28 @@ Watching is `kelva_watch` resumed by cursor, and a site whose link is down reads
 ## The self-hosted relay
 
 The relay is open: a `kelva-relay` binary in this repository (decided 2026-12-20, owner question 7), the same code any
-operator runs. It holds no site data and no session keys. It keeps a pairing record per node, routes
-client connections by server name, and emits QUIC connection ids that a load balancer can route by
-(the IETF QUIC-LB layout), so a site owner can run more than one behind a balancer.
+operator runs. It holds no site data and no session keys. It keeps a pairing record per node and routes
+client connections by server name. The open relay serves one owner's sites; running many relays
+behind a load balancer is not designed here.
 
 ## Exposure and the threat model
 
-The exposure statement gains one outbound row: the relay name on UDP 443 and TCP 443. The host
-firewall profile allows exactly that. The threat model's section 6 requirements are met as follows:
+While a link is paired, the exposure statement gains these outbound rows, and the host firewall
+profile allows exactly them, each through the egress guard:
+
+| Destination | Port | Why |
+| --- | --- | --- |
+| The paired relay name | UDP 443 and TCP 443 | The tunnel |
+| The ACME certificate authority the node uses | TCP 443 | Renewing the relay-name certificate |
+| The Certificate Transparency monitor the node uses | TCP 443 | Watching for certificates issued for its name |
+| The site's explicit web proxy, where one is named | Its port | All of the above when the site sends outbound traffic through a proxy |
+
+A node behind a proxy reaches the authority and the monitor through that proxy. The threat model's section 6 requirements are met as follows:
 
 | # | Met by |
 | --- | --- |
 | L1 | One outbound connection from the link task; no listener faces the internet |
-| L2 | The relay copies streams and never terminates a client's TLS |
+| L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; browsers on a relay-domain name per owner question 8 |
 | L3 | The site-link listener, origin remote, road `site-link` |
 | L4 | A second factor on every remote sign-in, already required |
 | L5 | Unpaired by default; the remote flag and access windows of `remote-administration.md` |
@@ -221,6 +284,7 @@ when the link is scheduled: the link task and pairing, the site-link listener an
 | 5 | How strict is post-quantum key exchange? | Outer tunnel prefers hybrid; inner sessions between our own ends require it | Decided 2026-12-20, as recommended |
 | 6 | When is the link built? | After the first release; the spike runs during v0.5 Commission | Decided 2026-12-20, as recommended |
 | 7 | Where does the relay's code live? | In this repository, as the open `kelva-relay` binary | Decided 2026-12-20, as recommended |
+| 8 | Is the relay operator's reach over browser sessions on a relay-domain name accepted? | Raised by the build lead's review on 2026-12-20 | Open |
 
 ## Sources
 
@@ -228,4 +292,4 @@ Read on 2026-12-20: quinn 0.11.12 and iroh 1.0.3 on docs.rs; the iroh 1.0 announ
 2026); the rustls manual at 0.23.49 and the 0.23.44 release notes (ML-DSA certificates verified by
 default with the aws-lc-rs provider); wtransport 0.7; the IETF QUIC-LB draft 22 and the HTTP reverse
 tunnel draft; RFC 8441; APNIC, *A QUIC progress report* (June 2025). Accepted notes at
-`development` 3fa2233 and the notes of pull requests 72 and 73, still open when this was written; their names become links once they merge.
+`development` 3fa2233 and the notes of pull requests 72, 73 and 74, still open when this was written; their names become links once they merge.
