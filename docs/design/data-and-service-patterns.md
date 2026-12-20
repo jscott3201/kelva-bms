@@ -115,11 +115,11 @@ The settled base (the design lead’s answers to the build lead, 2026-12-19, D1)
 
 ### One writer per crate, short transactions
 
-- Each crate has one write connection, and its writes run one at a time (`Writer::change` runs each on a blocking task, one call at a time). Readers use their own connections. No scan thread, driver I/O task or API request handler touches the disk directly (the runtime’s state writer is the model).
+- Each crate has one write connection, and its writes go one at a time through its `Writer`; `Writer::change` is synchronous, and each crate decides on what thread it runs (the ledger uses a blocking task, the fault recorder its own thread behind a bounded queue). Readers use their own connections. No scan thread, driver I/O task or API request handler touches the disk directly (the runtime’s state writer is the model).
 - SQLite allows one writer at a time in the whole file. So a long transaction in any crate delays a person’s override in another. Proposed bound: a write transaction holds the lock for at most 50 ms at the design load. Bulk work that need not be atomic (a scan import, a history import, a journal export) commits in chunks. A site publish must be atomic; its lock time is measured in AIO-110 and the claim commit latency beside it in the boundary runs (B7).
 - A change, its journal entry and any outbox row it causes are one transaction (decided, AIO-79). The journal append takes the caller’s open transaction (next section).
-- A change has three outcomes, as `configuration-identity.md` gives them: stored, not stored and not known. `Writer::change` returns them as such. Nothing goes to equipment on a change whose outcome is not stored or not known.
-- What raises authority is committed before it takes effect; what lowers it (a release, an expiry, a stop) proceeds from memory if storage fails and is recorded when storage returns (pattern 10).
+- A change has three outcomes, as `configuration-identity.md` gives them: stored, not stored and not known. `Writer::change` returns them as such.
+- A write that raises authority goes to equipment only if its change is stored. A release, an expiry or a stop never waits for storage: it proceeds from memory and is recorded when storage returns (pattern 10).
 
 ### Names and types
 
@@ -129,8 +129,9 @@ The settled base (the design lead’s answers to the build lead, 2026-12-19, D1)
 | Primary id | Column `id`, `TEXT NOT NULL`, the canonical 29-byte id, with a named unique index. Never `PRIMARY KEY` or `UNIQUE` inline on it: SQLite then makes an automatic index with no `CREATE` text, and the shape check refuses the store. A ledger or log table may key on `sequence` and carry its id in a column named for the kind, as `points_claim.claim` does | `eq_01arz3ndektsv4rrffq69g5fav` |
 | Reference | Named for its role, `TEXT` holding the id; a foreign key only inside one crate | `equipment`, `point`, `writer` |
 | Civil instant | Suffix `_utc_us`; `INTEGER` microseconds since 1970 UTC from the clock port | `read_utc_us` |
-| Monotonic time | Suffix `_ns`; `INTEGER` nanoseconds of the boot clock, always beside the boot id it belongs to | `ends_ns` with `ends_in_boot` |
-| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s restart it belongs to | `due_ns` with `session` |
+| Monotonic time | Suffix `_ns`; `INTEGER` nanoseconds of the boot clock, always beside the boot id it belongs to | `ends_boot_ns` with `ends_in_boot` |
+| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s run it belongs to | `engine_time_ns` with `run_number` and `run_origin_ns` |
+| Session offset | Suffix `_ns`; `INTEGER` nanoseconds of the monotonic clock from a session’s origin, comparable only within that session | `due_ns` with `session` in `faults_event` |
 | Duration | Suffix for its unit, `_ms` or `_ns` | `stale_after_ms` |
 | Value of a point | `TEXT`, tagged, one schema shared with the API (`number:21.5`, `boolean:true`, `state:3`, `bits:<hex>`), so a number is exact and a value that is not a finite number can still be stored; always in the point’s own unit, with the unit as its register code and scale | `value`, `unit`, `scale` |
 | Other number | `REAL` where the value is always finite; SQLite stores NaN as NULL | `deadband` |
@@ -164,8 +165,8 @@ A handful of types cross every crate. Most exist already; three are missing and 
 | --- | --- | --- | --- |
 | `Id<K>`, `EntityId`, the register | Minted ids, typed by kind | `kelva-base` | Merged (PR 11) |
 | `Clock`, `Moment` | A monotonic and a civil time read together | `kelva-base` | Merged (PR 16) |
-| Start counter | Which start of the node a record belongs to: orders records and restarts across the node’s life | `kelva-base` | AIO-457. Used by the journal (`start`), history receive stamps and the API’s sample field. Until it lands, the node uses time of day as a stand-in; the field now called `boot` is renamed when it does |
-| `BootId` | Which run of the operating system’s boot clock a monotonic time belongs to | `kelva-node`, then `kelva-base` | Merged. The claim ledger stores deadlines beside it (`made_in_boot`, `ends_in_boot`), so a lease stays valid across a node restart in the same boot. Never folded into the start counter, which would void every lease at every restart |
+| Start counter | Which start of the node a record belongs to: orders records and restarts across the node’s life | `kelva-base` | AIO-457. Used by the journal (`start`), history receive stamps and the API’s sample field. Until it lands, the node uses time of day as a stand-in; the field now called `boot` is renamed when it does. Older passages that call it the “boot counter” (`histories.md`, `driver-binding.md`, the `points.md` rule) are renamed by the AIO-449 sweep |
+| `BootId` | Which run of the operating system’s boot clock a monotonic time belongs to | `kelva_points::command::BootId`; `kelva-node` reads the operating system’s id | Merged. The claim ledger stores deadlines beside it (`made_in_boot`, `ends_in_boot`), so a lease stays valid across a node restart in the same boot. Never folded into the start counter, which would void every lease at every restart |
 | `Digest` | A SHA-256, stored as 32 bytes, printed as hex | `kelva-base` | Proposed: the hash chain needs it. `ProgramKey` (runtime, merged) wraps it |
 | `Actor` | Who acted: principal id, display name at the time, sponsor for an agent, session or token, origin, and whether the name was signed in or only given by the caller (the build lead’s answers, D7) | `kelva-base` | Proposed, with AIO-79 |
 | `SiteRevisionRef` | A site revision number and the digest of the section relied on | `kelva-base` | Proposed: cited by bindings, history epochs, the stream and the journal |
@@ -305,8 +306,8 @@ Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is
 | Id | Finding | Fix | Where | When |
 | --- | --- | --- | --- | --- |
 | D1 | AIO-79’s journal entry has seven fields; AIO-17’s audit envelope, decided to be the same table, has more | The merged envelope, append through the caller’s transaction, a subject side table, kinds with schemas checked by the gate | AIO-79 description | Before AIO-79 starts, v0.2 |
-| D2 | The store opener is written per crate (AIO-70 has its own, and says it is temporary) | One opener in `kelva-base`: settings, per-crate shape check (done, kelva pull request 38); the start counter is AIO-457. `kelva-base` gains `rusqlite`, only through AIO-79 | AIO-79 | v0.2 |
-| D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by the journal, history stamps and the API; `faults_event.session` stays a per-rule count of an instance’s restarts, and monotonic deadlines stay beside the boot id | AIO-457 | v0.2 |
+| D2 | The store opener is written per crate (AIO-70 has its own, and says it is temporary) | One opener in `kelva-base`: settings, per-crate shape check (done, kelva pull request 38, which gave `kelva-base` `rusqlite` behind its `store` feature); the start counter is AIO-457 | AIO-79 | v0.2 |
+| D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by the journal, history stamps and the API; `faults_event.session` stays a count of the starts of the recorder for one rule and equipment (the instance’s run is `run_number`), and monotonic deadlines stay beside the boot id | AIO-457 | v0.2 |
 | D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.3 |
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
 | D6 | Nine records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-224 (`vw_`), AIO-227 (`fp_`), the commissioning issues (`cj_`, `ck_`, `tr_`), the notification issues (`ds_`, `ro_`) | As each is built |

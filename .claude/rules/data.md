@@ -32,18 +32,23 @@ corrected.
   `<crate>_<thing>`, `STRICT`, with no foreign key to another crate's table. Writes use
   `BEGIN IMMEDIATE`; a write transaction should hold the lock for at most 50 ms at the design load
   (the design lead's budget, measured in AIO-110), and bulk work commits in chunks.
-- Columns: `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE` inline (the
-  shape check cannot see an automatic index); a ledger may key on `sequence` and keep its id in a
-  column named for the kind. Civil instants `_utc_us`; monotonic time `_ns` beside the boot id,
-  engine time `_ns` beside the instance's restart count; the start counter (AIO-457) orders
-  records and is never the boot id; a point's value as tagged text with `unit` and `scale`; enumerations as one snake_case word with a `CHECK`; digests as a 32-byte
-  `BLOB`; JSON only for a whole document with its own schema.
+- The `id` column is `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE`
+  inline on it (the shape check cannot see an automatic index). A ledger may key on
+  `sequence INTEGER PRIMARY KEY` and keep its id in a column named for the kind.
+- Civil instants end in `_utc_us`. Monotonic time ends in `_ns` beside the boot id. Engine time
+  ends in `_ns` beside the instance's run (`run_number`). A session offset is comparable only
+  within its session.
+- The start counter (AIO-457) orders records and restarts, and is never the boot id.
+- A point's value is tagged text with `unit` and `scale`. An enumeration is one snake_case word
+  with a `CHECK`. A digest is a 32-byte `BLOB`. JSON holds only a whole document with its own
+  schema.
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
 - A change, its journal entry and any outbox row it causes are one transaction. A change is
-  stored, not stored or not known; nothing goes to equipment unless it is stored.
-- What raises authority is committed first. What lowers it goes ahead from memory if storage
-  fails, and is recorded when storage returns.
+  stored, not stored or not known.
+- A write that raises authority goes to equipment only if its change is stored. A release, an
+  expiry or a stop never waits for storage: it goes ahead from memory and is recorded when
+  storage returns (pattern 10).
 - Error and reason codes are snake_case words of one shared enumeration.
 
 ## A new crate's first pull request
