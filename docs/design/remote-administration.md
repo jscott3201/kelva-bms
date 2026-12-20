@@ -112,7 +112,12 @@ Decided 2026-12-20 (owner question 2).
 - **Agents.** An agent is never local, whatever road its requests take (decided, AIO-18), so every
   local-only act is refused to it. Its requests still record the road they came by. An agent's
   grant carries the remote flag like a person's: without it, an agent's requests over a remote road
-  are refused; with it, the agent holds only its grant's rights inside the remote ceiling.
+  are refused; with it, the agent holds only its grant's rights inside the remote ceiling. How the
+  second-factor floor holds for an agent, which never signs in by itself: only an Administrator
+  with a second factor in the last 5 minutes sets the remote flag on an agent grant, a self-serve
+  agent never carries it, a remote access token lasts 15 minutes, and an agent never counts as a
+  fresh second factor, so every act that needs one is refused to it (`agent-experience.md`,
+  "Agents off the site network").
 
 ## Seeing and ending remote sessions
 
