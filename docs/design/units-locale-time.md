@@ -81,7 +81,7 @@ The first release ships in English, with every workspace string in a catalogue s
 | Currency (ISO 4217) | Set at install | No | New |
 | Language | English | Yes, once a second catalogue exists | Workspace note |
 
-These live in the `node` settings section of the configuration note (AIO-17), amended in this change to list them. The time zone lives in the `node` settings section only, not on the site row of the site model (DF5, AIO-201).
+These live in the `settings` section of the configuration note (AIO-17), as site settings from the settings register ([settings-and-rights.md](settings-and-rights.md)). The time zone lives in the `settings` section only, not on the site row of the site model (DF5, AIO-201).
 
 ### Formats in the workspace
 
