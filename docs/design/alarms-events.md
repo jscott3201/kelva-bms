@@ -465,20 +465,20 @@ To be cut when this note is accepted. Milestones are proposals against the first
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.2 Watch |
-| Alarm record and the five algorithms, with full test tables | Site services | v0.2 Watch |
-| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.2 Watch |
-| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.2 Watch |
-| Classes, acknowledgement, notes, and the alarm API | Site services | v0.2 Watch |
-| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.2 Watch |
-| Shelving, out of service and suppression by design | Site services | v0.3 Command |
-| Routes, queues, email, webhook and heartbeat | Site services | v0.3 Command |
-| Acknowledge on device as a device action through command authority | Points and commands | v0.3 Command |
-| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.3 Command |
-| Attention list across alarms and fault cases | API and agents | v0.4 Sequences |
-| Sequence alarm outputs from active deployments | Runtime and sequences | v0.4 Sequences |
-| Chatter, flood and stale handling; the monthly report | Site services | v0.4 Sequences |
-| Agent access: notes and proposals | API and agents | v0.5 Agents |
+| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.3 Watch |
+| Alarm record and the five algorithms, with full test tables | Site services | v0.3 Watch |
+| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.3 Watch |
+| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.2 Collect |
+| Classes, acknowledgement, notes, and the alarm API | Site services | v0.3 Watch |
+| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.3 Watch |
+| Shelving, out of service and suppression by design | Site services | v0.7 Notify |
+| Routes, queues, email, webhook and heartbeat | Site services | v0.7 Notify |
+| Acknowledge on device as a device action through command authority | Points and commands | v0.4 Command |
+| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.4 Command |
+| Attention list across alarms and fault cases | API and agents | v0.8 Sequences |
+| Sequence alarm outputs from active deployments | Runtime and sequences | v0.8 Sequences |
+| Chatter, flood and stale handling; the monthly report | Site services | v0.8 Sequences |
+| Agent access: notes and proposals | API and agents | v0.9 Agents |
 
 ## Amendments after the cross-feature reviews
 
