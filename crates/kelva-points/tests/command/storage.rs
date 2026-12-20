@@ -191,6 +191,24 @@ async fn ends_come_without_the_disk_and_are_stored_when_it_is_back() {
     assert!(site.look_up(&node, expires.id).await.is_recorded);
 }
 
+/// Whoever stops the node has to know this. The claim is over, so it is not among the open ones, and the store has it
+/// as one that is in force.
+#[tokio::test(start_paused = true)]
+async fn a_claim_that_is_over_is_listed_until_the_disk_has_its_end() {
+    let (site, node) = Site::with_node().await;
+    let held = site.claim(&node, set("a", 20.0)).await;
+    assert_eq!(node.commands.unrecorded_claims(), []);
+    site.take_file_away();
+    let over = site.release(&node, held.id).await.unwrap();
+    assert_eq!(over.state, ClaimState::Over(EndCause::Released));
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(node.commands.unrecorded_claims(), [over]);
+
+    site.bring_file_back(Some(&node)).await;
+    assert_eq!(node.commands.unrecorded_claims(), []);
+    assert_eq!(site.rows()[0][1], "over");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_crash_before_an_end_could_be_stored_is_put_right_by_the_slot() {
     let (site, node) = Site::with_node().await;

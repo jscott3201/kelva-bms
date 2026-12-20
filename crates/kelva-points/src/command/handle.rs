@@ -201,6 +201,14 @@ impl Commands {
         self.view.open_claims()
     }
 
+    /// The claims whose last state the disk does not have, also those that are over or refused. A node that starts
+    /// now would take each of them for what it was before. While the disk works a claim is on this list for a moment
+    /// only, with each change of it. After the command path has ended nothing on it is stored any more.
+    #[must_use]
+    pub fn unrecorded_claims(&self) -> Vec<Claim> {
+        self.view.unrecorded_claims()
+    }
+
     /// The claims in the ledger that are not over and that the node could not take up at the start, in the order
     /// of their rows. Normally there are none. Each needs a person: the node does not end it, and writes nothing
     /// to its point. One whose `replaces` names a claim that is not there is listed and ends in time

@@ -470,6 +470,12 @@ impl View {
         open.cloned().collect()
     }
 
+    pub(super) fn unrecorded_claims(&self) -> Vec<Claim> {
+        let shown = self.lock();
+        let unrecorded = shown.claims.values().filter(|claim| !claim.is_recorded);
+        unrecorded.cloned().collect()
+    }
+
     pub(super) fn unreadable_claims(&self) -> &[UnreadableClaim] {
         &self.unreadable
     }
