@@ -35,7 +35,7 @@ These are settled. The note builds on them and does not reopen them.
 | Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accept and publish are not agent operations. |
 | One filter language: the Haystack filter plus a class test. | Site model (AIO-9) | Every list operation takes that filter. |
 | The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | Serving Haystack is later work and is designed here only in outline. |
-| The permission engine is tried with Cedar first. | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
+| The permission engine is Cedar (decided 2026-12-20, after a trial). | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
 | No rush to 1.0. Surfaces stay flexible. | Owner, 2026-12-19 | Everything is under `/api/v0` and may change with a changelog entry. The freeze is 1.0. |
 | Web workspace is React 19 with Vite, served from the node. | Owner, 2026-12-18 | The workspace is an API client like any other and uses no private route. |
 
@@ -228,7 +228,7 @@ The detail of session lifetime, lockout, password rules and certificate handling
 
 ### One decision function
 
-The catalog dispatch calls one function for every operation: principal, operation, target, in; allowed or refused with a rule, out. Whether Cedar or role tables sit behind it is the trial in AIO-59. Every right any note names is listed in one rights register, with its note, its default roles and whether an agent may hold it (AIO-113). The API surface is the same either way, and `authorize.explain` is that same function without the side effect.
+The catalog dispatch calls one function for every operation: principal, operation, target, in; allowed or refused with a rule, out. Cedar sits behind it (decided 2026-12-20, AIO-59); the [configuration and identity note](configuration-identity.md) says how. Every right any note names is listed in one rights register, with its note, its default roles and whether an agent may hold it (AIO-113). The API surface does not depend on the engine, and `authorize.explain` is that same function without the side effect.
 
 ### What an agent is
 
@@ -389,7 +389,7 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.2 Watch | Sign-in, people and services, roles, the describe operations, paging and filters, the generated TypeScript client, the Cedar trial (AIO-59) and the rights register (AIO-113). |
+| v0.2 Watch | Sign-in, people and services, roles, the describe operations, paging and filters, the generated TypeScript client, the permission check on Cedar and the rights register (AIO-113). |
 | v0.3 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
 | v0.4 Sequences | Deployment operations, model drafts through the API. |
 | v0.5 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
