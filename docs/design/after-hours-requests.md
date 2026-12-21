@@ -335,6 +335,7 @@ Every end that command authority defines for a Request claim has one cause here:
 | `reached_end` | The end asked for, also when a confirmed loss of time brought the deadline closer |
 | `cancelled` | The app that sent it, or for a request staff sent, a person |
 | `superseded` | An adjustment only: a later adjustment on the same point took its place, or an opposite one turned it off. The app is told no more than that, also when both were its own; staff see which request did it |
+| `value_moved` | An adjustment only: the value beneath moved, such as at a schedule boundary, and what the adjustment wrote is now outside its bound. The point returns to the value beneath |
 | `ended_by_staff` | A person ends the request, or releases or takes over the Request claim |
 | `stop_automation` | Stop automation is tripped, by a person or a restricted start, or is tripped when a booking starts |
 | `could_not_start` | A check refused at the start, a write failed, a point was not confirmed inside the start limit, or a restart found that the write never landed. Carries the code |
