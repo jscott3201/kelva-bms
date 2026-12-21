@@ -8,7 +8,7 @@ Kelva can take on new protocols and new outside systems without changing its cor
 
 Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner questions decided as recommended. Design only; nothing here is built, compiled or measured.
 
-**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs.
+**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs. *(Since then: the logging note and the owner made two scoped push exceptions, log destinations with the journal copy and the copy of sealed history files to the site's own archive target, and gap 7 closed as a reader; see the next amendment and “Data out: one egress model”.)*
 
 **Amended by the sample feed design (AIO-320, owner, 2026-12-21).** Gap 7 closes as a reader, not a push: the owner chose the reader over a third push exception. A sample feed to a broker or data platform, the site's own included, is a separate process, `kelva feed`, a command of the `kelva` tool: it reads the event stream by cursor under a service principal and publishes to the broker. The node adds no push path for samples and never holds a broker's address or credentials. The copy of sealed history files to the site's own archive target stays the node's push ([histories.md](histories.md)). See “Sample feeds after the first release”.
 
@@ -20,7 +20,7 @@ The recommendation, in nine points:
 4. **Three write models.** Slotted (BACnet priorities, Haystack levels), virtual array (Modbus, KNX, OPC UA, Sparkplug: the node keeps the priority array and the driver writes the resolved value with a checked write), and no read back. A point with no read back is never commanded by automation or agents.
 5. **Silence must be detectable.** Every way of collecting declares how a device that stopped talking is told apart from a steady value: a check read, a keep-alive, a death message, or a declared longest silence.
 6. **Diagnostics in the contract**, agreed with the integrator toolbox thread: health with closed reason lists, an exchange log, a frame tap, typed tools on the diagnose half, and every request tagged with its cause and principal.
-7. **One egress model.** What leaves the node is either pulled from a serving surface (the API, its stream, MCP, later Haystack and more BACnet objects) or pushed through one durable outbox (webhooks, alarm email, the archive, OpenADR reports). A sample feed to an MQTT broker or a data platform is a reader outside the node that publishes what it reads. A write arriving through any serving protocol becomes a claim in command authority, never a device write.
+7. **One egress model.** What leaves the node is either pulled from a serving surface (the API, its stream, MCP, later Haystack and more BACnet objects) or pushed: through one durable outbox for events and acts (webhooks, alarm email and web push, OpenADR reports), or by one of two cursor exporters, the log destinations with the journal copy ([logging.md](logging.md)) and the archive copy ([histories.md](histories.md)). A sample feed to an MQTT broker or a data platform is a reader outside the node that publishes what it reads. A write arriving through any serving protocol becomes a claim in command authority, never a device write.
 8. **One conformance kit.** Protocol-neutral scenarios run against each driver’s simulator on the node’s clock, with per-protocol goldens for quality mapping and fuzzing of every decoder. It is part of the open developer kit.
 9. **Protocol order.** Modbus is the second implementation of the contract once its stack refresh lands. MQTT with Sparkplug B is the first new protocol after the first release, then OPC UA after a licence check. KNX gets its own small codec; LonWorks is reached through gateways.
 
@@ -243,7 +243,7 @@ Rules that hold for every protocol:
 
 ## Data out: one egress model
 
-Everything that leaves the node, other than a field write, is either a serving surface that others pull from or a delivery the node pushes through one outbox. Both select what they carry with the same filter language (AIO-9) and act under a service identity with grants.
+Everything that leaves the node, other than a field write, is a serving surface that others pull from, a delivery the node pushes through one outbox, or one of the two cursor exporters the site link's rule allows (below). Both select what they carry with the same filter language (AIO-9) and act under a service identity with grants.
 
 ### Serving surfaces (pull)
 
@@ -256,7 +256,7 @@ The API and its stream, MCP, the minimal BACnet device, and later the Haystack s
 
 ### Deliveries (push)
 
-Webhooks, alarm email and webhooks, the history archive and OpenADR reports. Sample feeds are not deliveries: they read the node (below). Today each designs its own queue (gap 7). One outbox serves them all:
+Webhooks, alarm email and web push, and OpenADR reports: events and acts. Sample feeds are not deliveries: they read the node (below). One outbox serves them all:
 
 | Property | Rule |
 | --- | --- |
@@ -266,6 +266,15 @@ Webhooks, alarm email and webhooks, the history archive and OpenADR reports. Sam
 | Signed | Webhooks per endpoint secret (AIO-18); files by the node key (AIO-177) |
 | Visible | Failures listed per destination; delivery health as published points |
 | Registered by a person | An administrator action, journaled; field-network addresses refused (AIO-18) |
+
+### Cursor exporters (the two push exceptions)
+
+Two copies off the node push without the outbox, each from a cursor of its own, because what they carry is a stream of records or of immutable files rather than events: a gap there is not "the oldest entries marked", and their budgets differ.
+
+- **Log destinations and the journal copy** read the log store and the journal by cursors kept in the log store directory, never in the node store, with their own budget, retry and gap rules ([logging.md](logging.md), "Delivery").
+- **The archive copy** copies sealed history files to the site's own archive target, each verified by digest after the copy; the manifest records what is archived, and a failed copy is retried, never marked as a gap ([histories.md](histories.md)).
+
+Both go through the egress guard and are rows of the exposure statement. Nothing else pushes off the node.
 
 ### Sample feeds after the first release
 
