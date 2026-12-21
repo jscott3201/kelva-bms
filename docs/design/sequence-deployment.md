@@ -206,7 +206,7 @@ Settled. The command authority note (AIO-15) accepted all nine points on 2026-12
 | --- | --- | --- |
 | 1 | The runtime never calls a driver. It turns each accepted frame’s outputs into write requests carrying deployment, program revision, binding revision, frame time and sequence number | Accepting the request and returning one outcome per output: applied, shadowed, refused or failed |
 | 2 | A sequence is a standing claimant. The runtime renews a short lease on every accepted frame and stops renewing when it holds | What the output does when a lease lapses: hold, default, or release to the field controller, per point |
-| 3 | Each deployment names a source class: supervisory sequence, or demand | The per-site table that maps a source class to a BACnet priority, editable live |
+| 3 | Each deployment names a source class: supervisory sequence, or demand | The per-site table that maps a source class to a slot of the priority array, editable live |
 | 4 | Shadow sends the same requests flagged as a dry run and stores the answer | The dry run itself, with no effect on equipment |
 | 5 | A binding may pair an output with a Boolean enable output. False means the sequence asks to release the point | Relinquishing the claim |
 | 6 | Promotion and rollback name the old and new deployment | One atomic handover of the claim, with no relinquish gap |
@@ -232,10 +232,10 @@ Three of that note’s owner questions bear on this one. All three were decided 
 | Their question | State | Effect here |
 | --- | --- | --- |
 | A point must be on an allow list and pass an on-site test write before a sequence may command it | Decided 2026-12-19: required, with the physical effect for direct outputs | Output binding gains a precondition, checked before promotion: the recorded test write, and for a direct output its recorded physical effect (AIO-185) |
-| What a sequence does when its priority slot is empty or holds another system’s value | Decided. It rewrites an empty slot, at most five times in a row. It never fights another system’s value: the point is marked contested, an alarm is raised, and the sequence’s output stays in shadow for that point | The deployment sees an outcome for that point and stays active for its other points. It is not a hold |
+| What a sequence does when its slot is empty or holds another writer’s value | Decided. It rewrites an empty slot, at most five times in a row. It never fights another writer’s value: the point is marked contested, an alarm is raised, and the sequence’s output stays in shadow for that point | The deployment sees an outcome for that point and stays active for its other points. It is not a hold |
 | Direct commands to valves and dampers | Decided. A sequence may command one directly only where the controller has its own fallback or the point is flagged safe to hold. Setpoints, modes and requests are not limited | Output binding checks the flag. No effect on the reference site, where sequences write setpoints |
 
-Also decided there: each level is mirrored to its own BACnet priority slot; the shipped default table is Emergency 7, Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15, confirmed per site before writes turn on; and the “stop automation” switch releases Demand, Request, Sequence and Schedule claims, which puts every active deployment’s outputs back to their own policy at once.
+Also decided there: each level is mirrored to its own slot of the priority array; the shipped default table is Emergency 7, Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15, confirmed per site before writes turn on; and the “stop automation” switch releases Demand, Request, Sequence and Schedule claims, which puts every active deployment’s outputs back to their own policy at once.
 
 ## The flow on the reference site
 

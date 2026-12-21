@@ -2,7 +2,7 @@
 
 Status: accepted by the owner on 2026-12-20, with all six owner questions answered as recommended.
 Corrected after the build lead's first and second reviews the same day. Push destinations are a scoped exception
-to the site link's pull rule (C1), which the owner confirmed as industry practice. Personal fields and
+to the site link's pull rule (C1), which the owner confirmed as industry practice; the copy of sealed history files and scheduled bundles to the archive target is the second ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)). Personal fields and
 `auth` records sit behind Read audit (C2). The review also brought: the settings declared with an
 order; triggers inside the personal-data rule; a reserved lane and flood limits; pausing a security
 destination as a looser change; gap stubs, fork markers and redaction on the journal copy; bounds on
@@ -38,7 +38,7 @@ protocols. The journal stays the record of truth and is never tuned down.
 | System journal | Warn and worse, rate-limited; everything before the log store opens; anything the store refused (question 1) |
 | What | Levels per category as operated site settings, scoped by site, network or device, and equipment, with an order: more detail on a personal category is a looser change (question 2) |
 | When | Timed raises that end by themselves; a flight recorder in memory written only when a trigger fires (question 2) |
-| Where | OpenTelemetry over HTTPS and syslog over TLS, pushed through the egress guard from the store by cursor, a scoped exception to the site link's pull rule; pull through the API and the site link (question 3) |
+| Where | OpenTelemetry over HTTPS and syslog over TLS, pushed through the egress guard from the store by cursor, a scoped exception to the site link's pull rule, beside the archive copy; pull through the API and the site link (question 3) |
 | Journal copy | Chosen journal kinds with stubs for the rest, chain heads and fork markers (question 4) |
 | Who | Read logs for Technician and up, without personal fields, which need Read audit. Engineer tunes; Administrator sends data off site (question 5) |
 
@@ -53,7 +53,7 @@ protocols. The journal stays the record of truth and is never tuned down.
 | A bounded, lossy log queue that counts what it drops; protocol stacks left out | v0.1, threat model H8 |
 | One settings register with an order per setting; looser changes need an Administrator, a fresh sign-in and a reason; site ranges and locks | [settings-and-rights.md](settings-and-rights.md), questions 1 to 6 |
 | Every outbound connection goes through the one egress guard | [threat-model.md](threat-model.md), F6 |
-| A copy off site is a reader by cursor; this note makes a scoped exception for log destinations and the journal copy (C1) | [site-link.md](site-link.md), question 1, amended |
+| A copy off site is a reader by cursor; this note makes a scoped exception for log destinations and the journal copy (C1); the archive copy is the second ([histories.md](histories.md)) | [site-link.md](site-link.md), question 1, amended |
 | Trust is added locally only; every chain reaches an anchor trusted for its purpose; outbound clients offer `prefer-hybrid` | [certificates-and-keys.md](certificates-and-keys.md), [certificate-tooling.md](certificate-tooling.md) |
 | A clock step can shorten a lease, never extend one | [threat-model.md](threat-model.md), H5 |
 | Logs share the daily write budget of each hardware class | [performance-budget.md](performance-budget.md) |
@@ -240,8 +240,10 @@ configuration and are not register keys.
 ## Export to outside services
 
 Decided (owner, 2026-12-20, question 3): push destinations plus pull. This is a scoped exception to the
-site link's rule that a copy off site is a reader by cursor (site link question 1, amended): only log
-destinations and the journal copy push; every other copy still pulls. The owner confirmed the exception
+site link's rule that a copy off site is a reader by cursor (site link question 1, amended): log
+destinations and the journal copy push, and so does the copy of sealed history files to the site's own
+archive target, a second exception the owner named the same day ([histories.md](histories.md)); every
+other copy still pulls. The owner confirmed the exception
 the same day as the industry's practice for logs. Nothing is sent until an Administrator adds a
 destination, and nothing ever goes to the project's makers.
 

@@ -343,7 +343,7 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Duration | 2 hours, then released |
 | Rate | 2 per space per hour |
 | Hours | Occupied hours only; a separate type covers after-hours air |
-| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19). Whether Stop automation releases request claims, and how two request types on one point combine, are not settled (AIO-159) |
+| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19). Stop automation and how requests combine: next row (decided 2026-12-19, AIO-159) |
 | How requests combine | The latest request inside the bound wins and restarts its duration; the bound is measured from the value beneath, so requests never stack; an opposite request cancels the first (decided 2026-12-19, AIO-159). Stop automation releases request claims and refuses new ones |
 
 The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
@@ -438,7 +438,7 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions. |
 | v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
 | v0.10 Sequences | Deployment operations, model drafts through the API. |
-| v0.11 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
+| v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The read-only Haystack and Brick view lands earlier, in v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
 
 ## What the service notes hand to the API
@@ -473,7 +473,7 @@ It relies on work already asked for:
 
 - OCE #1241: a stability statement for the leverage crates, which the later replay and verify tools would call.
 - OCE #1190 and #1239: the frame helpers, after which stream events for sequences use the engine’s instants.
-- RB-3123: per-slot source and current priority, which `points.control` shows for outside writers.
+- RB-3123: per-slot source and current priority, which `points.control` shows for other writers.
 - The engine’s diagnostic codes already have stable names (`DiagCode::as_str`), so the API can pass them through as they are.
 
 ## Owner decisions needed

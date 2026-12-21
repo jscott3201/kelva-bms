@@ -215,7 +215,7 @@ A text file states intent. It never carries an authority the node did not grant 
 | Drift | Example | How it is found | What the node does |
 | --- | --- | --- | --- |
 | Text behind the store | A technician enabled points in the workspace after the last export | `kelva site diff <dir>` compares section digests, then rows | Reports. A person exports or applies |
-| Field behind the configuration | A controller was replaced, an object’s units changed, an object list lost a point, a priority slot holds a foreign value | A periodic reconcile compares each device with its recorded facts, at a pace set in AIO-8 | Raises a drift finding with both values. Never rewrites configuration and never writes configuration to a controller |
+| Field behind the configuration | A controller was replaced, an object’s units changed, an object list lost a point, a priority slot holds another writer’s value | A periodic reconcile compares each device with its recorded facts, at a pace set in AIO-8 | Raises a drift finding with both values. Never rewrites configuration and never writes configuration to a controller |
 | Running state behind the revision | A driver network has not yet taken a new poll class; a deployment runs on an older binding revision | Each subsystem reports the revision it is running | Shows “in effect” beside “published” per subsystem, and alarms if they stay apart |
 
 Desired state in this design is the published revision. The node converges its own subsystems to it. It does not converge the building: a difference in the field is a finding for a person, in line with every earlier decision that the node never fights another system.

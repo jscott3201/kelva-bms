@@ -198,7 +198,8 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 - Deliveries of one event, act or report (webhooks, alarm email and web push, work items, OpenADR
   reports, the heartbeat, the morning brief) go to a receiver an Administrator registered and are
   not copies of node data; a receiver that wants a complete copy reads by cursor (site-link.md).
-- Destinations (OpenTelemetry over HTTPS, syslog) push, as the one scoped exception to pulling,
+- Destinations (OpenTelemetry over HTTPS, syslog) push, as one of the two scoped exceptions to pulling (the other is the copy of sealed
+  history files to the site's archive target, `histories.md`),
   reading the store by a cursor kept in the log store directory; they are bounded in time and
   response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
   exporter. Redaction works on field classes, never on matching text.
