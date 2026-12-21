@@ -6,10 +6,10 @@ use super::order::next;
 use super::*;
 use crate::contract::Flags;
 
-/// The place of the analog input of this number.
 /// Something that happens to the board, by its name.
 type Happening = (&'static str, fn(&Board));
 
+/// The place of the analog input of this number.
 fn address(number: u8) -> ObjectAddress {
     ObjectAddress::checked(PointAddress::present_value(0, number.into())).unwrap()
 }
@@ -236,6 +236,29 @@ fn any_heard() -> impl Strategy<Value = Heard> {
     ]
 }
 
+#[test]
+fn a_replacement_found_before_a_read_back_and_told_after_it_is_not_dated_before_its_sample() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let (board, mut updates) = read(&clock, Limits::default(), 1);
+    // A scan loses track of what it hears here, and finds another device in its result only at its end.
+    clock.advance(SECOND);
+    let missed = board.mark();
+    clock.advance(SECOND);
+    let began = board.mark();
+    assert_eq!(read_back(&board, began, 1), 1);
+    let Some(Update::Sample(sample)) = next(&mut updates) else {
+        panic!("no value read back");
+    };
+    board.found_another(missed, Some(7));
+    let Some(Update::Down(down)) = next(&mut updates) else {
+        panic!("not down");
+    };
+    assert_eq!(down.reason, DownReason::Replaced);
+    // Dated at the sample, and not before it: whoever keeps the newest of the point takes it.
+    assert_eq!(down.at, sample.arrived);
+    assert!(next(&mut updates).is_none());
+}
+
 /// Lets the board hear of it, as a call that begins and ends now.
 fn hear(board: &Board, heard: Heard) {
     match heard {
@@ -256,11 +279,67 @@ fn hear(board: &Board, heard: Heard) {
     }
 }
 
+/// Lets the board hear of it as found out at `found`, which may be long before it is told. Only another
+/// device and a failure of the driver can be told late; the rest is heard as a call that ends now.
+fn hear_found_at(board: &Board, heard: Heard, found: Mark) {
+    match heard {
+        Heard::Another => board.found_another(found, Some(7)),
+        Heard::Failure => {
+            let failed = Failure {
+                at: found.at,
+                ..failure(board)
+            };
+            board.failed(failed, SECOND);
+            board.starting();
+            board.started();
+        }
+        Heard::Answer | Heard::Miss(_) => hear(board, heard),
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: None,
         ..ProptestConfig::default()
     })]
+
+    /// In whatever order the board hears of the device after a value was read back, and however late it
+    /// is told what was found out before that read began, no down mark is dated before the sample that
+    /// was handed on.
+    #[test]
+    fn no_down_mark_is_dated_before_a_value_read_back_however_late_it_is_told(
+        before in prop::collection::vec(any_heard(), 0..10),
+        after in prop::collection::vec((any_heard(), any::<bool>()), 1..6),
+    ) {
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+        let (board, mut updates) = read(&clock, Limits::default(), 1);
+        for heard in before {
+            clock.advance(SECOND);
+            hear(&board, heard);
+        }
+        clock.advance(SECOND);
+        let early = board.mark();
+        clock.advance(SECOND);
+        let began = board.mark();
+        while next(&mut updates).is_some() {}
+        let taken = read_back(&board, began, 1);
+        let handed_on = next(&mut updates);
+        let arrived = match &handed_on {
+            Some(Update::Sample(sample)) if sample.via == Via::CheckRead => sample.arrived,
+            None if taken == 0 => return Ok(()),
+            other => panic!("{other:?}"),
+        };
+        for (heard, is_late) in after {
+            clock.advance(SECOND);
+            let found = if is_late { early } else { board.mark() };
+            hear_found_at(&board, heard, found);
+            while let Some(update) = next(&mut updates) {
+                if let Update::Down(down) = update {
+                    prop_assert!(down.at.monotonic() >= arrived.monotonic(), "{:?} {:?}", down, arrived);
+                }
+            }
+        }
+    }
 
     /// In whatever order the board heard of the device, a value read back goes to the point exactly when
     /// nothing was heard of the device after its read began and the device may be written to: it answered for

@@ -2,9 +2,13 @@
 //!
 //! A write reads the slot again when it is done, and the driver hands what that read found to the points at
 //! the slot as an ordinary sample. So the point shows the new value without waiting for the next regular
-//! read. A release hands nothing on: its value comes with the next regular read. It is a read beside the regular ones, and like the others it changes nothing of
-//! what the board knows of the device: no state, no count, no down mark. Only a regular read ends a loss
-//! or a replacement, and only a regular read begins the values of a collection.
+//! read. A release hands nothing on: its value comes with the next regular read.
+//!
+//! It is a read beside the regular ones, and it ends nothing that the board knows of the device: no loss,
+//! no replacement, no down mark and no count of misses. Only a regular read ends a loss or a replacement,
+//! and only a regular read begins the values of a collection. Another device that its flags read finds is
+//! news, as from any call. And a down mark of the device that comes later is not dated before the sample
+//! that was handed on.
 //!
 //! So a point takes it only while nothing speaks against it: the driver runs and the device is neither lost
 //! nor replaced, nothing newer is known of the device than the place where that read began, and the point
@@ -32,19 +36,30 @@ impl Board {
     ///
     /// It never waits: a stream holds one sample of a point and a newer one takes its place. A stream
     /// without a reader takes nothing.
+    ///
+    /// No down mark of the device is dated before a sample that a stream took: what is found out while it
+    /// was read back is told later, and would look outdated beside the sample.
     pub(in crate::bacnet) fn read_back(
         &self,
         began: Place,
         address: ObjectAddress,
         sample: impl Fn(PointId) -> Sample,
     ) -> usize {
-        let Some(state) = self.running() else {
+        let Some(mut state) = self.running() else {
             return 0;
         };
-        let takers = state.takers(began, address);
-        takers
-            .filter(|(point, sink)| sink.send(Update::Sample(sample(*point))))
-            .count()
+        let mut handed_on = Vec::new();
+        for (point, sink) in state.takers(began, address) {
+            let sample = sample(point);
+            let arrived = sample.arrived;
+            if sink.send(Update::Sample(sample)) {
+                handed_on.push(arrived);
+            }
+        }
+        for arrived in &handed_on {
+            state.device.hands_on(*arrived);
+        }
+        handed_on.len()
     }
 }
 
