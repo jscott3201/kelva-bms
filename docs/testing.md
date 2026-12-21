@@ -128,14 +128,16 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
 - **Crate graph.** [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) holds the
   crates to the layer order in `AGENTS.md` ("Layout"). It refuses a dependency of any kind on a
-  crate in a layer above, a crate of the node other than `kelva-base` that `kelva-cli` builds with,
-  and `kelva-base`'s `simulated-clock` turned on outside `[dev-dependencies]` by any crate but the
-  bench's. A crate in `crates/` that its table does not place fails it too. Lint runs it on the
-  graph cargo resolves, and hygiene checks its rules. Lint then checks each workspace member
-  alone, with warnings denied. Clippy and the tests build the workspace together, and there cargo
-  builds each crate once with every feature any member asks of it, so a crate that compiles only
-  because another member turns a feature on would pass them (`kelva-base` is never built there
-  without `store`).
+  crate in a layer above, and one between the two binaries or between two services, which reach each
+  other only through what `kelva-node` wires; crates of the core may use each other. `kelva-cli`'s
+  normal and build dependencies are `kelva-base` only, while its own tests may build with other
+  crates of the node. It also refuses `kelva-base`'s `simulated-clock` turned on outside
+  `[dev-dependencies]` by any crate but the bench's. A crate in `crates/` that its table does not
+  place fails it too. Lint runs it on the graph cargo resolves, and hygiene checks its rules. Lint
+  then checks each workspace member alone, with warnings denied. Clippy and the tests build the
+  workspace together, and there cargo builds each crate once with every feature any member asks of
+  it, so a crate that compiles only because another member turns a feature on would pass them
+  (`kelva-base` is never built there without `store`).
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. Hygiene runs it
@@ -147,10 +149,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
   what counts.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
-  each crate alone, rustdoc, cargo-deny, the release build) and test (nextest, doctests) run on separate runners with separate
-  caches: check and release builds do not share artefacts with test builds, so one cache would hold
-  both and evict sooner. The lint cache keeps the dependencies' release builds beside their check
-  builds, so a warm run compiles only the workspace's own crates in release.
+  each crate alone, rustdoc, cargo-deny, the release build) and test (nextest, doctests) run on
+  separate runners with separate caches: check and release builds do not share artefacts with test
+  builds, so one cache would hold both and evict sooner. The lint cache keeps the dependencies'
+  release builds beside their check builds, so a warm run compiles only the workspace's own crates
+  in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Each Rust job's key also
   names the root `Cargo.toml`, which rust-cache does not hash itself, so a profile change there

@@ -12,9 +12,10 @@ It reads what cargo resolved with every feature on, and refuses:
 - An edge against the layer order. Every crate in crates/ sits in one layer of LAYERS, and names
   only crates in a layer below its own, or in its own layer when that layer lets its crates share.
   Every kind of dependency counts, dev-dependencies too: a test that builds a crate above its own
-  builds a second copy of its own crate. Cargo refuses a cycle, not an upward edge.
-- A crate of the node that kelva-cli builds with, other than kelva-base. It may name others for
-  its tests.
+  builds a second copy of its own crate. Cargo refuses a cycle, not an upward edge. A crate may name
+  itself under [dev-dependencies], as cargo allows, to turn on features for its own tests.
+- A crate of the node that kelva-cli builds with, other than kelva-base. Its own tests may build
+  with others: the rule reads normal and build dependencies only.
 - kelva-base's feature simulated-clock, which makes the node's clock steppable, turned on outside
   [dev-dependencies] by any crate but the bench's: in a dependency entry, in a feature of the crate
   that names kelva-base, or through a feature of kelva-base that turns it on in turn. A feature
@@ -25,8 +26,9 @@ It reads what cargo resolved with every feature on, and refuses:
 
 A crate in crates/ that no layer names, and a crate a layer names that cargo does not resolve in
 crates/, are failures too, so the table and the tree cannot drift apart. The bench is outside the
-layers. A graph that cannot be read is a failure. The gate's lint part also builds each workspace
-member alone, so a crate that compiles only because another member turns a feature on fails there.
+layers. A graph that cannot be read, or that cargo printed without its resolved dependencies, is a
+failure. The gate's lint part also builds each workspace member alone, so a crate that compiles
+only because another member turns a feature on fails there.
 """
 
 from __future__ import annotations
@@ -38,11 +40,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-# From the top. Each layer: its name, its crates, and whether its crates may use each other.
+# From the top. Each layer: its name, its crates, and whether its crates may use each other. Only
+# kelva-node wires crates together (AGENTS.md), so the binaries and the services do not use each
+# other: one service reaches another through a port that kelva-node wires. The core shares because
+# kelva-runtime hosts rules on kelva-points' values.
 LAYERS = (
     ("the binaries", ("kelva-node", "kelva-cli"), False),
     ("the API", ("kelva-api",), False),
-    ("the services", ("kelva-alarms", "kelva-faults", "kelva-history", "kelva-schedules"), True),
+    ("the services", ("kelva-alarms", "kelva-faults", "kelva-history", "kelva-schedules"), False),
     ("the core", ("kelva-model", "kelva-points", "kelva-runtime"), True),
     ("the drivers", ("kelva-drivers",), False),
     ("the base", ("kelva-base",), False),
@@ -51,6 +56,17 @@ TOOL, TOOL_BUILDS_WITH = "kelva-cli", ("kelva-base",)
 CLOCK_CRATE, CLOCK = "kelva-base", "simulated-clock"
 KINDS = {None: "normal", "build": "build", "dev": "dev"}
 SECTIONS = {None: "dependencies", "build": "build-dependencies"}
+UNREAD = "FAIL: the crate graph cannot be read"
+HEADER = "FAIL: the crate graph breaks the order in AGENTS.md, Layout:"
+# One line after the findings for each rule they break, in this order.
+HINTS = {
+    "table": "To fix: place each crate in LAYERS in scripts/check-crate-graph.py and in AGENTS.md.",
+    "layer": "To fix: a crate uses only crates below it, or beside it in the core; kelva-node "
+    "wires the rest together.",
+    "tool": f"To fix: {TOOL} builds with {', '.join(TOOL_BUILDS_WITH)} alone; its tests may name "
+    "other crates of the node under [dev-dependencies].",
+    "clock": f"To fix: turn {CLOCK} on under [dev-dependencies] only (docs/testing.md, Time).",
+}
 
 
 def read_metadata() -> dict:
@@ -60,14 +76,25 @@ def read_metadata() -> dict:
             stdout=subprocess.PIPE,
         )
     except OSError as error:
-        sys.exit(f"FAIL: the crate graph cannot be read without cargo: {error}")
+        sys.exit(f"{UNREAD} without cargo: {error}")
     if run.returncode != 0:
-        sys.exit("FAIL: the crate graph cannot be read: cargo metadata failed")
-    return json.loads(run.stdout)
+        sys.exit(f"{UNREAD}: cargo metadata failed")
+    try:
+        metadata = json.loads(run.stdout)
+    except ValueError:
+        sys.exit(f"{UNREAD}: cargo metadata printed no JSON")
+    shape = {"workspace_root": str, "workspace_members": list, "packages": list, "resolve": dict}
+    if (
+        not isinstance(metadata, dict)
+        or any(not isinstance(metadata.get(key), kind) for key, kind in shape.items())
+        or not isinstance(metadata["resolve"].get("nodes"), list)
+    ):
+        sys.exit(f"{UNREAD}: cargo metadata printed no resolved graph")
+    return metadata
 
 
-def findings(metadata: dict) -> list[str]:
-    """Each way the graph breaks a rule above, one line each."""
+def findings(metadata: dict) -> list[tuple[str, str]]:
+    """Each way the graph breaks a rule above, as the rule (a key of HINTS) and one line."""
     root = os.path.realpath(metadata["workspace_root"])
     packages = {package["id"]: package for package in metadata["packages"]}
 
@@ -80,12 +107,15 @@ def findings(metadata: dict) -> list[str]:
         sys.exit("FAIL: cargo resolves no package under crates/, so nothing was checked")
     layer = {name: index for index, (_, names, _) in enumerate(LAYERS) for name in names}
     found = [
-        f"{name}: in crates/, but in no layer of scripts/check-crate-graph.py"
+        ("table", f"{name}: in crates/, but in no layer of scripts/check-crate-graph.py")
         for name in sorted(crates)
         if name not in layer
     ] + [
-        f"{name}: in a layer of scripts/check-crate-graph.py, but cargo resolves no such crate "
-        "in crates/"
+        (
+            "table",
+            f"{name}: in a layer of scripts/check-crate-graph.py, but cargo resolves no such "
+            "crate in crates/",
+        )
         for name in sorted(layer)
         if name not in crates
     ]
@@ -96,26 +126,30 @@ def findings(metadata: dict) -> list[str]:
     for name in sorted(crates):
         for dependency in deps[crates[name]]:
             target = packages[dependency["pkg"]]["name"]
-            if crates.get(target) != dependency["pkg"]:
+            if target == name or crates.get(target) != dependency["pkg"]:
                 continue
             kinds = ", ".join(sorted({KINDS[kind["kind"]] for kind in dependency["dep_kinds"]}))
             mine, theirs = layer[name], layer[target]
             if theirs < mine:
-                found.append(
+                found.append((
+                    "layer",
                     f"{name} -> {target} ({kinds}): {LAYERS[mine][0]} may not use "
-                    f"{LAYERS[theirs][0]}, a layer above"
-                )
+                    f"{LAYERS[theirs][0]}, a layer above",
+                ))
             elif theirs == mine and not LAYERS[mine][2]:
-                found.append(
-                    f"{name} -> {target} ({kinds}): {LAYERS[mine][0]} do not use each other"
-                )
+                found.append((
+                    "layer",
+                    f"{name} -> {target} ({kinds}): {LAYERS[mine][0]} do not use each other",
+                ))
             built = sorted({KINDS[kind["kind"]] for kind in dependency["dep_kinds"]} - {"dev"})
             if name == TOOL and target not in TOOL_BUILDS_WITH and built:
-                found.append(
+                found.append((
+                    "tool",
                     f"{name} -> {target} ({', '.join(built)}): {TOOL} builds with no crate of the "
-                    f"node but {', '.join(TOOL_BUILDS_WITH)}"
-                )
-    return found + clock_findings(packages, crates[CLOCK_CRATE], lambda p: under(p, "bench"))
+                    f"node but {', '.join(TOOL_BUILDS_WITH)}",
+                ))
+    clock = clock_findings(packages, crates[CLOCK_CRATE], lambda p: under(p, "bench"))
+    return found + [("clock", line) for line in clock]
 
 
 def clock_findings(packages: dict, clock_crate: str, in_bench) -> list[str]:
@@ -160,11 +194,13 @@ def clock_findings(packages: dict, clock_crate: str, in_bench) -> list[str]:
 def check() -> None:
     found = findings(read_metadata())
     if found:
+        rules = {rule for rule, _ in found}
         sys.exit(
-            "FAIL: the crate graph breaks the order in AGENTS.md, Layout:\n"
-            + "\n".join(found)
-            + "\nPlace a new crate in LAYERS in scripts/check-crate-graph.py and in AGENTS.md;"
-            f" turn {CLOCK} on under [dev-dependencies] only."
+            "\n".join(
+                [HEADER]
+                + [line for _, line in found]
+                + [hint for rule, hint in HINTS.items() if rule in rules]
+            )
         )
     print("The crate graph keeps its layers, and the simulated clock stays out of the binaries.")
 
@@ -178,17 +214,18 @@ def members() -> None:
     print("\n".join(found))
 
 
-# Each case is the graph a stub cargo prints, so no case needs a toolchain or the network. TODAY is
-# the graph of development when this check was written, as far as the rules read it: each entry is
-# (crate, dependency, kind) with the features it turns on, or a dict that also gives a rename or a
-# target. A case changes entries (None removes one), feature tables and folders, then names the
-# line that is refused, or None.
+# Each case is the graph a stub cargo prints, so no case needs a toolchain or the network.
+# DEVELOPMENT_GRAPH is development's graph when this check was written, as far as the rules read
+# it: each entry is (crate, dependency, kind) with the features it turns on, or a dict that also
+# gives a rename or a target. A case changes entries (None removes one), feature tables and
+# folders, then names what is refused: each rule broken, with every line it must print and no
+# other. A case that names nothing is accepted.
 FOLDERS = {name: f"crates/{name}" for _, names, _ in LAYERS for name in names} | {
     "kelva-bench-device": "bench/crates/kelva-bench-device",
     "tokio": "../registry/tokio",
 }
 FEATURES = {"kelva-base": {"simulated-clock": [], "store": ["dep:rusqlite"]}}
-TODAY = {
+DEVELOPMENT_GRAPH = {
     ("kelva-drivers", "kelva-base", None): [],
     ("kelva-drivers", "kelva-base", "dev"): ["simulated-clock"],
     ("kelva-drivers", "kelva-bench-device", "dev"): [],
@@ -222,51 +259,90 @@ TODAY = {
     ("kelva-cli", "kelva-base", None): [],
 }
 CLOCK_ON = ["simulated-clock"]
+NO_LAYER = "in crates/, but in no layer of scripts/check-crate-graph.py"
+GONE = "in a layer of scripts/check-crate-graph.py, but cargo resolves no such crate in crates/"
+ONLY_BASE = "kelva-cli builds with no crate of the node but kelva-base"
 CASES = {
-    "the_graph_of_development_today": {},
+    "a_graph_that_keeps_every_rule": {},
     "an_upward_edge_from_the_core_to_a_service": {
         "entries": {("kelva-points", "kelva-faults", None): []},
-        "refused": "kelva-points -> kelva-faults (normal): the core may not use the services, "
-        "a layer above",
+        "refused": {
+            "layer": [
+                "kelva-points -> kelva-faults (normal): the core may not use the services, "
+                "a layer above"
+            ]
+        },
     },
     "an_upward_edge_from_the_base": {
         "entries": {("kelva-base", "kelva-drivers", None): []},
-        "refused": "kelva-base -> kelva-drivers (normal): the base may not use the drivers, "
-        "a layer above",
+        "refused": {
+            "layer": [
+                "kelva-base -> kelva-drivers (normal): the base may not use the drivers, "
+                "a layer above"
+            ]
+        },
     },
     "an_upward_dev_dependency": {
         "entries": {("kelva-drivers", "kelva-points", "dev"): []},
-        "refused": "kelva-drivers -> kelva-points (dev): the drivers may not use the core, "
-        "a layer above",
+        "refused": {
+            "layer": [
+                "kelva-drivers -> kelva-points (dev): the drivers may not use the core, "
+                "a layer above"
+            ]
+        },
     },
     "an_upward_build_dependency": {
         "entries": {("kelva-model", "kelva-api", "build"): []},
-        "refused": "kelva-model -> kelva-api (build): the core may not use the API, a layer above",
+        "refused": {
+            "layer": [
+                "kelva-model -> kelva-api (build): the core may not use the API, a layer above"
+            ]
+        },
     },
     "an_upward_edge_of_two_kinds": {
         "entries": {("kelva-api", "kelva-node", None): [], ("kelva-api", "kelva-node", "dev"): []},
-        "refused": "kelva-api -> kelva-node (dev, normal): the API may not use the binaries, "
-        "a layer above",
+        "refused": {
+            "layer": [
+                "kelva-api -> kelva-node (dev, normal): the API may not use the binaries, "
+                "a layer above"
+            ]
+        },
     },
     "an_edge_down_past_two_layers": {"entries": {("kelva-history", "kelva-base", None): []}},
-    "a_service_that_uses_another": {"entries": {("kelva-alarms", "kelva-history", None): []}},
+    "a_service_that_uses_another": {
+        "entries": {("kelva-alarms", "kelva-history", None): []},
+        "refused": {
+            "layer": ["kelva-alarms -> kelva-history (normal): the services do not use each other"]
+        },
+    },
+    "a_core_crate_that_uses_another": {"entries": {("kelva-model", "kelva-points", None): []}},
+    "a_crate_that_names_itself_for_its_tests": {
+        "entries": {("kelva-api", "kelva-api", "dev"): [], ("kelva-cli", "kelva-cli", "dev"): []}
+    },
     "the_node_using_the_tool": {
         "entries": {("kelva-node", "kelva-cli", None): []},
-        "refused": "kelva-node -> kelva-cli (normal): the binaries do not use each other",
+        "refused": {
+            "layer": ["kelva-node -> kelva-cli (normal): the binaries do not use each other"]
+        },
     },
     "the_tool_testing_with_the_node": {
         "entries": {("kelva-cli", "kelva-node", "dev"): []},
-        "refused": "kelva-cli -> kelva-node (dev): the binaries do not use each other",
+        "refused": {"layer": ["kelva-cli -> kelva-node (dev): the binaries do not use each other"]},
+    },
+    "the_tool_building_with_the_node": {
+        "entries": {("kelva-cli", "kelva-node", None): []},
+        "refused": {
+            "layer": ["kelva-cli -> kelva-node (normal): the binaries do not use each other"],
+            "tool": [f"kelva-cli -> kelva-node (normal): {ONLY_BASE}"],
+        },
     },
     "the_tool_naming_kelva_points": {
         "entries": {("kelva-cli", "kelva-points", None): []},
-        "refused": "kelva-cli -> kelva-points (normal): kelva-cli builds with no crate of the "
-        "node but kelva-base",
+        "refused": {"tool": [f"kelva-cli -> kelva-points (normal): {ONLY_BASE}"]},
     },
     "the_tool_with_a_build_dependency_on_a_crate_of_the_node": {
         "entries": {("kelva-cli", "kelva-api", "build"): []},
-        "refused": "kelva-cli -> kelva-api (build): kelva-cli builds with no crate of the node "
-        "but kelva-base",
+        "refused": {"tool": [f"kelva-cli -> kelva-api (build): {ONLY_BASE}"]},
     },
     "the_tool_testing_with_kelva_points": {"entries": {("kelva-cli", "kelva-points", "dev"): []}},
     "the_tool_with_a_crate_from_outside_the_node": {"entries": {("kelva-cli", "tokio", None): []}},
@@ -275,61 +351,71 @@ CASES = {
     },
     "a_crate_in_no_layer": {
         "folders": {"kelva-newcomer": "crates/kelva-newcomer"},
-        "refused": "kelva-newcomer: in crates/, but in no layer of scripts/check-crate-graph.py",
+        "refused": {"table": [f"kelva-newcomer: {NO_LAYER}"]},
     },
     "a_crate_nested_in_a_crate_of_the_node": {
         "folders": {"kelva-nested": "crates/kelva-node/kelva-nested"},
-        "refused": "kelva-nested: in crates/, but in no layer of scripts/check-crate-graph.py",
+        "refused": {"table": [f"kelva-nested: {NO_LAYER}"]},
     },
     "a_layer_crate_that_is_gone": {
         "folders": {"kelva-model": None},
-        "refused": "kelva-model: in a layer of scripts/check-crate-graph.py, but cargo resolves "
-        "no such crate in crates/",
+        "refused": {"table": [f"kelva-model: {GONE}"]},
     },
     "a_layer_crate_outside_crates": {
         "folders": {"kelva-model": "tools/kelva-model"},
-        "refused": "kelva-model: in a layer of scripts/check-crate-graph.py, but cargo resolves "
-        "no such crate in crates/",
+        "refused": {"table": [f"kelva-model: {GONE}"]},
     },
     "the_clock_under_dependencies": {
         "entries": {("kelva-faults", "kelva-base", None): ["store", "simulated-clock"]},
-        "refused": "kelva-faults: [dependencies] kelva-base turns on simulated-clock",
+        "refused": {"clock": ["kelva-faults: [dependencies] kelva-base turns on simulated-clock"]},
     },
     "the_clock_under_dev_dependencies": {
         "entries": {("kelva-cli", "kelva-base", "dev"): CLOCK_ON},
     },
+    "the_clock_for_its_own_tests": {
+        "entries": {("kelva-base", "kelva-base", "dev"): CLOCK_ON},
+    },
     "the_clock_under_build_dependencies": {
         "entries": {("kelva-node", "kelva-base", "build"): CLOCK_ON},
-        "refused": "kelva-node: [build-dependencies] kelva-base turns on simulated-clock",
+        "refused": {
+            "clock": ["kelva-node: [build-dependencies] kelva-base turns on simulated-clock"]
+        },
     },
     "the_clock_for_one_target": {
         "entries": {
             ("kelva-cli", "kelva-base", None): {"features": CLOCK_ON, "target": "cfg(unix)"}
         },
-        "refused": "kelva-cli: [target.'cfg(unix)'.dependencies] kelva-base turns on "
-        "simulated-clock",
+        "refused": {
+            "clock": [
+                "kelva-cli: [target.'cfg(unix)'.dependencies] kelva-base turns on simulated-clock"
+            ]
+        },
     },
     "the_clock_in_a_crate_no_binary_builds_with_yet": {
         "entries": {("kelva-history", "kelva-base", None): CLOCK_ON},
-        "refused": "kelva-history: [dependencies] kelva-base turns on simulated-clock",
+        "refused": {"clock": ["kelva-history: [dependencies] kelva-base turns on simulated-clock"]},
     },
     "the_clock_in_a_bench_crate": {
         "entries": {("kelva-bench-device", "kelva-base", None): CLOCK_ON},
     },
     "the_clock_through_a_feature": {
         "features": {"kelva-points": {"test-support": ["kelva-base/simulated-clock"]}},
-        "refused": "kelva-points: feature test-support turns on kelva-base/simulated-clock",
+        "refused": {
+            "clock": ["kelva-points: feature test-support turns on kelva-base/simulated-clock"]
+        },
     },
     "the_clock_through_a_weak_feature": {
         "features": {"kelva-runtime": {"steppable": ["tokio/time", "kelva-base?/simulated-clock"]}},
-        "refused": "kelva-runtime: feature steppable turns on kelva-base?/simulated-clock",
+        "refused": {
+            "clock": ["kelva-runtime: feature steppable turns on kelva-base?/simulated-clock"]
+        },
     },
     "the_clock_through_a_renamed_dependency": {
         "entries": {
             ("kelva-points", "kelva-base", None): {"features": ["store"], "rename": "base"}
         },
         "features": {"kelva-points": {"steppable": ["base/simulated-clock"]}},
-        "refused": "kelva-points: feature steppable turns on base/simulated-clock",
+        "refused": {"clock": ["kelva-points: feature steppable turns on base/simulated-clock"]},
     },
     "a_feature_for_the_clock_of_a_dev_dependency": {
         "entries": {("kelva-history", "kelva-base", "dev"): []},
@@ -341,17 +427,50 @@ CASES = {
     "the_clock_through_a_feature_of_kelva_base": {
         "entries": {("kelva-points", "kelva-base", None): ["store", "test-clock"]},
         "features": {"kelva-base": {"test-clock": ["simulated-clock"]}},
-        "refused": "kelva-points: [dependencies] kelva-base turns on test-clock, which turns on "
-        "simulated-clock",
+        "refused": {
+            "clock": [
+                "kelva-points: [dependencies] kelva-base turns on test-clock, which turns on "
+                "simulated-clock"
+            ]
+        },
     },
     "the_clock_two_features_deep_in_kelva_base": {
         "features": {"kelva-base": {"test-clock": ["simulated-clock"], "store": ["test-clock"]}},
-        "refused": "kelva-faults: [dependencies] kelva-base turns on store, which turns on "
-        "simulated-clock",
+        "refused": {
+            "clock": [
+                f"kelva-{crate}: [dependencies] kelva-base turns on store, which turns on "
+                "simulated-clock"
+                for crate in ("faults", "node", "points")
+            ]
+        },
     },
     "the_clock_in_the_default_features_of_kelva_base": {
         "features": {"kelva-base": {"default": ["simulated-clock"]}},
-        "refused": "kelva-base: its default features turn on simulated-clock",
+        "refused": {"clock": ["kelva-base: its default features turn on simulated-clock"]},
+    },
+    "a_misplaced_crate_stops_the_other_rules": {
+        "entries": {
+            ("kelva-drivers", "kelva-api", None): [],
+            ("kelva-cli", "kelva-points", None): [],
+            ("kelva-history", "kelva-base", None): CLOCK_ON,
+        },
+        "folders": {"kelva-newcomer": "crates/kelva-newcomer"},
+        "refused": {"table": [f"kelva-newcomer: {NO_LAYER}"]},
+    },
+    "three_rules_broken_at_once": {
+        "entries": {
+            ("kelva-drivers", "kelva-api", None): [],
+            ("kelva-cli", "kelva-points", None): [],
+            ("kelva-history", "kelva-base", None): CLOCK_ON,
+        },
+        "refused": {
+            "layer": [
+                "kelva-drivers -> kelva-api (normal): the drivers may not use the API, "
+                "a layer above"
+            ],
+            "tool": [f"kelva-cli -> kelva-points (normal): {ONLY_BASE}"],
+            "clock": ["kelva-history: [dependencies] kelva-base turns on simulated-clock"],
+        },
     },
 }
 STUB_CARGO = """#!/usr/bin/env bash
@@ -380,7 +499,7 @@ def graph(root: str, case: dict) -> dict:
     }
     entries = {
         key: value if isinstance(value, dict) else {"features": value}
-        for key, value in (TODAY | case.get("entries", {})).items()
+        for key, value in (DEVELOPMENT_GRAPH | case.get("entries", {})).items()
         if value is not None and key[0] in folders and key[1] in folders
     }
     features = {
@@ -434,23 +553,38 @@ def self_test() -> None:
         tree.mkdir()
         environment = os.environ | {"PATH": f"{cargo.parent}{os.pathsep}{os.environ['PATH']}"}
 
-        def run(printed: dict | None, *arguments: str) -> subprocess.CompletedProcess:
-            """Runs this script on what cargo printed. A graph of None is a cargo that fails."""
+        def run(printed: dict | str | None, *arguments: str) -> subprocess.CompletedProcess:
+            """Runs this script on what cargo printed: a graph, raw text, or None for a cargo that
+            fails."""
             file = tree / "graph.json"
             file.unlink(missing_ok=True)
             if printed is not None:
-                file.write_text(json.dumps(printed), encoding="utf-8")
+                text = printed if isinstance(printed, str) else json.dumps(printed)
+                file.write_text(text, encoding="utf-8")
             script = [sys.executable, os.path.abspath(__file__), *arguments]
             return subprocess.run(script, cwd=tree, env=environment, capture_output=True, text=True)
 
-        def expect(name: str, done: subprocess.CompletedProcess, refused: str | None) -> None:
-            passed = (
-                done.returncode == 0
-                if refused is None
-                else done.returncode == 1 and f"\n{refused}\n" in f"\n{done.stderr}\n"
-            )
+        def expect(name: str, done: subprocess.CompletedProcess, refused: dict | str | None):
+            """None: accepted. A string: refused with that one message. A dict: refused with the
+            header, exactly the lines it lists, and the hint of each rule it names."""
+            lines = done.stderr.splitlines()
+            if refused is None:
+                passed = done.returncode == 0
+                want = "accepted"
+            elif isinstance(refused, str):
+                passed = done.returncode == 1 and lines == [refused]
+                want = f"refused with {refused!r} alone"
+            else:
+                hints = sorted(line for line in lines[1:] if line.startswith("To fix: "))
+                block = sorted(line for line in lines[1:] if not line.startswith("To fix: "))
+                passed = (
+                    done.returncode == 1
+                    and lines[:1] == [HEADER]
+                    and block == sorted(line for listed in refused.values() for line in listed)
+                    and hints == sorted(HINTS[rule] for rule in refused)
+                )
+                want = f"refused with {refused!r} and its hints alone"
             if not passed:
-                want = "accepted" if refused is None else f"refused with {refused!r}"
                 failures.append(
                     f"FAIL: check-crate-graph {name}: want it {want}, got status "
                     f"{done.returncode}: {done.stdout}{done.stderr}"
@@ -458,12 +592,24 @@ def self_test() -> None:
 
         for name, case in CASES.items():
             expect(name, run(graph(str(tree), case)), case.get("refused"))
-        unread = "FAIL: the crate graph cannot be read: cargo metadata failed"
-        expect("a_cargo_that_fails", run(None), unread)
-        expect("a_cargo_that_fails_to_list_the_members", run(None, "--members"), unread)
-        unchecked = "FAIL: cargo resolves no package under crates/, so nothing was checked"
+        expect("a_cargo_that_fails", run(None), f"{UNREAD}: cargo metadata failed")
+        expect("a_cargo_that_prints_nothing", run(""), f"{UNREAD}: cargo metadata printed no JSON")
+        no_graph = f"{UNREAD}: cargo metadata printed no resolved graph"
+        expect("a_cargo_that_prints_an_empty_object", run("{}"), no_graph)
+        unresolved = graph(str(tree), {}) | {"resolve": None}
+        expect("a_graph_without_its_resolved_dependencies", run(unresolved), no_graph)
+        expect(
+            "a_cargo_that_fails_to_list_the_members",
+            run(None, "--members"),
+            f"{UNREAD}: cargo metadata failed",
+        )
+        expect("a_member_list_from_an_empty_object", run("{}", "--members"), no_graph)
         bench_only = {"folders": {name: None for name in FOLDERS if name != "kelva-bench-device"}}
-        expect("a_tree_without_node_crates", run(graph(str(tree), bench_only)), unchecked)
+        expect(
+            "a_tree_without_node_crates",
+            run(graph(str(tree), bench_only)),
+            "FAIL: cargo resolves no package under crates/, so nothing was checked",
+        )
         listed = run(graph(str(tree), {}), "--members")
         want = sorted(name for name, folder in FOLDERS.items() if not folder.startswith(".."))
         if listed.returncode != 0 or listed.stdout.split() != want:

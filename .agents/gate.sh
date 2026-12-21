@@ -47,11 +47,13 @@ rust_lint() {
   cargo clippy --workspace --all-targets --locked -- -D warnings
   # Each workspace member alone, with only the features its own dependencies turn on. The build
   # above unifies every member's features, so a crate that compiles only because another member
-  # turns a feature on passes it. Cargo's own setting denies warnings in the workspace's crates and,
-  # unlike RUSTFLAGS, leaves the dependencies' builds as they are.
+  # turns a feature on passes it. Cargo's `build.warnings` turns lint warnings into errors in local
+  # packages, the workspace's crates and any path dependency; cargo caps the lints of registry and
+  # git dependencies either way. Unlike RUSTFLAGS, it leaves the dependencies' builds as they are.
   local crates crate
   crates=$(python3 scripts/check-crate-graph.py --members)
   for crate in $crates; do
+    echo "gate: cargo check -p $crate"
     CARGO_BUILD_WARNINGS=deny cargo check --locked -p "$crate"
   done
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
