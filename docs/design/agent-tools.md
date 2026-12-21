@@ -221,6 +221,9 @@ Decided by the owner on 2026-12-21: tripping Stop agents withdraws every open pr
   stops agents as well. The confirmation sheet counts the proposals and lists them first.
 - An approval committed before the stop stands. One that arrives after it is refused with
   `proposal_withdrawn`.
+- The switch lives in the command ledger and proposals do not, so an approval compares the proposal with
+  the last trip in the ledger. An agent's proposal older than that trip is withdrawn, whether or not its
+  own row has been closed yet, and after a restart too.
 - Proposals made by people stay open.
 - A withdrawn proposal closes with the cause "agents stopped" and stays in the record. It never comes
   back at the reset. An agent proposes again from the state it then finds, and the 24-hour wait after a
