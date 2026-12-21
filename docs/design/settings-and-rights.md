@@ -272,7 +272,7 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 112 | Owner administrator | Turn the setting on, then set the flag on an outside party's grant for 90 days | Local session, fresh sign-in, reason given | Allow both |
 | 113 | Outside Administrator | Turn the setting on; set the flag on their own or a colleague's grant; move a flag's end later | Local session, fresh sign-in, reason given | Refuse each: `access.needs_owner_administrator` |
 | 114 | Outside Administrator | Renew a colleague's flagged grant, or raise it from Technician to Administrator | Local session, fresh sign-in | Refuse: `access.needs_owner_administrator`; the same edit is allowed once the flag is off, unless the owner's side ended that access |
-| 115 | Outside Administrator | Reset the second factor of a flagged colleague, or of an owner administrator | Local session, fresh sign-in | Refuse: `access.needs_owner_administrator` |
+| 115 | Outside Administrator | Reset the second factor of a flagged colleague, or of an owner administrator | The site is owner-held; local session, fresh sign-in | Refuse: `access.needs_owner_administrator` |
 | 116 | Owner administrator | Turn the setting on, set the flag, or renew a flagged grant | Remote session, fresh second factor | Refuse each: `setting.remote_cannot_widen` |
 | 117 | Agent | Turn the setting on, or set the flag | Sponsor is an owner administrator | Refuse: agent |
 | 118 | Owner administrator | Set the flag for a year | Longest flag length is 90 days | Refuse: `setting.out_of_bounds` |

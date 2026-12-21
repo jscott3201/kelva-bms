@@ -111,9 +111,9 @@ Decided 2026-12-20 (owner question 2).
   sessions only. A remote sign-in by that person succeeds but holds no right beyond reading their
   own profile, and the refusal says why.
 - Owner staff may hold the flag standing. An outside party works remotely only inside an access
-  window, or under the standing access below. Who counts as an outside party, and who is an **owner
-  administrator** (an Administrator marked as the site's own, not the Owner role), is defined once,
-  in [configuration-identity.md](configuration-identity.md), "Outside parties and handover". A
+  window, or under the standing access below. Who counts as an outside party, who is an **owner
+  administrator** and when a site is **owner-held** are defined in
+  [configuration-identity.md](configuration-identity.md), "Outside parties and handover". A
   person from an outside identity provider is always an outside party.
 - **An access window** names people or a service, a role ceiling no higher than their grant, a
   reason and an end time: 8 hours by default, 7 days at most. An owner administrator opens it,
@@ -170,15 +170,19 @@ session (`setting.remote_cannot_widen`):
    also through an edit to a site-defined role it holds. Another Administrator may do this once the
    flag is off, unless the owner's side ended that party's access
    ([settings-and-rights.md](settings-and-rights.md), "Ending access"). Taking the flag off is an act
-   of End access, and of End outside access, which the Owner role holds.
+   of End access, and of End outside access, which the Owner role holds. Taking only the flag off
+   does not count as ending the party's access: the grant still works on site, another Administrator
+   may renew it there, and only an owner administrator can set the flag again.
 4. Resetting the password or second factor of a person whose outside grant carries the flag, since
    whoever resets a sign-in can then use it. The same rule for an owner administrator and others on
    the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
    handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
-6. From v0.12, marking an identity provider as the owner's.
+6. From v0.12, marking an identity provider as the owner's. The other changes to the owner's
+   provider follow [configuration-identity.md](configuration-identity.md), "Outside parties and
+   handover".
 
-Only an owner administrator can turn standing access on, whether or not the site is owner-held yet.
+Before the site is owner-held nobody can turn standing access on.
 
 **What still needs a window.** The flag replaces the window for the rights of the grant and nothing
 more. A remote BACnet tunnel still needs an open window. So does every act the remote update apply
@@ -193,12 +197,14 @@ with a second factor in the last 5 minutes. A sponsored agent's flag works only 
 grant carries one that has not ended. The flag goes on the grant of one named person, application or
 agent, never on a group taken from an identity provider.
 
-**Turning it off.** Any Administrator may, from any road, with a fresh sign-in and a reason, as for
-every change in this group. The confirmation first lists every person, application and agent that
-will lose remote access, so an application that carries occupant requests is not cut off unseen.
-From the next request each is refused, unless a window is open for it. Their remote sessions end,
-and their claims follow the rules for an ended session. The same act publishes a revision that takes
-the flag off every outside grant, so turning the setting on again restores none.
+**Turning it off.** Any Administrator may, with a fresh sign-in and a reason, as for every change in
+this group. From a remote session it also needs a second factor in the last 5 minutes. Over the site
+link it is refused while the link's writes are off; ending the outside party's access works there
+instead. The confirmation first lists every person, application and agent that will lose remote
+access, so an application that carries occupant requests is not cut off unseen. From the next
+request each is refused, unless a window is open for it. Their remote sessions end, and their claims
+follow the rules for an ended session. The same act publishes a revision that takes the flag off
+every outside grant, so turning the setting on again restores none.
 
 **Seeing it.** From v0.8 the Sessions and access windows tab says whether the setting is on and lists
 each outside grant that carries the flag, with the flag's end and who set it. The posture view lists
@@ -579,10 +585,9 @@ windows and no setting for standing outside access, so outside parties hold no r
 grant's remote flag is for owner staff only until then. From v0.8 a window, and the check on an
 outside grant's remote flag, read the outside-party mark on the person, application or standalone
 agent. Until v0.12 adds trusted issuers marked by party, that mark is the only one. Who may set or
-clear it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
-handover". Changing it later is an authority change under Administer access, with a fresh sign-in
-and a reason, and clearing it is refused from a remote session, as every change that widens remote
-reach is.
+change it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
+handover". Clearing an outside mark is also refused from a remote session, as every change that
+widens remote reach is.
 
 ## Owner decisions
 
