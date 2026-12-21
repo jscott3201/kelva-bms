@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”).
 
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** The device profile and naming rule proposers, and review by equipment with accept and reject, arrive in v0.5 Watch, so a person can classify before templates and bulk acceptance arrive in v0.7. With AI on, an agent's main output is naming rules and profiles drafted from examples a person labels, checked by a rule trial and a proposal check against the pinned vocabulary pack before it writes them.
+
 ## Summary and recommendation
 
 The site model is the node’s record of what the building is: its spaces, its equipment, its points, and how they relate. Drivers know where a value comes from. The site model knows what the value means. Fault rules, sequences, the workspace and agents all find their points through it.

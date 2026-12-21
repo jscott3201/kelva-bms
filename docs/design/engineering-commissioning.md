@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered; bu
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The local witness must be local by the same definition: console or site network, never a remote road. Device actions may be used remotely by whoever holds the right; a local witness per action is a site setting, off by default.
 
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** Classification review by equipment, accepting or rejecting proposed facts one at a time, arrives in v0.5 Watch with a proposer for device profiles and naming rules; template apply, bulk accept by template and the exception list stay in v0.7. From v0.7, Import offers a guided "Add a device" flow through scan, accept, enable, describe, publish and bind for one device or one profile batch, writing the same records as the tab pages. The device page carries a computed onboarding strip, the per-device twin of the readiness board.
+
 ## Summary and recommendation
 
 Commissioning on a Kelva node is one job per site that ends in a handover the owner accepts in the node. Every step it uses is already designed in an accepted note; this note ties them into one job and adds four things: a point checkout that records the physical effect as well as the read-back, functional tests, a readiness board per piece of equipment, and the handover package. The recommended design, in seven points:
@@ -88,7 +90,7 @@ The board is the job’s main screen: one row per piece of equipment, one column
 
 A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
 
-The board is the Engineering workspace's landing page from v0.7 Commission. Before it lands, from v0.5 Watch, Engineering lands on Import ([operator-workspace.md](operator-workspace.md), "The shell").
+The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7 Commission. Before it lands, from v0.5 Watch, Engineering lands on Import ([operator-workspace.md](operator-workspace.md), "The shell").
 
 Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”.
 

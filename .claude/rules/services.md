@@ -84,6 +84,9 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 ## Histories
 
 - Every enabled point is recorded by default; inputs of deployed programs with zero dead-band.
+  A newly accepted or changed class switches a point's default policy and starts a new epoch; a
+  policy set by hand is kept. Device log backfill reads the Trend Log named on the point's BACnet
+  row (`device-onboarding.md`).
 - Nothing is interpolated in storage. Gaps are written down (status marks, heartbeat, node start
   and overflow marks).
 - A SQLite hot store, then daily sealed Parquet files with a digest manifest. Hot rows are laid in

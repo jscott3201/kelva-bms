@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The administration page lists open sessions with origin and road, and open access windows, where an administrator ends them. A remote session banner is a site setting, off by default. Where this note says a session came “through the site link”, read “remote”.
 
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner and design lead, 2026-12-21).** The import pages follow four rules from that note: the scan page states it sends only reads, with its budget, expected time and a stop; profile matches show as a count with the exceptions one at a time; the enable summary shows poll load, history growth and each point's recording policy; until the networks page arrives in v0.7, Import shows networks read-only with where each is set. A point with no accepted owner has no generated page: it shows on its device page and in an Unplaced list under Import. The device page carries the onboarding strip from v0.5 Watch.
+
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
 ## Summary

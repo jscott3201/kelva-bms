@@ -8,6 +8,7 @@ paths:
 Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspace.md) (AIO-175),
 [`workspace-theme.md`](../../docs/design/workspace-theme.md) (the look, its tokens and prototypes),
 [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176),
+[`device-onboarding.md`](../../docs/design/device-onboarding.md) (AIO-871),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
@@ -26,6 +27,13 @@ decision, the note wins: tell the lead so this file is corrected.
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
+- Import pages: the scan page says it sends only reads, with its budget, expected time and a stop;
+  profile matches show as a count with exceptions one at a time; enable shows poll load, history
+  growth and each point's recording policy; networks read-only until the networks page (v0.7). A
+  point with no accepted owner shows on its device page and in Import's Unplaced list. The device
+  page carries the computed onboarding strip from v0.5; classification review by equipment is v0.5,
+  templates and bulk accept v0.7; the guided "Add a device" flow (v0.7) stores no state of its own
+  (`device-onboarding.md`).
 - Equipment pages lead with the generated schematic and live values where the class has parts;
   other classes fall back to key values by role and a 24 hour trend (AIO-242).
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).

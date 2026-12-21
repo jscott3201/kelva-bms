@@ -219,6 +219,10 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
    “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
    the file signed; the node takes it in, so it is kept with a digest instead.
 4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
+   Adding the node to a Notification Class's recipients is offered as its own guided act per device,
+   which finds the classes the device's alarming objects use, previews the change and reads it back;
+   at a site with a BMS it is refused unless enabled for that device (owner, 2026-12-21,
+   [device-onboarding.md](device-onboarding.md), question 2).
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
    recorded.
 6. Routing-table edits on site routers, behind the device-action right.

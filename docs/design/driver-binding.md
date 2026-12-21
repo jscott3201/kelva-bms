@@ -187,7 +187,7 @@ These are deliberately left open and are not owner questions today: the contract
 
 Import has four steps, and each one leaves a record. Nothing is read on a cycle and nothing is commandable because a scan found it.
 
-1. **Scan.** A person or an agent with the right starts a scan with a stated scope: the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
+1. **Scan.** A person with the right starts a scan with a stated scope; an agent proposes a scan plan (its scope, budget and time) and a person approves it, as for the toolbox's surveys ([device-onboarding.md](device-onboarding.md), design lead, 2026-12-21). The scope is the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
 2. **Record.** The scan writes a discovery record per device: what was asked, what the device offered, what it refused and what failed. The four outcomes not asked, not offered, failed and withheld stay distinct, so a missing property is never mistaken for an absent one.
 3. **Review.** The workspace shows candidate devices and points beside what the node already has. A person accepts devices and chooses points, singly, by filter or by a device profile. An agent may prepare the selection as a proposal; a person accepts it.
 4. **Enable.** An accepted point, which has had its stable id since import, gets its settings and its enabled flag. It is collected from the moment it is enabled. Only enabled points are collected; a point that was imported and not enabled is a record and causes no traffic (owner decision 3).
@@ -221,9 +221,9 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | Table | One row per | Main columns |
 | --- | --- | --- |
 | `network` | Way of reaching devices | driver, connection settings, request budget, default poll classes, enabled |
-| `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled |
+| `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled, and an optional physical place (a space and a free "mounted in" label, such as a panel; changed through a draft like other labels, [device-onboarding.md](device-onboarding.md)) |
 | `point` | Accepted point | stable point id, device, name, kind, unit, direction, poll class, stale-after, enabled, lifecycle state |
-| `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read |
+| `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read, and the Trend Log object that logs it where one does (proposed from the device's inventory, accepted at review; read by device log backfill, [histories.md](histories.md)) |
 | `point_haystack` | Haystack point | record id on the server, `cur`, `writable` and `his` markers as read |
 | `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
 | `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
