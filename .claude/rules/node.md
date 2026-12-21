@@ -91,11 +91,17 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   Accept handover, resets the sign-in of one who holds them, adds, changes or removes an identity
   provider marked as the site's own, or gives an outside party back what the owner's side ended (a new
   or renewed grant, token or window included; a restore on the same box keeps it ended); anyone else is
-  refused with `access.needs_owner_administrator`. No act by an outside party leaves the site without
-  an owner administrator (`access.last_owner_administrator`). A provider group may give any role but
-  Administrator, read from the validated ID token only, and never carries the remote flag or gives back
-  what was ended. A linked local password needs a provider sign-in in the last 30 days, and one local
-  Administrator is never linked.
+  refused with `access.needs_owner_administrator`. No act, whoever does it, takes
+  the last owner administrator who can sign in with a password and no provider link
+  (`access.last_owner_administrator`); an outside party's account never counts there.
+- Provider groups (v0.12): a row gives a role only if that role holds none of the rights the register
+  gives to the Administrator alone, site-defined roles included, checked over the whole `access`
+  section at every publish (`access.not_by_group`). Claims are bounded before they are read, and a list
+  over a bound gives no role. A row carries no remote flag, mark or company, and never gives back what
+  was ended. Rows of the owner's provider are an owner administrator's.
+- A linked local password and a group role stop at the provider sign-in limit (a setting, 30 days,
+  1 to 90). Only the person links their own account, to a provider with the same mark; nobody
+  unlinks their own.
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
