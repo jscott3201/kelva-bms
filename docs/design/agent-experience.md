@@ -132,8 +132,8 @@ and answers `server/discover`, which the SDK supplies.
 
 A person holding the **Connect own agent** right may make one sponsored agent for themselves at
 Observe, without an administrator. The right is a new row in the rights register of
-[settings-and-rights.md](settings-and-rights.md): held by every starter role but Auditor while AI is on
-(Auditor stays read-only: owner, 2026-12-21, AIO-841), and never by an agent, so an agent cannot make another. The agent reads only within that person's
+[settings-and-rights.md](settings-and-rights.md): held by every starter role but Auditor, Security
+administrator and Owner while AI is on (Auditor stays read-only: owner, 2026-12-21, AIO-841), and never by an agent, so an agent cannot make another. The agent reads only within that person's
 rights, expires after 30 days at most, is listed on the administrator's agent page, and is disabled
 by the person or an administrator. Any level above Observe, and the remote flag, need an
 administrator under Administer access. A setting in the AI and agents group turns self-serve off;
@@ -148,7 +148,11 @@ remote sign-in; an agent never signs in interactively, so L4 holds for it this w
 
 - The remote flag on an agent grant, and any credential usable over a remote road, is set or issued
   only by an administrator whose session had a second factor in the last 5 minutes. It is an
-  authority change and is audited.
+  authority change and is audited. For an agent an outside party sponsors, or a standalone agent
+  marked as an outside party, only an owner administrator does it, in a local session and only where
+  the site allows standing remote access for outside parties; a sponsored one's flag works only while
+  its sponsor's grant carries a live flag
+  ([remote-administration.md](remote-administration.md), "Standing remote access for outside parties").
 - A self-serve agent never carries the flag and never inherits its sponsor's.
 - On a remote road an access token lasts at most 15 minutes; the renewal secret never travels as a
   bearer.
@@ -221,13 +225,13 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
   conversation's history, and can act for no one.
 - **Who may ask.** A person may start a conversation when AI and the assistant capability are on for
   the site and for their role, which an administrator sets in the AI and agents group
-  ([ai-optional-control.md](ai-optional-control.md)); that is the right, and no grant is made by hand.
+  ([ai-optional-control.md](ai-optional-control.md)); no right and no hand-made grant is involved.
   The same group holds the Front desk level, 2 by default and at most 2, set by an administrator as an
   authority change. Turning self-serve off does not touch the Front desk agent; turning the assistant
   off for a role, or AI off for the site, does.
 - **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
   desk agent, sponsored by the person, capped by their rights at each call and by the Front desk
-  level. When the assistant reads the queue, the node makes an access token for that turn, bound to
+  level. It never holds Read audit, whoever asks. When the assistant reads the queue, the node makes an access token for that turn, bound to
   that conversation and lasting at most an hour (and no longer than the turn, at most 5 minutes, by
   [assistant-process.md](assistant-process.md)), and hands it over once, in that response; a later
   turn gets a new one. A turn read again gets no token; the store keeps only its hash, and it is never written to the turn, the
@@ -250,7 +254,7 @@ own agent principal with its own grant, level and budget, and knows nothing else
 | --- | --- | --- | --- | --- |
 | Front desk | Sponsored by the signed-in person | A person asks | The person's rights, level 2 by default | v0.11 |
 | Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.12 |
-| Fault analyst | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
+| Fault analyst (an agent, not the Analyst role a person holds) | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
 | Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.12 |
 | Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; 4 for label and additive drafts it wrote itself, if granted | After the first release |
 | Program author | Sponsored | A person's ask, requalification | 4; never promotes | After the first release |

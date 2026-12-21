@@ -38,6 +38,17 @@ wins: tell the lead so this file is corrected.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
+- A tenant is a record with dated spaces and dated meter shares (v0.8, AIO-925), not a site tag: one tenant
+  or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
+  of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
+  view or the Turtle export.
+- Tenants, tenancies and shares are operated records, never in a site revision, its difference or its
+  export without Read tenant records. A save is previewed, takes effect at once and marks the
+  after-hours records it touches; a person confirms them. The model asks through an interface that
+  `kelva-node` wires to the schedule service, and refuses the save if no answer comes; `kelva-model`
+  never depends on `kelva-schedules`.
+- A tenant's name and reference are personal data (it may be a sole trader) and can be erased in every
+  version. Changes need Tenant work. No agent holds either right, and no agent tool returns tenants.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
   Haystack clients from v0.8 Operate (AIO-531); it shows accepted facts only, never site tags.
   The Turtle export of a revision is on neither query path: written on first request after a

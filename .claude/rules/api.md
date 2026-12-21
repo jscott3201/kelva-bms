@@ -50,9 +50,9 @@ decision, the note wins: tell the lead so this file is corrected.
   remote road), got with the client credentials grant from a renewal secret the host holds; it serves
   OAuth protected resource metadata and answers 401 with `WWW-Authenticate`. A token the node did not
   issue is never accepted, and a node token is never passed on.
-- A person holding Connect own agent (every starter role but Auditor, owner 2026-12-21) may make one
-  sponsored agent at Observe; anything higher, and
-  the remote flag, needs an administrator. The remote flag on an agent grant is set only with a
+- A person holding Connect own agent (every starter role but Auditor, Security administrator and
+  Owner) may make one sponsored agent at Observe; anything higher, and the remote flag, needs an
+  administrator. The remote flag on an agent grant is set only with a
   second factor in the last 5 minutes; an agent never counts as a fresh second factor and is never
   local.
 - No tool trips or resets a stop switch (`kelva_stop_agents` is gone). `/mcp` sheds with the last
@@ -141,5 +141,10 @@ decision, the note wins: tell the lead so this file is corrected.
   stale or unchecked graph said in a header. One writer, temp file renamed into place. The last
   passing revision's file is kept until a newer one passes; if gone, 503, never a failed graph.
   No Oxigraph, no SPARQL.
+- Occupant requests: list types, submit (key required), read status, cancel, and end for staff. A submit
+  for now answers "accepted, starting". One key covers a call of up to 31 dates and returns the same
+  outcomes on a repeat. An unknown id made in the span a restore lost gets `request.lost_in_restore`.
+  The occupant reference goes only to its app and to people who may end requests, never to an agent, an
+  event or a webhook (`after-hours-requests.md`).
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.

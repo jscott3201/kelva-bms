@@ -76,6 +76,7 @@ Each fact is proposed or accepted, with a source, like every other site model fa
 | Serves | Building, space, equipment or equipment group (`meters` / `isMeteredBy`) | Attribution: what a meter’s energy belongs to. |
 | Direction | Import, export, or net with a sign convention (import positive) | Solar, storage and EV charging. |
 | Multiplier | CT or PT ratio, pulse weight | A change starts a new series epoch. |
+| Type approval, seal, last test date | What the site recorded about the meter being approved for sub-billing: approval reference and seal number (untrusted text, at most 64 bytes each), date | Optional (owner, 2026-12-21). Shown as “not known” when empty. Accepted under the Energy work right, like every meter fact ([settings-and-rights.md](settings-and-rights.md)). Nothing gates on them: the node never decides that a meter is legal for trade. |
 | Register modulus | The value a register wraps at, if any | Tells a rollover from a reset. |
 | Grid region | A factor set’s region code (an eGRID subregion, a country, a utility) | Location-based Scope 2. |
 | Virtual | Yes, with a formula over other meters (`isVirtualMeter`) | Sums and differences without new hardware. |
@@ -149,7 +150,7 @@ Hour, day, month and year roll up in the site’s local time zone, so a daylight
 
 ### Virtual meters and attribution
 
-A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter.
+A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter. A tenant’s share of a shared meter is a dated fact on the tenant record from v0.8 Operate ([site-model.md](site-model.md), “Tenants”); splitting the units by it stays open and comes with the statement per tenant, after the first release (owner, 2026-12-21). Rates and charges are not in the node.
 
 ### Normalization
 
@@ -237,9 +238,9 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 **Check alarms**, through the alarm service at default severity 3: register reset or unexplained drop, negative unmetered remainder, bill mismatch, stale meter.
 
-**Agents** may read the ledger, explain a change in use, draft a report and propose meter facts. They may not accept a fact, choose a factor set, seal or revise a month, or mark readings invalid. These are people’s acts, recorded as such.
+**Agents** may read the ledger, explain a change in use, draft a report and propose meter facts. They may not accept a fact, choose a factor set, seal or revise a month, or mark readings invalid. These are people’s acts, recorded as such: accepting a fact, choosing a factor set and sealing or revising a month need Energy work, and marking readings invalid needs Mark history invalid ([settings-and-rights.md](settings-and-rights.md)).
 
-**Runtime settings** (defaults in brackets): interval edge tolerance (2 min), rate sampling bound (60 s), degree-day bases (18 °C), month close delay (7 days), remainder tolerance (2%), bill tolerance (1%), blended rate per carrier (none), factor set per carrier and region (by country), fiscal year start (January).
+**Runtime settings** (defaults in brackets): interval edge tolerance (2 min), rate sampling bound (60 s), degree-day bases (18 °C), month close delay (7 days), remainder tolerance (2%), bill tolerance (1%), blended rate per carrier (none), fiscal year start (January). The first two are in the History settings group, the fiscal year in Display and locale, the rest in Energy ([settings-and-rights.md](settings-and-rights.md)). The factor set per carrier and region starts from the site's country; choosing another is an act of Energy work with a record of its own, not a setting.
 
 ## Owner questions
 
@@ -276,7 +277,7 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual; Haystack tag mapping (builds on AIO-163) | Site model | v0.10 |
+| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual, type approval, seal, last test date; Haystack tag mapping (builds on AIO-163) | Site model | v0.10 |
 | E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.10 |
 | E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.10 |
 | E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.11 |
@@ -287,7 +288,7 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 | E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.12 |
 | E10 | Avoided energy, emissions and cost on fault cases and demand events (blocked by library #292) | Site services | none |
 
-After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share; a marginal-emissions connector with the site’s key.
+After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share, with the statement per tenant and period; a marginal-emissions connector with the site’s key.
 
 ## Sources and what was not checked
 
