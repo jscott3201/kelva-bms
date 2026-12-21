@@ -140,7 +140,7 @@ Any point display opens the panel (click, tap, or the keyboard). It answers stor
 
 | Tab | Answers | From |
 | --- | --- | --- |
-| Control | Which claim is in control: level, writer, value, reason, since and until, and the audit record that placed it. Every weaker claim it shadows, in order. Outside writers with the time first seen. For an agent claim: the agent, its sponsor, its lease and the proposal it came from | The “why does this output have its present value” query (AIO-15) and the last priority array read |
+| Control | Which claim is in control: level, writer, value, reason, since and until, and the audit record that placed it. Every weaker claim it shadows, in order. Outside values, each with its slot on a device array and the time first seen. For an agent claim: the agent, its sponsor, its lease and the proposal it came from | The “why does this output have its present value” query (AIO-15) and the last priority array read |
 | Logic | For a sequence claim: the deployment, its revision and evidence level; the last frame’s inputs with their qualification verdicts, and its outputs; a link to the read-only live logic view of the graph with current values | The frame receipt and the inspection calls (AIO-31) |
 | Timeline | The equipment’s schedule, overrides, demand events and sequence activity for today and tomorrow, with “now” marked | The equipment timeline (AIO-56) |
 
