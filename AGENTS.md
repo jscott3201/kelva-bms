@@ -168,14 +168,18 @@ design note; where they disagree, the note wins and the rule is corrected.
 10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first build installed at a real site,
     planned as the `v0.12` pilot (the first release): from then the node store, the history store's
-    SQLite file, and the bundle and audit export envelopes are frozen per minor version, under one
-    layout number, and change only at a minor version's first candidate; patches and later
-    candidates convert nothing. Each layout change ships one forward conversion from the layout
-    before, tested against the fixture site of the layout it converts from, which the updater runs once.
-    Sealed history files are never converted: each keeps the format revision it was sealed with; a security
-    fix that needs a layout change ships as a minor version and needs a person to apply it. Until
-    1.0 every build carries every conversion since the first site layout. A running node still reads only its own layout,
-    with one exception: it reads every sealed history file revision the node has written (owner, 2026-12-19,
+    SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and
+    device profiles are frozen per minor version, under one layout number, and change only at a minor
+    version's first candidate; patches and later candidates convert nothing. Each layout change ships
+    one forward conversion from the layout before, tested against the fixture site of the layout it
+    converts from, which the updater runs once (an older bundle, export, site directory, document or
+    device profile is converted when it is loaded); a security fix that needs a layout change ships as
+    a minor version and needs a person to apply it. Sealed history files are never converted: each
+    keeps the format revision it was sealed with, a new revision appears only at a minor version's
+    first candidate, and every build reads every revision the node has written with a bounded
+    hostile-input reader and refuses a newer one it does not know with a typed error. Until 1.0 every
+    build carries every conversion since the first site layout. A running node still reads only its
+    own layout, with that one exception (owner, 2026-12-19,
     2026-12-20 and 2026-12-21; `docs/design/configuration-identity.md`, question 7;
     `docs/design/releases-and-channels.md`; `docs/design/data-and-service-patterns.md`).
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.

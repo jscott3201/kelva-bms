@@ -51,7 +51,7 @@ Six kinds of source feed the state. Each produces the same small thing, a signal
 
 | Source | What it sends | How it reaches the node |
 | --- | --- | --- |
-| Operator | Start or end a shed by hand, at a level, for a time | The workspace or the API, with the Demand right ([settings-and-rights.md](settings-and-rights.md)) |
+| Operator | Start or end a shed by hand, at a level, for a time | The workspace or the API, with the Shed demand right ([settings-and-rights.md](settings-and-rights.md)) |
 | OpenADR program | An event level, a price, a capacity limit, an alert | The OpenADR 3 client, outbound from the node |
 | BACnet Load Control | A requested shed level, start and duration | A write to a Load Control object the node serves |
 | Site meter | A limit level that follows projected demand against the target | The demand limiter, a deployed sequence, through a node-held point |

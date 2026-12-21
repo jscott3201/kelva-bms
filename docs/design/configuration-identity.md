@@ -148,7 +148,7 @@ Everything else moves into the store: site settings into site configuration, so 
 | `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |
 | `services` | Configured: alarm classes and the fault rule gate. Operated, kept here but never moving a revision: alarm rules and routes, recording policy, schedule and calendar content, snoozes and exclusions. Fault rule tuning belongs to the control section, through its deployment | AIO-10, AIO-55, AIO-16, AIO-56 |
 | `access` | People and their identity links, agents, applications, roles, grants, policies, sign-in settings | This note |
-| `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency, backup schedule ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks. Site settings only: box settings are box state in the store, outside site revisions | [settings-and-rights.md](settings-and-rights.md) |
+| `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks. Site settings only: box settings are box state in the store, outside site revisions | [settings-and-rights.md](settings-and-rights.md) |
 
 ### Configured or operated
 
@@ -460,7 +460,7 @@ The rights register's “Held by role” column is the authority; this table sum
 | Role | For | Holds |
 | --- | --- | --- |
 | Viewer | Owner, energy manager, data specialist | Read; schedule View |
-| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Demand; schedule View and one-off changes |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Shed demand; schedule View and one-off changes |
 | Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
 | Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
 | Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
@@ -580,8 +580,7 @@ The library package already exports its engine pin and its ontology pins as cons
 
 | Thing | Before 1.0 | At an update |
 | --- | --- | --- |
-| Exchange formats: site directory, canonical documents, device profile | Revision 1, changed in place. Each names the node version that wrote it | Read in the running build's shape only; an older one that no longer fits is refused with a typed error naming the version that wrote it, and is exported again |
-| Bundle and audit export envelopes | Revision 1, changed in place until the pilot; from then frozen with the store under the layout number, which each names beside the node version ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”) | An older one is converted through the chain when it is loaded, its signature checked on the bytes as written first. A newer one is refused with a typed error |
+| Exchange formats: site directory, canonical documents, device profile, bundle and audit export envelopes | Revision 1, changed in place until the pilot; from then frozen with the store under the layout number, which each names beside the node version (owner, 2026-12-21, AIO-840; [data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”) | An older one is converted through the chain when it is loaded, a signature checked on the bytes as written first; a device profile library shared across sites and a site directory kept in a repository keep working across updates. A newer one is refused with a typed error |
 | The history store's SQLite file | Changed in place while no site depends on it. From the pilot, frozen with the store under the same layout number (owner, 2026-12-21, AIO-840) | Converted with the store on a copy inside the switch; its `segment` table keeps every digest |
 | Sealed, late and catalog history files | Revision 1, changed in place until the pilot | Never converted: each keeps its revision, and every build reads every revision the node has written (owner, 2026-12-21, AIO-840) |
 | The store | Changed in place while no site depends on it. Then a layout frozen per minor version, and one forward conversion per new layout ([releases-and-channels.md](releases-and-channels.md)) | Converted once, on a copy first, inside the update. The running node only ever reads its own layout: no dual-read path |
@@ -601,7 +600,7 @@ A conversion is not a second reader. At the switch the new build converts a fres
 
 ### One preflight for update and restore
 
-Both run the same checks before anything changes on the box: the pin set of the new build, the store conversion on a copy, the node settings check, and the requalification of every deployed revision on the new engine. The result is a list a person reads before choosing to continue. A configuration bundle is taken first, automatically.
+Both run the same checks before anything changes on the box: the pin set of the new build, the conversion on copies of the node store and the history SQLite file, the node settings check, and the requalification of every deployed revision on the new engine. The result is a list a person reads before choosing to continue. A configuration bundle is taken first, automatically.
 
 The engine’s plan has five releases, 0.13 to 0.17, that each change artefact layouts or behaviour. Each engine pin advance is therefore a full requalification pass for the node, and the node should advance the pin deliberately, with the library, not release by release.
 

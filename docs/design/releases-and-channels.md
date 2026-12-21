@@ -126,7 +126,7 @@ unknown fields refused. The same manifest sits in each architecture's release fi
 | `channel` | `stable` or `candidate`; a `candidate` version has a pre-release suffix and a `stable` one never has |
 | `commit` | The source commit; must equal the certificate's source digest |
 | `min_updater` | The lowest updater version that may install it (decided) |
-| `store_layout`, `converts_from_layout` | Node only: integers, the layout number this build writes and the oldest it converts ([data-and-service-patterns.md](data-and-service-patterns.md), “The layout number”) |
+| `layout`, `converts_from_layout` | Node only: integers, the layout number this build writes and the oldest it converts ([data-and-service-patterns.md](data-and-service-patterns.md), “The layout number”) |
 | `engine`, `library`, `bacnet` | Node only: the pinned engine commit and version, library commit and rusty-bacnet commit, so a person sees a requalification coming before preflight |
 | `security` | Advisory ids this release fixes; empty when none. Drives automatic apply |
 | `files[]` | Name, kind, architecture (`x86_64`, `arm64`, a laptop platform, or `any`), size, SHA-256, executable flag. Kinds: `build` (inside a release file's `build.tar`), `package` (a Debian package), `archive` (a plain or laptop tool archive) and `record` (bill of materials, provenance bundle, release notes). Only `build` entries are looked for inside a release file; the rest are checked by hash where they are used: a package or archive by `kelva release fetch` and `verify`, a record by a reviewer. Release files are not listed, since each carries the manifest, and the container image is not listed, since it is for the bench only |
@@ -203,7 +203,7 @@ the newest index the node has seen, for recovery after a bad index was published
 Decided 2026-12-20 (owner question 4): until 1.0 every build carries every store conversion since the first store
 layout installed at a real site, and runs them in order, so any newer build converts any older store in one switch.
 
-Conversions are keyed by the **layout number** (the node store, the history SQLite file and the bundle and audit export envelopes; sealed history files are never converted), not version, and a layout is frozen from the first candidate of a minor
+Conversions are keyed by the **layout number** (the node store, the history SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and device profiles; sealed history files are never converted), not version, and a layout number is frozen from the first candidate of a minor
 version through its release and every patch of it. A change to the store's layout lands only in a new minor version,
 whose first candidate carries the conversion from the previous layout. So the pilot site, which follows `candidate`
 and holds the first real store at `0.12.0-rc.N`, converts like any other site: its layout is 0.12's, and
@@ -214,7 +214,7 @@ site. The owner chose this on 2026-12-20 after the build lead's review, and the 
 change ships as a minor version, so it never applies automatically.
 
 At 1.0 the project sets a floor, and the index then names the stepping-stone versions a site below it passes
-through. The preflight runs the whole chain on a copy, so a broken chain shows before the node stops. This amends
+through. The preflight runs the whole chain on copies of the node store and the history SQLite file, so a broken chain shows before the node stops. This amends
 [`configuration-identity.md`](configuration-identity.md), "Updates go release by release".
 
 ## Keeping Sigstore's trusted root current

@@ -172,7 +172,7 @@ failed versions unless the request carries `retry_failed`. Unpacking:
   version's name. The updater creates every file itself, as root, and never changes an owner.
 
 **Preflight.** The updater starts the new build in check mode, as `kelva`, in a transient unit with the node's
-sandbox, on a copy of the store the check makes for itself. It captures the check's output into its own directory
+sandbox, on copies of the store and of the history SQLite file the check makes for itself, so a broken conversion of either shows before the node stops. It captures the check's output into its own directory
 and keeps a preflight record binding the release digest, the running build, the store's published head revision as
 the check reported it, and the output's digest. The node shows that output to a person. A `switch` is accepted only
 against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
@@ -263,7 +263,10 @@ update; a failure in it returns to the displaced store and the build that ran it
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
-switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
+switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
+A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
+never overwrites or deletes a file its manifest does not list. Hot samples of the failed window stay in the
+displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
 planned shutdown that releases claims, it keeps the displaced store and history SQLite file as `displaced/` in each directory, the node starts with
 automation stopped, and it opens a window that returns to the displaced store on failure. The rolled-back version
 joins the updater's list of failed versions, so an unattended update window never installs it again; a person may,
@@ -296,8 +299,8 @@ before it moves one.
 | Record says | Recovery does |
 | --- | --- |
 | idle, staged, preflighted, committed | Nothing |
-| stopping, bundling, converting | The old build and its store are untouched: remove `next/`, record the update abandoned; the node starts as before |
-| swapping, starting | Finish the swap and the links; the node starts as the new build and the window unit opens a full window |
+| stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: remove `next/` in each directory, record the update abandoned; the node starts as before |
+| swapping, starting | Finish the swap in each directory and the links; the node starts as the new build and the window unit opens a full window |
 | window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
 | returning | Finish the links and the store swap of the return |
 | return window, restoring, rolling back | Finish any file step; the window unit reopens the window |

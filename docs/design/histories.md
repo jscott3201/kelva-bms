@@ -296,7 +296,7 @@ The node keeps every sample until a person writes a rule that says otherwise. No
 
 ### Compaction
 
-Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file with a new digest, and the daily files are marked superseded and removed once the new file has been verified by reading it back. Fewer, larger files compress better and open faster.
+Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file in the current format revision with a new digest, and the daily files are marked superseded and removed once the new file has been verified by reading it back. Fewer, larger files compress better and open faster.
 
 ### Retention rules
 
