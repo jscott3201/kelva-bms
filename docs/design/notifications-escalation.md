@@ -38,7 +38,7 @@ This note covers notification in feature set FS-12 and the morning brief of stor
 | One egress guard: resolve and pin the address per connect, refuse private ranges unless allowed, no redirects, strip line breaks from mail headers | Threat model note F6, owner decision 2026-12-19 | Every channel goes through it |
 | “Since you were last here” is the AI-off twin of the morning brief | Operator workspace note | This note adds its delivery outside the workspace |
 | Units: site default plus personal override. Locale, clock format and week start: site setting plus personal override. English only, through catalogues | Operator workspace and units, locale and time notes | Messages are rendered per recipient with these |
-| The node holds as little personal data as it can; audit is readable by Auditor, Administrator and the person themself | Node lifecycle and security note | Contact details are kept apart from delivery records |
+| The node holds as little personal data as it can; audit is readable by anyone with Read audit and the person themself | Node lifecycle and security note | Contact details are kept apart from delivery records |
 | No product names where a general term will do | Owner, 2026-12-19 | A paging or messaging service is named by kind, never by product |
 
 ### What this note changes
@@ -67,7 +67,7 @@ A route step names who, and the node resolves that to people at the moment the s
 | Recipient | Resolves to | Example |
 | --- | --- | --- |
 | Person | That person | The chief engineer |
-| Role | Everyone holding one of the six node roles, optionally only those responsible for the place | Every Operator |
+| Role | Everyone holding one of the node's roles, optionally only those responsible for the place | Every Operator |
 | Responsible for the place | People named responsible for the alarm’s place, found by walking up the place tree from the point to equipment, space, floor, building and site; the nearest level that names someone wins | Building B’s technician, else whoever the site names at site level |
 | On-call rota | Whoever is on call in that rota now, with cover applied | Mechanical on-call |
 | Destination | A webhook, an email list, a paging or messaging service | The maintenance system’s inbox |
@@ -108,7 +108,7 @@ A class’s route is the chain. Each step has a delay from the occurrence start,
 
 Each step resolves its people afresh, so a rota handoff between steps changes who is told next. Only acknowledgement, or one of the stop events above, ends the loop; a Critical alarm does not stop on clear.
 
-The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The six node roles are Viewer, Operator, Technician, Engineer, Administrator and Auditor; “facility manager” is a person named responsible, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
+The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The node's fixed roles are in [settings-and-rights.md](settings-and-rights.md); “facility manager” is a persona and here the person named responsible for the site, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
 
 Running timers wait on the monotonic clock, and the clock port decides when a step is due (pattern 14 of the data and service patterns note). Wall time is stored only so a due time survives a restart. The boot clock runs through a suspend but does not count a hypervisor pause, so on any possible or confirmed lost time the planner checks every pending step against wall time and runs the due ones at once.
 
@@ -357,7 +357,7 @@ No `notify.reply` entry exists until question 2 is answered. The `notify.*` kind
 
 The email address or push device itself lives in the person’s contact record, not the journal; the journal names the contact method id. Deleting a person’s contact method leaves the history readable as “email to a removed address”. Message bodies are not kept beyond their digest, because the occurrence and the person’s settings at that time rebuild them.
 
-Readers: Auditor and Administrator, and each person for their own deliveries, as the lifecycle note set. An occurrence’s notification timeline is one read operation and part of its export for an incident review.
+Readers: anyone with Read audit, and each person for their own deliveries, as the lifecycle note set. An occurrence’s notification timeline is one read operation and part of its export for an incident review.
 
 ### Storage and crate
 
