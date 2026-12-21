@@ -46,6 +46,13 @@ const LONGEST_WAIT_WHILE_LOST: Duration = Duration::from_secs(5 * 60);
 /// After this time an end that was not brought about is marked for a person. The tries go on.
 const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How long an end that is not tried goes before the node stores how long it has been under way, for that alone.
+/// Each try stores it as well, and comes sooner while the device can be asked. So a start in another run of the
+/// boot clock loses about this much of it, beside the time that the machine was off: this and one step of the
+/// path, which may sit in a call to a device, and more while the disk fails, since nothing is stored then. The
+/// count adds no change of the ledger to the tries, and none to an end that is marked already.
+const COUNT_EVERY: Duration = LONGEST_WAIT_WHILE_LOST.saturating_mul(2);
+
 /// The most writes that wait, and the most releases. Each have a line of their own, so that no write takes the
 /// place of a release.
 const MOST_WAITING: usize = 64;
@@ -396,7 +403,9 @@ impl CommandPath {
         self.record(changed).await;
     }
 
-    /// Decides every end whose time has come. This alone ends a claim by time, and by the boot clock alone.
+    /// Decides every end whose time has come. This alone ends a claim by time, and by the boot clock alone. It
+    /// also marks an end that has been under way for a day, and stores how long one has been that nothing else
+    /// stored for a while.
     async fn end_what_is_over(&mut self, now: Moment) {
         let mut changed = Vec::new();
         for spot in self.spots.values_mut() {
@@ -404,7 +413,9 @@ impl CommandPath {
                 continue;
             };
             let is_expired = held.expire(now);
-            if is_expired || held.abandon(ABANDONED_AFTER, now.monotonic()) {
+            let is_marked = held.abandon(ABANDONED_AFTER, now.monotonic());
+            let is_counted = held.count_after(COUNT_EVERY, now.monotonic());
+            if is_expired || is_marked || is_counted {
                 changed.push(held.claim.clone());
             }
             if is_expired {
@@ -485,6 +496,8 @@ impl CommandPath {
         let Some(held) = &mut spot.held else {
             return;
         };
+        // The try is stored with how long the end has been under way.
+        held.count(now.monotonic());
         let claim = &mut held.claim;
         let was = claim.release.sent;
         claim.release_tries = claim.release_tries.saturating_add(1);
