@@ -294,11 +294,14 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
 | Settings operations (list, explain, change) with direction, bounds and cases 41 to 52 | `v0.4` |
+| The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |
 | Site ranges and locks, changed from default, posture rows | `v0.8` |
 | Workspace settings pages and personal preferences, generated from the register | `v0.8` |
 | Settings profiles | `v0.8` |
 | Site-defined roles | `v0.12` |
+
+The settings pages stay at `v0.8` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but no real site runs before `v0.12`, so until `v0.8` they are read and changed with `kelva settings`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.
 
 The supervision, node updater, remote administration and certificates notes take their settings groups from this note.
