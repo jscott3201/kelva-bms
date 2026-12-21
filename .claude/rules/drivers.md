@@ -17,9 +17,9 @@ wins: tell the lead so this file is corrected.
   (apply, release, inspect). Only command authority holds the write half; a driver never offers a
   write that goes around it.
 - Write models: slotted (BACnet, Haystack: write at the slot, inspect returns every slot, the
-  relinquish default and each slot's writer where reported), virtual array (Modbus, OPC UA, readable
-  KNX, Sparkplug, MQTT with a state topic, a BACnet property with no array: write the value command authority
-  resolved, only if the device holds one of the node's values), none. A point is exactly its
+  relinquish default and each slot's writer where reported), virtual array (OPC UA, readable KNX,
+  Modbus once its writes are built, Sparkplug, MQTT with a state topic, a BACnet property with no
+  array: write the value command authority resolved, only if the device holds one of the node's values), none. A point is exactly its
   registers or bits: refuse a block write that touches one off the allow list; packed bits by mask
   write. The priority array itself lives in `kelva-points`, never in a driver (AIO-780).
 - Drivers push samples to the latest-value table; the runtime pulls at frame start and never calls
@@ -27,8 +27,8 @@ wins: tell the lead so this file is corrected.
   cannot meet the freshness it asks for.
 - Conversion and units happen at the binding in `kelva-points`, never in a driver.
 - Import is scan, record, review, enable. Only enabled points are collected. Device profiles are
-  schema-checked text and required for Modbus, which v0.12 only reads, over TCP. A
-  person starts a scan; an agent only proposes a scan plan for a person to approve. A device row may carry a physical place; a BACnet point row
+  schema-checked text and required for Modbus. A person starts a scan; an agent only proposes a
+  scan plan for a person to approve. A device row may carry a physical place; a BACnet point row
   may name the Trend Log that logs it, proposed from the inventory and accepted by a person
   (`device-onboarding.md`).
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
@@ -48,6 +48,13 @@ wins: tell the lead so this file is corrected.
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes outside device actions enabled per device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
+- Modbus in v0.12 is TCP and read only ([`driver-binding.md`](../../docs/design/driver-binding.md),
+  "Modbus"): write model "none", no write half; the stack's write calls are disallowed methods, only
+  the driver module names the stack, from an allowed list with no raw transport; only function codes
+  1 to 4 and 43/14 leave the node. Check transaction id, unit id, function code and exact byte count,
+  and never decode a mismatch. One request in flight, no stack retry; a timeout closes the connection.
+  The budget is the endpoint's wire time. The stack decodes types; write no decoder here. A counter
+  is compared with the meter's display at enable, and its rise with the highest plausible rate.
 - SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
   write model "none"; the stack's `set`, `set_many`, `send_trap`, `send_v1_trap`, `send_inform` and
   `pdu::RequestPdu::set` are disallowed methods, and only the driver module names `async_snmp`, never
