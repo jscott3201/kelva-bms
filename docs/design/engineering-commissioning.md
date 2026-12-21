@@ -10,12 +10,14 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered; bu
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** Classification review by equipment, accepting or rejecting proposed facts one at a time, arrives in v0.5 Watch with a proposer for device profiles and naming rules; template apply, bulk accept by template and the exception list stay in v0.7. From v0.7, Drivers offers a guided "Add a device" flow through scan, accept, enable, describe, publish and bind for one device or one profile batch, writing the same records as the tab pages. The device page carries a computed onboarding strip, the per-device twin of the readiness board.
 
+**Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
+
 ## Summary and recommendation
 
 Commissioning on a Kelva node is one job per site that ends in a handover the owner accepts in the node. Every step it uses is already designed in an accepted note; this note ties them into one job and adds four things: a point checkout that records the physical effect as well as the read-back, functional tests, a readiness board per piece of equipment, and the handover package. The recommended design, in seven points:
 
 1. **The job is a view, not a second state machine.** Readiness is computed from records the node already keeps: enabled, classified, published, allow-listed, checked out, bound, in trial or shadow, tested, live. Nobody ticks a box the node can compute. The job itself stores only its scope, its sign-offs, its waivers and its package.
-2. **Checkout per point, ordered by equipment, usable from a phone.** Each test write is the decided sequence (inspect, apply, read back, release, read back) at the Operator level. Each record adds the physical effect: judged by the node from a paired feedback point where one exists, attested by the person on site where none does (AIO-185).
+2. **Checkout per point, ordered by equipment, usable from a phone.** Each test write is the decided sequence (inspect, apply, read back, release, read back) at the Operator level. Each record adds the physical effect: judged by the node from a paired feedback point where one exists, attested by the person on site where none does (AIO-185). Each sensor in scope is checked against an instrument, and that check writes nothing (AIO-929).
 3. **Functional tests are linear scripts, not a rule engine.** Steps set, wait, expect, conform and release. Each write is a timed claim of the person who started the run. Each check is either a comparison on one point, written like a frame condition of a fault rule gate (AIO-16) with an operator, a value, a unit and a tolerance, or a run of the engine’s commissioning verifier over the recorded window. A result is evidence, never a gate.
 4. **All model work goes through drafts and publish.** Work is split into drafts by work package. Bulk edit is a filter plus a change, written into a draft. Meaning fields (class, owner, relation) stay proposals until a person accepts them, as decided. Templates, naming rules and device profiles are checked text an integrator can write and carry to the next site.
 5. **The sequence editor is a drawn block canvas with the engine’s text form beside it** (owner decision), built on React Flow. Both are views of one draft; the node applies every canvas edit to the engine’s model and validates it, and block positions live outside the content id. Saving changes nothing that runs; admission, shadow and promotion are unchanged. The promotion screen shows every precondition other decisions already set, computed.
@@ -75,7 +77,7 @@ The stages overlap in time: a VAV box can be in checkout while its air handler i
 1. **Connect.** Networks configured, devices scanned, reviewed and accepted, points enabled (AIO-8, AIO-19 survey and watch). Done when every device in scope is accepted and its enabled points read ok.
 2. **Model.** Points classified with templates, naming rules, tags and profiles; relations drawn; populations attested; published (AIO-9). Done when every enabled point in scope has an accepted class and owner in a published revision.
 3. **Prepare commands.** Points added to the allow list with limits and behaviour on loss; a device fallback or safe-to-hold flag for each direct output; the priority slot survey; the level table confirmed (AIO-15, AIO-19). Done when the table is confirmed and every point the job will command is on the allow list.
-4. **Check out.** A test write per allow-listed point, with the physical effect where AIO-185 requires it (this note). Done when every allow-listed point in scope has a current checkout record.
+4. **Check out.** A test write per allow-listed point, with the physical effect where AIO-185 requires it, and a sensor check per sensor (this note). Done when every allow-listed point in scope has a current checkout record and every sensor on the checkout list has a current check that passed.
 5. **Programs.** Fault rules bound, replayed, trialled and made live (AIO-16); sequences bound, run in shadow, reviewed and promoted (AIO-31). Done per deployment.
 6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver.
 7. **Hand over.** Package built, owner accepts, the configuration handover checklist done (AIO-17). Done when the owner’s administrator accepts.
@@ -86,7 +88,7 @@ The board is the job’s main screen: one row per piece of equipment, one column
 
 | Equipment | Connect | Model | Prepare | Check out | Programs | Test | Hand over |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| AHU-1 | Done | Done | Done | 18 of 22 | 4 rules live; SAT reset in shadow, day 5 of 7 | 1 of 3 passed | Not started |
+| AHU-1 | Done | Done | Done | 18 of 22 writes, 5 of 6 sensors | 4 rules live; SAT reset in shadow, day 5 of 7 | 1 of 3 passed | Not started |
 | VAV-2-14 | Done | Done | Done | Done | 3 rules in trial | Waived: no reheat valve | Not started |
 | VAV-2-15 | Done | 2 proposals open | Blocked: not published | Not started | Not started | Not started | Not started |
 
@@ -110,11 +112,11 @@ The mark ends at sign-off, by a person, or at the end date. At the end date alar
 
 ## Point checkout
 
-Checkout is the test write of AIO-15 run at the scale of a building, with the physical effect recorded as AIO-185 requires. The read-back proves the controller took and released the value; it does not prove the damper moved. A checkout record holds both.
+Checkout is the test write of AIO-15 run at the scale of a building, with the physical effect recorded as AIO-185 requires. The read-back proves the controller took and released the value; it does not prove the damper moved. A checkout record holds both. Checkout also proves the sensors, by a check that writes nothing ("Sensor checks").
 
 ### The list
 
-The node builds the checkout list from the allow list inside the job’s scope, grouped by equipment. Within one piece of equipment the order is: enables and modes, then setpoints and requests, then direct outputs. Each direct output shows its feedback point when the site model pairs one (the pairing relation of AIO-9), such as a damper command and its position feedback, or a fan start command and its status.
+The node builds the checkout list from the allow list and the sensors inside the job’s scope, grouped by equipment. Within one piece of equipment the order is: sensors, then enables and modes, then setpoints and requests, then direct outputs. Sensors come first because the writes that follow are judged partly by what they read. The order is a suggestion; a person may take any point next. Each direct output shows its feedback point when the site model pairs one (the pairing relation of AIO-9), such as a damper command and its position feedback, or a fan start command and its status.
 
 A **direct output** is an actuator command: a position, speed or start and stop command on a valve, damper, fan, pump or compressor. Which Brick classes count is a list in the vocabulary pack, reviewed once and shipped as data (proposed; the list is not written yet).
 
@@ -135,32 +137,63 @@ A **direct output** is an actuator command: a position, speed or start and stop 
 
 The defaults are guesses, not measurements; a site may change them per class. A feedback judgement that fails can be overridden by the person’s on-site observation, recorded as such with a reason, because feedback sensors are themselves sometimes wrong.
 
+### Sensor checks
+
+Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7 Commission. Fault rules and sequences act on these readings, and a sensor that is wrong looks like a room that is wrong: in a 2022 study of field fault data, a faulty zone temperature sensor or an abnormal zone temperature was reported on 46% of air terminal units at some point. The study does not separate the two, and its sample does not represent the whole country (["What We Learned From Analyzing 18 Million Rows of Commercial Buildings' HVAC Fault Data"](https://eta-publications.lbl.gov/sites/default/files/what_we_learned_from_analyzing_18_0.pdf)).
+
+**Which points.** Every enabled point in scope whose accepted class is a measured input, whether or not it is on the allow list. Three kinds are left out: a point the node calculates or takes from a service, a point whose value is a setpoint or a command, and a feedback point that a current, passing output checkout judged. That last one has already been seen to follow its output. Where a person overrode the feedback judgement, the feedback sensor is in doubt, so it is listed.
+
+**One check.**
+
+1. The person measures at the sensor, names the instrument (and its calibration date, if known) and enters its reading. For a binary input they enter the state they see.
+2. The node makes one fresh read of the point, charged to that person's request budget, and keeps both values with their units and times. It judges only a value of quality ok that the device does not flag as in fault, overridden or out of service, on a page that is live. Otherwise it names the reason and records no verdict.
+3. The node compares the two. A difference at or inside the tolerance passes; a binary input passes when the states match.
+4. The verdict is passed, failed, or could not measure with a reason, with an optional note and photo. A failed check can raise a light work item, as a failed write can.
+
+**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A class with no tolerance cannot be judged until the site sets one; the point stays open and says so. The defaults below are guesses, not measurements, to be set at the pilot like the feedback bands.
+
+| Class of reading | Default tolerance |
+| --- | --- |
+| Air temperature | 2 °F (1 °C) |
+| Water temperature | 1 °F (0.5 °C) |
+| Relative humidity | 5 points |
+| Carbon dioxide | 100 ppm |
+| Pressure and flow | 10% of the instrument's reading, with a floor per class |
+
+**What it changes.** Nothing in the device. A person corrects the sensor or its offset in the controller, with the controller's own tool, and checks again. The check blocks no write, no fault rule and no promotion: it is evidence that readiness counts and the handover package carries. Equipment with a sensor nobody can reach is signed off through a waiver of its Check out stage, with a reason and a review date, and the board still shows the count.
+
+**Not in the first release:** checking a sample of like sensors in place of each one, and a calibration schedule.
+
 ### Many points at once
 
-Twenty VAV dampers of one class can be stroked as one step: the person picks the points, the node paces the writes inside the network’s request budget, at most 10 at once by default (site setting), and judges each from its feedback. Points without feedback cannot be batched, because each needs its own observation. The person chooses the batch, since stroking many dampers at once moves the air system.
+Twenty VAV dampers of one class can be stroked as one step: the person picks the points, the node paces the writes inside the network’s request budget, at most 10 at once by default (site setting), and judges each from its feedback. Points without feedback cannot be batched, because each needs its own observation, and neither can sensor checks. The person chooses the batch, since stroking many dampers at once moves the air system.
 
 ### The record
 
-The checkout record is the test write record of AIO-185, extended. One record per run, append-only; the latest passing record is the current one.
+The checkout record is the test write record of AIO-185, extended. One record per run, append-only; the latest passing record is the current one. A sensor check is a record of the same family with its own fields, and there the latest judged check is the current one, so a failure after a pass reopens the point. “Could not measure” judges nothing and leaves an earlier result standing.
 
 | Field | Holds |
 | --- | --- |
 | Point and device | Point id; the device’s instance, vendor, model, firmware and object id at the time |
 | Who and where | The person who wrote and the witness on site (or one person doing both), the time, and each session’s origin (local or remote, per AIO-17) |
+| Kind | Write, or sensor check |
 | Write | Values, read-backs, release verified, priority array before and after |
 | Physical effect | Not required, judged by feedback (with the samples), or attested (with the observation, note and photo id) |
-| Verdict | Passed, failed with reason, stopped |
+| Sensor check | The node’s value and the instrument’s, each with its unit and time; the instrument; the tolerance used; the difference; the note and photo id |
+| Verdict | Passed, failed with reason, stopped; for a sensor check: passed, failed, could not measure |
 | Job | The commissioning job it belongs to, if any |
 
-A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
+A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. A sensor check also stops being current when the point’s accepted class or its scaling in the node changes. It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
 
 ### Who and where
 
 A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run, and pauses the run when the witness leaves or their session stops answering. Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
 
+A sensor check needs the same role, and always a local session: the person who records it is the person who measured. A remote engineer can follow the run but cannot record a check, and agents and service tokens never do.
+
 ### On a phone
 
-The checkout page is the first page built phone-first: one piece of equipment per screen, the list in order, large controls, the live value and a feedback trace for the point under test, and the observation choices as buttons. The trace follows the workspace’s “not live” rule: when two 15 s stream heartbeats are missed, the value and trace grey out with their age, and the node does not judge feedback from a trace that is not live. It uses the operator workspace’s phone layout and point display (AIO-175). It runs over the site network, so it needs a listener certificate a phone accepts without a warning. AIO-177 proposes a small authority the node makes at first boot, limited to its own names and addresses: a phone installs it once from a QR code on the setup page, and renewals do not change it (pending that note’s owner question 2).
+The checkout page is the first page built phone-first: one piece of equipment per screen, the list in order, large controls, the live value and a feedback trace for the point under test, and the observation choices as buttons. A sensor shows its live value beside one number field for the instrument’s reading, in the person’s display units. The trace follows the workspace’s “not live” rule: when two 15 s stream heartbeats are missed, the value and trace grey out with their age, and the node does not judge feedback, or a sensor, from a trace that is not live. It uses the operator workspace’s phone layout and point display (AIO-175). It runs over the site network, so it needs a listener certificate a phone accepts without a warning. AIO-177 proposes a small authority the node makes at first boot, limited to its own names and addresses: a phone installs it once from a QR code on the setup page, and renewals do not change it (pending that note’s owner question 2).
 
 ## Functional tests
 
@@ -297,7 +330,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | --- | --- | --- |
 | Manifest | Digest of every part; the site revision number and digest; engine, library and ontology pins; node version; audit chain head | AIO-17 |
 | Equipment | Each piece in scope with its readiness per stage, sign-off, waivers | This note |
-| Points | Allow list with limits, behaviour on loss and flags; every checkout record, observations and photos included | AIO-15, this note |
+| Points | Allow list with limits, behaviour on loss and flags; every checkout record, sensor checks, observations and photos included; the sensors with no passing check, by name | AIO-15, this note |
 | Command setup | The level table as confirmed, the slot survey result, automation owners beside a BMS | AIO-15, AIO-19 |
 | Deployments | Program revisions (content id, evidence level), binding revisions (hand bindings named), promotions, divergence reports, conformance receipts | AIO-31 |
 | Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
@@ -342,7 +375,7 @@ The accepted notes name about a dozen commands across two binaries. This note ma
 | Import | `kelva scan`, `kelva devices`, `kelva points enable` | Online | AIO-8 |
 | Model content | `kelva template check`, `kelva naming check`, `kelva profile check`, `kelva pack export` and `import` | Check offline; import online | This note |
 | Sequences | `kelva seq fmt`, `check`, `emit` (oce-author at the node’s engine pin); `kelva program admit`; `kelva bind`; `kelva deploy`; `kelva promote` | fmt, check and emit offline; the rest online | AIO-31 |
-| Checkout | `kelva checkout list`, `kelva checkout run` | Online, local session for run | This note |
+| Checkout | `kelva checkout list`, `kelva checkout run`, `kelva checkout sensor` | Online, local session for run and sensor | This note |
 | Functional tests | `kelva test check` (offline), `kelva test run`, `kelva test results` | Both | This note |
 | Handover | `kelva handover build`, `kelva handover verify` (digest check, offline) | Both | This note |
 | Backup and update | `kelva bundle verify`; `kelva preflight <bundle> --to <version>`, the requalification check run from a bundle on any machine | Offline | AIO-17, AIO-64 |
@@ -367,7 +400,7 @@ Every step of the job is complete with AI off. The commissioning assistant perso
 | Connect | Scan, filter, profiles, review | Proposes which devices and points to import | Enabling a point, accepting a device |
 | Model | Templates, naming rules, tags, files, bulk edit | Proposes classes, owners and relations with reasons, into a draft marked as its own | Accepting a fact |
 | Prepare commands | Allow list and table by a person | Drafts allow-list limits from the site model and the library cards | Changing the allow list or the table (Authority class) |
-| Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation |
+| Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation, a sensor check |
 | Programs | Binding by hand, shadow, promotion | Proposes a point for each refused input; summarises divergence | Promotion (decided) |
 | Test | Scripts by a person | Drafts a script from the sequence’s description and its I/O; explains a failed run | Starting a run |
 | Hand over | The report | Drafts the summary text, labelled as drafted by an agent and edited by a person before acceptance | Accepting the package, setting “in commissioning” |
@@ -381,7 +414,7 @@ The release plan needs fault rules live in v0.5, so the model and binding screen
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
 | v0.7 Commission | Template apply with its exception list and bulk accept (classification review by equipment and naming rules arrive at v0.5 Watch, [device-onboarding.md](device-onboarding.md)); drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
-| v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
+| v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
 | v0.7 Commission | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
 | v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
@@ -438,7 +471,7 @@ Nothing new is asked of the engine or the library, and nothing blocks.
 
 ## Owner decisions needed
 
-Six questions, each brought to the owner as its own decision card, in this order. This table is updated as each is answered.
+Seven questions, each brought to the owner as its own decision card, in this order; the seventh came from the review of the technician's day on 2026-12-21. This table is updated as each is answered.
 
 | # | Question | Recommendation | Why it matters | Status |
 | --- | --- | --- | --- | --- |
@@ -448,8 +481,9 @@ Six questions, each brought to the owner as its own decision card, in this order
 | 4 | Is the first release’s sequence editor the text form with a read-only graph, or a drawn block editor? | Text form with the read-only graph; a drawn editor after the first release | A canvas editor is large work. The text form diffs, reviews and suits agents; the graph gives the picture that engineers of building management systems expect to read | Decided 2026-12-19: drawn block editor in v1 (not as recommended) |
 | 5 | Does the handover package carry a printable report, or JSON and CSV only until PDF reports arrive? | A self-contained printable HTML report beside the JSON and CSV | Owners file a document. HTML needs no PDF engine on the node and keeps FS-16 in Next | Decided 2026-12-19: printable HTML beside JSON and CSV (as recommended) |
 | 6 | Does a balancing workflow belong in the first release? | No. The node attaches the contractor’s report to the package and takes design airflows through a draft | Balancing contractors bring their own tools; the gaps review proposed the same | Decided 2026-12-19: no, attach the balancing report (as recommended) |
+| 7 | Does point checkout also check sensors, and does readiness count it? | Yes, at v0.7, with a tolerance per class; a person can waive with a reason | Rules and sequences act on sensor readings, and equipment could be signed off with none proven | Decided 2026-12-21: yes, at v0.7 (as recommended) |
 
-After each answer: a “Decision (owner, date)” comment on AIO-176, and the Status cell here.
+After each answer: a “Decision (owner, date)” comment on AIO-176 (AIO-929 for question 7), and the Status cell here.
 
 ## Follow-up build issues
 
@@ -465,6 +499,7 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.5 Watch |
 | Workspace: readiness board and worklist | Web workspace | v0.7 Commission |
 | Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7 Commission |
+| Sensor check against an instrument, judged by a tolerance per class (AIO-929, added 2026-12-21) | Points and commands | v0.7 Commission |
 | Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.7 Commission |
 | Workspace: point checkout on a phone | Web workspace | v0.7 Commission |
 | Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.7 Commission |
@@ -489,8 +524,8 @@ Read for this note on 2026-12-19:
 
 Not checked:
 
-- Nothing was built, run or measured. The feedback bands and settle times, the batch size of 10 and the test value defaults are guesses to be set on the bench (Simulation bench) and at the pilot.
-- The list of Brick classes that count as direct outputs is not written.
+- Nothing was built, run or measured. The feedback bands and settle times, the sensor tolerances, the batch size of 10 and the test value defaults are guesses to be set on the bench (Simulation bench) and at the pilot.
+- The list of Brick classes that count as direct outputs, and the lists of classes that need a sensor check with their tolerances and floors, are not written.
 - Whether a phone browser on a site network accepts the node’s certificate depends on AIO-177’s node authority, which waits on that note’s owner question 2.
 - The operator workspace note (AIO-175) confirmed on 2026-12-19 that the shared pieces named here fit its draft (one mark slot on the point display, the phone sheet, the report view, the proposals inbox at v0.11); that note is not yet accepted.
 - Commissioning practice (ASHRAE Guideline 0 and Standard 202, functional test conventions) is drawn from working knowledge, not from the documents.

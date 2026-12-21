@@ -133,6 +133,9 @@ wins: tell the lead so this file is corrected.
 - Two stop switches: one for agents, one for all automation.
 - Automation and agent output commands need a device-side fallback or a safe-to-hold flag, and an
   on-site test write before automation may command a point. People are exempt from both.
+- A sensor check compares a point with an instrument and writes nothing. Only a person in a local
+  session records one; a stale, faulted, overridden or out of service value is never judged; and it
+  gates no write (`engineering-commissioning.md`, "Sensor checks", AIO-929).
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.

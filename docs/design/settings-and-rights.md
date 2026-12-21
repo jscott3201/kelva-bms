@@ -169,7 +169,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Shelve Critical | Shelve, include in maintenance, or end an active Critical alarm by any act | No starter role; granted to a person by name | Never |
 | Diagnose | Passive toolbox tools, traces, probes | Technician and up | Under a grant ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)) |
 | Capture | Start a frame capture or a survey | Technician and up | Never: surveys and captures need a person |
-| Test write and commissioning | Test writes, stroke runs, checkout | Technician and up | Never |
+| Test write and commissioning | Test writes, stroke runs, checkout, sensor checks (recorded from a local session only) | Technician and up | Never |
 | Set configured value | Set the relinquish default of a virtual array, or mark it shared or fixed, as the configured value act; also needs Write on the point ([command-authority.md](command-authority.md), AIO-293, AIO-780) | Engineer and up | Never: an agent proposes |
 | Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write, BBMD and foreign-device table edits, device backup, device restore, routing-table edits on site routers, the node's alarm recipient entry | None by default; one right each | Never ([threat-model.md](threat-model.md), W9) |
 | Edit drafts, Publish | Draft and publish configuration, binding and deployment work | Engineer and up | Edit drafts under a grant; Publish of label and additive changes only, never a settings row |

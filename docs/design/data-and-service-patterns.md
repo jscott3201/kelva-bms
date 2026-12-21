@@ -81,7 +81,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | --- | --- | --- | --- |
 | Alarm occurrence | AIO-10, alarm handling | Ack, notes, owner, notifications, journal | Mint `ao_` |
 | Commissioning job | AIO-176 | Checkout records, test plan, route override, package | Mint `cj_` |
-| Point checkout record | AIO-176, AIO-185 | Readiness board, qualification gate, package | Mint `ck_` |
+| Point checkout record (write or sensor check) | AIO-176, AIO-185, AIO-929 | Readiness board, qualification gate, package | Mint `ck_` |
 | Functional test run | AIO-176 | Package, readiness board, API | Mint `tr_` |
 | Notification destination (webhook or mail endpoint) | AIO-10, notifications | Routes, outbox, journal | Mint `ds_` |
 | Rota | Notifications | Routes, contact plans | Mint `ro_` |
