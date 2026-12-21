@@ -24,7 +24,7 @@ Commissioning on a Kelva node is one job per site that ends in a handover the ow
 6. **Handover is a package with a digest.** It holds the checkout records, deployments and their evidence, test runs, open items and the configuration handover checklist (AIO-17). It fixes the as-commissioned baseline. The owner’s administrator accepts it in the node, named and dated.
 7. **One `kelva` tool.** It is a client of the public API plus offline commands on files, with no private route. `kelva-node` stays the tool for the box itself.
 
-The note asks nothing new of the engine or the library. It needs three things from sibling notes: the shared shell, point display and report view from the operator workspace (AIO-175), and a listener certificate a phone accepts on the site network from node lifecycle and security (AIO-177). Six owner decisions are listed at the end, in card order.
+The note asks nothing new of the engine or the library. It needs three things from sibling notes: the shared shell, point display and report view from the operator workspace (AIO-175), and a listener certificate a phone accepts on the site network from node lifecycle and security (AIO-177). Seven owner decisions are listed at the end, in card order.
 
 ## Decisions this note inherits, and its scope
 
@@ -141,7 +141,7 @@ The defaults are guesses, not measurements; a site may change them per class. A 
 
 Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7 Commission. Fault rules and sequences act on these readings, and a sensor that is wrong looks like a room that is wrong: in a 2022 study of field fault data, a faulty zone temperature sensor or an abnormal zone temperature was reported on 46% of air terminal units at some point. The study does not separate the two, and its sample does not represent the whole country (["What We Learned From Analyzing 18 Million Rows of Commercial Buildings' HVAC Fault Data"](https://eta-publications.lbl.gov/sites/default/files/what_we_learned_from_analyzing_18_0.pdf)).
 
-**Which points.** Every enabled point in scope whose accepted class is a measured input, whether or not it is on the allow list. Three kinds are left out: a point the node calculates or takes from a service, a point whose value is a setpoint or a command, and a feedback point that a current, passing output checkout judged. That last one has already been seen to follow its output. Where a person overrode the feedback judgement, the feedback sensor is in doubt, so it is listed.
+**Which points.** Every enabled point in scope whose accepted class is a measured input, whether or not it is on the allow list. Four kinds are left out: a point the node calculates or takes from a service, a point whose value is a setpoint or a command, a point whose class has no tolerance and no states to match until the site sets one (“Tolerances” below), and a feedback point that a current, passing output checkout judged. That last one has already been seen to follow its output. Where a person overrode the feedback judgement, the feedback sensor is in doubt, so it is listed.
 
 **One check.**
 
