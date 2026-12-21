@@ -3,7 +3,9 @@ import type * as React from 'react';
 export type Theme = 'light' | 'dark' | 'contrast';
 export type Priority = 'critical' | 'high' | 'medium' | 'low';
 export type Quality = 'ok' | 'stale' | 'fault' | 'down' | 'disabled' | 'never-read' | 'device-override' | 'out-of-service';
-export type ControlLevel = 'emergency' | 'operator' | 'demand' | 'request' | 'agent' | 'sequence' | 'schedule' | 'outside' | 'device';
+/** What is in control of a point's priority array (operator-workspace.md, "The point display"). `field-schedule` is a schedule object in the device holding a slot;
+ * `default` is the relinquish default (the configured value act sets it, so there is no separate "configured" level); `left-at` is an empty array with no relinquish default. */
+export type ControlLevel = 'emergency' | 'operator' | 'demand' | 'agent' | 'request' | 'sequence' | 'schedule' | 'field-schedule' | 'outside' | 'default' | 'left-at';
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'agent' | 'auto' | 'neutral' | 'quiet';
 export type PortType = 'real' | 'integer' | 'boolean';
 
@@ -32,8 +34,14 @@ export interface QualityTagProps { quality?: Quality }
 /** Who is in control of a commandable point. */
 export interface ControlBadgeProps {
   level?: ControlLevel;
-  /** BACnet priority; shown only for `outside`. */
+  /** Slot number; shown only for `outside` on a device array. Leave it out over a virtual array, where the badge reads "Outside". */
   priority?: number;
+  /** For `field-schedule`: true when the node manages the schedule, false when it only observes it. */
+  managed?: boolean;
+  /** For `default`: true on a shared point whose relinquish default follows the other writer. */
+  following?: boolean;
+  /** For `left-at`: the value the device was left at, with its unit ("21.0 °C"). */
+  value?: string;
   /** End time of an override, in site time ("13:00"). */
   until?: string;
   /** Number of weaker claims this one shadows. */
@@ -281,7 +289,7 @@ export declare function LiveAnnouncer(props: { message?: string }): React.ReactE
    ReportView column type 'point' */
 
 // ---- remaining review parts and workspaces ----
-export declare const WORKSPACES: Record<'operations' | 'engineering' | 'summary', { label: string; sections: string[]; landing: string }>;
+export declare const WORKSPACES: Record<'operations' | 'engineering' | 'administration' | 'summary', { label: string; sections: string[]; landing: string }>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;
 export declare function CoverageTag(props: { state?: 'does-not-apply' | 'cannot-bind' | 'bound-no-gate' | 'ready' | 'in-trial' | 'live' | 'paused'; detail?: string }): React.ReactElement;
@@ -318,7 +326,7 @@ export declare function ComfortCall(props: { kind: string; source: string; calle
 export declare function PersonRow(props: { name: string; role: string; issuer: string; outside?: boolean; accessEnds?: string | null; lastSignIn?: string }): React.ReactElement;
 export declare function DeviceCounters(props: { device: string; since: string; counters: { name: string; hour: string; total: string; note?: string; warn?: boolean }[] }): React.ReactElement;
 export declare function ReadingRound(props: { title: string; readings: { name: string; place: string; range: string; unit: string; value?: string; outOfRange?: boolean; done?: string }[] }): React.ReactElement;
-/* Changed: ControlBadge level 'configured' and kind 'override' | 'setpoint' · PointDisplay outOfUse { review }, manual { by, at }
+/* Changed: ControlBadge levels 'field-schedule', 'default' and 'left-at' replace 'device' and 'configured', with managed, following and value; kind 'override' | 'setpoint' · PointDisplay outOfUse { review }, manual { by, at }
    OverrideDialog selection { count, label, points, more, max } and plan.summary · OverrideRow group { count, points }
    PlanReview classes[].publishers and publish { you, text } (CHANGE_CLASSES has no role) · CheckoutRow feedbackInDoubt (no Pass button)
    WitnessStrip required · AuditEntry origin 'on site' | 'routed' · ImportPreview rows[].confirmed · AgentCard autonomy 0–4, budgets[], suspended, recordExpires, creatorDisabled

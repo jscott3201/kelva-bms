@@ -103,7 +103,9 @@ else changes.
   not-live rule, and 23- and 25-hour days.
 - **Labels on the trend**: in the equipment picture "No data" and "Override" sit over the line;
   they need a place that keeps the line readable.
-- **The workspace switch** in the header (AIO-773, owner decision of 2026-12-20): its place beside the person menu, the narrow layout, and the tabs of each workspace.
+- **The workspace switch** in the header (AIO-773, owner decision of 2026-12-20): its place beside the person menu and the narrow layout. The tabs of each workspace are set in [operator-workspace.md](operator-workspace.md), "Section tabs", and `WORKSPACES` follows them; no picture shows them yet.
+- **The one-list Now page** (AIO-231): `now.png` still shows a separate attention table and an overrides card. The note's order wins: stop switch state, one "needs you" list, then "since you were last here".
+- **The "who is in control" badge** in its new words: a field schedule (observed or managed), "Outside" with no number over a virtual array, "Default" marked following on a shared point, and "Left at" a value. `ControlBadge` has them; no picture shows them yet.
 - **Phone layouts** beyond the attention list: the equipment page and the alarm detail sheet.
 
 Rule 1 has one known exception in `reference/pages.css`: the status band in print uses plain

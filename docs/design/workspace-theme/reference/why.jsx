@@ -54,7 +54,7 @@ export function WhyPanel({ point, claims = [], outside = [], logic, timeline, so
               <Facts rows={[control.kind === 'setpoint' ? ['Kind', 'Standing setpoint · no end date · listed under changed from commissioned'] : null, ['Value', control.value], ['Writer', control.writer], ['Reason', control.reason], ['Since', control.since], control.until ? ['Until', control.until] : null,
                 control.agent ? ['Lease', control.agent.lease] : null, control.agent ? ['Proposal', <a className="kv-link" href="#">{control.agent.proposal}</a>] : null,
                 ['Audit', <a className="kv-link" href="#">{control.audit}</a>]]} />
-            </div> : <p className="kv-since__none">No claim is held; the device's own value stands.</p>}
+            </div> : <p className="kv-since__none">No claim is held: the relinquish default stands, or the value the device was left at.</p>}
             <h4 className="overline kv-plan__h">Shadowed, strongest first</h4>
             {shadowed.length ? <ol className="kv-why__list">{shadowed.map((c) => <li key={c.level + c.value}><ControlBadge level={c.level} /> <span className="kv-num">{c.value}</span> <span className="kv-att__place">{c.writer} · since {c.since}</span></li>)}</ol>
               : <p className="kv-since__none">none</p>}

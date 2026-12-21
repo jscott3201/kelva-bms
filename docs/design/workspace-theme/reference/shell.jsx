@@ -7,11 +7,12 @@ import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 
 // ---------- Shell: header, band, place rail, main with fixed sections, one side panel ----------
 export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports'];
-// Each persona's workspace starts from its own section set and landing page. A page itself looks the same to every role.
+// Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
 export const WORKSPACES = {
   operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
-  engineering: { label: 'Engineering', sections: ['Readiness', 'Import', 'Model', 'Sequences', 'Tests', 'Drafts', 'Handover'], landing: 'Readiness' },
-  summary: { label: 'Site summary', sections: ['Summary', 'Issues', 'Energy', 'Reports', 'Audit'], landing: 'Summary' },
+  engineering: { label: 'Engineering', sections: ['Readiness', 'Import', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
+  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
+  summary: { label: 'Site summary', sections: ['Summary', 'Energy', 'Reports'], landing: 'Summary' },
 };
 export const AI_SECTIONS = ['Proposals', 'Agents'];
 

@@ -37,16 +37,24 @@ const LEVELS = {
   agent: { word: 'Agent', tone: 'agent' },
   sequence: { word: 'Sequence', tone: 'auto' },
   schedule: { word: 'Schedule', tone: 'auto' },
+  'field-schedule': { word: 'Field schedule', tone: 'auto' },
   outside: { word: 'Outside', tone: 'outside' },
-  device: { word: 'Device', tone: 'quiet' },
-  configured: { word: 'Configured', tone: 'quiet', icon: 'settings' },
+  default: { word: 'Default', tone: 'quiet' },
+  'left-at': { word: 'Left at', tone: 'warn' },
 };
 // Who is in control of a commandable point. Level names are the node's, never BACnet numbers;
-// a priority number appears only for an outside writer.
+// a slot number appears only for another writer's slot on a device array; over a virtual array it reads "Outside".
+// A field schedule says whether the node manages or only observes it; the relinquish default is "Default", marked
+// following on a shared point; an empty array with no relinquish default reads "Left at" the value the device holds.
 // kind: 'override' (dated, in the override register) or 'setpoint' (a standing Operator setpoint on a point no automation writes: no end date).
-export function ControlBadge({ level = 'device', priority, until, shadowing = 0, writer, kind = 'override' }) {
+export function ControlBadge({ level = 'default', priority, until, shadowing = 0, writer, kind = 'override', managed = false, following = false, value }) {
   const l = LEVELS[level];
-  const word = level === 'outside' && priority ? `Outside at ${priority}` : level === 'operator' && kind === 'setpoint' ? 'Operator setpoint' : l.word;
+  const word = level === 'outside' && priority ? `Outside at ${priority}`
+    : level === 'operator' && kind === 'setpoint' ? 'Operator setpoint'
+    : level === 'field-schedule' ? `Field schedule, ${managed ? 'managed' : 'observed'}`
+    : level === 'default' && following ? 'Default, following'
+    : level === 'left-at' && value ? `Left at ${value}`
+    : l.word;
   const label = [word, writer && `(${writer})`, until && `until ${until}`, shadowing ? `shadows ${shadowing} weaker claim${shadowing > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ');
   return (
     <span className={cx('kv-tag', 'kv-tone--' + l.tone)} title={label} aria-label={label}>
