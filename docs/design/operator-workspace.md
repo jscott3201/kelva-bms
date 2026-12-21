@@ -326,14 +326,14 @@ Both switches sit in the header of every page for anyone with the operator right
 
 | Switch | The sheet lists | Then |
 | --- | --- | --- |
-| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); proposals that will stay queued; agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
+| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); agents' open proposals that will be withdrawn (owner, 2026-12-21, [agent-tools.md](agent-tools.md)); agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
 | Stop automation | Everything above, plus Demand, Request, Sequence and Schedule claims that will be released; points whose behaviour on loss is Hold, which keep their value; that people can still command | Same, with its own band |
 
 The sheet shows counts first and the full list behind them, so a large site does not turn the confirmation into a scroll. While releases are paced out, the band shows progress (“312 of 480 released”). Resetting is not in the header: it is an administration page that needs the Administrator right and a fresh sign-in, and it shows what will resume before it does.
 
 ### Proposals inbox (v0.11)
 
-The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone.
+The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone, but Stop agents withdraws the ones agents made ([agent-tools.md](agent-tools.md), “Stop agents and open proposals”). Two agents that propose the same act share one row with both reasons, and approving one closes the other as replaced. A proposal whose agent is suspended, disabled or stopped by AI off says so on its row.
 
 ### Agent activity (v0.11)
 
@@ -559,7 +559,7 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | v0.8 Operate | Attention list with cases joined; maintenance and out-of-use marks; floor plans; saved trend views and favourites; Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab; the site summary | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880, AIO-959, AIO-329, AIO-484, W12, N4, W13 |
 | v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page; My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525, AIO-945, AIO-298, AIO-944 |
 | v0.10 Sequences | The logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units; the “How it is meant to run” tab | W14, W15, AIO-941 |
-| v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
+| v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims, schedule one-offs and open proposals in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
 
 After the first release (FS-15, Next): drawn graphics editor, zone regions on floor plans, lobby displays, time-lapse replay of a past period, dashboard builder, translations, PDF and scheduled reports (FS-16). Owner question 6 confirms the three that the gaps review proposed to move.
