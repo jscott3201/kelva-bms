@@ -165,6 +165,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | BACnet/IP to field devices and routers | UDP 47808 | As above |
 | In | SNMP traps and informs from configured devices | UDP 162 | The SNMP notification listener is on, field side |
 | Out | SNMP polls to configured devices | UDP 161 | An SNMP network is configured, field side |
+| Out | Modbus TCP reads to configured gateways and devices | TCP 502 or as configured | A Modbus network is configured, field side (v0.12) |
 | Out | BACnet/SC hub, primary and failover | TCP, the hub’s port, usually 443 | An SC network is configured |
 | Out | Identity provider | TCP 443 | OpenID Connect is configured |
 | Out | Hosts of agent client metadata documents | TCP 443 | Browser sign-in for sponsored agents is on (v0.12; [agent-experience.md](agent-experience.md)) |
@@ -181,7 +182,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | Site link: the paired relay name (UDP and TCP 443), the ACME certificate authority and the Certificate Transparency monitor it uses, and the site's web proxy where one is named | As [site-link.md](site-link.md), “Exposure and the threat model” | A link is paired |
 | Out | DNS | UDP and TCP 53 | Any named destination above |
 
-Every outbound row but the field-transport rows (BACnet, and later Modbus and SNMP), the time servers, DNS and the model provider is served by the egress guard (threat-model.md, F6); the model provider is called by the assistant process, not the node, with the bounds of [assistant-process.md](assistant-process.md): a client registers with it by kind, and these rows are generated from that registry, so a client cannot go out without a row (AIO-825). The identity provider client (AIO-469) and the Haystack client stay in the guard, and like a log destination and the archive target each entry may allow exact private addresses of its own, because an on-site identity provider or BMS is at a private address: never loopback, link-local, the node's own addresses or a field subnet. The guard and its registry are built at v0.4 Serve (AIO-868), where S6 starts against a test kind.
+Every outbound row but the field-transport rows (BACnet and Modbus, and later SNMP), the time servers, DNS and the model provider is served by the egress guard (threat-model.md, F6); the model provider is called by the assistant process, not the node, with the bounds of [assistant-process.md](assistant-process.md): a client registers with it by kind, and these rows are generated from that registry, so a client cannot go out without a row (AIO-825). The identity provider client (AIO-469) and the Haystack client stay in the guard, and like a log destination and the archive target each entry may allow exact private addresses of its own, because an on-site identity provider or BMS is at a private address: never loopback, link-local, the node's own addresses or a field subnet. The guard and its registry are built at v0.4 Serve (AIO-868), where S6 starts against a test kind.
 
 There is no inbound path from the internet, no phone-home and no licence check.
 
@@ -335,7 +336,7 @@ Structured logs go to the node's log store, with warnings and worse also in the 
 
 ### The support bundle
 
-An administrator can make a support bundle from the workspace or the `kelva` tool. It holds the node’s self-description (AIO-17), 7 days of health points and logs, the configuration with every secret removed, people’s names replaced by their ids, and a manifest of what was removed. Device addresses can be hashed on request. It holds no history samples unless the person adds them. The node never sends it anywhere: the person reviews the file and sends it.
+An administrator can make a support bundle from the workspace or the `kelva` tool. It holds the node’s self-description (AIO-17), 7 days of health points and logs, the configuration with every secret removed, people’s and tenants’ names replaced by their ids, tenants’ external references removed, and a manifest of what was removed. Device addresses can be hashed on request. It holds no history samples unless the person adds them. The node never sends it anywhere: the person reviews the file and sends it.
 
 ## Time
 
@@ -361,7 +362,7 @@ The audit trail is kept for the life of the node with no automatic deletion, the
 
 ## Occupant data and privacy
 
-The node holds as little personal data as it can. Occupants have no accounts (decided); an occupant request carries the tenant app’s id, an opaque requester reference the app supplies, the space, the request and the time. The reference is kept 13 months, on the request only, and is then blanked; it never enters the audit trail (owner, 2026-12-21, AIO-270), an event or a log. A bundle made before then holds it until the bundle is deleted. The rest of the request stays, for the after-hours use records ([after-hours-requests.md](after-hours-requests.md)). Occupancy (FS-33, Next) is counts per space, never a person’s track; badge or camera identities never enter the node. Staff accounts hold a name, an email address and sign-in records. A request to erase a person removes their account details; the audit trail keeps their id and the name recorded at the time, because the trail cannot be edited and records who did what to the equipment. The site’s privacy notice should say so; this note is not legal advice.
+The node holds as little personal data as it can. Occupants have no accounts (decided); an occupant request carries the tenant app’s id, an opaque requester reference the app supplies, the space, the request and the time. The reference is kept 13 months, on the request only, and is then blanked; it never enters the audit trail (owner, 2026-12-21, AIO-270), an event or a log. A bundle made before then holds it until the bundle is deleted. The rest of the request stays, for the after-hours use records ([after-hours-requests.md](after-hours-requests.md)). A use record holds the place, the tenant and the hours, and never the reference ([schedules-calendars.md](schedules-calendars.md), “After-hours use records”). A tenant’s name can be a person’s name and is treated as personal; [site-model.md](site-model.md), “Tenants”, says how it is erased. Occupancy (FS-33, Next) is counts per space, never a person’s track; badge or camera identities never enter the node. Staff accounts hold a name, an email address and sign-in records. A request to erase a person removes their account details; the audit trail keeps their id and the name recorded at the time, because the trail cannot be edited and records who did what to the equipment. The site’s privacy notice should say so; this note is not legal advice.
 
 ## Security target, bill of materials and update policy
 

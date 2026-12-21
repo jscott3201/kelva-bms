@@ -303,8 +303,9 @@ cancelled Saturday would run and be billed, and a booked one would never come on
 
 **The occupant reference** goes back to the app that sent it and to a person who may end requests, on
 the request itself. Nobody else reads it. An agent reads a request where its grant holds Read on the
-space, always without the reference. It is never in an event, a webhook, a log, a use record or the
-audit trail.
+space, always without the reference and the tenant ([site-model.md](site-model.md), "Tenants"). A
+person reads the tenant with the right Read tenant records. The reference is never in an event, a
+webhook, a log, a use record or the audit trail.
 
 After 13 months the row stays with its id, type, sender, tenant, spaces, times, status and cause; the
 occupant reference is blanked, and that is audited. The after-hours use records link to the row and
