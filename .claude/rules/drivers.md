@@ -57,7 +57,9 @@ wins: tell the lead so this file is corrected.
   engine id, which needs Kelva's private enterprise number.
 - Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
-- Tests use Tokio's paused clock and simulated devices; never a real network.
+- Tests use Tokio's paused clock and simulated devices; never a real network. One exception: the
+  SNMP stack's v3 timeliness code reads `std::time::Instant`, so those paths are covered by short
+  real-time tests against a simulated device on loopback (snmp-driver.md, "Time").
 - The outcome of a write that timed out is unknown, which is not failed. Never send it again: read
   the point to find out, and while that read times out too the outcome stays unknown. Test both
   cases against `kelva-bench-device`. `lose_answers` lets the write land and loses the answer.

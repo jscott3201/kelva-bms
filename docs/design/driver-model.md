@@ -188,7 +188,7 @@ Every collection mode states how a device that stopped talking is told apart fro
 
 | Mode | Protocols | Silence rule |
 | --- | --- | --- |
-| Poll | BACnet ReadProperty(Multiple), Modbus, Haystack watch poll, OPC UA Read | Stale after three missed refreshes |
+| Poll | BACnet ReadProperty(Multiple), Modbus, Haystack watch poll, OPC UA Read, SNMP GET and GETBULK | Stale after three missed refreshes |
 | Subscribe with a lease | BACnet COV, Haystack watch lease, OPC UA monitored items | A check read on the slow cycle (BACnet), the subscription keep-alive (OPC UA), a failed lease renewal |
 | Unsolicited | MQTT, KNX group telegrams | A death message where the protocol has one (Sparkplug NDEATH and DDEATH, an MQTT last will); else a declared longest silence, then a read request where the protocol allows one (KNX GroupValue\_Read) |
 | Pushed by an outside system | API-fed networks | Declared expected period per point; heartbeat per network |

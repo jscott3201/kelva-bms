@@ -45,16 +45,27 @@ How it is taken in:
 - **Review before adoption,** in the first child: the crate is pre-1.0 and changes its API often (22
   releases in 2026); `#![deny(unsafe_code)]` with one allowed module, its UDP responder, which uses
   `libc` for the destination address of received datagrams; time mostly from Tokio's clock, with
-  `std::time::Instant` in its v3 timeliness code, which the paused-clock tests must cover. If the
+  `std::time::Instant` in its v3 timeliness code (see "Time" below). If the
   review finds a defect we cannot carry, we write a pull request upstream or fall back to a stack of
   our own; that fallback is the one route that needs the owner again.
 - **No SET and no notification is sent.** The first child adds a `clippy.toml` (the gate already runs
   clippy with `-D warnings`) whose `disallowed-methods` refuse, by their defining paths, every route
-  the stack offers to a SET or an unasked message: `async_snmp::Client::set`, `set_many`, `send_trap`,
-  `send_v1_trap` and `send_inform`, and `async_snmp::pdu::RequestPdu::set`. The PDU and message
-  encoders are public, so a SET could still be built and sent on a plain socket: a hygiene check
-  therefore refuses `async_snmp` named anywhere outside the driver's module, and `async_snmp::pdu` or
-  `async_snmp::message` named anywhere at all. A test asserts the driver's manifest declares write
+  the stack offers to a SET or an unasked message: `async_snmp::client::Client::set`, `set_many`,
+  `send_trap`, `send_v1_trap` and `send_inform`, and `async_snmp::pdu::RequestPdu::set`. The PDU,
+  BER and message encoders and the raw transports are public, and the crate root re-exports the PDU
+  types (`Pdu`, `PduBody`, `PduType`, `RequestPdu`, `NotificationPdu`, `OutboundPdu`,
+  `StandardPduType`), so a SET could still be built and sent on a plain socket without naming
+  `async_snmp::pdu`. The hygiene check is therefore an **allow list**: `async_snmp` may be named only
+  inside the driver's module, and there only the items on a list the check holds, by name, whatever
+  path or re-export reaches them. The list starts with the client and its builder, `Auth`, `Retry`
+  and the walk options (`async_snmp::client`); `Oid`, `Value`, `VarBind`, `Version` and `Community`;
+  the policy types (`DecodeConfig`, `ResponseShapePolicy`, `CommunityResponsePolicy`,
+  `NotificationVarbindValidation`); the v3 user, protocol, engine and engine-cache types
+  (`async_snmp::v3`); the notification receiver and processor types (`async_snmp::notification`);
+  and the error types. Everything else is refused, the PDU types, `ber`, `message`, `transport`
+  items other than `CommunityResponsePolicy`, `agent`, `handler` and `prelude` included, and so are
+  glob imports and renaming imports of the crate. Adding an item to the list is a reviewed change to
+  the check. A test asserts the driver's manifest declares write
   model "none" and no write half, and the diagnose half offers no SET tool. This is what is enforced;
   the device's read-only view or community is the backstop if it ever fails (B19).
 - **Strict stack policies.** The stack's defaults favour odd agents over safety, so the driver sets
@@ -67,7 +78,8 @@ How it is taken in:
   that request fault, "bad value", never a value delivered as good.
 - **Time.** The stack's v3 timeliness code reads `std::time::Instant`, which Tokio's paused clock does
   not pause. That is an accepted deviation from the clock-port rule of the conformance kit
-  ([driver-model.md](driver-model.md)) for those code paths only, covered by short real-time tests;
+  ([driver-model.md](driver-model.md)) and from the drivers path rule's paused-clock line, for those
+  code paths only, covered by short real-time tests against a simulated device on loopback;
   the first child also asks upstream for an injectable clock.
 
 ## Shape: network, device, point
@@ -97,7 +109,10 @@ How it is taken in:
 - **Identity.** At first contact the driver reads `snmpEngineID` (v3 discovery, or
   `1.3.6.1.6.3.10.2.1.1.0` over v2c where the agent serves it) and `sysObjectID`, and the device row
   keeps them. After that the stack's engine id cache is seeded from the device row, so nothing
-  authenticated is ever keyed to an engine id an attacker chose in a later discovery. A different
+  authenticated is ever keyed to an engine id an attacker chose in a later discovery. The stack
+  discovers again on its own: at start, when a client is built, and when its cache entry expires
+  (300 s by default). After every such discovery the driver compares the engine id found with the
+  device row, and a mismatch is treated as a replaced device, below, never as a refresh. A different
   engine id or `sysObjectID` at the same address is a replaced device: its points go down until a
   person confirms, as for BACnet (AIO-8, owner question 4), and only then is the engine id discovered
   again and the keys localized to it.
@@ -105,16 +120,20 @@ How it is taken in:
   message carries. Over v2c, `sysUpTime` is read in every poll cycle, and a drop marks a restart
   unless it falls from within 1% of 2^32: TimeTicks wrap after about 497 days, and that is a wrap,
   not a restart. `sysUpTime` times only the network card, so a restart never says the meter reset:
-  it marks every counter point on the device "possibly reset", and each counter's own drop decides
-  between rollover and reset by the metering note's rule
-  ([metering-energy-emissions.md](metering-energy-emissions.md)).
+  it marks every counter point on the device "possibly reset". On a counter so marked, the next
+  reading that is lower than the last one is a reset: the interval breaks and a person decides, as
+  the metering note's rule says for a reset ([metering-energy-emissions.md](metering-energy-emissions.md)).
+  The one exception is a previous reading within one expected increment of the counter's modulus
+  (2^32 or 2^64), which is a rollover. A drop on a counter not so marked follows the metering
+  note's rule unchanged.
 
 ## Collection, silence and quality
 
 - **Poll only.** Scalars are read with GET, up to 32 OIDs a request; table rows with GETBULK, with
   max-repetitions equal to 64 divided by the number of columns read, rounded down and at least 1, so
-  an answer stays within the 64-varbind cap. After a reply dropped as oversize, the driver halves the
-  repetitions for that device and keeps the smaller value. One request outstanding per device, a 2 s timeout and one retry, a 5 s class floor:
+  an answer stays within the 64-varbind cap. After a reply dropped as oversize, or a GETBULK that
+  timed out while GETs to the same device were answered, the driver halves the repetitions for that
+  device and keeps the smaller value. One request outstanding per device, a 2 s timeout and one retry, a 5 s class floor:
   network cards on UPS and PDU units are slow. All are settings with these defaults.
 - **Silence:** stale after three missed refreshes, as for any polled point (driver-model.md,
   "Collection modes and silence").
@@ -124,7 +143,7 @@ How it is taken in:
 | --- | --- |
 | A value of the expected type within the plausible range | ok |
 | Wrong SMI type, or outside the plausible range | fault, "bad value" |
-| `noSuchObject` or `noSuchInstance` | fault, "missing", as driver-binding names an object that is gone (an outlet or a sensor removed) |
+| `noSuchObject` or `noSuchInstance` | down, "missing", as driver-binding names an object that is gone (an outlet or a sensor removed) |
 | No answer within the timeout and retry | stale on the silence rule, then down |
 | A v3 report of an unknown user, a wrong digest or a decryption error | after three such reports on three consecutive polls (one forged report is not enough), the device down, "credentials refused"; requests back off from 30 s, doubling, to at most 15 min |
 | `tooBig` | the stack splits the request; if one OID alone is too big, that point is fault |
@@ -150,14 +169,18 @@ file would add is used at run time.
   poll class. Where the device states the scale itself, an entry takes its scale, precision and
   status from sibling columns of the same row instead of a fixed scale: for ENTITY-SENSOR-MIB,
   `entPhySensorScale` and `entPhySensorPrecision` give the scale, and the value is used only while
-  `entPhySensorOperStatus` is ok, else the point is fault, "sensor unavailable". The siblings are read
+  `entPhySensorOperStatus` is ok, else the point is fault, "sensor unavailable". `entPhySensorType`
+  is read with them and must agree with the profile entry's unit, else the point is fault, "wrong
+  sensor". The siblings are read
   in the same request as the value, so a value is never scaled by another poll's columns.
 - **Tables** are declared once: the index column, an identity column and a template of columns.
   Import walks the index and proposes one point per row through the usual review; a row that appears
   later is a candidate, a row that goes is "missing". Agents may reassign indexes after a restart, so
   the identity column (for ENTITY-SENSOR-MIB, `entPhysicalName` of the same index) is read again after
   every restart and whenever `entLastChangeTime` changes; a row whose identity no longer matches marks
-  its points "moved", not ok, until a person reviews them. Renumbered indexes are a difference a person reviews, never a
+  its points "moved", not ok, until a person reviews them. An empty identity cannot be checked: the
+  row's points say "identity unchecked" on the device page and are kept, and a person can bind them
+  to the index alone. Renumbered indexes are a difference a person reviews, never a
   silent rematch (driver-binding.md, "Scanning again").
 - **Selection.** A profile names the `sysObjectID` prefixes it fits; import proposes the matching
   profile and a person accepts.
@@ -198,7 +221,8 @@ listener on UDP 162, which the node does not open unless a site turns it on
   the exposure statement says so.
 - **Filtered before it is decoded.** A datagram from an address that is no SNMP device of the site is
   dropped and counted before any decoding or v3 digest check. Each configured source is rate-limited
-  to 4 datagrams a second and the listener to 64 a second, counting every datagram, accepted or not.
+  to 4 datagrams a second and the listener to 64 a second. Both count every datagram that passed the
+  source filter, accepted or not, so datagrams from unknown addresses never use the site's budget.
   Datagrams over 8 KiB are dropped.
 - **Authenticated as the device.** v3 notifications must authenticate as that device's user and
   engine id. A v2c trap is accepted only where the network allows v2c and only with the device's own
@@ -216,8 +240,12 @@ on security failures (a Report carries the node's engine id), and with `tooBig`.
 - **The node's engine id** is generated once, when the listener is first turned on, in the
   administratively assigned format of RFC 3411 under Kelva's private enterprise number. The number is
   the one the syslog SD-ID waits on (AIO-806): until it is assigned, the listener accepts traps only
-  and refuses to enable informs. The engine id and its boot count are a record in the node store, at
-  format revision 1, and go into the backup bundle.
+  and refuses to enable informs. That wait is a choice: RFC 3411 recommends the enterprise-number
+  layout but does not require it, and the stack's `generate_engine_id()` makes random ids. A stable,
+  recognisable id is worth the wait because integrators type it into each device. The engine id and
+  its boot count are a record in the node store, at format revision 1, and go into the backup
+  bundle. The bundle keeps the old engine id only so that a restored node can name it: the restore
+  never reuses it (next point).
 - **The boot count** (`snmpEngineBoots`) is stored and increases at every listener start. A restore
   or a replacement box cannot prove that no inform was answered after the bundle was made, so it
   generates a new engine id; the device page then lists the devices whose inform target still names
@@ -225,7 +253,8 @@ on security failures (a Report carries the node's engine id), and with `tooBig`.
 - **The integrator enters the node's engine id on each device** that sends informs; the device page
   shows it, with the user to configure.
 - **Replies go only to configured devices,** at most one Report or `tooBig` per device every 10 s and
-  16 a second in all. Nothing is sent to any other address.
+  16 a second in all, with a burst of 3 per device so that a discovery and its retry are both
+  answered. Nothing is sent to any other address.
 
 Without the listener, alarm objects such as `upsAlarmsPresent` and `upsOutputSource` are polled on the
 fast class (5 s), which bounds the delay at the price of a few reads a second per site.
