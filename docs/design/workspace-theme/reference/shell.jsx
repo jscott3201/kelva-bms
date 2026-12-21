@@ -5,7 +5,7 @@ import { PointDisplay } from './point.jsx';
 import { AppHeader } from './ops.jsx';
 import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 
-// ---------- Shell: header, band, place rail, main with fixed sections, one side panel ----------
+// ---------- Shell: header, band, left rail (one tree, set by the section), main with fixed sections, one side panel ----------
 export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports'];
 // Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
 // `landing` is the end state: a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order.

@@ -349,7 +349,7 @@ export declare function AlarmActionDialog(props: { kind?: 'acknowledge' | 'shelv
 /* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStop, attention
    ProposalDiff expiresIn, rejectReason, decidedBy · GraphBlock live, port quality (boundary inputs only) · CaseStateTag until, review states */
 // ---- third pass and owner decisions of 19 December ----
-export declare const BREAKPOINTS: { narrow: number; wide: number };
+export declare const BREAKPOINTS: { narrow: number; compact: number; search: number; wide: number };
 export declare function useNarrow(): boolean;
 export declare function PlanOutcome(props: { plan: { outcome: 'applied' | 'shadowed' | 'refused'; level?: string; rule?: string } }): React.ReactElement;
 export declare const TRACE_STEPS: string[];
