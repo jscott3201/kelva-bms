@@ -162,6 +162,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | Haystack servers, an existing building management system (BMS) | TCP 443 or as configured | A Haystack source is configured |
 | Out | Model provider | TCP 443 | The assistant package is installed and configured (AI on) |
 | Out | Log destinations: OpenTelemetry and syslog servers | TCP 4318, 6514 or as configured; UDP 514 only for plain syslog | An Administrator added a destination; adding or removing one regenerates the firewall profile in the same change ([logging.md](logging.md)) |
+| Out | Archive target: an S3-compatible store the site owns | TCP 443 or as configured | An Administrator configured an archive target with a bucket; adding, changing or removing it regenerates the firewall profile in the same change. A mounted path is the operating system's mount and has no row of its own ([histories.md](histories.md)) |
 | Out | DNS | UDP and TCP 53 | Any named destination above |
 
 There is no inbound path from the internet, no phone-home and no licence check.
