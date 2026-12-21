@@ -10,7 +10,7 @@ accepted specialist agents note (AIO-345) in the repository.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, road `local-agent`, which binds every agent credential it holds; the socket serves the token endpoint, `/mcp`, the event stream and the two queue operations. A Front desk token lives no longer than its turn, at most 5 minutes. A box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked.
 
-**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The tool set grows to 35 tools, `kelva_watch` covers more than points, leases are renewed with `kelva_renew`, and proposals and long work have limits and one shape. The five owner answers here are unchanged.
+**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The tool set grows to 35 tools, `kelva_watch` covers more than points, leases are renewed with `kelva_renew`, and proposals and long work have limits and one shape. From v0.4 an agent reads with an application token marked as an agent's (owner, 2026-12-21; “Signing in”). The five owner answers here are unchanged.
 
 ## Summary
 
@@ -30,7 +30,7 @@ that keep AI-off parity true as the catalog grows.
 | Assistant | Conversations are node records; the node never connects to the assistant (question 3, decided). |
 | Laptop hosts | `kelva mcp connect` bridges a stdio host to `/mcp` and holds no tools (question 4, decided). |
 | Remote agents | An agent's grant carries the remote flag a person's grant carries (question 5, decided); an administrator with a fresh second factor sets it. |
-| Tools | The tools of AIO-18 less `kelva_stop_agents` and the sixteen of [agent-tools.md](agent-tools.md); its ten rules, plus rules 11 to 18 below. |
+| Tools | The tools of AIO-18 less `kelva_stop_agents`, plus the sixteen of [agent-tools.md](agent-tools.md); its ten rules, plus rules 11 to 18 below. |
 | Parity | Checks P1 to P4 in the gate. |
 
 ## Decisions this note respects
@@ -42,7 +42,7 @@ that keep AI-off parity true as the catalog grows.
 | MCP inside the node on `rmcp` at `/mcp`, not mounted with AI off; plan then commit; the untrusted text envelope | AIO-18, question 2 |
 | The model runs outside the node in the assistant package, its own package at the node's version, with two provider kinds first: the Anthropic API and any OpenAI-compatible endpoint | AIO-18 question 3, AIO-161 |
 | Sponsored agents capped by the sponsor at each call; standalone agents created by an administrator | AIO-18 question 4 |
-| Autonomy levels 0 to 4, budgets, expiring credentials, two stop switches; agents never hold administrator operations, never promote, publish model facts or approve | AIO-18, [command-authority.md](command-authority.md) |
+| Autonomy levels 0 to 4, budgets, expiring credentials, two stop switches; agents never hold administrator operations, never promote, accept model facts or approve; one at level 4 with the Publish right may publish a draft of its own label and additive changes | AIO-18, [command-authority.md](command-authority.md) |
 | Agents read, explain and draft settings and change none; the rights register's agent column, "never" shipped as a Cedar forbid | [settings-and-rights.md](settings-and-rights.md), question 5 |
 | Specialist roles on one shared model run by the assistant package; bring-your-own endpoints are open | AIO-345, questions 1 to 4 |
 | Model text quotes server facts and never computes them: a facts bundle per call, a deterministic check, one retry, then the facts without prose | AIO-161, AIO-346, owner card of 2026-12-20 |
@@ -55,7 +55,7 @@ same through every door.
 
 | Door | Who uses it | Transport and sign-in | From |
 | --- | --- | --- | --- |
-| HTTP and JSON, the stream (webhooks follow at v0.9 Notify) | The workspace, scripts, tenant apps, maintenance systems, commercial products; agents on a marked read-only token until v0.11 | `/api/v0`; a person's session or a service token | v0.1 to v0.6 |
+| HTTP and JSON, the stream (webhooks follow at v0.9 Notify) | The workspace, scripts, tenant apps, maintenance systems, commercial products; agents on a marked read-only token until v0.11 | `/api/v0`; a person's session or an application token | v0.1 to v0.6 |
 | MCP at `/mcp` | Agent principals only: the assistant's roles and outside agent hosts | Streamable HTTP, stateless; an agent credential as bearer | v0.11 |
 | The `kelva` tool | People in a terminal, and agent hosts that drive a terminal | An HTTP client of the API; `kelva mcp connect` bridges stdio to `/mcp` | v0.1; bridge v0.11 |
 | The workspace assistant | People in the workspace | The person asks through the API; the assistant answers through MCP as their sponsored agent | v0.11 |
@@ -100,11 +100,15 @@ and answers `server/discover`, which the SDK supplies.
 
 - **v0.4 to v0.11, a read-only token marked as an agent's** (owner, 2026-12-21). An administrator
   issues an application token marked "for an agent", 30 days at most, on site only. It opens
-  operations of the read effect class and nothing else, whatever its grant says; anything else is
-  refused with `agent_token_read_only`. Read audit is never granted to it. Every audit record and the
+  operations of the read effect class and nothing else, whatever its grant says, so no probe, no
+  replay and no job cancel; anything else is refused with `agent_token_read_only`. The decision
+  function treats it as an agent at level 1: every forbid of the rights register's agent column binds
+  it. Read audit is never granted to it. Every audit record and the
   token list show the mark. From v0.6 Command on, Stop agents refuses it while the switch is tripped.
   It speaks HTTP only: there is no `/mcp` before v0.11. When agent records arrive, no new marked token
-  is issued, the ones still live run to their expiry, and turning AI off for the site refuses them.
+  is issued and the ones still live run to their expiry. It works only while AI is on for the site,
+  from the release that brings that switch: AI is off by default, so the update that brings it refuses
+  every live marked token until an administrator turns AI on.
 - **v0.11, agent credentials.** An agent record gets a credential when it is made in the workspace,
   shown once and stored hashed. It is the renewal secret of AIO-18, never a bearer: the host
   exchanges it at the node's token endpoint (the OAuth client credentials grant) for an access token
@@ -248,7 +252,7 @@ own agent principal with its own grant, level and budget, and knows nothing else
 | Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.12 |
 | Fault analyst | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
 | Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.12 |
-| Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; additive publish if granted | After the first release |
+| Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; 4 for label and additive drafts it wrote itself, if granted | After the first release |
 | Program author | Sponsored | A person's ask, requalification | 4; never promotes | After the first release |
 | Energy steward | Standalone | Hourly, demand state | 3 within schedule agent limits; never starts or ends a shed | After the first release |
 

@@ -43,8 +43,9 @@ decision, the note wins: tell the lead so this file is corrected.
   It appears only in `kelva-api` and, for the stdio bridge, `kelva-cli`.
 - Until v0.11 an agent reads over HTTP with an application token marked "for an agent" (owner,
   2026-12-21): administrator-issued, 30 days at most, never on a remote road, read effect class only
-  (`agent_token_read_only` otherwise), no Read audit, the mark in every audit record, refused while
-  Stop agents is tripped. No new ones once agent records exist.
+  (`agent_token_read_only` otherwise: no probe, replay or job cancel), judged as an agent at level 1 so
+  every "never" of the agent column binds it, no Read audit, the mark in every audit record, refused
+  while Stop agents is tripped or AI is off for the site. No new ones once agent records exist.
 - `/mcp` accepts agent principals only, by a bearer access token of at most an hour (15 minutes on a
   remote road), got with the client credentials grant from a renewal secret the host holds; it serves
   OAuth protected resource metadata and answers 401 with `WWW-Authenticate`. A token the node did not
@@ -63,14 +64,29 @@ decision, the note wins: tell the lead so this file is corrected.
   changes and a 30-second wait, counted against the open-stream cap. It also covers alarms, cases,
   deployments, device health and the agent's own claims, proposals and jobs; a journal gap answers
   `reset`; a person's reason comes back as untrusted text with the role, never the name.
-- Every change operation in the catalog names its agent road: `commit`, `propose` or `none`; one
-  without it does not build. `kelva_plan`, `kelva_propose` and `kelva_commit` carry every kind; never
-  add a tool per kind of change. Agent publishing covers label and additive changes only.
-- `commands.renew` (`kelva_renew`): 1 to 50 of the caller's own live claims, no value, the same decision
-  as a write, no write budget, no idempotency key; a refusal leaves the claim to its present lease.
+- The tool list with its schemas stays under 64 kB (a gate check, a first guess). Suspension counts only
+  a refused right, scope, level, forbid or bound, and a write budget breach.
+- Every change operation in the catalog names its agent road: `commit`, `propose`, `direct` or `none`;
+  one without it does not build. `direct` (no plan) is the closed list of agent-tools.md, held by the
+  gate. `kelva_plan`, `kelva_propose` and `kelva_commit` carry every other kind; never add a tool per
+  kind of change. The four effect classes mean what agent-tools.md says.
+- A named action states its road on its own definition, never on `actions.commit`; the default is
+  `none`. `commit` only if every effect is an Agent-level claim with a lease or a release of the
+  agent's own; `propose` if it touches another writer's claim. Occupant requests of every type are
+  `none` for agents and marked tokens, with no proposal.
+- An agent publishes at level 4 only, a draft in which it wrote every change, label and additive classes
+  only, with the site's agent publishing setting on; until AIO-894 is answered, never one that adds a
+  network, device or point or enables a point. No agent drafts an allow-list limit, a level table row
+  or, through `kelva_draft_model`, a schedule edit (that is a proposal: a draft revision of the
+  schedule).
+- `commands.renew` (`kelva_renew`): 1 to 50 of the caller's own live claims, no value, the same checks
+  as a write, no write budget, no idempotency key; a refusal leaves the claim to its present lease. One
+  journal entry per call covers its claims and commits with the new ends before the answer; no storage,
+  no renewal.
 - Proposals: 10 open per agent (setting), 200 per node with 50 kept for people, one per agent, act and
-  target (`replaces` swaps it), 24 hours for an act and 7 days for an edit at most, no repeat for 24
-  hours after a rejection. Nobody approves their own. Stop agents withdraws every open one an
+  target (`replaces` swaps the caller's own), 24 hours for an act and 7 days for an edit at most, no
+  repeat of the same act, target and value for 24 hours after a rejection. "Before the trip" compares
+  journal sequence, never wall time. Nobody approves their own. Stop agents withdraws every open one an
   agent made, in the same act as the claims (owner, 2026-12-21); a later approval is refused with
   `proposal_withdrawn`, and people's proposals stay.
 - Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept

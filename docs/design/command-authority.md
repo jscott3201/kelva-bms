@@ -263,7 +263,7 @@ Three rights are granted separately, and nothing is granted by default.
 | Write | Place or release a claim on a point, up to a named level | An operator overrides a setpoint for two hours |
 | Invoke | Run a named action whose effect and limits the node defines | An occupant asks for one more degree for two hours |
 
-Invoke without Write is the point of the split. An occupant request, “release every override on this air handler”, the stop switch and a commissioning test write are all actions. The holder can run the action and cannot write the points it touches. The action’s own definition sets its bounds.
+Invoke without Write is the point of the split. An occupant request, “release every override on this air handler”, the stop switch and a commissioning test write are all actions. The holder can run the action and cannot write the points it touches. The action’s own definition sets its bounds, and says whether an agent may run it, propose it or neither; neither is the default ([agent-tools.md](agent-tools.md), “Named actions”).
 
 ### What a grant contains
 
@@ -349,7 +349,7 @@ Budgets count real device writes, not requests. Because the node writes only on 
 
 Every agent write carries a lease that the node enforces locally. The agent renews it while it is alive and working. If the agent, its model or the network goes away, the lease runs out and the node releases the point to the level beneath. No message from the agent is needed for that.
 
-A renewal is its own operation, `commands.renew`: the caller’s own live claims, no value, judged by the same decision as a write, never journaled one by one when the value is unchanged, and refused without ending the claim early ([agent-tools.md](agent-tools.md), “Renewing a lease”; AIO-932).
+A renewal is its own operation, `commands.renew`: the caller’s own live claims, no value, judged by the same checks as a write (steps 2 to 4), and refused without ending the claim early. One journal entry per call covers its claims, old and new ends and refusals, and commits with the new ends before the call answers; if storage fails the renewal is refused and every claim keeps its present end ([agent-tools.md](agent-tools.md), “Renewing a lease”; AIO-932).
 
 ### Dry run
 
@@ -375,7 +375,7 @@ The bar to stop is low on purpose and the bar to restart is high. The state surv
 
 ### An agent that misbehaves
 
-Repeated refusals in a short window suspend the agent to observe only, and a person restores it. The threshold is a site setting. A write budget breach counts as a refusal; an answer about call rate, a proposal or job limit, a moved state or load does not ([agent-tools.md](agent-tools.md), “Suspension”). Related rules that belong to the agent interface note (AIO-18): a tool call that reads untrusted text cannot also write, and a write tool states its limits in its schema.
+Repeated refusals in a short window suspend the agent to observe only, and a person restores it. The threshold is a site setting. A write budget breach counts as a refusal; an answer about call rate, a proposal, note or job limit, a moved state or load, and a refused renewal, do not ([agent-tools.md](agent-tools.md), “Suspension”). Related rules that belong to the agent interface note (AIO-18): a tool call that reads untrusted text cannot also write, and a write tool states its limits in its schema.
 
 ## How writes end
 
@@ -532,7 +532,7 @@ The write path is the same in both. An agent is one more kind of writer, with th
 | Stop switches | Stop automation | Stop agents, and stop automation |
 | Audit | Every decision | The same record, with the sponsor and an input digest |
 
-Turning AI off on a running site is the Stop agents switch plus removing the agent identities. Every Agent claim is released and nothing else changes.
+Turning AI off on a running site is the Stop agents switch plus removing the agent identities. Every Agent claim is released and nothing else changes. Agents’ open proposals are the one difference: Stop agents withdraws them, and AI off leaves them to a person or their expiry ([agent-tools.md](agent-tools.md)).
 
 An agent at autonomy level 2 never reaches this path as a writer. It drafts a proposal, a person approves it, and the write is made under the person’s own grant and recorded as theirs with the proposal linked. Approval performs the act the person chose, as that person: a node-held setting change, a schedule edit, or an override with an end date.
 

@@ -1,10 +1,11 @@
 # Design note: the agent tool set (AIO-932)
 
-Status: approved as one design pass by the owner on 2026-12-21, written by the design lead the same
-day. Design only: nothing here is built. It completes the first tool set of the
+Status: written by the design lead on 2026-12-21, on the owner's go-ahead for one design pass. Design
+only: nothing here is built. Two things in it are the owner's own answers of that day: Stop agents
+withdraws agents' open proposals, and the read-only token marked as an agent's before v0.11. The rest is
+the design lead's, and every number is a first guess. It completes the first tool set of the
 [API and agent interface note](api-agent-interface.md) (AIO-18) and the tool rules of the
-[agent experience note](agent-experience.md) (AIO-569), whose five owner answers stand. The owner also
-decided that day what Stop agents does to open proposals ("Stop agents and open proposals").
+[agent experience note](agent-experience.md) (AIO-569), whose five owner answers stand.
 
 ## Summary
 
@@ -16,9 +17,9 @@ note closes the list.
 | Topic | Rule |
 | --- | --- |
 | Tools | 35 tools: the 19 of the first set and 16 more. Every agent promise in a note maps to one of them, or to "not for agents". |
-| Changes | One road: `kelva_plan` and `kelva_commit` carry every change an agent may make itself, `kelva_propose` every change a person must make. No tool per kind of change. |
+| Changes | One road: `kelva_plan` and `kelva_commit` carry every change an agent may make itself, `kelva_propose` every change a person must make. A short closed list of writes needs no plan. No tool per kind of change. |
 | Watching | `kelva_watch` also covers alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs. |
-| Leases | `kelva_renew` extends the agent's own claims, changes no value and costs no write budget. |
+| Leases | `kelva_renew` extends the agent's own claims, changes no value, costs no write budget and leaves a record before it answers. |
 | Proposals | At most 10 open per agent, one per act and target, each with an expiry and an answer the agent can read. |
 | Long work | One job record with progress, cancel, result and expiry, for people and agents. |
 
@@ -31,8 +32,10 @@ note closes the list.
 | What each agent may hold, and what it never holds | The rights register of [settings-and-rights.md](settings-and-rights.md), agent column |
 | Surveys and captures need a person | [troubleshooting-toolbox.md](troubleshooting-toolbox.md), question 2 |
 | An agent may publish label and additive changes where it holds Publish | [configuration-identity.md](configuration-identity.md), question 3 |
+| No agent places, cancels or ends an occupant request | [api-agent-interface.md](api-agent-interface.md), "Operations and callers" |
+| A schedule proposal is a draft revision of the schedule that a person saves; it never moves the site revision | [schedules-calendars.md](schedules-calendars.md), "AI off and AI on" |
 | A lease is at most 60 minutes, and the node releases the point when it runs out | [command-authority.md](command-authority.md), "Leases" |
-| Jobs are cancelled at a deadline and never restarted by the node | [supervision-recovery.md](supervision-recovery.md) |
+| Jobs end at a deadline and are never restarted by the node | [supervision-recovery.md](supervision-recovery.md) |
 
 ## The tools added
 
@@ -49,12 +52,12 @@ operation exists by then, and with its operation otherwise.
 | `kelva_run_diagnostic` | List a device's or network's tools with class and cost, or run a passive tool or a probe by name | 1 passive, 3 probe | Toolbox |
 | `kelva_schedules` | Schedules, calendars, the preview, the timeline and drift | 1 | Schedules |
 | `kelva_energy` | The energy ledger and emissions; the demand state, events and event reports | 1 | Metering, demand response |
-| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness | 1 | Workspace, alarm handling |
+| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness. Each through its one filtered read operation, inside the agent's scope and its sponsor's, never the stored document of a closed month | 1 | Workspace, alarm handling |
 | `kelva_model` | A draft and its plan, revisions and their difference, drift from files, the applicability table; a bounded SPARQL query where the graph path is on | 1 | Site model, configuration |
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
 | `kelva_replay` | Start a replay of a rule, program or draft over a window of history, as a job | 1, with Run replay | Histories, graph views |
-| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence or a case, a draft work item, a handover or morning brief paragraph | 2 | Alarm handling, fault detection |
+| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence or a case, a draft work item, a handover or morning brief paragraph ("Limits on notes") | 2 | Alarm handling, fault detection |
 | `kelva_cancel` | Withdraw this agent's own open proposal, or cancel its own job | 1 | This note |
 | `kelva_renew` | Extend the leases of this agent's own claims | 3 | Command authority |
 | `kelva_draft_program` | Submit authoring text and vectors for a sequence or a fault rule, and get the admission findings | 4 | Sequence deployment, fault detection |
@@ -65,13 +68,14 @@ Four promises land in tools that exist:
   never contact details.
 - `kelva_deployments` also reads live logic values, a case's logic snapshot and point lineage, with
   the Read logic right.
-- `kelva_draft_model` also drafts settings changes, schedule edits and allow-list limits. A person
-  publishes them.
+- `kelva_draft_model` also drafts settings changes, which a person publishes. It never holds an
+  allow-list entry or limit, a level table row or a schedule edit.
 - The toolbox's `kelva_capture_summary` folds into `kelva_exchanges`: a capture is a stored set of
   exchanges.
 
 A probe is level 3 because it puts traffic on the field network, which matches the Network doctor's
-ceiling. It is charged to the agent's account inside the diagnose share.
+ceiling. It is charged to the agent's account inside the diagnose share. Another agent's note and the
+findings of `kelva_draft_program` come back in the untrusted envelope, like text from a device.
 
 **The list stays readable.** An agent sees only the tools its level and grants open, so an Observe agent
 sees at most 27, and a role's allow list narrows that further. The gate fails when the full list, with
@@ -80,61 +84,128 @@ its schemas, passes 64 kB (a first guess, to tune at the first agent trial).
 ## One road for every change
 
 `kelva_plan`, `kelva_propose` and `kelva_commit` take a **kind** of change. The kinds come from the
-catalog: each change operation gains one field, **agent road**, which is `commit`, `propose` or `none`.
-The plan's schema is one closed choice over the kinds the caller may use, each with its own strict
-fields. A new change operation without the field does not build.
+catalog: each change operation gains one field, **agent road**, which is `commit`, `propose`, `direct`
+or `none`. The plan's schema is one closed choice over the kinds the caller may use, each with its own
+strict fields. A new change operation without the field does not build.
+
+### Effect classes
+
+The catalog's effect class decides who may call an operation before any grant is read, so each class
+has one meaning.
+
+| Class | Meaning | Examples |
+| --- | --- | --- |
+| Read | Alters nothing, sends nothing to the field and starts no job | A list, the point trace, a passive tool, a watch |
+| Plan | Computes or keeps something for the caller alone, and nobody else relies on it | A dry run, a replay, cancelling one's own job |
+| Change | Alters equipment or a record others rely on, or puts traffic on the field network | A command, a release, a renewal, a proposal, a note, a draft, a probe |
+| Administer | Access, the allow list, the level table, the node itself | Never an agent |
+
+### Writes that need no plan
+
+Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and `propose` roads. The
+`direct` road is this closed list. The gate holds it: an operation joins only by a change to the list.
+
+| Tool | Why no plan |
+| --- | --- |
+| `kelva_release` | Lowering authority is never made to wait |
+| `kelva_renew` | No new value; it is judged like a write ("Renewing a lease") |
+| `kelva_propose` | It takes a plan and changes nothing itself |
+| `kelva_cancel` | It only takes back the agent's own proposal or job |
+| `kelva_note` | Words marked as the agent's, inside their own limits |
+| `kelva_draft_model`, `kelva_draft_program` | A draft runs nowhere until it is planned and published, or promoted |
+| `kelva_run_diagnostic`, for a probe | It writes no property; it has its own class, cost and share |
+
+`kelva_replay` is of the plan class, so the rule does not touch it.
+
+### The roads
 
 | Agent road | Kinds |
 | --- | --- |
-| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action it may invoke; a one-off schedule change inside the schedule's agent limits; acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm; publish a draft of label and additive changes only |
-| Propose (level 2) | Everything in the row above; an override with an end date; bulk acknowledgement, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; a set of fault rules to go live; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS |
+| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing") |
+| Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; bulk acknowledgement, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
+| Direct | The list in "Writes that need no plan" |
 | None | The table "Not for agents" |
 
 - **What an approver does.** The approver needs the right the operation itself needs. Approval plans
   again, shows the fresh plan and performs the act as that person, as AIO-18 settles.
 - **A proposed edit of configured fields** holds the edit and the revision it was read from. Approval
   publishes it in the approver's name after the fresh plan. An approver who may edit drafts but not
-  publish gets it as a draft of their own. A schedule proposal is this kind.
+  publish gets it as a draft of their own.
+- **A proposed schedule edit** is a draft revision of the schedule with the agent's reasons. It does
+  nothing until a person with the schedule right saves it. It is never part of a site draft and never
+  moves the site revision ([schedules-calendars.md](schedules-calendars.md)).
 - **Proposed facts are not proposals.** Classes, relations and bindings go into a draft with
   `kelva_draft_model` and wait in the classification review ([site-model.md](site-model.md)).
-- **What additive covers for an agent** (a new device, enabling a point) is an open owner question in
-  AIO-894. This note takes the publish step's answer, whatever it becomes.
+- **A handover of equipment from the BMS** may be proposed ([bms-coexistence.md](bms-coexistence.md)) and
+  is never committed by an agent. Which right moves the automation owner, and so approves it, is open in
+  AIO-907. This note takes that answer and does not settle it.
+
+### Named actions
+
+The road stands on each action's definition, never on `actions.commit`, and an action whose definition
+does not name one has `none`. The gate refuses a definition whose road breaks this table.
+
+| Road | An action may have it only when |
+| --- | --- |
+| `commit` | Every effect is a claim at the Agent level with a lease, inside the grant's limits, or the release of the calling agent's own claims |
+| `propose` | It would release, shorten or overwrite a claim of another writer, or claim at any other level. "Release every override on this air handler" is one |
+| `none` | It is a stop switch, a commissioning test write, or an occupant request of any type |
+
+The effects are checked again at the commit against the claims then in force. An action that would now
+reach another writer's claim is refused.
+
+### Publishing
+
+An agent publishes only when all of these hold. The owner's answer of 2026-12-19 allows label and
+additive changes; the level and the own-draft rule are the design lead's.
+
+- It is at level 4, holds Publish over everything the draft touches, and the site's agent publishing
+  setting is on.
+- Every change in the draft was written by that agent. One row written by a person or by another agent
+  makes it a person's to publish.
+- Every change is of the label or the additive class, as the publish step works it out from the rows.
+- Until the owner answers AIO-894 (what additive covers for an agent), the publish is refused when it
+  would add a network, a device or a point, or enable a point. A person publishes those.
 
 ### Not for agents
 
-No tool exists for these, and the decision function refuses them on any door.
+No tool exists for these, and the decision function refuses them on any door, to an agent and to a
+token marked as an agent's.
 
 | Act | Instead |
 | --- | --- |
 | Trip or reset a stop switch; use the Emergency level; take over another writer's value | None |
+| Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
+| Change the allow list or a limit in it, or the level table | None, and no draft. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
-| Accept a fact or a device; promote; make a rule live; publish anything beyond label and additive | Draft or propose |
+| Accept a fact or a device | Draft the facts; they wait in the classification review |
+| Promote; make a rule live; publish anything "Publishing" does not allow | Propose |
 | Approve any proposal, its own or another's | None |
-| Close a case, label an episode, change a severity | Note on the case |
+| Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
 | A test write, an observation, a commissioning run, the "in commissioning" mark, a sign-off | Draft the script or the text |
 | Start a survey or a capture; any device action; an engineering write | Propose the survey or capture; nothing for the rest |
-| Change a setting; change the allow list or the level table | Draft or propose |
+| Change a setting | Draft or propose |
 | Agents, people, grants, tokens, webhooks, secrets, certificates | None |
 | Update, backup, restore, the support bundle, restarting or parking a part | Say so in a note |
 | Seal or revise an energy month, choose a factor set | Propose meter facts in a draft |
 
 ## Watching
 
-`kelva_watch` takes one or more topics and a cursor. The topics and their event shapes are the event
-stream's, so both doors tell the same story.
+`kelva_watch` takes one or more topics, one selection for each, and a cursor. The topics and their event
+shapes are the event stream's, so both doors tell the same story.
 
 | Topic | Selection | What arrives |
 | --- | --- | --- |
-| Points | Ids or a filter, at most 500 | The latest sample per point; older ones are coalesced |
-| Alarms, cases | Equipment, a filter, or ids | Raised, changed, ended; opened, re-tested, closed |
-| Deployments, device health | Equipment, networks or devices | A change of mode or state |
+| Points | Ids or a filter that resolves to at most 500 points | The latest sample per point; older ones are coalesced |
+| Alarms, cases | At most 500 ids, or one filter, equipment included | Raised, changed, ended; opened, re-tested, closed |
+| Deployments, device health | At most 500 ids, or one filter: equipment, networks or devices | A change of mode or state |
 | Own claims | None: always the caller's | Shadowed, released, expired, lost, with the cause |
-| Own proposals | None: always the caller's | Approved, changed and approved, rejected, expired, closed with its subject, withdrawn by a stop |
+| Own proposals | None: always the caller's | Approved, changed and approved, rejected, expired, closed with its subject, replaced, withdrawn by the agent, withdrawn by a stop |
 | Own jobs | None: always the caller's | Progress at most every 5 seconds; done, failed, cancelled |
 
-- A call waits at most 30 seconds and returns at most 200 changes, then a cursor. Events are never
-  coalesced or dropped in silence: when the journal no longer holds what was missed, the answer says
-  `reset` and gives the present state.
+- A call waits at most 30 seconds and returns at most 200 changes, then a cursor. Only samples are
+  coalesced. Events never are, and never dropped in silence: when the journal no longer holds what was
+  missed, the answer says `reset` and gives the present state, paged at 200 rows with a cursor.
 - **A person's answer comes back.** A rejection or a change carries the reason the person typed, as
   untrusted text, and the role that decided. It never carries the person's name.
 - Rights are checked at every call, for every row. A subject the agent may no longer read ends with
@@ -146,18 +217,23 @@ stream's, so both doors tell the same story.
 `kelva_renew` wraps `commands.renew`: 1 to 50 of the caller's own live claim ids, and a lease length no
 longer than the grant's ceiling.
 
-1. **No value.** A renewal repeats the claim's value. A new value needs a plan. Rule 7 of AIO-18 reads
-   with this: a release and a renewal are the two calls that need no plan token.
-2. **The same decision.** Each claim is judged as if it were written now: grant, sponsor, scope, limits
-   against the sequence's present value, stop switches, who owns the equipment. A refused renewal names
-   the rule and leaves the claim to end at its present lease.
+1. **No value.** A renewal repeats the claim's value. A new value needs a plan.
+2. **The same decision.** Each claim is judged as if it were written now, by every check of steps 2 to 4
+   of the write path in [command-authority.md](command-authority.md), the write budget aside: the grant and its sponsor, the
+   allow list, the qualification, a suspended replacement, who owns the equipment, the stop switches,
+   the clock profile on a virtual machine, and the limits against the sequence's present value. A
+   refused renewal names the rule and leaves the claim to end at its present lease.
 3. **The end only moves later**, to now plus the lease. A shorter length changes nothing. A repeat is
    harmless, so the call takes no idempotency key.
-4. **Cost.** One call from the call budget, and no write budget, because nothing is sent to the device.
-   Same-value renewals are counted for the activity page and not journaled one by one.
-5. **Each claim gets its own answer.** A claim that has ended returns `claim_ended` with its cause, and
+4. **A record first.** A later end raises authority, so it needs a durable record before it holds
+   ([command-authority.md](command-authority.md), "Safety asymmetry"). Each call writes one journal entry
+   that covers its claims: for each, the old end and the new one, or the rule that refused it. The entry
+   and the new ends commit together, before the call answers. If storage fails, the whole renewal is
+   refused and every claim keeps its present end.
+5. **Cost.** One call from the call budget, and no write budget, because nothing is sent to the device.
+6. **Each claim gets its own answer.** A claim that has ended returns `claim_ended` with its cause, and
    is never placed again by a renewal.
-6. **Renew at half the lease.** Under load a renewal is shed like any other call, and only a release is
+7. **Renew at half the lease.** Under load a renewal is shed like any other call, and only a release is
    exempt. An agent that renews at half its lease has time to try again; one that cannot loses the
    point to the level beneath, which is the safe side.
 
@@ -169,17 +245,37 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 | --- | --- | --- |
 | Open proposals per agent | 10 (setting, 1 to 50) | `proposal_limit`, with the ids of its open ones |
 | Open proposals per node, all authors | 200 | `proposal_limit`; people keep 50 of the 200 |
-| Same agent, same act, same target | One open | `proposal_duplicate`, naming the open one. To change it, send the new plan with `replaces`; the old one closes as replaced |
+| Same agent, same act, same target | One open | `proposal_duplicate`, naming the open one. To change it, send the new plan with `replaces`, which must name the caller's own open proposal for the same act and target; the old one closes as replaced |
 | The same act, target and value after a rejection | 24 hours | `proposal_rejected`, with the person's reason. A different value, or a new occurrence, is a new proposal |
-| Lifetime of a proposed act on equipment, an alarm or a case | 24 hours at most | It closes as expired |
-| Lifetime of a proposed edit | 7 days at most | It closes as expired |
+| Lifetime of a proposed act on equipment, an alarm or a case | 24 hours (setting, 1 to 24 hours) | It closes as expired |
+| Lifetime of a proposed edit | 7 days (setting, 1 to 7 days) | It closes as expired |
 
+- For all three settings a lower number is the safer side.
+- **Which clock.** Lifetimes and the 24-hour wait run as leases do ([command-authority.md](command-authority.md),
+  "Which clock a lease runs on"): on the boot clock within a run, and after a restart by the stored
+  wall-clock end once the clock is trusted. Where the node cannot tell, it takes the safe side: a
+  proposed act closes as expired, a proposed edit cannot be approved until the clock is trusted, and
+  the wait after a rejection counts as still running.
 - A proposal about an alarm or a case also closes when its subject closes.
 - Two agents may propose the same act. The inbox shows them as one row with both reasons, and approving
   one closes the other as replaced.
 - An agent proposal never sends its own notification. It reaches people through the inbox and their
   subscriptions.
 - The numbers are first guesses, tuned on the bench with the alarm flood scenario.
+
+## Limits on notes
+
+`kelva_note` needs no plan, so its limits are its own. All are first guesses.
+
+| Limit | Value |
+| --- | --- |
+| Length | 2,000 characters |
+| Notes per occurrence or case | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
+| Handover sheet or morning brief | One paragraph for each sheet; a newer one replaces it until a person accepts the sheet |
+| Draft work items | They count toward the agent's 10 open proposals, and nothing is sent until a person sends it |
+
+A note is marked as the agent's wherever it is shown, and reads as untrusted text to every other agent.
+Beyond a limit the call is refused with `note_limit`.
 
 ## Long work is a job
 
@@ -189,8 +285,9 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
 | Field | Rule |
 | --- | --- |
 | Id | `jb_`, minted, in the prefix register. A commissioning job is another record (`cj_`) |
+| Home | The node store, in `kelva-base`, a table beside the journal that every service above it can use. Kind: ledger record, its start and its end journaled |
 | State | Queued, running, done, failed, cancelled. Failed carries a code |
-| Progress | Done and total in a named unit, or "unknown". Never a guessed percentage |
+| Progress | Done and total in a named unit, or "unknown". Never a guessed percentage. Held in memory, not stored |
 | Deadline | Set per kind. At the deadline the job ends as failed with `deadline` |
 | Result | A page through the job's own read, or a file's digest; kept 24 hours, then `result_expired` |
 | Cost | The estimate at the start, and the real figure at the end |
@@ -208,10 +305,19 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
 
 ## Suspension
 
-Notes and issues differ on what suspends an agent. The rule: refusals by the decision function in a
-short window, a write budget breach included, count toward the threshold. A call-rate answer, a
-proposal or job limit, `state_moved` and a shed call do not, because an agent that waits as told has
-done nothing wrong.
+Notes and issues differ on what suspends an agent. The rule: a refusal counts toward the threshold when
+the agent asked for something it may not have, and does not when the agent did as it was told or could
+not have known.
+
+| Counts | Does not count |
+| --- | --- |
+| A refusal by the decision function for a missing right, scope, level, shipped forbid or bound | A call-rate answer; a proposal, note or job limit; a call shed under load |
+| A write budget breach | `state_moved`, `claim_ended`, `no_longer_visible` |
+| | `proposal_duplicate`, `proposal_rejected` |
+| | Any refused renewal: the claim ends by itself, which is the safe side |
+
+A token marked as an agent's has no agent record to suspend. Its refusals show beside it in the token
+list, where an administrator revokes it.
 
 ## Stop agents and open proposals
 
@@ -222,51 +328,87 @@ Decided by the owner on 2026-12-21: tripping Stop agents withdraws every open pr
 - An approval committed before the stop stands. One that arrives after it is refused with
   `proposal_withdrawn`.
 - The switch lives in the command ledger and proposals do not, so an approval compares the proposal with
-  the last trip in the ledger. An agent's proposal older than that trip is withdrawn, whether or not its
-  own row has been closed yet, and after a restart too.
-- Proposals made by people stay open.
+  the last trip in the ledger. An agent's proposal made before that trip is withdrawn, whether or not
+  its own row has been closed yet, and after a restart too. Before means a lower sequence number in the
+  node's one journal, never an earlier time of day, so a clock step changes nothing.
 - A withdrawn proposal closes with the cause "agents stopped" and stays in the record. It never comes
   back at the reset. An agent proposes again from the state it then finds, and the 24-hour wait after a
   rejection does not apply.
+
+Two calls beside it are the design lead's:
+
+- Proposals made by people stay open.
 - An update that drains agents, AI off for the site, a suspension or a disabled agent withdraws
   nothing: the proposals stay until they expire, and the inbox shows the agent's state beside them.
+  Nothing happens to them until a person reads one and approves it against a fresh plan.
 
 ## What this changes in other notes
 
 Made in the same pull request:
 
 - [api-agent-interface.md](api-agent-interface.md): the catalog entry gains the agent road and the job
-  mark; the stream gains the jobs topic; level 4 and "Never offered" no longer say an agent never
-  publishes, since the owner allowed label and additive changes; the tool table points here.
-- [agent-experience.md](agent-experience.md): the watching paragraph and the tool count.
+  mark, and its effect classes a meaning; the stream names the jobs, fault case and device health
+  topics; rule 7 names the writes that need no plan; the level table says what each level adds; the
+  passages that said an agent never publishes follow the owner's answer; the tool table points here.
+- [agent-experience.md](agent-experience.md): the watching paragraph, the tool count, and the token
+  marked as an agent's.
+- [configuration-identity.md](configuration-identity.md): the level and the own-draft rule of an agent's
+  publish.
+- [engineering-commissioning.md](engineering-commissioning.md): an agent writes no allow-list limit.
+- [alarm-handling.md](alarm-handling.md): a proposal about an alarm lives as long as the site's setting.
 - [troubleshooting-toolbox.md](troubleshooting-toolbox.md): four tools instead of five.
-- [command-authority.md](command-authority.md): how a lease is renewed, what counts toward
-  suspension, and proposals in the Stop agents row.
+- [command-authority.md](command-authority.md): how a lease is renewed and recorded, what counts toward
+  suspension, the agent road of a named action, and proposals in the Stop agents row.
 - [operator-workspace.md](operator-workspace.md): the Stop agents sheet and the proposals inbox.
-- [settings-and-rights.md](settings-and-rights.md): three settings in the AI and agents group.
-- [data-and-service-patterns.md](data-and-service-patterns.md): the `jb_` prefix.
+- [settings-and-rights.md](settings-and-rights.md): three settings in the AI and agents group, and which
+  "never" rows take no proposal.
+- [data-and-service-patterns.md](data-and-service-patterns.md): the job record and its `jb_` prefix.
 
 ## Build order
 
 | Milestone | Work |
 | --- | --- |
-| v0.6 Command | The agent road field in the catalog, with plan and commit |
-| v0.7 Commission | The job record with the first survey and capture |
+| v0.4 Serve | The read-only token marked as an agent's (AIO-630) |
+| v0.5 Watch | The job record (AIO-985), with the history export (AIO-122) as its first user |
+| v0.6 Command | The agent road field in the catalog and on named actions, with plan and commit; Stop agents refuses the marked token |
+| v0.7 Commission | Surveys and captures as jobs |
 | v0.11 Agents | The tools and the wider `kelva_watch` (AIO-160); proposal kinds and limits (AIO-158); alarm notes and proposals (AIO-103); schedule proposals (AIO-108); leases and `commands.renew` on the write path (AIO-187); suspension (AIO-157) |
 | v0.12 First release | `kelva_energy`, with the ledger's last pieces |
 
 ## Cases the tests must cover
 
 - Every catalog change operation names an agent road, and every tool maps to an HTTP operation.
-- Each row of "Not for agents" is refused for an agent that holds every grant its sponsor holds.
+- Each row of "Not for agents" is refused for an agent that holds every grant its sponsor holds, and for
+  a marked token.
+- The `direct` list: an operation added to it without a change to the list fails the gate.
+- A named action: one with no road is `none`; "release every override on this air handler" cannot be
+  committed by an agent, only proposed; one that says `commit` but would release a person's claim fails
+  the gate, and one whose target gained a person's claim after the plan is refused.
+- An occupant request of each kind submitted, cancelled and ended by an agent whose grant names the
+  request type, and by a marked token: refused, with no proposal made.
+- Publishing: at level 3; at level 4 with another writer's row in the draft; with a read behaviour row;
+  with the site's setting off; with a new device or an enabled point while AIO-894 is open.
+- An allow-list limit, a level table row and a schedule edit sent to `kelva_draft_model`: refused by the
+  schema. A proposed schedule edit leaves the site revision where it was.
 - A renewal of another writer's claim, an ended claim, a claim whose limit moved, and one during Stop
-  agents. None writes to the device.
+  agents. One on a virtual machine without the clock profile, and one whose point left the allow list.
+  None writes to the device.
+- A renewal while the store refuses writes: refused, with every claim's end unchanged. A batch with one
+  refused claim: one journal entry that names every claim. A restart right after the answer keeps the
+  new ends.
 - An agent that disappears keeps nothing beyond its lease, however often it renewed before.
-- The eleventh proposal, a duplicate, a replacement, a repeat after a rejection, a proposal whose alarm
-  closes while a person reads it.
+- The eleventh proposal, a duplicate, a replacement, `replaces` naming another agent's proposal or one
+  for another target, a repeat after a rejection, a proposal whose alarm closes while a person reads it.
+- Lifetimes and the wait after a rejection across a restart, across a clock step in each direction, and
+  after a restart with no trusted clock.
 - Stop agents with an approval in flight on either side of it, with a person's proposal open beside an
-  agent's, and an agent proposing the same act after the reset.
-- A watch across a journal gap, across a lost right, and with hostile text in a rejection reason.
+  agent's, an agent proposing the same act after the reset, and a restart between the trip and the
+  closing of the withdrawn rows.
+- A watch across a journal gap larger than one page, across a lost right, and with hostile text in a
+  rejection reason.
+- The marked token: a probe, a replay, a job cancel and a change refused; refused while AI is off for the
+  site once that switch exists, and while Stop agents is tripped.
+- Refusals that count toward suspension and each that does not.
 - A job across a restart, at its deadline, cancelled while finishing, and read after its result expired.
 
 ## Options rejected
@@ -281,5 +423,6 @@ Made in the same pull request:
 
 ## What was not checked
 
-No agent has used these tools. The limits, the 64 kB list size and the 5 second progress interval are
-guesses for the first agent trials and the bench. Nothing was built.
+No agent has used these tools. Every number here is a guess for the first agent trials and the bench to
+correct: the proposal counts and lifetimes, the note limits, two jobs for each agent, the page sizes, the
+64 kB list size and the 5 second progress interval. Nothing was built.

@@ -366,7 +366,7 @@ Every step of the job is complete with AI off. The commissioning assistant perso
 | --- | --- | --- | --- |
 | Connect | Scan, filter, profiles, review | Proposes which devices and points to import | Enabling a point, accepting a device |
 | Model | Templates, naming rules, tags, files, bulk edit | Proposes classes, owners and relations with reasons, into a draft marked as its own | Accepting a fact |
-| Prepare commands | Allow list and table by a person | Drafts allow-list limits from the site model and the library cards | Changing the allow list or the table (Authority class) |
+| Prepare commands | Allow list and table by a person | Explains which limits the site model and the library cards suggest; it writes no entry ([agent-tools.md](agent-tools.md)) | Changing or drafting the allow list or the table (Authority class) |
 | Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation |
 | Programs | Binding by hand, shadow, promotion | Proposes a point for each refused input; summarises divergence | Promotion (decided) |
 | Test | Scripts by a person | Drafts a script from the sequence’s description and its I/O; explains a failed run | Starting a run |
