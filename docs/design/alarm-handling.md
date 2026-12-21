@@ -441,7 +441,7 @@ A work item is a light record that says who will fix something and where that st
 | Title and description | Prefilled from the alarm or case, editable |
 | Subjects | One or more links: an alarm occurrence, a case, a unit, a point, a comfort call |
 | Assignee | A person, a role, or an outside system destination |
-| Company | Who does the work: the site's own staff or a named company from the site's list. Prefilled from the assignee's party or the destination, and editable; not set is allowed and counted as such in the site summary (owner decision of 2026-12-21, AIO-947) |
+| Company | Who does the work, from the site’s list (“Companies” below). Optional; “not set” is counted as such in the site summary (owner decision of 2026-12-21, AIO-947) |
 | Due | Optional; prefilled from the priority’s response time where raised from an alarm |
 | Outside reference | The maintenance system’s own id, set when it answers |
 | Status | Draft, Open, Sent, In progress, Done, Cancelled |
@@ -453,6 +453,19 @@ A work item is a light record that says who will fix something and where that st
 | Open | A person; or the class policy when an occurrence is raised |
 | Sent | The node, when the outside system confirmed receipt |
 | In progress, Done, Cancelled | A person, or the outside system through the API under its grant |
+
+### Companies
+
+A company record says who does work on the site, so that a work item, a person and a destination can name the same one. The site summary needs it for times per company (owner decision of 2026-12-21, AIO-947); its shape is the design lead’s (2026-12-21, AIO-984). It arrives with work items at v0.9.
+
+- **The record.** A `co_` entity in the site model (`kelva-model`), added or retired in a draft and a publish with the site model’s own rights. It is in the Additive change class, except that a person publishes it, never an agent. One record ships and cannot be retired: **Site staff**. The name is an operated record of its own, at most 256 bytes, cleaned as untrusted text and classed as personal, because a sole trader’s company name is a person’s name. An Administrator can erase it: the id and the times stay, and the workspace shows “removed company”.
+- **Not a tenant.** A tenant holds space in the building; a company does work on it. They are different kinds of record with different readers, and an organisation that is both has two records with no link.
+- **How a person maps to one.** A person marked as the owner’s is Site staff, always. A person from an outside party has one company, or none until an Administrator sets it; it may be Site staff, for a facility manager whom a managing agent employs. An application, and an agent with no sponsor, has none until an Administrator sets it; an agent with a sponsor has its sponsor’s. An outside work item destination has one company, set where the destination is set. Because it decides what a reader sees, setting any of these is an authority change (Administer access, with a fresh sign-in). The node never guesses a company from a name, an email address or a role.
+- **What a work item starts with.** The destination’s company; otherwise the assigned person’s; otherwise not set. A role has no company, so an item assigned to a role stays not set until a person takes it. A company a person chose by hand is never overwritten by a later assignment.
+- **Changing it on a work item.** Whoever may edit the work item, Operator and up, except a person whose own company is not Site staff. An outside system’s grant and an agent never change it. Each change is journaled with the company before and after, and who.
+- **Retiring one.** People, destinations and work items that name it keep it, and it is offered on nothing new.
+
+Tests the build owes: an outside party with no company; an owner’s person given an outside company, refused; a role that hands an item to a person; a contractor and an outside system that try to change the company, both refused; a retired company with an open work item; an erased name, and the same after a restore; a name holding markup.
 
 ### Where work items come from
 

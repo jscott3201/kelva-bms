@@ -293,7 +293,7 @@ One encrypted file holds everything needed to bring a site back on a clean box, 
 | Secrets | Yes | Yes |
 | The ledger: claims, grants in use, stop switch state, the override register | Yes | Yes |
 | The audit trail | Yes | Yes |
-| Alarm and case state, discovery records, qualification records | Yes | Yes |
+| Alarm and case state, discovery records, qualification records, closed months of the site summary | Yes | Yes |
 | History samples | No | Yes |
 | Node settings file | Reference copy | Reference copy |
 | Engine snapshots | No | No |
@@ -423,7 +423,7 @@ An agent’s effective rights are the overlap of its own grants and its sponsor�
 
 An integrator and an owner both use the same node, and the integrator usually arrives first. Three rules keep that from becoming lock-in.
 
-- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8.
+- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. A person also has a company, which decides whose work item times they read in the site summary ([alarm-handling.md](alarm-handling.md), “Companies”).
 - Support access is an ordinary, visible grant with an end time. There is no hidden administrator.
 - Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
 

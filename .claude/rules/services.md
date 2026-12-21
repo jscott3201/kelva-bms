@@ -67,9 +67,18 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - The workspace is the truth; every other channel is a copy. A message never carries a credential
   and never changes an alarm on its own. Acknowledging needs a signed-in session.
 - Only alarms escalate. Everything else is a subscription told once or folded into a digest.
-- The monthly site summary is the one scheduled report (v0.10, AIO-948): opt-in, email only, plain
-  text complete on its own, one per person and month, no person's name and no model's text. A closed
-  month is one stored report that never changes (AIO-946).
+- The monthly site summary is the one scheduled report (v0.10, AIO-948): email only, opt-in by the
+  person alone (no role default, no Administrator), with a site switch. One due row per report, person
+  and channel; access, verified address and switches are checked again at the send. Not an alarm:
+  never escalated, never folded, no fallback channel, retried 7 days, once and marked late after an
+  outage. An outside party, and a channel marked minimal, get a pointer and the link only. No person's
+  name, free text, model text or link but the node's own.
+- A closed month is one whole-site document of rows, built once by `kelva-alarms` on a trusted clock,
+  named by digest and never edited (AIO-946). One read operation filters it by place and company and
+  adds up the totals, for the page, email, link, export, API and agents alike.
+- A work item's company comes from the site's list (`co_`, AIO-984). Never guess one; a person of
+  another company, an outside system and an agent never change it. A reader not of Site staff sees
+  only their own company's times.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
   step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go

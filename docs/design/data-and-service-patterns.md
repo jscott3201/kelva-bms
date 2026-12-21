@@ -91,9 +91,10 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
 | Waiver, sign-off | AIO-176 | Only through the job | `cj_…/n` |
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
-| Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest | SHA-256 |
+| Company | Alarm handling, “Companies” (AIO-984) | People, destinations, work items, site summary | Mint `co_` |
+| Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest; a closed month’s site summary is also found by its month (AIO-946) | SHA-256 |
 
-Check before minting: `ao`, `cj`, `ck`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `ck`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today; `co`, added on 2026-12-21, does not either.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
 

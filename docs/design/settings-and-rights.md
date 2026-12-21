@@ -72,7 +72,7 @@ A setting may be set at the scopes it declares. The most specific value wins:
 2. Site.
 3. Building or space, then equipment class, then one piece of equipment. Collection settings use network, then device; runtime settings use the deployment.
 4. Role, for settings that differ by role, such as override ceilings and second factor.
-5. Person or workstation, only for personal preferences: units, locale, clock format, subscriptions, the audible cue.
+5. Person or workstation, only for personal preferences: units, locale, clock format, subscriptions, the audible cue, Site summary as one's own landing page ([operator-workspace.md](operator-workspace.md)) and the monthly site summary by email, which only the person can turn on ([notifications-escalation.md](notifications-escalation.md)).
 
 **Explain** answers "why is this the value here": the effective value, the scope it came from, the default, any site range or lock, and the journal record of the last change. People and agents use the same read operation.
 
@@ -126,7 +126,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Runtime and sequences | Warming limit, continuation limit, frame continuity tolerance, settling time, input gate reactions, schedule hold limit, the closed-loop bench waiver | Engineer, per deployment through its revision |
 | Alarm philosophy | Priority bands, classes and acknowledgement rules, chatter, metric targets, which fault severities post alarms, who notifies for mirrored alarms | Engineer |
 | Alarm operations | Shelve, maintenance, out of use and commissioning lengths and ceilings | Engineer |
-| Notifications | Routes and steps, repeats, rate limits, detail form per channel, quiet hours, role default subscriptions | Engineer. Destinations and profiles are not settings: Administer access with a fresh sign-in, and writing a secret for one also needs Manage secrets ([notifications-escalation.md](notifications-escalation.md)) |
+| Notifications | Routes and steps, repeats, rate limits, detail form per channel, quiet hours, role default subscriptions, the site switch for the monthly site summary by email (on by default; on is the looser side) | Engineer. Destinations and profiles are not settings: Administer access with a fresh sign-in, and writing a secret for one also needs Manage secrets ([notifications-escalation.md](notifications-escalation.md)) |
 | Faults | Trial length, severity overrides, which cases post alarms | Engineer |
 | History and energy | Recording policy, retention rules, interval tolerance, degree-day bases, month close, blended rates, emissions basis | Engineer |
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
