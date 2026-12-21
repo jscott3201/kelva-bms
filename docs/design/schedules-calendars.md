@@ -395,7 +395,7 @@ The owner decided that day that these records are kept from v0.8, that they outl
 | Tenant | One tenant or *unassigned*, and where it came from: named on the ask, the space’s tenancy, a confirmed correction, or assigned by a person |
 | Source | Occupant request, one-off change, operator override, the controller itself (a button or its own schedule), or not known |
 | Asked | Start and end; empty when nobody asked through the node |
-| Actual start and end | The instants the ask really began, an early start to be ready included, and really ended, with the cause of an early end |
+| Actual start and end | When the ask really began, an early start to be ready included, and really ended, with the cause of an early end. For a request both are the request’s own, as the after-hours requests note defines them; for a one-off or an override they are when it took effect and when it ended |
 | Ran inside the ask | The part of the place’s run that falls between the actual start and the actual end; *not known* for any part that could not be read |
 | Overlap | Whether another record covers part of the same time and place. It is a yes or no and never says whose |
 | Links | The request, exception or claim behind it, and the schedule revision and tenant change used |

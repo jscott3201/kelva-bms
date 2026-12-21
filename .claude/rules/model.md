@@ -32,7 +32,9 @@ wins: tell the lead so this file is corrected.
   class needs an accepted owner to publish; a point with neither never blocks. A device's place is the model relation `device_place`.
 - Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
   and never touches a running instance. A binding that a publish undercuts is marked as needing
-  rebinding.
+  rebinding. The impact names the alarm rules a publish would orphan (AIO-986), through an interface
+  this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
+  refused. Bulk edit refuses alarm rule fields.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
@@ -43,7 +45,8 @@ wins: tell the lead so this file is corrected.
 - Tenants, tenancies and shares are operated records, never in a site revision, its difference or its
   export without Read tenant records. A save is previewed, takes effect at once and marks the
   after-hours records it touches; a person confirms them. The model asks through an interface that
-  `kelva-node` wires to the schedule service; the two crates never depend on each other.
+  `kelva-node` wires to the schedule service, and refuses the save if no answer comes; `kelva-model`
+  never depends on `kelva-schedules`.
 - A tenant's name and reference are personal data (it may be a sole trader) and can be erased in every
   version. Changes need Tenant work. No agent holds either right, and no agent tool returns tenants.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to

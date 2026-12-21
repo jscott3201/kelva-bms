@@ -38,8 +38,8 @@ only after its checkout at stage 8. Stages overlap in time on a real job, and ev
 | --- | --- | --- | --- | --- | --- |
 | 0. Network | Interface, port, network number, foreign device registration, request budget | `network` row | Engineer | Node file v0.3; network settings on Drivers v0.7 (AIO-311) | [driver-binding.md](driver-binding.md) |
 | 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered | People; an agent proposes a plan | API v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
-| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People only | v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
-| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People only | v0.3; page v0.5 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
+| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People; an agent with the Publish right | v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
+| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People; an agent with the Publish right | v0.3; page v0.5 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
 | 4. Describe | Accept proposed classes, owners and relations; make equipment; place it | Proposed and accepted facts in a draft | Engineer accepts; agents propose | Profile and naming-rule proposals and review by equipment v0.5; templates and bulk accept v0.7 | [site-model.md](site-model.md) |
 | 5. Publish | Read the plan and its impact; publish | Site revision | Engineer | v0.5 | [site-model.md](site-model.md) |
 | 6. Watch | Fault rules bind, trial and go live; alarms; controller alarms mirrored, faster where a person adds the node's alarm recipient entry | Binding revisions, deployments, alarm rules; the recipient entry's device action record | Engineer; the recipient entry needs its own device-action right; agents propose rules only | v0.5; binding by hand on screen and the recipient entry v0.7 | [fault-detection.md](fault-detection.md), [alarms-events.md](alarms-events.md) |
@@ -168,8 +168,9 @@ output that matters most is the naming rules and profiles a person saves: they k
 off and carry to the next site in a file pack.
 
 The agent's limits on the whole path: it proposes a scan plan, sent as a proposal (`kelva_propose`) that a person allowed to
-start that scan approves in the workspace (surveys need a person, [troubleshooting-toolbox.md](troubleshooting-toolbox.md), question 2); it never accepts a
-device, enables a point, accepts a fact, makes a rule live, edits the allow list, makes a test write
+start that scan approves in the workspace (surveys need a person, [troubleshooting-toolbox.md](troubleshooting-toolbox.md), question 2). At level 4 with the
+Publish right it may accept a device and enable points itself, in a draft it wrote (owner, 2026-12-21, AIO-894;
+[agent-tools.md](agent-tools.md), "Publishing"); without the right it proposes them. It never accepts a fact, makes a rule live, edits the allow list, makes a test write
 or records an observation.
 
 ### Measuring it
