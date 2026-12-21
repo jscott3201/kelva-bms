@@ -76,7 +76,7 @@ The export needs nothing new on the node, which is why it comes first. Three pro
 The Haystack path gives the whole BMS without export work, and it is the only path that carries tags and the point’s path inside the BMS. The bench record in rusty-haystack, made against the studied BMS, gives four facts that the driver must be able to handle.
 
 - **HTTP Basic only.** The studied BMS answered a Haystack SCRAM hello with a plain 401. There the node signs in with HTTP Basic as a dedicated read-only BMS user.
-- **Self-signed certificate.** The bench needed certificate checks turned off. The node should pin the BMS’s certificate instead: a person confirms the fingerprint once, and the driver refuses any other certificate. Turning checks off is not offered.
+- **Self-signed certificate.** The bench needed certificate checks turned off. The node should trust the BMS’s certificate by its key digest instead (a `kd_` row of purpose Haystack server, [certificates-and-keys.md](certificates-and-keys.md)): a person at the box confirms the fingerprint once, and the driver refuses any other certificate. Turning checks off is not offered.
 - **Ids follow the path.** Renaming or moving a component in the studied BMS changes its id. The node stores the id and the display name, and a missing id with a matching name becomes a proposed rematch.
 - **A BMS without tags still answers.** The Haystack module of the studied BMS serves every control point and history as a point record with current value and history tags. Site and equipment references exist only where the integrator added them.
 

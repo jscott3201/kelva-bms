@@ -15,7 +15,8 @@ paths:
 
 Source: [`docs/design/threat-model.md`](../../docs/design/threat-model.md) (AIO-409), with
 [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177) and
-[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576). If a rule
+[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576) and
+[`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) (AIO-786). If a rule
 here disagrees with a note or a later decision, the note wins: tell the lead so this file is
 corrected.
 
@@ -101,6 +102,11 @@ corrected.
 - The minimal BACnet device of the node refuses every write. An enabled Load Control object takes
   writes as `demand-response.md` says. DeviceCommunicationControl and ReinitializeDevice are always
   refused, password or not (F5).
+- A hosted BACnet/SC integration hub (after v0.12) admits only peers enrolled by Device UUID, VMACs and
+  leaf digest; each peer reaches only the node, never another peer; until the stack's relay policy lands a hosted
+  network admits one enrolled peer and refuses a second enrolment; an enrolment change restarts the
+  hub; the hosted port refuses writes, DeviceCommunicationControl and ReinitializeDevice as F5 does; an
+  enrolled peer is no principal (B12 to B17, `sc-integration-hub.md`).
 - Outbound requests resolve and check the address at every connect, pin it for the request and
   refuse redirects; strip line breaks from every email header field. One egress guard serves the
   outbox, the OpenADR client, the update check, log destinations and the archive client (F6); a log destination's
@@ -115,8 +121,10 @@ corrected.
   the floors hold as constants (no plain HTTP, nothing below TLS 1.2, TLS 1.2 AEAD only, bundles
   only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off
   without a key pin, no `ml-dsa-required` without `hybrid-required`). Manage certificates is never
-  held by an agent. Adding trust is local only: a trust anchor, or a batch reply or chain that
-  brings an issuer not already trusted for its purpose, is refused or held from a remote session.
+  held by an agent. Adding trust is local only: a trust anchor, a trusted key digest (`kd_`), an enrolment or leaf
+  digest on a hosted SC network (`pe_`), or a batch reply or chain that brings an issuer not
+  already trusted for its purpose, is refused or held from a remote session. A pin only narrows trust
+  and every pin must match.
   The four key rotations (data key, recovery key, node authority, node signing key) are console
   only. A refused or ended BACnet/SC certificate is a link loss for that network only. Revocation
   follows the note's failure policy: whole chain; for site authority chains, unknown status allowed only
@@ -130,8 +138,9 @@ corrected.
   (64 KiB, 30 s), answers `tls-alpn-01` only for `acme-tls/1` while an order is open, only on
   port 443 and only for servers on the site network, and never falls back to another source.
   A site ACME server without an external account binding key is refused
-  (`certificate.acme_eab_required`). A site statement is signed by a site issuing CA under its
-  own signing context and never accepted as a certificate.
+  (`certificate.acme_eab_required`). A site statement is signed by the site root under its own signing
+  context; the root comes in the same reply, is accepted only if the trusted issuing CAs chain to
+  it, checks only the statement and is never a trust anchor; the statement is never accepted as a certificate.
   A renewal window in the past means renew now. Enrolment compares whole fingerprints. A
   renewal round is one site, keys unlocked only offline. A crypto profile is only settings
   values, never a floor; `Standard` is the default.

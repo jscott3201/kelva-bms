@@ -179,7 +179,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
 | Read logs | Read the node log without personal fields; `auth` records and personal fields also need Read audit and otherwise come back as ids ([logging.md](logging.md)) | Technician and up | Under a grant; an application principal may hold it to pull logs |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
-| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, ACME servers (add, remove, renew now, account key rotation) and each purpose's source, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor is a looser change, refused from a remote session | Administrator | Never |
+| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, ACME servers (add, remove, renew now, account key rotation) and each purpose's source, trusted key digests (`kd_`), the web push key rotation, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor or a trusted key digest is a looser change, refused from a remote session | Administrator | Never |
 | Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
 
 **Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note names this right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
@@ -240,7 +240,7 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 63 | Engineer | Set an SC network to `hybrid-required` | Certificates and cryptography is Administrator's group | Refuse: right |
 | 64 | Administrator | Set an SC network to `hybrid-required` | The hub's latest session report shows a classical key exchange | Refuse: `setting.precondition_unmet` |
 | 65 | Administrator | Set an SC network to `ml-dsa-required` | The network is `prefer-hybrid` | Refuse: `setting.fixed_floor` |
-| 66 | Administrator | Add a trust anchor | Remote session, fresh second factor | Refuse: `setting.remote_cannot_widen` (adding a trust anchor is marked as widening remote reach) |
+| 66 | Administrator | Add a trust anchor or a trusted key digest (`kd_`) | Remote session, fresh second factor | Refuse: `setting.remote_cannot_widen` (adding either is marked as widening remote reach) |
 | 67 | Administrator | Import a signing batch reply whose issuers are all trusted | Remote session, fresh second factor | Allow |
 | 68 | Administrator | Import a reply that brings a new issuing CA | Remote session | Install held: the new issuer needs a local trust add |
 | 69 | Agent | Request a signing request or read a private key | Any grant | Refuse: Manage certificates is never held by an agent; no right reads a private key |

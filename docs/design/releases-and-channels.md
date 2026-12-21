@@ -1,6 +1,6 @@
 # Kelva design note: releases, channels and choosing a version
 
-Status: accepted by the owner on 2026-12-20, all six owner questions answered as recommended (AIO-788). Fix rounds 1
+Status: accepted by the owner on 2026-12-20, all seven owner questions answered, six as recommended and the seventh through the build lead (AIO-788). Fix rounds 1
 and 2 after the build lead's reviews the same day. Design only: nothing here is built. It builds on
 [`node-lifecycle-security.md`](node-lifecycle-security.md) ("Signed updates and the update path"),
 [`node-updater.md`](node-updater.md) and [`assistant-process.md`](assistant-process.md) and reopens none of them:
@@ -376,8 +376,8 @@ signing key for its package index; it may follow after the first release, signin
 Agreed with the certificate tooling pass on 2026-12-20. There is one `kelva` binary, also built for laptops; this
 note owns `kelva release` and `kelva update`, and [`certificate-tooling.md`](certificate-tooling.md) owns `kelva authority`. `kelva setup` has
 the Version step before the certificates step; `kelva console` has the Updates and Certificates panes side by side.
-The terminal rules are unchanged except rule 1's one exception, the Version step. The updater never holds a TLS key or reads a
-certificate, and the release verifier has no certificate store.
+The terminal rules are unchanged except rule 1's one exception, the Version step. The updater never holds a key (no TLS key, not the data key, not the node signing pair, not the ACME account key,
+not the site-link key) or reads a certificate, and the release verifier has no certificate store.
 
 ## Threats and tests
 
