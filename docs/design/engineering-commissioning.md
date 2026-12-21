@@ -364,7 +364,7 @@ Every step of the job is complete with AI off. The commissioning assistant perso
 
 | Stage | AI off | AI on adds | Never an agent |
 | --- | --- | --- | --- |
-| Connect | Scan, filter, profiles, review | Proposes which devices and points to import | Enabling a point, accepting a device |
+| Connect | Scan, filter, profiles, review | Proposes which devices and points to import, or accepts and enables them itself at level 4 with the Publish right (owner, 2026-12-21, AIO-894; [agent-tools.md](agent-tools.md)) | Starting a scan |
 | Model | Templates, naming rules, tags, files, bulk edit | Proposes classes, owners and relations with reasons, into a draft marked as its own | Accepting a fact |
 | Prepare commands | Allow list and table by a person | Explains which limits the site model and the library cards suggest; it writes no entry ([agent-tools.md](agent-tools.md)) | Changing or drafting the allow list or the table (Authority class) |
 | Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation |

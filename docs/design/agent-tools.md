@@ -1,8 +1,9 @@
 # Design note: the agent tool set (AIO-932)
 
 Status: written by the design lead on 2026-12-21, on the owner's go-ahead for one design pass. Design
-only: nothing here is built. Two things in it are the owner's own answers of that day: Stop agents
-withdraws agents' open proposals, and the read-only token marked as an agent's before v0.11. The rest is
+only: nothing here is built. Three things in it are the owner's own answers of that day: Stop agents
+withdraws agents' open proposals, the read-only token marked as an agent's before v0.11, and an agent
+with the right may add a device and enable a point (AIO-894). The rest is
 the design lead's, and every number is a first guess. It completes the first tool set of the
 [API and agent interface note](api-agent-interface.md) (AIO-18) and the tool rules of the
 [agent experience note](agent-experience.md) (AIO-569), whose five owner answers stand.
@@ -68,7 +69,8 @@ Four promises land in tools that exist:
   never contact details.
 - `kelva_deployments` also reads live logic values, a case's logic snapshot and point lineage, with
   the Read logic right.
-- `kelva_draft_model` also drafts settings changes, which a person publishes. It never holds an
+- `kelva_draft_model` also drafts new networks, devices and points, and enabling a point, which an agent
+  may publish itself under "Publishing", and settings changes, which a person publishes. It never holds an
   allow-list entry or limit, a level table row or a schedule edit.
 - The toolbox's `kelva_capture_summary` folds into `kelva_exchanges`: a capture is a stored set of
   exchanges.
@@ -164,8 +166,18 @@ additive changes; the level and the own-draft rule are the design lead's.
 - Every change in the draft was written by that agent. One row written by a person or by another agent
   makes it a person's to publish.
 - Every change is of the label or the additive class, as the publish step works it out from the rows.
-- Until the owner answers AIO-894 (what additive covers for an agent), the publish is refused when it
-  would add a network, a device or a point, or enable a point. A person publishes those.
+
+The additive class is whole for an agent: a new network, device or point, and enabling a point (owner,
+2026-12-21, AIO-894). So an agent with the right may accept a discovered device and start field traffic
+to it. What bounds that:
+
+- A new network, a new device or a point on no equipment is in no building and no class yet, so it needs
+  a Publish grant over the whole site, for the agent and for its sponsor if it has one.
+- The publish plan shows each changed network's request rate and is refused above its budget, as for a
+  person ([driver-model.md](driver-model.md)).
+- An enabled point is read only. Commanding it still needs the allow list and a test write, both a
+  person's.
+- Starting the scan that finds a device, and accepting a class, stay with people.
 
 ### Not for agents
 
@@ -178,7 +190,7 @@ token marked as an agent's.
 | Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
 | Change the allow list or a limit in it, or the level table | None, and no draft. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
-| Accept a fact or a device | Draft the facts; they wait in the classification review |
+| Accept a fact | Draft the facts; they wait in the classification review |
 | Promote; make a rule live; publish anything "Publishing" does not allow | Propose |
 | Approve any proposal, its own or another's | None |
 | Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
@@ -355,6 +367,8 @@ Made in the same pull request:
 - [configuration-identity.md](configuration-identity.md): the level and the own-draft rule of an agent's
   publish.
 - [engineering-commissioning.md](engineering-commissioning.md): an agent writes no allow-list limit.
+- [device-onboarding.md](device-onboarding.md), [driver-binding.md](driver-binding.md) and
+  engineering-commissioning: an agent with the right may accept a device and enable points.
 - [alarm-handling.md](alarm-handling.md): a proposal about an alarm lives as long as the site's setting.
 - [troubleshooting-toolbox.md](troubleshooting-toolbox.md): four tools instead of five.
 - [command-authority.md](command-authority.md): how a lease is renewed and recorded, what counts toward
@@ -387,7 +401,9 @@ Made in the same pull request:
 - An occupant request of each kind submitted, cancelled and ended by an agent whose grant names the
   request type, and by a marked token: refused, with no proposal made.
 - Publishing: at level 3; at level 4 with another writer's row in the draft; with a read behaviour row;
-  with the site's setting off; with a new device or an enabled point while AIO-894 is open.
+  with the site's setting off; with a new device under a grant for one building, and under one for the
+  site; with points whose polling would pass the network's request budget. A point an agent enabled
+  refuses a command until a person puts it on the allow list.
 - An allow-list limit, a level table row and a schedule edit sent to `kelva_draft_model`: refused by the
   schema. A proposed schedule edit leaves the site revision where it was.
 - A renewal of another writer's claim, an ended claim, a claim whose limit moved, and one during Stop

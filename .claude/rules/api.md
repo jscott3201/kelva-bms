@@ -75,8 +75,8 @@ decision, the note wins: tell the lead so this file is corrected.
   agent's own; `propose` if it touches another writer's claim. Occupant requests of every type are
   `none` for agents and marked tokens, with no proposal.
 - An agent publishes at level 4 only, a draft in which it wrote every change, label and additive classes
-  only, with the site's agent publishing setting on; until AIO-894 is answered, never one that adds a
-  network, device or point or enables a point. No agent drafts an allow-list limit, a level table row
+  only, with the site's agent publishing setting on. Additive is whole: with the right it may add a
+  device and enable a point (owner, 2026-12-21). No agent drafts an allow-list limit, a level table row
   or, through `kelva_draft_model`, a schedule edit (that is a proposal: a draft revision of the
   schedule).
 - `commands.renew` (`kelva_renew`): 1 to 50 of the caller's own live claims, no value, the same checks
