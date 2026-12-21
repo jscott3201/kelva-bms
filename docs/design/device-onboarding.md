@@ -20,7 +20,7 @@ settled where the tables below point, and those notes win where this one summari
   where the default is wrong.
 - **Commissioning a device is three things**: point checkout (test write and physical effect), the
   device actions of command authority (time sync, reinitialize, the node's alarm recipient entry and
-  the rest, each off by default per device), and from v0.7 the toolbox's engineering mode
+  the rest, each off by default per network or device), and from v0.7 the toolbox's engineering mode
   ([remote-administration.md](remote-administration.md)). Every one is an audited command authority
   act; the node writes no control program of its own into a controller.
 - **Rules first, agents second, people accept.** Device profiles and naming rules propose classes
@@ -98,7 +98,7 @@ Decided (owner, 2026-12-21, question 1): a person can classify points in v0.5 Wa
 there: a proposer that turns device profiles and naming rules into proposed facts, each with its
 reason in words, and a classification review by equipment that accepts or rejects proposed facts one
 at a time into a draft. The review lives on the Model tab, which arrives at v0.5 with the review
-only ([operator-workspace.md](operator-workspace.md)). Template apply, bulk accept by template and
+and naming rules as checked text ([operator-workspace.md](operator-workspace.md)). Template apply, bulk accept by template and
 the exception list stay in v0.7 Commission. Before this, nothing proposed a class until v0.7, and the
 v0.5 closing test (AIO-490), which walks a scan, review and enable, and a fault family raising a
 case, through the API and workspace, held only on a

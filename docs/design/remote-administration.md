@@ -211,9 +211,10 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
-   and an automatic release time, except the properties a device action owns: a Notification
-   Class's Recipient_List (item 7) and a schedule's or calendar's entries (the field schedule write).
-   Those are refused here and written only by their device action.
+   and an automatic release time, except the properties a device action owns, such as a
+   Notification Class's Recipient_List (item 7), a schedule's or calendar's entries (the field
+   schedule write), BBMD and foreign-device tables (item 2) and routing tables (item 6). Those are
+   refused here and written only by their device action.
 2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
    table before it kept, so one step puts it back. These are not reachability changes of the node:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
