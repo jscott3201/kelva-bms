@@ -102,8 +102,10 @@ corrected.
   writes as `demand-response.md` says. DeviceCommunicationControl and ReinitializeDevice are always
   refused, password or not (F5).
 - Outbound requests resolve and check the address at every connect, pin it for the request and
-  refuse redirects; strip line breaks from every email header field. One egress guard serves the
-  outbox, the OpenADR client, the update check and log destinations (F6); a log destination's
+  refuse redirects; strip line breaks from every email header field. One egress guard serves every
+  outbound client the node makes on the management side, each registered with it by kind; an
+  unregistered kind cannot connect, and the exposure statement's outbound rows and the firewall
+  profile are generated from that registry (F6, AIO-825); a log destination's
   client is bounded in connect, handshake and request time and in response size (`logging.md`).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin

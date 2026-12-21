@@ -190,6 +190,7 @@ the node pushes to (decided 2026-12-20, owner question 1). One API, one set of r
 | Alarms, cases, claims, deployments, audit | The event stream from the journal | Last sequence number seen |
 | History | The sealed-file manifest after a cursor; each file by digest | Manifest cursor; a half-fetched file restarts by byte range |
 | Site model, settings, reports | Ordinary read operations | Revision numbers |
+| Node log | `logs.read` by cursor and `logs.tail` on the event stream ([logging.md](logging.md)) | The log store's cursor |
 
 A reader states its cursor on each read. The node keeps three health points for the link (AIO-382):
 link state, path (QUIC or TCP), and, per paired off-site reader, how far its copy lags. A Node alarm
@@ -197,6 +198,8 @@ warns when a lag nears the retention of the hot store, the journal or the audit 
 still applies: a reader whose cursor falls past it starts again from a snapshot and the sealed files
 still on the node, and the gap is recorded. Store-and-forward needs nothing more, since journal,
 history and audit are already durable on the node.
+
+**Deliveries are not copies.** A webhook, an alarm email or web push, a work item, an OpenADR report, the heartbeat and the morning brief each carry one event, act or report to a receiver that an Administrator registered (an OpenADR program is enrolled in the published demand policy). None of them is a copy of node data, so none is a push exception; a receiver that wants a complete copy reads by cursor (AIO-828).
 
 A **paired off-site reader** is a service principal or an agent that an Administrator registers as
 an off-site copy of the node's data. The registration names it, the data it copies and its grant;

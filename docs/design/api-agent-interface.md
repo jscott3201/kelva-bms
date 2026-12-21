@@ -269,7 +269,7 @@ The official Rust SDK, `rmcp`, was read at release 3.16.0 (2026-12-17). It fits 
 
 | Fact read in the SDK | Consequence for the node |
 | --- | --- |
-| Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second listener. |
+| Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second network listener; the assistant reaches the same application over the agent socket ([assistant-process.md](assistant-process.md)). |
 | It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. Older revisions keep per-session state unless `legacy_session_mode` is turned off. | The node turns legacy session mode off, so the MCP door holds no state of its own for any revision. All state is in the node’s services, which is what the catalog already assumes. |
 | A tool can be registered at run time from a schema and a closure (`ToolRoute::new_dyn`), not only by macro. | Tools are built from the catalog at start-up, so the HTTP route and the tool share one schema by construction. |
 | The HTTP request’s parts, including what the node’s own middleware attached, reach the tool handler. | The principal is resolved once, by the same middleware as for HTTP, and handed to the tool call. |
@@ -434,8 +434,9 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. |
-| v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
+| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). |
+| v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions. |
+| v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
 | v0.10 Sequences | Deployment operations, model drafts through the API. |
 | v0.11 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The read-only Haystack and Brick view lands earlier, in v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
@@ -447,6 +448,7 @@ The service notes define their own resources. Each lands in the catalog as ordin
 | From | What it asks for | How it lands |
 | --- | --- | --- |
 | Alarms and events (AIO-10) | One attention list over alarms and open fault cases; the node-wide journal as the stream’s source; acknowledge, shelve and out of service; agents read, note and propose; signed webhooks with a delivery id | One read operation; the stream resumes from the journal; the actions are Invoke on named actions; matches autonomy levels 1 and 2; same webhook design |
+| Logging (AIO-796; [logging.md](logging.md)) | Read the node log by cursor with a search budget and tail it on the event stream; the Read logs right, with personal fields behind Read audit | `logs.read` and `logs.tail`, at v0.4 Serve (AIO-801) |
 | Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; the Haystack `hisRead` of the read-only view (AIO-531) uses the raw read’s bounds |
 
 ## Options rejected

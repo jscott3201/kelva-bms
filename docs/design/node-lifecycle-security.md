@@ -14,6 +14,8 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
+**Amended after the cross-note pass (design lead, 2026-12-21; AIO-825, AIO-826, AIO-827, AIO-831).** The exposure statement's outbound table is the one list of the egress guard's clients and gains the rows the other notes promised (ACME, agent client metadata, the release index and files, browser push, the OpenADR VTN, the site link). The listener table gains the agent socket and the site-link listener, and the file layout the agent socket and the assistant marker. Scheduled bundles go to the archive target when one is set (owner, 2026-12-21), and the posture view's chain head age has a defined source (threat-model.md, F10).
+
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** The node keeps its own bounded log store under `/var/lib/kelva/logs/`; warnings and worse, and everything before the store opens, still go to the system journal. Levels are operated site settings scoped by site, network or device, and equipment, with timed raises and flight-recorder triggers; logs may be sent to OpenTelemetry and syslog destinations a site adds, each an outbound row of the exposure statement below. The first-boot setup code is printed on the console and the system journal as before, never through the log. The support bundle reads its 7 days of logs from the log store.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant reaches the node on a second local socket, the agent socket `/run/kelva-agent/agent.sock`, in its own directory (`tmpfiles.d`, owner `kelva`, group `kelva-agent`, mode `0750`), made by the socket unit `kelva-node-agent.socket` with `PartOf=kelva-node.service` and `RemoveOnStop=yes`, so a connection never starts a stopped node. It accepts only the `kelva-assistant` user by its peer credentials, with origin site network and road `local-agent`, and serves the token endpoint, `/mcp`, the event stream and the assistant's two queue operations. Its row joins the listener table and the exposure statement. The node package ships the `kelva-agent` group, the socket unit and the directory entry; the `kelva-assistant` package, its user and the root-owned marker `/usr/lib/kelva/assistant.enabled` join the file layout. The model provider row lists each role's endpoint host, which the assistant's heartbeat carries. With AI off: a box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked and makes no model call. The assistant runs on the node box only, and no QUIC or HTTP/3 listener is opened for it.
@@ -72,7 +74,7 @@ The node runs on Linux with systemd, on x86\_64 and arm64, and is tested on the 
 | Container image | The bench, demos, evaluation | Not for controlling a building: BACnet broadcast, interface roles and the watchdog all need host networking and systemd, which most container setups hide |
 | Bill of materials, build provenance, signed metadata | Every install and every reviewer | See Signed updates, and Security target |
 
-The binary is `kelva-node`, with the web workspace built into it. The `kelva` command line tool is in the same package. TLS is rustls throughout; nothing depends on the system’s OpenSSL. The assistant, if the owner’s answer on AIO-161 keeps it separate, is its own package.
+The binary is `kelva-node`, with the web workspace built into it. The `kelva` command line tool is in the same package. TLS is rustls throughout; nothing depends on the system’s OpenSSL. The assistant is its own package, `kelva-assistant`, which the owner decided on 2026-12-19 (AIO-161; [assistant-process.md](assistant-process.md)).
 
 ### The service unit
 
@@ -100,9 +102,11 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/run/kelva/health.json` | The node's readiness for the updater's windows, rewritten every 10 s | No |
 | `/var/lib/kelva/lifecycle/starts.log` | The start log: one line per start and end, read by the node for restricted start and by the updater for the health window (supervision note) | No |
 | `/var/lib/kelva/logs/` | The log store: compressed segments of the node log with their indexes, bounded by age, size and the daily write share ([logging.md](logging.md)) | No |
-| `/var/lib/kelva/bundles/` | Scheduled bundles until copied off the box | No |
+| `/var/lib/kelva/bundles/` | Scheduled bundles, kept until they are copied to the archive target or a person downloads them, within the bundle schedule's retention (AIO-827) | No |
 | `/var/lib/kelva/cache/graph/` | The Brick view's Turtle files (AIO-531): the current revision's and the last that passed its check, at most 256 MiB each; owner `kelva`, mode `0750`; safe to delete, since the current one is rewritten on request | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
+| `/run/kelva-agent/agent.sock` | The agent socket, made by the node's socket unit `kelva-node-agent.socket` in a directory from a `tmpfiles.d` entry (`kelva:kelva-agent 0750`); owner `kelva`, group `kelva-agent`, mode `0660`; origin site network, road `local-agent` ([assistant-process.md](assistant-process.md)) | No |
+| `/usr/lib/kelva/assistant.enabled` | The root-owned marker the `kelva-assistant` package installs, mode 0644; the updater fetches the assistant release only while it exists | No |
 | `/run/kelva/`, a file system in memory | Made at boot by `tmpfiles.d`; owner `kelva`, group `kelva-admin`, mode `0750`. The memory tier of the instance snapshots (AIO-196) is a subdirectory with mode `0700` | No |
 
 Logs go to the node's own log store, and warnings and worse also to the system journal ([logging.md](logging.md), owner question 1).
@@ -116,13 +120,13 @@ Logs go to the node's own log store, and warnings and worse also to the system j
 
 ## Listeners and the network exposure statement
 
-The node opens two network listeners and one local socket (a third, the BACnet/SC integration hub, only after v0.12 First release where a hosted SC network is configured; [sc-integration-hub.md](sc-integration-hub.md)), and needs no outbound connection to run. Everything else it reaches is something a person configured, and the node can print that list as it stands.
+The node opens these, each in the table below: the HTTPS listener on management interfaces; BACnet/IP on field interfaces where a network is configured; two local sockets, the console socket and, while the assistant package is installed, the agent socket; and, while a link is paired, the site-link listener, which takes sessions over the node's own outbound tunnel and opens no port. After v0.12 First release a hosted BACnet/SC integration hub adds one more where a hosted SC network is configured ([sc-integration-hub.md](sc-integration-hub.md)). The node needs no outbound connection to run. Everything else it reaches is something a person configured, and the node can print that list as it stands.
 
 ### Interface roles
 
 Node settings give each network interface a role: management, field, or both. A box with one interface gives it both roles at first boot. On a box with more than one, the usual building layout, the HTTPS listener opens only on management interfaces and BACnet only on field interfaces (decided 2026-12-19, owner question 1). Until a person has set the roles on such a box, at the console with `kelva setup` or in `node.toml`, the HTTPS listener opens on none of its interfaces (decided 2026-12-19, owner; AIO-264). The node never routes IP between them (BACnet routing sessions are the one fenced exception; see remote-administration.md), and the package warns at install when the operating system has IP forwarding on.
 
-Roles also fix origin. A request on a management listener has origin “site network”; on the console socket, “console”. The site link (FS-29, later) will be a third listener with its own origin, so Emergency and fresh sign-in rules keep working when it arrives.
+Roles also fix origin. A request on a management listener has origin “site network”; on the console socket, “console”. On the agent socket it is “site network” with road `local-agent` ([assistant-process.md](assistant-process.md)); on the site-link listener, “remote” with road `site-link` ([site-link.md](site-link.md)), so Emergency and fresh sign-in rules hold on every door.
 
 ### What listens
 
@@ -130,6 +134,8 @@ Roles also fix origin. A request on a management listener has origin “site net
 | --- | --- | --- | --- | --- |
 | HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on; the read-only Haystack view at `/haystack/` only while its setting is on (AIO-531) | Always, once a box with more than one interface has its roles |
 | Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
+| Agent socket | Unix socket `/run/kelva-agent/agent.sock`, mode `0660`, owner `kelva`, group `kelva-agent` | The box only | The assistant process, origin site network, road `local-agent`; every agent credential it holds is bound to that road ([assistant-process.md](assistant-process.md)) | While the assistant package is installed and the node runs |
+| Site link | None: sessions arrive as streams on the node's outbound tunnel to the paired relay | Management routes only | The routes of the HTTPS listener, origin remote, road `site-link` ([site-link.md](site-link.md)) | While a link is paired |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |
 | BACnet/SC | None: the node dials the hub | Field or management | The SC driver | When an SC network is configured |
 | BACnet/SC integration hub | TCP 443 in `node.toml`, console only; 8443 where 443 is the HTTPS listener's on the same interface (after v0.12 First release) | Field only; management, service and remote roles refused | Enrolled peers, such as a BMS, each reaching only the node; the exposure statement lists each enrolment and the networks it routes ([sc-integration-hub.md](sc-integration-hub.md)) | When an SC network that hosts a hub is configured |
@@ -156,13 +162,20 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | BACnet/IP to field devices and routers | UDP 47808 | As above |
 | Out | BACnet/SC hub, primary and failover | TCP, the hub’s port, usually 443 | An SC network is configured |
 | Out | Identity provider | TCP 443 | OpenID Connect is configured |
+| Out | Hosts of agent client metadata documents | TCP 443 | Browser sign-in for sponsored agents is on (v0.12; [agent-experience.md](agent-experience.md)) |
+| Out | ACME server | TCP 443 | An ACME server is set for a certificate purpose (v0.12; [certificate-tooling.md](certificate-tooling.md)) |
 | Out | Time servers | UDP 123, TCP 4460 for NTS | Set in the operating system, not the node |
-| Out | Update server | TCP 443 | A person turned update checks on (owner question 8) |
-| Out | Webhook and mail destinations | As configured | An alarm route or integration names them |
+| Out | Release index on its fixed Pages origin, release files on the fixed release origin | TCP 443 | A person turned update checks on (owner question 8; [releases-and-channels.md](releases-and-channels.md)) |
+| Out | Webhook destinations, the mail relay and work item systems | As configured | An alarm route, a notification profile or an integration names them |
+| Out | Browser push services | TCP 443 | Web push is on (v0.10; [notifications-escalation.md](notifications-escalation.md)) |
+| Out | OpenADR VTN | TCP 443 or as enrolled | An OpenADR program is enrolled in the published demand policy ([demand-response.md](demand-response.md)) |
 | Out | Haystack servers, an existing building management system (BMS) | TCP 443 or as configured | A Haystack source is configured |
-| Out | Model provider | TCP 443 | The assistant package is installed and configured (AI on) |
+| Out | Model provider | TCP 443; plain HTTP to a site-network endpoint only while the AI and agents setting allows it ([assistant-process.md](assistant-process.md)) | The assistant package is installed and configured (AI on) |
 | Out | Log destinations: OpenTelemetry and syslog servers | TCP 4318, 6514 or as configured; UDP 514 only for plain syslog | An Administrator added a destination; adding or removing one regenerates the firewall profile in the same change ([logging.md](logging.md)) |
+| Out | Site link: the paired relay name (UDP and TCP 443), the ACME certificate authority and the Certificate Transparency monitor it uses, and the site's web proxy where one is named | As [site-link.md](site-link.md), “Exposure and the threat model” | A link is paired |
 | Out | DNS | UDP and TCP 53 | Any named destination above |
+
+Every outbound row but the BACnet rows, the time servers, DNS and the model provider is served by the egress guard (threat-model.md, F6); the model provider is called by the assistant process, not the node, with the bounds of [assistant-process.md](assistant-process.md): a client registers with it by kind, and these rows are generated from that registry, so a client cannot go out without a row (AIO-825).
 
 There is no inbound path from the internet, no phone-home and no licence check.
 
@@ -304,7 +317,7 @@ The node reports on itself through the same machinery it uses for a building: he
 | Update | Installed version, waiting update, last preflight result | An update waiting for a person |
 | Updater | The updater's state, its last result and when, the package's updater version | A request with no result within its time bound; a refused or abandoned update; a return |
 | Keys | Where the data key is held (TPM or file) | None; shown on the posture view |
-| Audit | Chain head, age of the last export off the box | None by default |
+| Audit | Chain head, age of the newest chain head that left the box (threat-model.md, F10) | None by default |
 
 A daily integrity check of the store (SQLite’s quick check) runs in the quiet hour; a failure is a High node alarm.
 
