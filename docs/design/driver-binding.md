@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with “Many devices on one BACnet network” (AIO-585), which also states how moved devices are handled until AIO-768.
+Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with “Many devices on one BACnet network” (AIO-585), which also states how moved devices are handled until AIO-768. Amended on 2026-12-20 by the priority array pass (AIO-780: the write models and the allow list fields of a virtual array), and on 2026-12-21 after its cross-note pass: the on-site test write passes when the release reaches what the array resolves to, and is not offered where another holder has the Operator slot (AIO-817).
 
 ## Summary and recommendation
 
@@ -404,7 +404,7 @@ The driver writes only when the value differs from what it last confirmed at tha
 | Haystack | `pointWrite` at the mapped level with the node’s name as `who` | `pointWrite` of null at the same level, after reading the write array | The point’s write array |
 | Modbus, and every other virtual array (a BACnet property with no priority array, OPC UA, readable KNX, MQTT with a state topic, echoed Sparkplug) | Write the value the virtual array resolved to, only if the device holds one of the node’s values; a mask write for packed bits | The same write of the new resolved value: the next slot or the relinquish default; nothing when the point has no relinquish default | Read the value; command authority adds its virtual array |
 
-`bacnet-ops` refuses priorities 1, 2, 5 and 6 by default through its write policy. The node keeps 1, 2 and 6 refused. It keeps 5 refused too, except on a single device where the slot survey shows slot 5 unused and the site maps Emergency to it; the shipped default for Emergency is 7 (decided 2026-12-19, command authority). Its `relinquish` writes NULL without reading first, so the read before release is composed in the driver. Telling the node’s own command from another writer’s at the same priority needs the value source properties (RB-3123).
+`bacnet-ops` refuses priorities 1, 2, 5 and 6 by default through its write policy. The node keeps 1, 2 and 6 refused. It keeps 5 refused too, except on each device where the slot survey shows slot 5 unused and the site maps Emergency to it; the shipped default for Emergency is 7 (decided 2026-12-19, command authority). Its `relinquish` writes NULL without reading first, so the read before release is composed in the driver. Telling the node’s own command from another writer’s at the same priority needs the value source properties (RB-3123).
 
 ### What a driver refuses to do
 
@@ -412,7 +412,9 @@ The driver has no call for these, whoever asks: writing device configuration (CO
 
 ### The on-site test write
 
-Before automation or an agent may command a point, a person runs a test write on site. The driver performs it as an ordinary claim at the Operator level with a short expiry: inspect, apply, read back, release, read back. Command authority records the result on the point’s allow-list entry. A point whose release does not return it to its earlier state fails the test.
+Before automation or an agent may command a point, a person runs a test write on site. The driver performs it as an ordinary claim at the Operator level with a short expiry: inspect, apply, read back, release, read back. Command authority records the result on the point’s allow-list entry. The release must return the point to what its priority array then resolves to, read back: on a device array, the device’s lower slots or its own relinquish default; on a virtual array, the next node claim or the relinquish default, which the person sees before the test because it may differ from the value the device held before. On a virtual array with no relinquish default the test is two claims, the test value and then the value read before the test, each read back; the release then writes nothing and the point is “left at” its earlier value, which passes. A point whose release does not reach that state fails the test (AIO-817).
+
+Where a field schedule or another writer holds the Operator level’s slot on the point, the test is not offered: every node level below that slot would be shadowed while it holds a value, so automation could never take effect there. The point stays unqualified with that reason, and the way forward is a person’s: manage the field schedule and move its Priority\_For\_Writing to a slot below every node level (16), or change the other writer.
 
 ## Beside an existing BMS on the same BACnet network
 
@@ -441,7 +443,7 @@ The same physical point can be reachable twice: directly on its controller and t
 
 ### Writing where the BMS also writes
 
-Command authority’s rules apply unchanged: the site’s level table maps each node level to its own BACnet priority and is confirmed on site before any write; the node never writes into a slot that holds another writer’s value and never fights for one. The driver’s contribution is the inspect call before every first write and every release, and the read back after.
+Command authority’s rules apply unchanged: the site’s level table maps each node level to its own slot and is confirmed on site before any write; the node never writes into a slot that holds another writer’s value and never fights for one. The driver’s contribution is the inspect call before every first write and every release, and the read back after.
 
 A BMS that commands the same point may show the node’s write as a changed input, and may raise an override alarm of its own. That effect is site specific and is part of the on-site test write.
 
