@@ -74,8 +74,9 @@ decision, the note wins: tell the lead so this file is corrected.
   "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
 - Phones use the same responsive workspace, installable, with no offline building data. A phone keeps
   only the person's own unsent observations, instrument readings, notes and photos, sent once with
-  the time typed and the time received. No command, acknowledgement, approval or configuration
-  change ever waits on it (AIO-935).
+  the time typed and the time received. Commands, test writes, releases, acknowledgements,
+  approvals, sign-offs, the stop switches and configuration changes never wait on it. It sends only
+  from an open page, never from the service worker, and a late item changes no verdict (AIO-935).
 - My visit (v0.9) lists one person's jobs, held items and acts from the node's own reads and keeps no
   copy. Finish visit releases nothing by itself (AIO-945).
 - Units: a site default with a per-person override. English only, through message catalogues.

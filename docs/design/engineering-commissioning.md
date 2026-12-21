@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all six decisions answered; build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue AIO-176.
+Status: accepted by the owner on 2026-12-19, with all six decisions answered (a seventh was added and answered on 2026-12-21); build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue AIO-176.
 
 **Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Commission; the editor stays at v0.10. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the v0.10 editor.
 
@@ -64,7 +64,7 @@ Only what the node cannot compute. Everything else is read from the records othe
 | Record | Holds | Written by |
 | --- | --- | --- |
 | Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | Engineer |
-| Waiver | One stage of one piece of equipment that will not be met, with the reason, the person and a review date | Engineer |
+| Waiver | One stage of one piece of equipment, or one point of its Check out stage, that will not be met, with the reason, the person and a review date | Engineer |
 | Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | Engineer |
 | Package | The handover archive, its digest and the owner’s acceptance | Node builds; owner’s administrator accepts |
 
@@ -127,7 +127,7 @@ A **direct output** is an actuator command: a position, speed or start and stop 
 1. **Values.** The node proposes test values by kind, inside the allow-list limits: for a binary point the opposite state; for a direct analog output two positions (25% and 75% of range by default); for a setpoint the present value plus and minus a step (2 °F or 1 °C by default for temperatures). The person may change them within the limits.
 2. **The write.** Inspect, apply at the Operator level with a short expiry, read back, release, read back, as decided. The record keeps the priority array before and after where the protocol has one.
 3. **The physical effect.** Judged as in the table below.
-4. **The verdict.** Passed, failed with a reason, or stopped. A failed point stays unqualified and can raise a light work item (FS-17) for the fix.
+4. **The verdict.** Passed, failed with a reason, or stopped. A failed point stays unqualified and can raise a light work item for the fix (FS-17; work items exist from v0.9).
 
 | Point | Physical effect | How it is judged |
 | --- | --- | --- |
@@ -146,21 +146,33 @@ Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7
 **One check.**
 
 1. The person measures at the sensor, names the instrument (and its calibration date, if known) and enters its reading. For a binary input they enter the state they see.
-2. The node makes one fresh read of the point, charged to that person's request budget, and keeps both values with their units and times. It judges only a value of quality ok that the device does not flag as in fault, overridden or out of service, on a page that is live. Otherwise it names the reason and records no verdict. A reading typed with no signal is sent later ([operator-workspace.md](operator-workspace.md), “Unsent input on a phone”). The node then judges it against the value its history holds for the time it was typed, under the same conditions and within the heartbeat rule of [histories.md](histories.md). With no such value, or a typed time marked uncertain, the verdict is could not measure, and the person checks again.
-3. The node compares the two. A difference at or inside the tolerance passes; a binary input passes when the states match.
-4. The verdict is passed, failed, or could not measure with a reason, with an optional note and photo. A failed check can raise a light work item, as a failed write can.
+2. When the reading reaches the node, the node makes one fresh read of the point and keeps both values with their units and times. The read is charged to the person's account inside the network's diagnose share, as a probe is ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)). The node judges the check only when that read succeeded within 30 seconds of the reading arriving, with quality ok, and the device does not flag the value as in fault, overridden or out of service. Anything else gives “could not measure” with its reason, an exhausted share included. The page being live is a help to the person and never part of this rule.
+   A reading is **late** when it was typed more than 30 seconds before the node received it. “Late readings” below says how it is judged.
+3. The node compares the two. A difference at or inside the tolerance passes; a binary or multistate input passes when the states match.
+4. The verdict is passed, failed, or could not measure with a reason, with an optional note and photo. A failed check can raise a light work item once work items exist (v0.9), as a failed write can.
 
-**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A class with no tolerance cannot be judged until the site sets one; the point stays open and says so. The defaults below are guesses, not measurements, to be set at the pilot like the feedback bands.
+**Which check is current.** The latest judged check by the time the node received it, so a failure after a pass reopens the point. “Could not measure” judges nothing and leaves an earlier result standing. A late check is the exception, below.
+
+**Late readings.** A reading typed with no signal waits on the phone and is sent later ([operator-workspace.md](operator-workspace.md), “Unsent input on a phone”). No fresh read can answer it, so the node judges it against the sample its history holds for the time it was typed, under the same conditions and within the heartbeat rule of [histories.md](histories.md).
+
+- The record keeps the sample's own time and says “judged from history” wherever the check is shown, the handover package included.
+- History keeps a sample only when the value moves by the point's dead-band. Where that dead-band is more than a quarter of the tolerance, the verdict is could not measure. So it is with no such sample, or with a typed time marked uncertain, and the person checks again.
+- A late check never replaces a judged check the node received before it, whichever was typed first. It becomes current only where the point has no judged check that still stands, and only if it was typed after whatever last ended one. Otherwise it is kept beside the current check. Where the two verdicts differ, the list and the board mark the point “check again” and the count does not move.
+- Several late readings are taken in the order the node receives them, under the same rule.
+
+**Where it is recorded from.** The origin of a check is the origin of the session that delivers it to the node, decided by the node ([remote-administration.md](remote-administration.md)). Nothing in the request states an origin, and a field that claims one is ignored. So a reading typed in a plant room and sent over a cellular connection comes from a remote session and is refused. It stays on the phone with that reason, and is accepted when the same person sends it from a local session.
+
+**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A smaller tolerance is the safer direction. The site may set one from zero up to twice the shipped default and no further, and a larger one is a looser change ([settings-and-rights.md](settings-and-rights.md)). Each check keeps the tolerance it was judged by, and a later change judges nothing again. A class with no shipped tolerance and no states to match, such as a counter or a power reading, is not on the list until the site sets one, from which point it is judged. Until then the board counts those points apart as “no tolerance set”, and they do not hold the stage open. The defaults below are guesses, not measurements, to be set at the pilot like the feedback bands.
 
 | Class of reading | Default tolerance |
 | --- | --- |
-| Air temperature | 2 °F (1 °C) |
-| Water temperature | 1 °F (0.5 °C) |
-| Relative humidity | 5 points |
+| Air temperature | 1 °C difference (shown as 1.8 °F) |
+| Water temperature | 0.5 °C difference (shown as 0.9 °F) |
+| Relative humidity | 5 percentage points |
 | Carbon dioxide | 100 ppm |
 | Pressure and flow | 10% of the instrument's reading, with a floor per class |
 
-**What it changes.** Nothing in the device. A person corrects the sensor or its offset in the controller, with the controller's own tool, and checks again. The check blocks no write, no fault rule and no promotion: it is evidence that readiness counts and the handover package carries. Equipment with a sensor nobody can reach is signed off through a waiver of its Check out stage, with a reason and a review date, and the board still shows the count.
+**What it changes.** Nothing in the device. A person corrects the sensor or its offset in the controller, with the controller's own tool, and checks again. The check blocks no write, no fault rule and no promotion: it is evidence that readiness counts and the handover package carries. It also **qualifies nothing**. It is a record kind of its own (`sk_`), and the qualification gate of [command-authority.md](command-authority.md) reads only test write records (`ck_`), so a passing sensor check on an allow-listed point leaves that point unqualified. A sensor nobody can reach is waived by itself: a waiver of the Check out stage may name one point, with a reason and a review date. The other points of the equipment stay owed, and the board shows open and waived counts side by side.
 
 **Not in the first release:** checking a sample of like sensors in place of each one, and a calibration schedule.
 
@@ -170,18 +182,26 @@ Twenty VAV dampers of one class can be stroked as one step: the person picks the
 
 ### The record
 
-The checkout record is the test write record of AIO-185, extended. One record per run, append-only; the latest passing record is the current one. A sensor check is a record of the same family with its own fields, and there the latest judged check is the current one, so a failure after a pass reopens the point. “Could not measure” judges nothing and leaves an earlier result standing.
+The checkout record (`ck_`) is the test write record of AIO-185, extended. One record per run, append-only; the latest passing record is the current one. A sensor check is a separate kind of record (`sk_`), append-only, one per check.
 
 | Field | Holds |
 | --- | --- |
 | Point and device | Point id; the device’s instance, vendor, model, firmware and object id at the time |
 | Who and where | The person who wrote and the witness on site (or one person doing both), the time, and each session’s origin (local or remote, per AIO-17) |
-| Kind | Write, or sensor check |
 | Write | Values, read-backs, release verified, priority array before and after |
 | Physical effect | Not required, judged by feedback (with the samples), or attested (with the observation, note and photo id) |
-| Sensor check | The node’s value and the instrument’s, each with its unit and time; the instrument; the tolerance used; the difference; the note and photo id |
-| Verdict | Passed, failed with reason, stopped; for a sensor check: passed, failed, could not measure |
+| Verdict | Passed, failed with reason, stopped |
 | Job | The commissioning job it belongs to, if any |
+
+| Field of a sensor check | Holds |
+| --- | --- |
+| Point and device, job | As above |
+| Who and where | The person, the delivering session's origin (always local), the time received, and for a late reading the time typed |
+| Values | The node's and the instrument's, each with its unit and time; whether the node's came from a fresh read or from history; the instrument and its calibration date |
+| Judgement | The tolerance used, the difference, and passed, failed, or could not measure with its reason |
+| Extras | The note and photo id, and the idempotency key |
+
+Each check writes the journal kind `checkout.sensor_checked` in the same transaction, with the point, the verdict, whether it is late and whether it became current.
 
 A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. A sensor check also stops being current when the point’s accepted class or its scaling in the node changes. It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
 
@@ -189,11 +209,15 @@ A record stops being current when the device is replaced (decided), when a resca
 
 A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run, and pauses the run when the witness leaves or their session stops answering. Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
 
-A sensor check needs the same role, and always a local session: the person who records it is the person who measured. A remote engineer can follow the run but cannot record a check, and agents and service tokens never do.
+A sensor check needs the same role, and always a local session: the person who records it is the person who measured. “Where it is recorded from” above says how the node decides that. A remote engineer can follow the run but cannot record a check, and agents and service tokens never do.
 
 ### On a phone
 
-The checkout page is the first page built phone-first: one piece of equipment per screen, the list in order, large controls, the live value and a feedback trace for the point under test, and the observation choices as buttons. A sensor shows its live value beside one number field for the instrument’s reading, in the person’s display units. The trace follows the workspace’s “not live” rule: when two 15 s stream heartbeats are missed, the value and trace grey out with their age, and the node does not judge feedback, or a sensor, from a trace that is not live. An observation or a reading typed while the signal is down waits on the phone and is sent later with both times (AIO-935); a test write never waits. A late observation counts toward a run only when the node did make that step, the same person was in the run, and the typed time falls between the apply and the release. Otherwise it is kept as a note on the record. It uses the operator workspace’s phone layout and point display (AIO-175). It runs over the site network, so it needs a listener certificate a phone accepts without a warning. AIO-177 proposes a small authority the node makes at first boot, limited to its own names and addresses: a phone installs it once from a QR code on the setup page, and renewals do not change it (pending that note’s owner question 2).
+The checkout page is the first page built phone-first: one piece of equipment per screen, the list in order, large controls, the live value and a feedback trace for the point under test, and the observation choices as buttons. A sensor shows its live value beside one number field for the instrument’s reading, in the person’s display units. The trace follows the workspace’s “not live” rule: when two 15 s stream heartbeats are missed, the value and trace grey out with their age, and the node does not judge feedback from a trace that is not live.
+
+An observation or a reading typed while the signal is down waits on the phone and is sent later (AIO-935); a test write never waits. **A late observation never judges a run.** An observation is an answer to one step of one run, and names both. It counts only when the node receives it while that step is open, over a local session, from a person in the run. A step opens at its apply and closes at its release. A step whose feedback judgement failed stays open for 2 minutes more, a constant, so the person on site can override the judgement with what they saw. At any other time the node keeps the observation as a note on the record: the run's verdict and the point's qualification stay as they were, and the person makes the quick test write again. The node uses its own time of receipt for this, never the time the phone says it was typed. An observation from a person who was not in the run is refused.
+
+The page uses the operator workspace’s phone layout and point display (AIO-175). It runs over the site network, so it needs a listener certificate a phone accepts without a warning. AIO-177 proposes a small authority the node makes at first boot, limited to its own names and addresses: a phone installs it once from a QR code on the setup page, and renewals do not change it (pending that note’s owner question 2).
 
 ## Functional tests
 

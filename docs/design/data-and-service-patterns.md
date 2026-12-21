@@ -81,7 +81,8 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | --- | --- | --- | --- |
 | Alarm occurrence | AIO-10, alarm handling | Ack, notes, owner, notifications, journal | Mint `ao_` |
 | Commissioning job | AIO-176 | Checkout records, test plan, route override, package | Mint `cj_` |
-| Point checkout record (write or sensor check) | AIO-176, AIO-185, AIO-929 | Readiness board, qualification gate, package | Mint `ck_` |
+| Point checkout record (a test write) | AIO-176, AIO-185 | Readiness board, qualification gate, package | Mint `ck_` |
+| Sensor check | AIO-929 | Readiness board, package, visit report; never the qualification gate | Mint `sk_` |
 | Functional test run | AIO-176 | Package, readiness board, API | Mint `tr_` |
 | Notification destination (webhook or mail endpoint) | AIO-10, notifications | Routes, outbox, journal | Mint `ds_` |
 | Rota | Notifications | Routes, contact plans | Mint `ro_` |
@@ -93,7 +94,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
 | Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest | SHA-256 |
 
-Check before minting: `ao`, `cj`, `ck`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
 

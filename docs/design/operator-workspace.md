@@ -333,14 +333,14 @@ Story S07: open an equipment page on a phone at the unit and see live values, tr
 - **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, My visit from v0.9, and both stop switches.
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the left rail becomes a drawer; the side panel becomes a full-screen sheet below the header and the status band; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
-- **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
+- **Installable, with no offline building data.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
 - **Reaching the node.** On site the phone reaches the node over the site network, which keeps working when the internet is down (S09). Sign-in when the identity provider is unreachable is AIO-177’s to state; its draft keeps open sessions and recommends opt-in linked local credentials per person. Its listener certificate proposal lets a phone trust the node once from a QR code, so the phone sees no browser warning.
 
 ### My visit
 
 Decided (owner, 2026-12-21, AIO-945), for v0.9 Notify, when work items arrive. A service visit touches jobs, overrides, checks and notes that live on different pages, and nothing asked a technician about their own overrides before they left. My visit gathers one person's part of those records on one page, phone first. It keeps no copy and is not a second register.
 
-It opens from a button on Now and from the person menu, for the Technician role and up. It is a page of Operations with no tab of its own.
+It opens from a button on Now and from the person menu, for the Technician role and up. It is a page of Operations with no tab of its own, at `/visit`.
 
 | Part | What it lists | What a person can do there |
 | --- | --- | --- |
@@ -350,29 +350,35 @@ It opens from a button on Now and from the person menu, for the Technician role 
 
 **The node lists what is held.** One read returns everything a person holds, so a service added later appears here without a change to the page. An item leaves the list only when the node says it ended.
 
-**The visit is a window, not a record.** It starts at the person's first sign-in or act of the day, in site time, and never before their last finish. The person can move the start back by up to 7 days, which covers a visit across midnight or one nobody finished.
+**The visit is a window, not a record.** It starts at the person's first sign-in or act of the day, in site time, and never before their last finish. The person can move the start back by up to 7 days, a constant, which covers a visit across midnight or one nobody finished.
 
-**Finish visit** asks about each thing still held: release it now, or leave it until its end time. It releases nothing by itself, and a person may finish with things held. It warns about unsent input. While the page is not live, Finish is disabled. Finishing writes one journal entry with the person, the window, the last journal sequence covered and the report's digest.
+**Finish visit** asks about each thing still held: release it now, or leave it until its end time. It releases nothing by itself, and a person may finish with things held. Something held “until released” has no end, so it is shown first and Finish needs a separate confirm that names each one. It warns about unsent input. While the page is not live, Finish is disabled. Finishing writes one journal entry of the kind `visit.finished`, a workspace kind and not an alarm one, with the person, the window, the last journal sequence covered and the report's digest.
 
-**The visit report** (AIO-298) opens in the report view, with JSON, CSV and print. It lists the person's acts from the audit trail, with their outcomes, and what they left held with each end time. An act the report does not know by kind is listed under “Other”, never dropped. A person reads their own report; another person's needs Read audit. A late item, typed during a visit and received after its finish, belongs to the next report, so a report never changes once made. The first release does not send it by email.
+**The visit report** (AIO-298) opens in the report view, with JSON, CSV and print. It lists the person's acts from the audit trail, with their outcomes, and what they left held with each end time. An act the report does not know by kind is listed under “Other”, never dropped. A person reads their own report; another person's needs Read audit. To a reader without Read audit the report names nobody else: where another person's act belongs beside theirs, such as the witness of a test write or who assigned a work item, it says “another person”. A late item, typed during a visit and received after its finish, belongs to the next report, so a report never changes once made. The first release does not send it by email.
 
 ### Unsent input on a phone
 
 Decided (owner, 2026-12-21, AIO-935): the phone keeps a person's own unsent input when the signal drops, and sends it later with both times. Plant rooms often have poor signal, and typing an observation twice is how observations stop being recorded. The rule against offline data was about building values, which can look current when they are not; a person's own words cannot. It arrives at v0.7 Commission with point checkout, the first page where a person types at the equipment.
 
-**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. Photos join when their storage on the node is designed.
+**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. Photos join when their storage on the node is designed. An observation, a reading, a note and a photo are each an ordinary API call with a key and a time typed; the node knows no special “late” call.
 
 **What never waits.** Commands, test writes, releases, acknowledgements, approvals, sign-offs, the stop switches and every change to configuration. Each needs the node's answer at that moment, so with no connection its control is disabled and says why. A write that left a phone late could move equipment nobody is watching.
 
-**What is stored.** In the browser's storage for the node's own address: the person, the subject's id and the name shown for it, the kind, the text or image, the unit, the time typed and an idempotency key made at that moment. No value, trend, alarm or API answer is stored, and no token.
+**What is stored.** In the browser's storage for the node's own address: the node id, the person, the subject's id and the name shown for it, the run and step for an observation, the kind, the text or image, the unit, the time typed and an idempotency key made at that moment. No value, trend, alarm or API answer is stored, and no token. An item is sent only to a node that answers with the same node id, since an address can come to mean another box.
 
-**How it is sent.** Items send by themselves once the page is live and the same person is signed in. The record on the node holds the item's key, so a repeat after a lost answer makes no second record, however late it comes. An “Unsent” count in the header opens the list, where each item can be sent, edited or discarded. An item leaves the list only when the node confirms it.
+**How it is sent.** Items send by themselves, oldest first and one per request, once the page is live and the same person is signed in. Only an open page sends: the service worker holds no item and there is no background sync, so nothing leaves the phone while nobody is looking. The person sees each result, accepted or refused with its reason, and what an accepted item did: judged, kept as a note, or could not measure. An “Unsent” count in the header opens the list at `/unsent`, where each item can be sent, edited or discarded. An item leaves the list only when the node confirms it or the person discards it.
 
-**Two times.** The node stores the time it received the item and, beside it, the time typed as the phone claimed it. Audit order always uses the first. The page shows both when they differ by more than a minute. The page also sends how far the phone's clock stood from the node's at the last contact before the item was typed and at sending. The node corrects the typed time by that, and marks it uncertain when the two differ by more than 5 seconds.
+**The key** is scoped to the person, so one person's key never answers another's call. The record on the node holds it, so a repeat after a lost answer makes no second record, however late it comes. The same key with a different body is refused, as for every call ([api-agent-interface.md](api-agent-interface.md)). So an item that was never sent, or that the node refused, may be edited, and an edit makes a new key and a new time typed. An item that was sent and got no answer may have arrived, so it is locked: the page sends it again unchanged and offers no edit until the node answers, and discarding it says that it may already be recorded.
 
-**On arrival** the node checks rights and the subject as for any call. A refused item stays on the phone with the reason, and its text can be copied. A late item never changes what was already decided on its subject; it is a record that arrived late.
+**Two times.** The node stores the time it received the item and, beside it, the time typed as the phone claimed it. Audit order always uses the first. The page shows both when they differ by more than 1 minute. The page also sends how far the phone's clock stood from the node's at the last contact before the item was typed and at sending. The node corrects the typed time by that, and marks it uncertain when the two differ by more than 5 seconds.
 
-**Limits.** 100 items and 100 MB per person and node (guesses). At a limit the page says so before the person types more. Input belongs to the person who typed it: anyone else who signs in on that phone sees only that another person has unsent input, never the text. A session that ends keeps the items. Signing out asks first, and signing out anyway deletes them. A browser may clear its storage by its own rules, and WebKit's browsers do so for a site left unused, so the page asks the browser to keep it and never calls an unsent item saved ([WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)). A lost phone can expose what its owner had not yet sent, and no more than that.
+**On arrival** the node checks rights, the subject and the origin of the delivering session as for any call; nothing the phone says about where or when changes that. It writes the ordinary journal entry of the item's kind, with both times, so the journal needs no kind of its own for a late one. A refused item stays on the phone with the reason, and its text can be copied.
+
+**A late item changes no decision.** A late observation is a note on its record and never judges a run or qualifies a point. A late reading is judged from history and never replaces a check the node received before it. Both rules, with their tests, are in [engineering-commissioning.md](engineering-commissioning.md) (“Late readings”, “On a phone”). A late note or photo is only ever a note or a photo.
+
+**What the node accepts.** The phone's own limits are a courtesy; the node keeps its own, and each is a typed refusal: text of at most 4,000 characters, a photo within the file store's limits, one item per request, at most 60 items a minute for one person, and a typed time at most 30 days old and at most 2 minutes ahead of the node after the correction above. The numbers are guesses. While the node's own clock is not trusted it accepts the item and marks the typed time uncertain.
+
+**Limits on the phone.** 100 items and 100 MB per person and node (guesses). These limits, the 1 minute, the 5 seconds and the bounds above are constants, not settings. At a limit the page says so before the person types more. Input belongs to the person who typed it: anyone else who signs in on that phone sees only that another person has unsent input, never the text. A session that ends keeps the items. Signing out asks first, and signing out anyway deletes them. A browser may clear its storage by its own rules, and WebKit's browsers do so for a site left unused, so the page asks the browser to keep it and never calls an unsent item saved ([WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)). A lost phone can expose what its owner had not yet sent, and no more than that.
 
 ### Units
 
@@ -460,6 +466,16 @@ A screen that misleads an operator is a hazard as real as a wrong write. Each ca
 | An override dialog is open while someone else overrides the same point | The commit is refused because the plan moved; the dialog shows the new plan; nothing is sent |
 | A write is refused, or applied but shadowed | The display shows the outcome and the level in control; no new value is drawn |
 | A write fails at the device | “Failed” with the device code; the value shown is the read-back |
+| The signal is lost while an item is being sent | The item stays, locked, and is sent again unchanged; the node holds one record |
+| The same key arrives twice, or with a different body, or from another person | One record and the first result; a refusal; and an unrelated call |
+| An observation arrives after its step has closed | Kept as a note; the verdict and the point's qualification do not move |
+| A late pass arrives after a failed sensor check, or a late failure after a pass | The earlier received check stays current; the point says “check again” |
+| A reading typed on site is sent over a remote session | Refused with the reason and kept on the phone; accepted later from a local session |
+| A second person signs in on the phone | They see that another person has unsent input, never its text, and none of it is sent |
+| The phone's clock is wrong, or changes while items wait | The typed time is corrected or marked uncertain; an uncertain reading judges nothing |
+| The browser clears its storage | The count goes to zero and the page never claims the items were sent |
+| The item limit is reached | The page says so before more is typed; nothing older is dropped |
+| Finish visit while not live, with unsent items, or with something held until released | Disabled; a warning with the count; a confirm that names each one |
 | The person’s role lacks a right but a crafted request sends it | The node refuses; the workspace shows the refusal; nothing changes |
 | Device or proposer text holds markup, script or 10 kB of text | Rendered as capped plain text; no element created from it |
 | A floor plan upload is SVG, 40 MB, or not an image | Refused on the node with a reason; nothing stored |
@@ -549,13 +565,16 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W19 | Unsent input on a phone: four kinds, sent once, both times kept (AIO-935, added 2026-12-21) | Web workspace | v0.7 Commission |
 | N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.5 Watch |
 | N2 | One report document shape and the report operations that use it | API and agents | v0.5 Watch |
+| N5 | Input typed earlier, on the node's side: key, both times, the bounds and typed refusals the four calls share (AIO-982); each record's issue uses it (AIO-929 readings, AIO-252 observations, AIO-872 notes) | API and agents | v0.7 Commission |
+| N6 | One read of everything a person holds, across claims, marks, shelves, captures and sessions, with where and until when (AIO-983) | API and agents | v0.9 Notify |
+| N7 | The visit window, `visit.finished` and the visit report built from the audit trail (AIO-298) | Site services | v0.9 Notify |
 | N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
 | W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
 | W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
 | W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
 | N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
 | W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
-| W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the visit report (AIO-298) and the work item sheet (AIO-944) | Web workspace | v0.9 Notify |
+| W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the work item sheet (AIO-944); its report is N7 | Web workspace | v0.9 Notify |
 | W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |

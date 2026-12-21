@@ -509,7 +509,6 @@ Each entry carries the sequence number, the node’s time and whether the node c
 | `alarm.attached_to_case`, `alarm.detached_from_case` | A person links an alarm to a case |
 | `alarm.handover_given`, `alarm.handover_taken` | A shift is handed over |
 | `work_item.created`, `work_item.changed` | A work item is made or moves |
-| `visit.finished` | A person finishes a service visit (AIO-298, v0.9): the person, the window, the last journal sequence covered and the report's digest |
 
 The actor is always one of: a named person, an agent (with its role and grant), a service principal, a node service, or “at the device, actor unknown” for mirrored acknowledgements.
 
