@@ -62,9 +62,16 @@ How it is taken in:
   the policy types (`DecodeConfig`, `ResponseShapePolicy`, `CommunityResponsePolicy`,
   `NotificationVarbindValidation`); the v3 user, protocol, engine and engine-cache types
   (`async_snmp::v3`); the notification receiver and processor types (`async_snmp::notification`);
-  and the error types. Everything else is refused, the PDU types, `ber`, `message`, `transport`
-  items other than `CommunityResponsePolicy`, `agent`, `handler` and `prelude` included, and so are
-  glob imports and renaming imports of the crate. Adding an item to the list is a reviewed change to
+  the error types; and the transport items two of this note's designs need. Binding a client to the
+  field interface goes through `UdpEndpoint`, `UdpEndpointBuilder`, `UdpHandle`, `RunningUdpEndpoint`
+  and `UdpControl` (the client builder has no bind option; `build_with_transport` takes the endpoint's
+  handle). Filtering notifications before they are decoded means the node owns the listener socket
+  and hands accepted datagrams to the processor, which takes `ProcessingInput`, `ReceivedPacket`,
+  `ReceivedMessageInfo` and `ProcessingLimits`. Because a transport handle can send raw bytes,
+  `disallowed-methods` also refuses `async_snmp::transport::RequestTransport::send` and
+  `send_with_timeout`: only the client sends on it. Everything else is refused, the PDU types, `ber`,
+  `message`, the other `transport` items, `agent`, `handler` and `prelude` included, and so are glob
+  imports and renaming imports of the crate. Adding an item to the list is a reviewed change to
   the check. A test asserts the driver's manifest declares write
   model "none" and no write half, and the diagnose half offers no SET tool. This is what is enforced;
   the device's read-only view or community is the backstop if it ever fails (B19).
@@ -108,11 +115,15 @@ How it is taken in:
   address of the field interface its network names, so polls never leave by the management side.
 - **Identity.** At first contact the driver reads `snmpEngineID` (v3 discovery, or
   `1.3.6.1.6.3.10.2.1.1.0` over v2c where the agent serves it) and `sysObjectID`, and the device row
-  keeps them. After that the stack's engine id cache is seeded from the device row, so nothing
-  authenticated is ever keyed to an engine id an attacker chose in a later discovery. The stack
-  discovers again on its own: at start, when a client is built, and when its cache entry expires
-  (300 s by default). After every such discovery the driver compares the engine id found with the
-  device row, and a mismatch is treated as a replaced device, below, never as a refresh. A different
+  keeps them. After that the driver pins the identity: it seeds the stack's engine cache from the
+  device row (`EngineCache::insert_discovered` with the stored engine id and message size), sets the
+  cache's lifetime longer than any client lives, and builds a client only after seeding, so a client
+  never discovers on its own. Discovery is one unauthenticated exchange, after which the request goes
+  out authenticated with keys localized to whatever id came back; a compare made afterwards could not
+  keep that first message off an id an attacker chose, so pinning has to come first. The driver
+  discovers again only through `rediscover_engine()`, after a person confirms. As a second line of
+  defence, the engine id in every authenticated reply is compared with the device row, and a mismatch
+  is treated as a replaced device, below, never as a refresh. A different
   engine id or `sysObjectID` at the same address is a replaced device: its points go down until a
   person confirms, as for BACnet (AIO-8, owner question 4), and only then is the engine id discovered
   again and the keys localized to it.
@@ -120,8 +131,9 @@ How it is taken in:
   message carries. Over v2c, `sysUpTime` is read in every poll cycle, and a drop marks a restart
   unless it falls from within 1% of 2^32: TimeTicks wrap after about 497 days, and that is a wrap,
   not a restart. `sysUpTime` times only the network card, so a restart never says the meter reset:
-  it marks every counter point on the device "possibly reset". On a counter so marked, the next
-  reading that is lower than the last one is a reset: the interval breaks and a person decides, as
+  it marks every counter point on the device "possibly reset", and the mark clears at that
+  counter's first reading after the restart. If that reading is lower than the last one, it is a
+  reset: the interval breaks and a person decides, as
   the metering note's rule says for a reset ([metering-energy-emissions.md](metering-energy-emissions.md)).
   The one exception is a previous reading within one expected increment of the counter's modulus
   (2^32 or 2^64), which is a rollover. A drop on a counter not so marked follows the metering
