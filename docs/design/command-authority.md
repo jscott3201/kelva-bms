@@ -392,6 +392,8 @@ A write that cannot be ended cleanly should not be started. The archived designs
 
 The comparison uses the value the device reported after the write, so a device that rounds or clamps does not defeat it. The value that was sent counts as the node’s beside it, because a value of the node that stays on the equipment is worse than the release of the same value of somebody else. When the read after the write gets lost, the first read that succeeds counts in its place, for as long as a request may be on its way and the device was not lost. Later nobody can tell a rounded number from another writer’s: the claim ends, and the slot is listed for a person.
 
+The 24 hours count on the boot clock, never the civil clock, and survive a restart (AIO-607): the claim stores how long its end has been under way, with the boot id and boot-clock reading at which that was last counted, at each try and every 10 minutes while nothing tries; a start in the same boot counts on from that reading, the time the node was down included, and a start in a new boot counts on from the stored time, so what came after that reading and while the machine was off is lost, never added.
+
 ### Rules for every protocol
 
 - **Intent first.** The claim is committed before the device is touched, and the end of a claim is committed before the release is sent. A person’s release is committed before the device is asked for anything new, however many requests wait, so a restart cannot forget it (build lead, 2026-12-20; built so in v0.1).

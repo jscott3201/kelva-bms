@@ -56,6 +56,9 @@ pub struct Claim {
     /// Why it ends, once that is decided. A claim that is over because a later one took its place has this when
     /// somebody has ended it since: it is released, and not in force again, if the later one never landed.
     pub ending: Option<Ending>,
+    /// How long the node has been bringing its end about. It is there exactly when [`ending`](Self::ending) is.
+    /// The ending stays as it was decided, and this goes on with time.
+    pub under_way: Option<UnderWay>,
     /// What is known of its release.
     pub release: Attempt,
     /// How often a release was tried.
@@ -188,8 +191,8 @@ pub enum ClaimState {
     /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet, or a
     /// request that was sent for it may still land.
     Ending {
-        /// Whether the node has tried for a day. A person should look at it. The node goes on trying. The day
-        /// begins again when the node starts anew.
+        /// Whether the end has been [under way](Claim::under_way) for a day, counted across starts of the node.
+        /// A person should look at it. The node goes on trying, and the mark stays.
         is_abandoned: bool,
     },
     /// It is over, and this is why.
@@ -308,6 +311,64 @@ pub struct Ending {
     pub by: Option<Writer>,
     /// Why, in their words.
     pub reason: Option<FieldText>,
+}
+
+/// How long the end of a claim has been under way: since it was decided, or since the claim was in force again
+/// while it was to end. After a day it is [marked](ClaimState::Ending) for a person.
+///
+/// It is counted on the boot clock and never on the civil clock, so a clock that is set forward does not make
+/// it longer. It is [`spent`](Self::spent) up to [`seen`](Self::seen), a reading of the boot clock in the run
+/// [`boot`](Self::boot), and in that run every moment after it as well:
+///
+/// - A start of the node in the same run counts the time that the node was stopped: the boot clock went on.
+/// - A start in another run cannot tell how long the machine was off, and counts on from `spent`. What went by
+///   after `seen` is lost, and never added.
+///
+/// So it is never longer than the time that went by since the end began. The node stores it with every try to
+/// bring the end about, and every 10 minutes while nothing tries, so another run loses at most that much beside
+/// the time that the machine was off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnderWay {
+    /// How long it had been under way at `seen`.
+    pub spent: Duration,
+    /// When it was last counted, on the boot clock of `boot`.
+    pub seen: MonotonicTime,
+    /// The run of the boot clock that `seen` belongs to.
+    pub boot: BootId,
+}
+
+impl UnderWay {
+    /// It begins at `now` of the run `boot`.
+    #[must_use]
+    pub const fn begins(boot: BootId, now: MonotonicTime) -> Self {
+        Self {
+            spent: Duration::ZERO,
+            seen: now,
+            boot,
+        }
+    }
+
+    /// How long it has been under way at `now` of the run `boot`.
+    ///
+    /// In the run of `seen` the time from `seen` to `now` is added. In another run nothing is, and neither for a
+    /// `now` before `seen`, which no run of a boot clock gives: a time of one run says nothing in another.
+    #[must_use]
+    pub fn at(&self, boot: &BootId, now: MonotonicTime) -> Duration {
+        let since = now.checked_duration_since(self.seen);
+        let since = since.filter(|_| *boot == self.boot).unwrap_or_default();
+        self.spent.saturating_add(since)
+    }
+
+    /// The same, counted up to `now` of the run `boot`. In that run it [is](Self::at) as long as before at every
+    /// later reading; in a run that is not the one of `seen`, it carries what was spent.
+    #[must_use]
+    pub fn seen_at(&self, boot: &BootId, now: MonotonicTime) -> Self {
+        Self {
+            spent: self.at(boot, now),
+            seen: now,
+            boot: boot.clone(),
+        }
+    }
 }
 
 /// What came of a write.
@@ -669,6 +730,9 @@ pub struct UnreadableClaim {
 mod tests {
     use std::collections::BTreeSet;
 
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -708,5 +772,136 @@ mod tests {
             assert_eq!(BootId::new(raw), Err(NotABootId), "{raw:?}");
         }
         assert!(BootId::new(&"b".repeat(64)).is_ok());
+    }
+
+    // How long an end has been under way.
+
+    fn run(number: u32) -> BootId {
+        BootId::new(&format!("run-{number}")).unwrap()
+    }
+
+    fn reading(seconds: u64) -> MonotonicTime {
+        MonotonicTime::from_origin(Duration::from_secs(seconds))
+    }
+
+    const fn seconds(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn an_end_under_way_counts_on_in_the_run_of_its_count_and_in_no_other() {
+        let under_way = UnderWay::begins(run(1), reading(100));
+        assert_eq!(under_way.at(&run(1), reading(100)), Duration::ZERO);
+        assert_eq!(under_way.at(&run(1), reading(160)), seconds(60));
+        // Another run, whatever its clock reads, and a reading of the same run from before the count.
+        for (boot, at) in [(run(2), 1000), (run(2), 10), (run(1), 99)] {
+            assert_eq!(under_way.at(&boot, reading(at)), Duration::ZERO, "{at}");
+        }
+        // Counted again in its run, it is as long as it was at every later reading.
+        let again = under_way.seen_at(&run(1), reading(160));
+        assert_eq!(again.spent, seconds(60));
+        assert_eq!(again.at(&run(1), reading(200)), seconds(100));
+        assert_eq!(under_way.at(&run(1), reading(200)), seconds(100));
+        // In another run it carries what was spent up to that count, and counts on from there.
+        let carried = again.seen_at(&run(2), reading(10));
+        assert_eq!(
+            carried,
+            UnderWay {
+                spent: seconds(60),
+                seen: reading(10),
+                boot: run(2),
+            }
+        );
+        assert_eq!(carried.at(&run(2), reading(70)), seconds(120));
+        assert_eq!(carried.at(&run(1), reading(70)), seconds(60));
+    }
+
+    #[test]
+    fn an_end_under_way_past_the_end_of_time_stays_there() {
+        let under_way = UnderWay {
+            spent: Duration::MAX,
+            seen: reading(1),
+            boot: run(1),
+        };
+        assert_eq!(under_way.at(&run(1), reading(u64::MAX)), Duration::MAX);
+        let last = MonotonicTime::from_origin(Duration::MAX);
+        assert_eq!(under_way.seen_at(&run(1), last).spent, Duration::MAX);
+    }
+
+    /// What happens to the node while an end is under way. Times in seconds.
+    #[derive(Clone, Debug)]
+    enum Event {
+        /// It runs this long.
+        Runs(u64),
+        /// It counts the end and stores it.
+        Stores,
+        /// It is off this long and starts again in the same run of the boot clock.
+        Restarts(u64),
+        /// The machine is off this long and starts in another run, whose clock reads this then.
+        Reboots(u64, u64),
+    }
+
+    fn any_event() -> impl Strategy<Value = Event> {
+        let length = 0..200_000_u64;
+        prop_oneof![
+            length.clone().prop_map(Event::Runs),
+            Just(Event::Stores),
+            length.clone().prop_map(Event::Restarts),
+            (length, 0..10_000_000_u64).prop_map(|(off, at)| Event::Reboots(off, at)),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+        /// A start takes up what was stored last, and nothing that the node counted after it. The model keeps
+        /// its own times; a run of the boot clock tells the time that went by, the time off included.
+        #[test]
+        fn an_end_under_way_never_counts_more_than_went_by_and_loses_only_what_another_run_cannot_see(
+            begins in 0..10_000_000_u64,
+            events in vec(any_event(), 0..40),
+        ) {
+            let mut boot = 0;
+            let mut now = begins;
+            let mut under_way = UnderWay::begins(run(boot), reading(now));
+            let mut stored = under_way.clone();
+            // The time since it began, and how long it should be under way.
+            let (mut real, mut expected) = (0, 0);
+            // When it was stored last, in which run, and what it should have been then.
+            let (mut stored_at, mut stored_in, mut stored_expected) = (now, boot, 0);
+            for event in events {
+                match event {
+                    Event::Runs(length) => {
+                        now += length;
+                        real += length;
+                        expected += length;
+                    }
+                    Event::Stores => {
+                        under_way = under_way.seen_at(&run(boot), reading(now));
+                        stored = under_way.clone();
+                        (stored_at, stored_in, stored_expected) = (now, boot, expected);
+                    }
+                    Event::Restarts(off) => {
+                        now += off;
+                        real += off;
+                        under_way = stored.seen_at(&run(boot), reading(now));
+                        let since_store = if stored_in == boot { now - stored_at } else { 0 };
+                        expected = stored_expected + since_store;
+                    }
+                    Event::Reboots(off, at) => {
+                        real += off;
+                        boot += 1;
+                        now = at;
+                        under_way = stored.seen_at(&run(boot), reading(now));
+                        expected = stored_expected;
+                    }
+                }
+                prop_assert_eq!(under_way.at(&run(boot), reading(now)), seconds(expected));
+                prop_assert!(expected <= real);
+                if boot == 0 {
+                    prop_assert_eq!(expected, real);
+                }
+            }
+        }
     }
 }

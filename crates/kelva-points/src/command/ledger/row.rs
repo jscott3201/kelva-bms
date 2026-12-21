@@ -12,7 +12,7 @@ use rusqlite::{Connection, Row, params_from_iter};
 use super::failed;
 use crate::command::claim::{
     Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Outcome,
-    Refusal, Refused, Sent, Slot, UnreadableClaim,
+    Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
 use crate::command::level::Level;
 use crate::command::request::{
@@ -31,6 +31,8 @@ use crate::text::FieldText;
 ///   not a number is `bits:` and its 64 bits in hexadecimal, because a device may report that and it has to
 ///   be known again. A slot can be `empty` and `unreadable` as well.
 /// - From `slot` to `ends_utc_us` the row says where the claim is written and how long it lasts.
+/// - From `ending_spent_ns` to `ending_seen_in_boot` it says how long the end has been under way: so long at that
+///   reading of the boot clock, in that run of it. They are there exactly when the end is decided.
 pub(super) const TABLE: &str = "\
 CREATE TABLE points_claim (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,6 +79,9 @@ CREATE TABLE points_claim (
     ending_utc_us INTEGER,
     ending_by TEXT,
     ending_reason TEXT,
+    ending_spent_ns INTEGER,
+    ending_seen_boot_ns INTEGER,
+    ending_seen_in_boot TEXT,
     release_sent TEXT NOT NULL CHECK (release_sent IN ('no', 'yes', 'unknown')),
     release_answer TEXT,
     release_error TEXT,
@@ -91,7 +96,10 @@ CREATE TABLE points_claim (
     CHECK (state NOT IN ('pending', 'applied', 'shadowed', 'unconfirmed', 'ending')
         OR (slot IS NOT NULL AND place IS NOT NULL AND sent_value IS NOT NULL
             AND ends_boot_ns IS NOT NULL AND ends_in_boot IS NOT NULL)),
-    CHECK (state <> 'ending' OR ending_cause IS NOT NULL)
+    CHECK (state <> 'ending' OR ending_cause IS NOT NULL),
+    CHECK ((ending_cause IS NULL) = (ending_spent_ns IS NULL)
+        AND (ending_cause IS NULL) = (ending_seen_boot_ns IS NULL)
+        AND (ending_cause IS NULL) = (ending_seen_in_boot IS NULL))
 ) STRICT";
 
 /// In the order of their names.
@@ -161,6 +169,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
         Outcome::Failed(failed) => (None, Some(failed.cause.code()), Some(&failed.text)),
     };
     let ending = claim.ending.as_ref();
+    let under_way = claim.under_way.as_ref();
     let mut columns = vec![
         ("claim", claim.id.to_string().into()),
         (
@@ -222,6 +231,18 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
                     .and_then(|ending| ending.reason.as_ref())
                     .map(FieldText::as_str),
             ),
+        ),
+        (
+            "ending_spent_ns",
+            under_way.map(|under_way| nanos(under_way.spent)).into(),
+        ),
+        (
+            "ending_seen_boot_ns",
+            under_way.map(|under_way| instant(under_way.seen)).into(),
+        ),
+        (
+            "ending_seen_in_boot",
+            text(under_way.map(|under_way| under_way.boot.as_str())),
         ),
         ("release_tries", claim.release_tries.into()),
         ("over_cause", text(over_cause)),
@@ -313,6 +334,11 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
     if state.is_open() && hold.is_none() {
         return Err("slot");
     }
+    let ending = ending(row)?;
+    let under_way = under_way(row)?;
+    if ending.is_some() != under_way.is_some() {
+        return Err("ending_spent_ns");
+    }
     Ok(Claim {
         id: parsed(row, "claim")?,
         key: optional::<String>(row, "request_key")?
@@ -336,7 +362,8 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
         outcome: outcome(row)?,
         state,
         write: attempt(row, &WRITE)?,
-        ending: ending(row)?,
+        ending,
+        under_way,
         release: attempt(row, &RELEASE)?,
         release_tries: get(row, "release_tries")?,
         over_at: time(row, "over_utc_us")?,
@@ -444,6 +471,20 @@ fn ending(row: &Row<'_>) -> Result<Option<Ending>, &'static str> {
         by: by.map(|by| person(by, "ending_by")).transpose()?,
         reason: reason.map(|reason| FieldText::new(&reason)),
     }))
+}
+
+/// How long the end has been under way, if it is decided: all three columns, or none of them.
+fn under_way(row: &Row<'_>) -> Result<Option<UnderWay>, &'static str> {
+    let spent = length(row, "ending_spent_ns")?;
+    let seen = instant_from(row, "ending_seen_boot_ns")?;
+    let boot = optional_coded(row, "ending_seen_in_boot", |id| BootId::new(id).ok())?;
+    match (spent, seen, boot) {
+        (Some(spent), Some(seen), Some(boot)) => Ok(Some(UnderWay { spent, seen, boot })),
+        (None, None, None) => Ok(None),
+        (None, _, _) => Err("ending_spent_ns"),
+        (_, None, _) => Err("ending_seen_boot_ns"),
+        (_, _, None) => Err("ending_seen_in_boot"),
+    }
 }
 
 fn attempt(row: &Row<'_>, names: &AttemptNames) -> Result<Attempt, &'static str> {

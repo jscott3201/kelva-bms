@@ -39,6 +39,11 @@ fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     }
 }
 
+/// The run of the boot clock that every claim here is made in.
+fn first_run() -> BootId {
+    BootId::new("first").unwrap()
+}
+
 /// A claim for 21 that was made ten minutes after the start of the clock and lasts 30 minutes.
 fn claim(number: u8) -> Claim {
     let made = after(10 * MINUTE);
@@ -73,6 +78,7 @@ fn claim(number: u8) -> Claim {
         state: ClaimState::Pending,
         write: Attempt::none(Sent::Unknown),
         ending: None,
+        under_way: None,
         release: Attempt::none(Sent::No),
         release_tries: 0,
         over_at: None,
@@ -121,7 +127,7 @@ fn in_force(number: u8, held: f64) -> Held {
     let seen = levels_at(10 * MINUTE, &[(SLOT, Some(held))]);
     let seen = report(WriteAnswer::Accepted, Ok(seen));
     let (held, changed) =
-        Held::new(claim(number), None).written(&seen, IN_FLIGHT, after(10 * MINUTE));
+        Held::new(claim(number), None, first_run()).written(&seen, IN_FLIGHT, after(10 * MINUTE));
     let held = held.unwrap();
     assert_eq!(held.claim.state, ClaimState::Applied);
     assert_eq!(changed, from_ref(&held.claim));
@@ -217,6 +223,17 @@ fn an_end_that_was_decided_stands_after_any_restart() {
     let claim = ending.claim;
     let second = boot("second", true);
     let held = Held::resumed(claim.clone(), None, &second, IN_FLIGHT, after(MINUTE));
+    // Only the time it has been under way goes on, in the run of this start: from nothing, as it had been
+    // under way for nothing when it was last counted.
+    let under_way = UnderWay {
+        spent: Duration::ZERO,
+        seen: after(MINUTE).monotonic(),
+        boot: second.id.clone(),
+    };
+    let claim = Claim {
+        under_way: Some(under_way),
+        ..claim
+    };
     assert_eq!(held.claim, claim);
     // Nothing ends it for another reason either.
     let mut held = held;
@@ -274,6 +291,86 @@ fn an_end_that_cannot_be_brought_about_is_marked_after_a_day_and_once() {
     assert!(held.claim.is_open());
 }
 
+/// The end is decided 20 minutes after the start of the clock, and counted at 30 minutes: that is what the
+/// ledger has.
+#[test]
+fn an_end_counts_on_after_a_start_with_the_time_off_in_the_same_run_and_without_it_in_another() {
+    let day = 24 * 60 * MINUTE;
+    let nanosecond = Duration::from_nanos(1);
+    let mut ending = in_force(1, 21.0);
+    ending.end(EndCause::Released, None, None, after(20 * MINUTE));
+    assert!(ending.count(after(30 * MINUTE).monotonic()));
+    let stored = ending.claim;
+    let marked = |mut held: Held, at: Duration| {
+        let early = at.checked_sub(nanosecond).unwrap();
+        assert!(!held.abandon(day, after(early).monotonic()), "{at:?}");
+        assert!(held.abandon(day, after(at).monotonic()), "{at:?}");
+    };
+
+    // The same run: the node was off from 30 to 50 minutes, and that counts.
+    let first = boot("first", false);
+    let same = Held::resumed(stored.clone(), None, &first, IN_FLIGHT, after(50 * MINUTE));
+    marked(same, day + 20 * MINUTE);
+
+    // Another run, whatever its clock reads, or a reading of the same run from before the count: 10 minutes
+    // were spent, and nothing after the count is known.
+    let second = boot("second", true);
+    for (boot, start) in [
+        (&second, MINUTE),
+        (&second, 1000 * MINUTE),
+        (&first, 25 * MINUTE),
+    ] {
+        let held = Held::resumed(stored.clone(), None, boot, IN_FLIGHT, after(start));
+        let spent = held.claim.under_way.as_ref().unwrap().spent;
+        assert_eq!(spent, 10 * MINUTE, "{boot:?} {start:?}");
+        marked(held, start + day - 10 * MINUTE);
+    }
+
+    // A claim without an end has nothing to count.
+    assert!(!in_force(2, 21.0).count(after(30 * MINUTE).monotonic()));
+}
+
+#[test]
+fn an_end_that_nothing_counted_for_a_while_is_counted_for_itself() {
+    let every = 10 * MINUTE;
+    let at = |time: Duration| after(time).monotonic();
+    let mut held = in_force(1, 21.0);
+    assert!(!held.count_after(every, at(100 * MINUTE)));
+    held.end(EndCause::Released, None, None, after(20 * MINUTE));
+    let early = 30 * MINUTE - Duration::from_nanos(1);
+    assert!(!held.count_after(every, at(early)));
+    assert!(held.count_after(every, at(30 * MINUTE)));
+    assert!(!held.count_after(every, at(35 * MINUTE)));
+    // A try counts it as well, and the next count for itself comes that long after the try.
+    assert!(held.count(at(38 * MINUTE)));
+    assert!(!held.count_after(every, at(47 * MINUTE)));
+    assert!(held.count_after(every, at(48 * MINUTE)));
+    let under_way = held.claim.under_way.clone().unwrap();
+    assert_eq!(
+        (under_way.spent, under_way.seen),
+        (28 * MINUTE, at(48 * MINUTE))
+    );
+
+    // A count of another run is counted again at once, whatever its reading, and nothing is added to it.
+    let zeroth = BootId::new("zeroth").unwrap();
+    for seen in [at(10 * MINUTE), at(1000 * MINUTE)] {
+        let other = UnderWay {
+            spent: 5 * MINUTE,
+            seen,
+            boot: zeroth.clone(),
+        };
+        held.claim.under_way = Some(other);
+        assert!(held.count_after(every, at(50 * MINUTE)));
+        let counted = held.claim.under_way.clone().unwrap();
+        assert_eq!(
+            (counted.spent, counted.seen),
+            (5 * MINUTE, at(50 * MINUTE)),
+            "{seen:?}"
+        );
+        assert_eq!(counted.boot, under_way.boot);
+    }
+}
+
 #[test]
 fn a_request_that_the_link_did_not_say_it_took_is_not_called_sent() {
     let now = after(11 * MINUTE);
@@ -281,7 +378,7 @@ fn a_request_that_the_link_did_not_say_it_took_is_not_called_sent() {
         taken: false,
         ..report(WriteAnswer::Nothing, Err(CallError::NoAnswer))
     };
-    let (held, _) = Held::new(claim(1), None).written(&not_taken, IN_FLIGHT, now);
+    let (held, _) = Held::new(claim(1), None, first_run()).written(&not_taken, IN_FLIGHT, now);
     assert_eq!(held.unwrap().claim.write.sent, Sent::Unknown);
     let mut held = in_force(1, 21.0);
     held.end(EndCause::Released, None, None, now);
@@ -330,7 +427,7 @@ fn when_a_later_write_does_not_land_the_earlier_claim_is_in_force_again() {
         let earlier = in_force(1, 18.0).claim;
         let mut later = claim(2);
         later.replaces = Some(earlier.id);
-        Held::new(later, Some(earlier))
+        Held::new(later, Some(earlier), first_run())
     };
     assert_eq!(numbers(&later().ours()), [21.0, 18.0]);
     let before = levels(&[(SLOT, Some(18.0))]);
