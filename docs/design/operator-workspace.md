@@ -12,7 +12,13 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
+<<<<<<< ours
 **Amended on 2026-12-21 (owner, building operator review).** Open fault cases join the attention list at v0.8 Operate, not v0.10 (AIO-100, AIO-959). Five items the operator’s day review of 2026-12-19 asked for now have a place here: equipment summary tables (AIO-938), the shelve and out of service screens (AIO-939), favourites (AIO-484), an office alarm screen, still to be designed (AIO-940), and the “How it is meant to run” tab (AIO-941). A person may approve some proposals on a phone (AIO-243), and every page head has a help link (AIO-612). Operators first use the workspace at the pilot. The screen inventory follows the milestones Linear holds. The bounds around these items (sort rules, caps, addresses, what a count says before the node can count it) are design lead calls of the same day.
+=======
+**Amended on 2026-12-21 (owner, AIO-935).** A phone keeps what a person typed and has not yet sent, and nothing else, so a dropped signal does not lose it. Building data is still never stored on a phone, and no command ever waits there (“Unsent input on a phone”).
+
+**Amended on 2026-12-21 (owner, AIO-945).** A technician's service visit gets one page at v0.9 Notify, “My visit”: my jobs, what I still hold, my notes and photos, and Finish visit, which makes the visit report.
+>>>>>>> theirs
 
 ## Summary
 
@@ -24,7 +30,7 @@ The operator workspace is one web application, served by the node, that shows th
 - **One point display.** Value, unit, quality, age and who is in control, the same at every size. A value is never shown as live unless the stream has confirmed it.
 - **One “why is this value” panel.** It joins the claim in control and those it shadows (AIO-15), the sequence’s frame and logic (AIO-31) and the equipment timeline (AIO-56).
 - **One report view.** Every report is a document the node builds, shown as tables with units, exported as JSON or CSV. The alarm, coverage, trial, divergence and handover reports all use it.
-- **Phone is the same workspace.** Responsive pages for the technician at the unit, installable to a home screen, with no offline data.
+- **Phone is the same workspace.** Responsive pages for the technician at the unit, installable to a home screen, with no offline building data.
 - **Safe by construction in the browser.** Writes always show the node’s plan first and never update optimistically. Device text is plain text. Both stop switches are on every page.
 
 The workspace is an API client with no private route (AIO-18). Every page reads through the generated TypeScript client and the event stream, so anything a person sees, a script or an agent can read the same way.
@@ -349,12 +355,60 @@ The assistant is a separate optional process that connects as an agent sponsored
 
 Story S07: open an equipment page on a phone at the unit and see live values, trends and active faults. The phone gets the same workspace, laid out for a narrow screen, not a second application (owner question 3).
 
+<<<<<<< ours
 - **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, and both stop switches.
 - **Approving a proposal on a phone** (owner, 2026-12-21, AIO-243, v0.11). A person may approve an agent’s or another person’s proposal on a phone when the act is one the phone already offers directly, such as an override or a one-off schedule change. The diff, the right needed and the sign-in rules are the same as on a large screen. Any other proposal can be read and rejected on a phone, and says it is approved on a large screen. Editing a proposal is a large-screen task whatever the act. With no connection the approve control is disabled and says why.
+=======
+- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, My visit from v0.9, and both stop switches.
+>>>>>>> theirs
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the left rail becomes a drawer; the side panel becomes a full-screen sheet below the header and the status band; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
-- **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current.
+- **Installable, with no offline building data.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
 - **Reaching the node.** On site the phone reaches the node over the site network, which keeps working when the internet is down (S09). Sign-in when the identity provider is unreachable is AIO-177’s to state; its draft keeps open sessions and recommends opt-in linked local credentials per person. Its listener certificate proposal lets a phone trust the node once from a QR code, so the phone sees no browser warning.
+
+### My visit
+
+Decided (owner, 2026-12-21, AIO-945), for v0.9 Notify, when work items arrive. A service visit touches jobs, overrides, checks and notes that live on different pages, and nothing asked a technician about their own overrides before they left. My visit gathers one person's part of those records on one page, phone first. It keeps no copy and is not a second register.
+
+It opens from a button on Now and from the person menu, for the Technician role and up. It is a page of Operations with no tab of its own, at `/visit`.
+
+| Part | What it lists | What a person can do there |
+| --- | --- | --- |
+| My jobs | Open work items assigned to me or to my role, by due date, then place | Open the work item, move its status, add a note |
+| What I still hold | My overrides, maintenance and out of service marks, alarms I shelved, open captures, engineering mode and routing sessions, each with where and until when | Release, end or extend, one at a time, through that act's usual plan and right |
+| This visit | My notes, photos, checks and other acts since the visit began, and the count of unsent input | Open or add |
+
+**The node lists what is held.** One read returns everything a person holds, so a service added later appears here without a change to the page. An item leaves the list only when the node says it ended.
+
+**The visit is a window, not a record.** It starts at the person's first sign-in or act of the day, in site time, and never before their last finish. The person can move the start back by up to 7 days, a constant, which covers a visit across midnight or one nobody finished.
+
+**Finish visit** asks about each thing still held: release it now, or leave it until its end time. It releases nothing by itself, and a person may finish with things held. Something held “until released” has no end, so it is shown first and Finish needs a separate confirm that names each one. It warns about unsent input. While the page is not live, Finish is disabled. Finishing writes one journal entry of the kind `visit.finished`, a workspace kind and not an alarm one, with the person, the window, the last journal sequence covered and the report's digest.
+
+**The visit report** (AIO-298) opens in the report view, with JSON, CSV and print. It lists the person's acts from the audit trail, with their outcomes, and what they left held with each end time. An act the report does not know by kind is listed under “Other”, never dropped. A person reads their own report; another person's needs Read audit. To a reader without Read audit the report names nobody else: where another person's act belongs beside theirs, such as the witness of a test write or who assigned a work item, it says “another person”. A late item, typed during a visit and received after its finish, belongs to the next report, so a report never changes once made. The first release does not send it by email.
+
+### Unsent input on a phone
+
+Decided (owner, 2026-12-21, AIO-935): the phone keeps a person's own unsent input when the signal drops, and sends it later with both times. Plant rooms often have poor signal, and typing an observation twice is how observations stop being recorded. The rule against offline data was about building values, which can look current when they are not; a person's own words cannot. It arrives at v0.7 Commission with point checkout, the first page where a person types at the equipment.
+
+**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. Photos join when their storage on the node is designed. An observation, a reading, a note and a photo are each an ordinary API call with a key and a time typed; the node knows no special “late” call.
+
+**What never waits.** Commands, test writes, releases, acknowledgements, approvals, sign-offs, the stop switches and every change to configuration. Each needs the node's answer at that moment, so with no connection its control is disabled and says why. A write that left a phone late could move equipment nobody is watching.
+
+**What is stored.** In the browser's storage for the node's own address: the node id, the person, the subject's id and the name shown for it, the run and step for an observation, the kind, the text or image, the unit, the time typed and an idempotency key made at that moment. No value, trend, alarm or API answer is stored, and no token. An item is sent only to a node that answers with the same node id, since an address can come to mean another box.
+
+**How it is sent.** Items send by themselves, oldest first and one per request, once the page is live and the same person is signed in. Only an open page sends: the service worker holds no item and there is no background sync, so nothing leaves the phone while nobody is looking. The person sees each result, accepted or refused with its reason, and what an accepted item did: judged, kept as a note, or could not measure. An “Unsent” count in the header opens the list at `/unsent`, where each item can be sent, edited or discarded. An item leaves the list only when the node confirms it or the person discards it.
+
+**The key** is scoped to the person, so one person's key never answers another's call. The record on the node holds it, so a repeat after a lost answer makes no second record, however late it comes. The same key with a different body is refused, as for every call ([api-agent-interface.md](api-agent-interface.md)). So an item that was never sent, or that the node refused, may be edited, and an edit makes a new key and a new time typed. An item that was sent and got no answer may have arrived, so it is locked: the page sends it again unchanged and offers no edit until the node answers, and discarding it says that it may already be recorded.
+
+**Two times.** The node stores the time it received the item and, beside it, the time typed as the phone claimed it. Audit order always uses the first. The page shows both when they differ by more than 1 minute. The page also sends how far the phone's clock stood from the node's at the last contact before the item was typed and at sending. The node corrects the typed time by that, and marks it uncertain when the two differ by more than 5 seconds.
+
+**On arrival** the node checks rights, the subject and the origin of the delivering session as for any call; nothing the phone says about where or when changes that. It writes the ordinary journal entry of the item's kind, with both times, so the journal needs no kind of its own for a late one. A refused item stays on the phone with the reason, and its text can be copied.
+
+**A late item changes no decision.** A late observation is a note on its record and never judges a run or qualifies a point. A late reading is judged from history and never replaces a check the node received before it. Both rules, with their tests, are in [engineering-commissioning.md](engineering-commissioning.md) (“Late readings”, “On a phone”). A late note or photo is only ever a note or a photo.
+
+**What the node accepts.** The phone's own limits are a courtesy; the node keeps its own, and each is a typed refusal: text of at most 4,000 characters, a photo within the file store's limits, one item per request, at most 60 items a minute for one person, and a typed time at most 30 days old and at most 2 minutes ahead of the node after the correction above. The numbers are guesses. While the node's own clock is not trusted it accepts the item and marks the typed time uncertain.
+
+**Limits on the phone.** 100 items and 100 MB per person and node (guesses). These limits, the 1 minute, the 5 seconds and the bounds above are constants, not settings. At a limit the page says so before the person types more. Input belongs to the person who typed it: anyone else who signs in on that phone sees only that another person has unsent input, never the text. A session that ends keeps the items. Signing out asks first, and signing out anyway deletes them. A browser may clear its storage by its own rules, and WebKit's browsers do so for a site left unused, so the page asks the browser to keep it and never calls an unsent item saved ([WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)). A lost phone can expose what its owner had not yet sent, and no more than that.
 
 ### Units
 
@@ -410,7 +464,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 4. **Text is text.** Device, site and proposer text is rendered as text; raw HTML insertion is banned by lint. Untrusted fields keep their marking from the API.
 5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from.
 6. **Nothing in the browser decides authority.** The workspace hides what a role cannot do, as AIO-17 says, but every check happens on the node; the tests include a client that shows a hidden action and is refused.
-7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage.
+7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage. It keeps no building data there either, and a person's own unsent input is the only content it does keep (“Unsent input on a phone”).
 
 ## With AI off and with AI on
 
@@ -442,6 +496,16 @@ A screen that misleads an operator is a hazard as real as a wrong write. Each ca
 | An override dialog is open while someone else overrides the same point | The commit is refused because the plan moved; the dialog shows the new plan; nothing is sent |
 | A write is refused, or applied but shadowed | The display shows the outcome and the level in control; no new value is drawn |
 | A write fails at the device | “Failed” with the device code; the value shown is the read-back |
+| The signal is lost while an item is being sent | The item stays, locked, and is sent again unchanged; the node holds one record |
+| The same key arrives twice, or with a different body, or from another person | One record and the first result; a refusal; and an unrelated call |
+| An observation arrives after its step has closed | Kept as a note; the verdict and the point's qualification do not move |
+| A late pass arrives after a failed sensor check, or a late failure after a pass | The earlier received check stays current; the point says “check again” |
+| A reading typed on site is sent over a remote session | Refused with the reason and kept on the phone; accepted later from a local session |
+| A second person signs in on the phone | They see that another person has unsent input, never its text, and none of it is sent |
+| The phone's clock is wrong, or changes while items wait | The typed time is corrected or marked uncertain; an uncertain reading judges nothing |
+| The browser clears its storage | The count goes to zero and the page never claims the items were sent |
+| The item limit is reached | The page says so before more is typed; nothing older is dropped |
+| Finish visit while not live, with unsent items, or with something held until released | Disabled; a warning with the count; a confirm that names each one |
 | The person’s role lacks a right but a crafted request sends it | The node refuses; the workspace shows the refusal; nothing changes |
 | Device or proposer text holds markup, script or 10 kB of text | Rendered as capped plain text; no element created from it |
 | A floor plan upload is SVG, 40 MB, or not an image | Refused on the node with a reason; nothing stored |
@@ -493,12 +557,21 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 
 | Milestone | Screens | Issues |
 | --- | --- | --- |
+<<<<<<< ours
 | v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; equipment summary tables; attention list with alarms; alarm detail; case lists, case page, coverage and trial reports; trend views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95, AIO-938 |
 | v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab | W10, W11, AIO-815 |
 | v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab; the shelve and out of service dialogs, with the shelved, suppressed and out of service lists | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879, AIO-939 |
 | v0.8 Operate | Attention list with cases joined; maintenance and out-of-use marks; floor plans; saved trend views and favourites; Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab; the site summary | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880, AIO-959, AIO-329, AIO-484, W12, N4, W13 |
 | v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525 |
 | v0.10 Sequences | The logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units; the “How it is meant to run” tab | W14, W15, AIO-941 |
+=======
+| v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
+| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans; owner site summary | W10 to W13, N4, AIO-815 |
+| v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879 |
+| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880 |
+| v0.9 Notify | My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-945, AIO-298, AIO-944 |
+| v0.10 Sequences | Attention list with cases joined; the logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
+>>>>>>> theirs
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
 
@@ -512,7 +585,7 @@ Each goes to the owner as one decision card with the recommendation below, in th
 | --- | --- | --- | --- | --- |
 | 1 | How is the workspace organised? | By place (site, building, space, equipment, point) with a Now page as home; alarms, cases, overrides, schedules and trends are lists that follow the place | Operators and technicians think in places; a device or component tree is the engineer’s view and lives in AIO-176 | Decided 2026-12-19: by place, with a Now home page |
 | 2 | How are floor plans and shared trend views edited? | Live, as presentation edits: journaled, kept as numbered revisions, Engineer right for floor plans and Operator right to share a view; not through the site model’s draft and publish | They change what people see, never what the node does; the alarm rule decision set the same pattern | Decided 2026-12-19: live, journaled, with revisions |
-| 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data |
+| 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data. Narrowed 2026-12-21 (AIO-935): the phone also keeps the person's own unsent input, never building data or a command |
 | 4 | Which units and languages does the first release show? | Units from the site setting, overridable per person; English only, with every string in a catalogue so a translation is a file | Mixed crews and remote engineers need their own units; translations wait for a site that needs one | Decided 2026-12-19: site units + personal override, English with catalogues |
 | 5 | What accessibility target does the first release meet? | WCAG 2.2 level AA on every screen, checked automatically in the gate and by hand at v0.12 | Public buildings and schools often require it in procurement, and it is far cheaper built in than retrofitted | Decided 2026-12-19: AA on every screen, checked |
 | 6 | Do lobby displays, time-lapse replay and the dashboard builder move after the first release? | Yes, to Next with the drawn editor | Generated pages and the Now page cover the operator’s daily need; these three add surface without a v1 story behind them | Decided 2026-12-19: all three to Next |
@@ -532,6 +605,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W7 | Now page and “since you were last here”, with mark as seen and the shift note | Web workspace | v0.5 Watch |
 | W8 | Drivers pages: each network's scan, review and enable, as AIO-8 decided | Web workspace | v0.5 Watch |
 | W9 | Phone layout pass: drawer, sheets, touch targets, web manifest, application-only service worker | Web workspace | v0.5 Watch |
+<<<<<<< ours
 | N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query (layout choices, favourites and saved trend views were split out as AIO-484, v0.8 Operate; the equipment summary read comes with AIO-938, v0.5 Watch) | API and agents | v0.4 Serve |
 | N2 | One report document shape and the report operations that use it | API and agents | v0.4 Serve |
 | N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
@@ -541,6 +615,22 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.8 Operate |
 | W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.8 Operate |
 | W14 | The logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view. The attention list with cases joined was split out as AIO-959, v0.8 Operate | Web workspace | v0.10 Sequences |
+=======
+| W19 | Unsent input on a phone: four kinds, sent once, both times kept (AIO-935, added 2026-12-21) | Web workspace | v0.7 Commission |
+| N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.5 Watch |
+| N2 | One report document shape and the report operations that use it | API and agents | v0.5 Watch |
+| N5 | Input typed earlier, on the node's side: key, both times, the bounds and typed refusals the four calls share (AIO-982); each record's issue uses it (AIO-929 readings, AIO-252 observations, AIO-872 notes) | API and agents | v0.7 Commission |
+| N6 | One read of everything a person holds, across claims, marks, shelves, captures and sessions, with where and until when (AIO-983) | API and agents | v0.9 Notify |
+| N7 | The visit window, `visit.finished` and the visit report built from the audit trail (AIO-298) | Site services | v0.9 Notify |
+| N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
+| W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
+| W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
+| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
+| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
+| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
+| W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the work item sheet (AIO-944); its report is N7 | Web workspace | v0.9 Notify |
+| W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
+>>>>>>> theirs
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
 | W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.11 Agents |
