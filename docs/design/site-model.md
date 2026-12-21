@@ -45,7 +45,7 @@ Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-1
 
 ## Entities and relations
 
-The model has six kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name.
+The model has seven kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name. The seventh, the company, says who does work on the site and is not part of the building.
 
 ### Entities
 

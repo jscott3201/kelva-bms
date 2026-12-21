@@ -36,7 +36,8 @@ decision, the note wins: tell the lead so this file is corrected.
   selected. "Needs you" is at most five rows of the Now list and a link to it, with no act.
 - A closed month reads "as of" its close and describes the month, never the present. The node filters
   places and companies in the read; the page never hides a row itself.
-- Site summary can be a person's own landing page, by personal preference (AIO-557).
+- Landing order: the person's own choice (any tab they may read, AIO-557), the role's landing tab, the
+  workspace's, then the first tab. Skip a tab that has not arrived or that the person cannot read.
 - The side panel is one slot. From 1280 pixels it sits beside the main area; below that it lies over
   part of it and may cover page content and the page's own controls. It never covers the header, the
   status band, the section tabs, an open command or confirmation dialog, or the attention list, which
@@ -80,7 +81,13 @@ decision, the note wins: tell the lead so this file is corrected.
   content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
   alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
   "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
-- Phones use the same responsive workspace, installable, with no offline data.
+- Phones use the same responsive workspace, installable, with no offline building data. A phone keeps
+  only the person's own unsent observations, instrument readings, notes and photos, sent once with
+  the time typed and the time received. Commands, test writes, releases, acknowledgements,
+  approvals, sign-offs, the stop switches and configuration changes never wait on it. It sends only
+  from an open page, never from the service worker, and a late item changes no verdict (AIO-935).
+- My visit (v0.9) lists one person's jobs, held items and acts from the node's own reads and keeps no
+  copy. Finish visit releases nothing by itself (AIO-945).
 - Units: a site default with a per-person override. English only, through message catalogues.
 - Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which
   each person may override. Times show in site time with zone offsets taken from the node, never

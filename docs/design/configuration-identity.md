@@ -423,9 +423,9 @@ An agent’s effective rights are the overlap of its own grants and its sponsor�
 
 An integrator and an owner both use the same node, and the integrator usually arrives first. Three rules keep that from becoming lock-in.
 
-- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. A person also has a company, which decides whose work item times they read in the site summary; nobody sets their own, and only an Administrator marked as the site’s own gives an outside party Site staff, and the handover checklist lists each company set before the owner had one ([alarm-handling.md](alarm-handling.md), “Companies”).
+- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. A person also has a company, which decides whose work item times they read in the site summary; nobody sets their own, and only an Administrator marked as the site’s own gives an outside party Site staff, and the handover checklist lists each company set before the site was owner-held ([alarm-handling.md](alarm-handling.md), “Companies”).
 - Support access is an ordinary, visible grant with an end time. There is no hidden administrator.
-- Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
+- Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, outside administrators hold dated grants, and the owner has confirmed each company set before the site was owner-held ([alarm-handling.md](alarm-handling.md), “Companies”).
 
 ## Roles, grants and the permission check
 

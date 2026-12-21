@@ -153,7 +153,7 @@ By default email and webhook carry the full form, and web push and the webhook�
 
 ### On the phone
 
-A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline data). The alarm page on a phone puts, top to bottom:
+A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline building data). The alarm page on a phone puts, top to bottom:
 
 1. A priority band with the alarm name and the place path, and “active 12 min” or “cleared 3 min ago”.
 2. The value against its limit, with units in the person’s units, and a 1-hour sparkline.
@@ -492,7 +492,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B14 | The clocks change on the 1st, and the Digest time falls in the skipped or the repeated hour | One message |
 | B14 | A subscriber’s access ended on the 30th; an address removed while the row is queued | Not sent; journaled with the reason |
 | B14 | A subscriber who may read one building of three | That building’s figures only, and no total that counts another |
-| B14 | A subscriber from an outside party, email in full form | The minimal form; a remote sign-in through the link outside an access window is refused |
+| B14 | A subscriber from an outside party, email in full form | The minimal form; a remote sign-in through the link outside an access window is refused, unless that grant has standing remote access |
 | B14 | A company whose name was erased before the send | “Removed company” |
 | B14 | Email marked minimal | Site short name, the fixed line and the link only |
 | B14 | A role default or an Administrator turns the summary on for someone | Refused |
