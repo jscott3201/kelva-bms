@@ -479,13 +479,13 @@ The rights register's “Held by role” column is the authority; this table sum
 | Role | For | Holds |
 | --- | --- | --- |
 | Viewer | Data specialist, anyone who only looks | Read; schedule View |
-| Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Run replay, Case triage, Work items, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment, and no commissioning right: a provider who runs tests on site gets Technician or Engineer for the visit |
-| Owner | The building's owner or their asset manager | Viewer, plus Read audit, End outside access, Export site configuration and Accept handover. No engineering or command right |
+| Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Read tenant records, Run replay, Case triage, Work items, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment, and no commissioning right: a provider who runs tests on site gets Technician or Engineer for the visit |
+| Owner | The building's owner or their asset manager | Viewer, plus Read audit, Read tenant records, End outside access, Export site configuration and Accept handover. No engineering or command right |
 | Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Case triage; Work items; Shed demand and opting out of it; Share a view; schedule View and one-off changes |
 | Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
 | Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Fault work, Energy work, Commissioning records, Run replay, Edit floor plans, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
-| Auditor | Compliance reviewer | Read and Read audit. Nothing else |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit, Read tenant records, Tenant work. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
+| Auditor | Compliance reviewer | Read, Read audit and Read tenant records. Nothing else |
 | Security administrator | IT or OT security administrator | Auditor, plus Read logs, End access and Trip Stop agents. No right that commands equipment, and none that gives access |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
