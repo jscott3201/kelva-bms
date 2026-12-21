@@ -149,7 +149,8 @@ every session is.
 | Read what the grant allows; toolbox diagnostics | Yes | Yes |
 | Operator-level writes, overrides, acknowledging, shelving | Yes | Yes |
 | The Emergency level | With the right | Never (fixed) |
-| Submit or cancel an occupant request, as a tenant app or for an occupant | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
+| Submit or cancel an occupant request, as a tenant app | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
+| Submit, cancel or end an occupant request, as staff | With the right | With the right; over the site link only while "Writes through the site link" is on |
 | Test writes and checkout runs | Yes | With a local witness |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
 | Device time sync | With the right | With the right |

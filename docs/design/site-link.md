@@ -240,7 +240,8 @@ A write through the link is a write from origin remote, road `site-link`.
   - Neither setting implies the other: with writes on and this one off, an occupant request through
     the link is refused.
   - A request the node never received is not a request: neither the relay nor the node queues one. A
-    request in place keeps its end when the link drops.
+    request in place keeps its end when the link drops, and when this setting is turned off unless the
+    person ends it too ([after-hours-requests.md](after-hours-requests.md)).
   - Cases to test: this setting off while writes are on, refused; this setting turned on from a remote
     session, refused; a grant without the remote flag, refused; app B cancelling app A's request,
     refused for scope; any other write with only this setting on, refused.

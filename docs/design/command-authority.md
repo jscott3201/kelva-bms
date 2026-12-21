@@ -8,7 +8,7 @@ Status: accepted by the owner on 2026-12-19 with all eight decisions answered, a
 
 **Amended by the scheduling pass (AIO-56, 2026-12-20).** A slot a field schedule holds cannot be taken over: the schedule writes it again at its next transition, so a takeover would fight it (“Other writers on the same device”).
 
-**Amended by the building occupants review (AIO-159, owner, 2026-12-21).** Overlapping after-hours requests are all kept behind one Request claim, which ends at the latest of their ends. Requests end with their claim and are never brought back (“Two writers at one level”).
+**Amended by the building occupants review (AIO-159, owner, 2026-12-21).** Overlapping after-hours requests are all kept behind one Request claim, which ends at the latest of their ends. By the design lead’s call, requests end with their claim and are never brought back (“Two writers at one level”; [after-hours-requests.md](after-hours-requests.md)).
 
 **Amended by the priority array pass (AIO-780, owner, 2026-12-20).** Every commandable point has one priority array of sixteen slots with a relinquish default. A device array is the device's own, mirrored as before; a virtual array is kept by the node where the protocol has none. The section “One priority array for every point” states the model, and the level table maps levels to slots used on every point.
 
@@ -218,7 +218,7 @@ After-hours requests combine differently: every accepted one is kept, and the ai
 
 - **One claim.** The point still carries one Request claim, held by the request service, with the kept requests behind it. Cancelling one request moves the claim’s end to the latest one left, and cancelling the last releases the claim.
 - **The two kinds never meet on a point.** A request type is refused when it is saved if it could command a point that a type of the other kind commands. The check runs again when a site revision is published, and a submit that would still bring both kinds to one point is refused. So a “too warm” never replaces or cancels a tenant’s after-hours air.
-- **Requests end with their claim.** When the Request claim ends for any reason other than its own end or a cancel, every request behind it ends at the same moment, each with a status that names the cause. That covers Stop automation, the point’s behaviour on loss, a planned shutdown, a restore or rollback, and another writer taking the slot. It holds for adjustments too. Where the behaviour on loss is Hold, the value stays on the point but the requests are over.
+- **Requests end with their claim.** When the Request claim ends for any reason other than its own end or a cancel, every request behind it ends at the same moment, each with a status that names the cause. That covers Stop automation, the point’s behaviour on loss, a planned shutdown, a restore or rollback, and another writer taking the slot. It holds for adjustments too. A request that commands several points ends on that point only, and ends as a whole once it has lost its air handler or its last zone unit. For an adjustment on a point whose behaviour on loss is Hold, the value stays but the request is over; an after-hours type is not offered on such a point ([after-hours-requests.md](after-hours-requests.md)).
 - **Nothing brings them back.** Resetting Stop automation, a start of the node and a restored ledger never revive an ended request or place a claim from one. The occupant’s app asks again.
 - **Never an agent.** No agent submits, cancels or ends an occupant request, so no Request claim stands behind an agent and Stop agents has none to release ([api-agent-interface.md](api-agent-interface.md), “Operations and callers”).
 
@@ -244,7 +244,7 @@ Two limits are stated plainly. BACnet has no compare-and-set, so another writer 
 
 ### When a standing claim finds its slot changed
 
-A person’s or an agent’s claim that goes missing is reported as lost and never written again; the caller decides. A sequence is different because it writes every cycle. Decided by the owner on 2026-12-19, the rule for Demand, Sequence and Schedule claims:
+A person’s or an agent’s claim that goes missing is reported as lost and never written again; the caller decides. So is a Request claim: the requests behind it end there, and the app may ask again. A sequence is different because it writes every cycle. Decided by the owner on 2026-12-19, the rule for Demand, Sequence and Schedule claims:
 
 | The slot now holds | Likely cause | Action |
 | --- | --- | --- |

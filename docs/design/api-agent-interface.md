@@ -10,7 +10,7 @@ Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothin
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, not the HTTPS listener, with every agent credential it holds bound to that road; it parks, making no model call, while AI is off, Stop agents is tripped or a credential or its version is refused. A box that never opted in holds nothing that can call a model; with the assistant package installed and AI off, the assistant is parked and makes no model call. No QUIC is used between the assistant and the node.
 
-**Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”.
+**Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”. The full design of after-hours requests is [after-hours-requests.md](after-hours-requests.md), and the occupant reference no longer enters the audit trail (owner, 2026-12-21, AIO-270).
 
 ## Summary and recommendation
 
@@ -349,8 +349,8 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Effect | Lower the zone’s cooling setpoint by 1 °F |
 | Bound | Never more than 2 °F from the scheduled setpoint |
 | Duration | An adjustment: 2 hours, then released. After hours: the end the occupant asks for, such as 22:00, within the type’s limits |
-| Rate | 2 per space per hour |
-| Hours | Occupied hours only; a separate type covers after-hours air |
+| Rate | An adjustment: 2 per space per hour. After hours: the limits in [after-hours-requests.md](after-hours-requests.md) |
+| Hours | An adjustment: while the space is occupied, by schedule or by an after-hours request. A separate type covers after-hours air |
 | Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19, AIO-159) |
 | How requests combine | Fixed by the kind of request type, *adjustment* or *after hours*; see “Two kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
 
@@ -371,25 +371,13 @@ For after-hours requests this means:
 - The two kinds never share a point: a type that could command a point the other kind commands is refused when it is saved (design lead, 2026-12-21).
 - When the claim ends early, for example at Stop automation, every request behind it ends with its own status, and none comes back at a reset or a restart (design lead, 2026-12-21).
 
-These points are open. They are settled in this note before AIO-159 is Ready, and a builder does not choose them:
-
-| Open point | What has to be settled |
-| --- | --- |
-| Reach | What an after-hours request commands beyond one point: the zone and the air handler that serves it |
-| Later start and repeats | Whether a request may start later or repeat, and what each repeat records |
-| Values that differ | Two after-hours requests on one point with different effects, such as 1 °F until 22:00 and 3 °F until 20:00: which value holds when, and whether each bound is measured from the value beneath |
-| Limits | A hard latest end per type, a cap on the requests in place per point and per space, and a typed refusal for each. The occupant reference is untrusted text, so its rate limit alone cannot stop two apps that alternate from holding the air on. A later end raises authority, so it needs the durable commit and its audit record first, stays inside the grant’s lease limit and sends nothing to the device ([command-authority.md](command-authority.md), “Safety asymmetry”) |
-| Who cancels | The app that submitted, inside its own scope; what an operator and an administrator may end; what happens to requests in place when the site link setting is turned off. The last cancel uses the checked release |
-| Link down and late arrival | A request that never reached the node is not a request, and the node never queues one. “Late” is judged on the node’s clock, and a request whose end has passed is refused. A repeat with the same `Idempotency-Key` never moves the claim’s end. A request in place keeps its end when the link drops. What “until 22:00” means while the node’s clock is not trusted, and across a clock change |
-| Restart | Where the request rows live and which clock each end uses. The floor is already set: the request service places nothing again on its own ([supervision-recovery.md](supervision-recovery.md), “The lease rule”; [command-authority.md](command-authority.md), “Leases across a restart”) |
-| Atomicity and audit | The claim’s end and the request change commit in one transaction, and every accept, refusal, cancel and end is an audit record |
-| Statuses | The full list of request statuses, which the after-hours use records read |
+What an after-hours request commands, booking ahead, limits, cancelling, restarts, a lost link and the list of statuses are in [after-hours-requests.md](after-hours-requests.md).
 
 ### Operations and callers
 
 The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
 
-The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant, which the node records in the audit trail as untrusted text. The node keeps no occupant accounts in the first release. A rate applies per space and per occupant reference, so one person cannot starve a floor.
+The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant. The node keeps it on the request only, as untrusted text, blanks it after 13 months and never copies it into the audit trail, which names the app and the request (owner, 2026-12-21, AIO-270). The node keeps no occupant accounts in the first release. A rate applies per space and per occupant reference, so one person cannot starve a floor.
 
 Before the site link ships, a tenant app reaches the node over the site’s own network or a VPN road. A VPN road is remote, so the app’s grant needs the remote flag there, under the rules for its party ([remote-administration.md](remote-administration.md), “Remote as a permission”). Afterwards an off-site tenant app may also use the link, under a setting that covers occupant requests and no other write, off by default ([site-link.md](site-link.md), “Control in”; owner, 2026-12-21, AIO-51).
 

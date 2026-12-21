@@ -88,12 +88,13 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Session | AIO-17 | Journal envelope, sign-out, audit | Mint `ss_` |
 | Floor plan | AIO-175, AIO-227 | Pages, markers, export | Mint `fp_` |
 | Saved view | AIO-175, AIO-224 | URLs, sharing | Mint `vw_` |
+| Occupant request | [after-hours-requests.md](after-hours-requests.md) (AIO-159) | API, event stream, journal, after-hours use records | Mint `oq_` |
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
 | Waiver, sign-off | AIO-176 | Only through the job | `cj_…/n` |
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
 | Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest | SHA-256 |
 
-Check before minting: `ao`, `cj`, `ck`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `ck`, `tr`, `ds`, `ro`, `ss`, `fp`, `vw` and `oq` collide with no registered prefix today.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
 

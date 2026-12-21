@@ -7,7 +7,8 @@ paths:
 
 Source: [`docs/design/command-authority.md`](../../docs/design/command-authority.md) (AIO-15),
 [`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
-[`docs/design/units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
+[`docs/design/units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
+[`docs/design/after-hours-requests.md`](../../docs/design/after-hours-requests.md) (AIO-159) and the owner decisions
 recorded on them. If a rule here disagrees with the note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
@@ -127,6 +128,12 @@ wins: tell the lead so this file is corrected.
   Requests end with their claim (Stop automation, loss, shutdown, restore, another writer), and no
   reset, start or restored ledger revives one or places a claim from it. An agent never submits,
   cancels or ends one, whatever its grant says (AIO-159).
+- An after-hours request commands only occupied, on the space's units and its air handler, all or
+  nothing at the start, and never on a point whose behaviour on loss is Hold or Safe value. Defaults:
+  12 h a request, 24 h in a row per space, 30 days ahead; past a limit refuse, never shorten. The
+  request, the claims' ends and the audit record commit in one transaction. The occupant reference
+  stays on the request row and never enters an audit record. A Request claim lost at the device is not
+  written again.
 - A standing claim's slot (Demand, Sequence, Schedule) found empty after a device restart is written
   again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
   the point is marked contested. The node never fights another writer.
