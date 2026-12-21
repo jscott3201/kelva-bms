@@ -75,6 +75,21 @@ fn a_point_disabled_after_its_device_is_lost_reads_down_once_enabled() {
 }
 
 #[test]
+fn a_down_mark_found_before_the_disable_and_told_after_it_shows_once_enabled() {
+    let table = Table::with_temperature();
+    table.take_number(13.0);
+    table.clock.advance(SECOND);
+    // The driver finds the loss here, and its mark waits on the way.
+    let lost = table.now();
+    table.clock.advance(SECOND);
+    disable(&table);
+    let mark = table.intake.mark_down(id(1), FieldText::new(LOST), lost);
+    assert_eq!(mark, Ok(()));
+    enable(&table);
+    is_down(&table, LOST, lost);
+}
+
+#[test]
 fn a_point_that_starts_disabled_reads_down_once_enabled_when_its_device_was_lost_meanwhile() {
     let mut disabled = point(1, TEMPERATURE);
     disabled.enabled = false;
