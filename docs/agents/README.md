@@ -22,7 +22,7 @@ crates.
 | `kelva-command` | `crates/kelva-points` | Points and commands (`command`) | rusty-bacnet `bacnet-ops` write calls | 44 |
 | `kelva-control` | `crates/kelva-runtime`, `crates/kelva-faults`, `ENGINE_PIN` | Runtime and sequences, `fdd` issues, bench plant issues | engine, library, ontology | 35 |
 | `kelva-model` | `crates/kelva-model` | Site model (`model`) | ontology, engine `oce-bind`, library point dictionaries | 30 |
-| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | 111 |
+| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-energy` (from v0.10), `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | 111 |
 | `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | 67 |
 | `kelva-web` | `web/` | Web workspace (`ui`) | none | 105 |
 | `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | 168 |
@@ -74,7 +74,7 @@ crates.
 | v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 10, web 5, platform 3, API 2, command 1 |
 | v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 13, services 11, web 10, model 7, platform 4, command 4, API 2, field 1 |
 | v0.11 Agents | `kelva-api` | `kelva-services` | `kelva-command`, then `kelva-platform` | API 12, services 4, platform 3, command 3, model 2, web 2 |
-| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-field`, then `kelva-api`, `kelva-services` | platform 40, field 8, API 7, services 6, web 3, control 1 |
+| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-field`, then `kelva-api`, `kelva-services` | platform 45, field 12, API 8, web 8, services 7, control 1 |
 
 Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a
 time, in any milestone. A second `kelva-platform` slot takes an issue in `kelva-base`, `kelva-node` or
