@@ -157,7 +157,8 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   the journal copy, which push from the node's own cursor through the egress guard (`logging.md`),
   and the copy of sealed history files to the site's own archive target, also through the egress
   guard (`histories.md`). A reader past retention
-  restarts from a snapshot. 0-RTT stays off on both layers. Remote tunnels never ride the link.
+  restarts from a snapshot. A sample feed to a broker or data platform is `kelva feed`, a reader outside
+  the node; the node holds no broker address or credentials (`driver-model.md`). 0-RTT stays off on both layers. Remote tunnels never ride the link.
 
 ## Tests
 

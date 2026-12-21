@@ -202,7 +202,7 @@ history and audit are already durable on the node.
 
 A **paired off-site reader** is a service principal or an agent that an Administrator registers as
 an off-site copy of the node's data. The registration names it, the data it copies and its grant;
-only registered readers get a lag point and the alarm.
+only registered readers get a lag point and the alarm. The same registration, as a **paired reader**, covers a reader over any road, on site included, such as a sample feed (amended 2026-12-21, AIO-320; [driver-model.md](driver-model.md), "Sample feeds after the first release"); an off-site copy is one kind of paired reader. Registering one needs the Administer access right ([settings-and-rights.md](settings-and-rights.md)).
 
 ## Control in
 
