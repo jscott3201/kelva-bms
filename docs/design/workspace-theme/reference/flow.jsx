@@ -6,7 +6,7 @@ import { Icon, cx } from './primitives.jsx';
 export const BLOCK = { width: 200, head: 44, padTop: 8, row: 24 };
 
 // Where a block's class comes from. Until the engine serves an origin field, every block shows CDL.
-export const ORIGINS = { cdl: 'CDL', extension: 'Engine extension' };
+export const ORIGINS = { cdl: 'CDL', engine: 'Engine set' };
 // Diff marks: a retuned block changed a parameter. Positions are not in a revision, so a move is no change.
 const DIFF_WORDS = { added: 'added', removed: 'removed', retuned: 'retuned' };
 

@@ -120,8 +120,8 @@ export interface ReadinessBoardProps { rows: { name: string; cells: StageCellPro
 export interface Port { name: string; type: PortType; value?: number | boolean | string; unit?: string; quality?: string }
 /** The four modes of the shared graph canvas (graph-views.md). Only `edit` changes anything, and only a program draft. */
 export type GraphMode = 'edit' | 'live' | 'diff' | 'replay';
-/** Where a block's class comes from. Until the engine serves an origin field every block shows `cdl`. */
-export type BlockOrigin = 'cdl' | 'extension';
+/** Where a block's class comes from: CDL, or the engine's own set beyond CDL (never an FMU-backed extension block). Until the engine serves an origin field every block shows `cdl`. */
+export type BlockOrigin = 'cdl' | 'engine';
 export interface GraphBlockProps {
   name: string; cls: string; origin?: BlockOrigin; inputs?: Port[]; outputs?: Port[]; selected?: boolean;
   /** Validator finding code and text, e.g. "E-TYPE-02 unconnected input u_s". Edit mode. */

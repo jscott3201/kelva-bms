@@ -43,7 +43,7 @@ it surfaces". Everything those sections settle still holds.
 | Mode | What it shows | Writes |
 | --- | --- | --- |
 | Edit | A program draft: palette, wiring, parameters in the property sheet, findings on blocks | Edit operations on the draft only; nothing that runs changes until admission |
-| Live | A deployed program or fault rule: value and unit on every output, the quality of each bound input, and a status line per block from the frame's status | None |
+| Live | A deployed program or fault rule: the value on every output, with its unit where one is known, the quality of each bound input, and a status line per block from the frame's status | None |
 | Diff | Two revisions of a program: added, removed and retuned blocks and changed wires marked. Positions are not in a revision, so a move is never a change | None |
 | Replay | A program or draft run over a window of history and scrubbed by time; an input may be forced inside that run | None to equipment: a forced value lives only in the replay run |
 
@@ -64,8 +64,10 @@ These match the workspace's page templates, so a canvas reads like the rest of t
 - **Detail by zoom.** Zoomed out, a block shows its name and status. Zoomed in, it also shows its
   connectors, values and parameters. The size to design for is the largest library graph, 83 blocks
   at the library pin (`RTU-0001`).
-- **Origin on every block.** A badge says where the class comes from: CDL or an engine extension.
-  Until the engine serves an origin field (0.15.0) every block shows CDL. The palette is built only
+- **Origin on every block.** A badge says where the class comes from: CDL, or the engine's own
+  set of blocks beyond CDL ("Engine set"). That is not the engine's extension block, which is backed
+  by an FMU and refused at load. Until the engine serves an origin field (0.15.0) every block shows
+  CDL. The palette is built only
   from the engine catalog at the node's pin, never from a list kept in `web/`.
 - **Writes go elsewhere.** No canvas forces, overrides or commands a live point. A person who wants
   to write follows a link to the command dialog, which goes through command authority.
@@ -90,8 +92,10 @@ anyway, so the canvas is proven on real graphs before anyone edits on it.
 
 ### Live mode
 
-Live mode shows value and unit on every output handle, and the quality of each bound input on its
-wire, with a stale or substituted input marked. The engine has no quality of its own, so an internal
+Live mode shows the value on every output handle, and the quality of each bound input on its wire,
+with a stale or substituted input marked. A unit is shown where the class vocabulary or the I/O
+inventory gives one: at the pin `Topology` carries no units and `IoInventory` covers only the
+boundary, so many internal outputs show the value alone until engine 0.15.0 (below). The engine has no quality of its own, so an internal
 output carries the frame's status instead: each block's status line says held input, refused frame,
 warm-up or an engine warning. A person can pin a wire to a watch panel under the canvas. History
 holds points, not internal connectors, so a pinned wire's trend runs from the moment it was pinned
@@ -109,9 +113,9 @@ tick path, so live values need no engine change. How the node reads them:
   when its stream closes, when the stream misses its heartbeats, and after a lifetime limit
   (proposed one hour), which the page renews while it is open.
 - **Capped and shed first.** A node-wide cap limits how many instances are read live at once
-  (proposed 32, a box setting of the Supervision and resources group). Live reads sit with graph
-  builds in the last overload group of `supervision-recovery.md`, and a scan thread over its budget
-  stops them before it sheds any instance.
+  (proposed 32, a box setting of the Supervision and resources group, `settings-and-rights.md`).
+  Live reads sit with graph builds in the last overload group of `supervision-recovery.md`, and a
+  scan thread over its budget stops them before it sheds any instance.
 
 ### The fault case "Why" tab
 
@@ -132,9 +136,17 @@ as it stood in the frame that opened the case. The values come from a record, ne
    graph without values and the words "no snapshot recorded", never values read now.
 
 The tab marks in `--danger` the path that drove the fault output true, found by walking back from
-it: an And block that is true puts every input on the path, an Or block that is true puts each true
-input on it, and a Not block puts its input on it. The walk stops at a comparison, which is marked
-with its inputs, and at any block that is not Boolean logic. Every other wire stays quiet.
+it. At a true logic block:
+
+- And puts every input on the path; Or puts each true input on it;
+- Nand puts each false input on it; Nor puts every input on it (all are false);
+- Xor puts both inputs on it; Not puts its input on it.
+
+At a stateful block (TrueDelay, FalseDelay, Latch, TrueFalseHold, Timer) the walk marks the block
+with what it did, such as "held true for its delay" or "latched", and continues to its input, which
+is marked. Most library rules end in one: at the library pin 115 of 137 rules drive the fault output
+straight from such a block. The walk stops at a comparison, which is marked with its inputs, and at
+any other block. Every other wire stays quiet.
 
 One frame shows which conditions held when the case opened, not how the rule got there. Most
 library rules hold a condition for a delay or count it before they answer, and the frame shows only
@@ -178,11 +190,12 @@ makes no new revision and starts no new shadow period, and a fold is only a view
 
 The layout record is a sixth node-store record beside the program (`sequence-deployment.md`, "What
 the node stores"): positions by block name, the viewport, frames, notes and folds, kept per program
-revision. It is presentation, outside site revisions. The bundle carries it with the rest of the
-store, the site directory carries it in the program's file, and the layout number covers it with the
-store. It is bounded: at most 1,000 positions, 64 frames and 64 notes, a note at most 500 characters
-of the field-text prose class, a name the identifier class. Each save is a journal entry, and it needs
-the Edit layout right below.
+revision. It is presentation, outside site revisions, so the site directory does not carry it. The
+bundle carries it with the rest of the store, and the layout number covers it with the store. A new
+revision copies the layout of the one it came from by block name; a block with no position is laid
+out automatically. It is bounded: at most 1,000 positions, 64 frames and 64 notes; each frame name
+and note is `FieldText`, at most 256 bytes. Each save is a journal entry, and it needs the Edit
+layout right below.
 
 ### Replay and sandbox forcing
 
@@ -216,7 +229,7 @@ result page has "Open as blocks", which shows the generated graph in live mode. 
 site program", which makes an editable site program that records what it was derived from (owner,
 2026-12-21, question 5). The copy goes through admission, shadow and promotion like any site
 program, and the form's own program runs until the copy replaces it. Promoting the copy retires the
-form's program in the same publish, and the form's page then shows "replaced by" with a link and
+form's program in the same promotion, and the form's page then shows "replaced by" with a link and
 offers no edits, so two programs never write one output. "Open as blocks" and the copy both use the
 authoring text the form emitted, the same text admission checked. The share-a-value form itself has no design
 note yet; AIO-296 owes one, and this note settles only these two actions on its result page.
@@ -253,11 +266,16 @@ New rights in the register of `settings-and-rights.md`:
   with boundary outputs bit-identical with or without them. AIO-883 waits for a library pin at
   that engine version. A smaller option, a borrow of the engine between `advance` calls, could come
   in 0.14.0 if it is asked for.
-- **Catalog facts for the palette.** Most already exist: the category from the class path, and the
-  description, unit and quantity from `oce_api::class_metadata()` and `oce_api::class_ports()`, with
-  connectors and parameters and their types. Only the origin is missing; it comes in engine 0.15.0,
-  with these facts served beside oce-author's class list. Until then the palette shows the origin
-  only as CDL.
+- **Catalog facts for the palette.** Some exist at the pin: the category from the class path, a
+  one-line purpose from `oce_api::class_metadata()`, and each connector's name, rank and kind from
+  `oce_api::class_ports()`. A connector's unit, quantity and description are in the leverage crate
+  `oce-vocab` (`class_vocab`, `ConnectorVocab`), not yet a Kelva dependency, and many are empty.
+  Most classes carry no unit of their own, because the effective unit is set per instance after
+  load. Fixed class units, an origin field, and these facts served beside oce-author's class list
+  come in engine 0.15.0. Until then the palette shows the origin only as CDL, and units where the
+  vocabulary has them.
+- **The pin advance.** Taking engine 0.15.0 is its own issue, as AIO-283 is for 0.13.0; AIO-883
+  is blocked by it.
 
 Nothing is asked of the library, the ontology or the protocol stacks.
 

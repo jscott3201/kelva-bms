@@ -167,7 +167,7 @@ Any point display opens the panel (click, tap, or the keyboard). It answers stor
 | Logic | From v0.7, for each fault rule that reads the point: the rule, its last answer and a link to its live logic view (AIO-878). From v0.10, for a sequence claim: the deployment, its revision and evidence level; the last frame’s inputs with their qualification verdicts, and its outputs; a link to the live logic view of the graph with current values | The frame receipt and the inspection calls (AIO-31); the shared graph canvas ([graph-views.md](graph-views.md)) |
 | Timeline | The equipment’s schedule, overrides, demand events and sequence activity for today and tomorrow, with “now” marked | The equipment timeline (AIO-56) |
 
-For a point nobody commands, such as a sensor, the panel shows the source instead: the device and object it is read from, how often, the last sample’s time and quality, any binding or derivation it feeds, and its alarm rules.
+For a point nobody commands, such as a sensor, a Source tab takes the Control tab's place: the device and object it is read from, how often, the last sample’s time and quality, any binding or derivation it feeds, and its alarm rules. The Logic tab (the fault rules that read it, from v0.7) and the Lineage tab (v0.8) stay, since most fault rule inputs are sensors.
 
 The panel lists facts and links; it does not explain in prose. With AI on, the assistant may add a labelled explanation in its own panel, citing these same records (see the AI section).
 

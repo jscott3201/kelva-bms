@@ -52,16 +52,14 @@ export function WhyPanel({ point, claims = [], outside = [], logic, timeline, so
   return (
     <div className="kv-why">
       <PointDisplay size="tile" {...point} />
-      {source ? (
-        <section aria-label="Source">
-          <h4 className="overline kv-plan__h">Source</h4>
-          <Facts rows={[['Device', source.device], ['Object', <code className="code">{source.object}</code>], ['Read', source.poll], ['Last sample', source.last], ['Feeds', source.bindings], ['Alarm rules', source.rules]]} />
-          {trace ? <><h4 className="overline kv-plan__h">Collection</h4><StaleTrace {...trace} /></> : null}
-        </section>
-      ) : (
-        <Tabs defaultValue="control" idBase="why">
-          <TabsList label="Why is this value"><TabsTrigger value="control">Control</TabsTrigger><TabsTrigger value="logic">Logic</TabsTrigger><TabsTrigger value="timeline">Timeline</TabsTrigger>{lineage ? <TabsTrigger value="lineage">Lineage</TabsTrigger> : null}{trace ? <TabsTrigger value="collection">Collection</TabsTrigger> : null}</TabsList>
-          <TabsContent value="control">
+      {(
+        // A sensor gets a Source tab in place of Control and keeps Logic and Lineage (most fault rule inputs are sensors).
+        <Tabs defaultValue={source ? 'source' : 'control'} idBase="why">
+          <TabsList label="Why is this value">{source ? <TabsTrigger value="source">Source</TabsTrigger> : <TabsTrigger value="control">Control</TabsTrigger>}<TabsTrigger value="logic">Logic</TabsTrigger>{source ? null : <TabsTrigger value="timeline">Timeline</TabsTrigger>}{lineage ? <TabsTrigger value="lineage">Lineage</TabsTrigger> : null}{trace ? <TabsTrigger value="collection">Collection</TabsTrigger> : null}</TabsList>
+          {source ? <TabsContent value="source">
+            <Facts rows={[['Device', source.device], ['Object', <code className="code">{source.object}</code>], ['Read', source.poll], ['Last sample', source.last], ['Feeds', source.bindings], ['Alarm rules', source.rules]]} />
+          </TabsContent> : null}
+          {source ? null : <TabsContent value="control">
             {control ? <div className="kv-why__claim">
               <div className="kv-why__claimhead"><ControlBadge level={control.level} until={control.until} kind={control.kind} priority={control.priority} managed={control.managed} following={control.following} value={control.leftAt} />{control.agent ? <AgentChip {...control.agent} /> : null}</div>
               <Facts rows={[control.kind === 'setpoint' ? ['Kind', 'Standing setpoint · no end date · listed under changed from commissioned'] : null, ['Value', control.value], ['Writer', control.writer], ['Reason', control.reason], ['Since', control.since], control.until ? ['Until', control.until] : null,
@@ -74,14 +72,14 @@ export function WhyPanel({ point, claims = [], outside = [], logic, timeline, so
             <h4 className="overline kv-plan__h">Outside writers</h4>
             {outside.length ? <ul className="kv-why__list">{outside.map((o) => <li key={(o.priority ?? 'virtual') + o.firstSeen}><ControlBadge level="outside" priority={o.priority} /> <span className="kv-num">{o.value}</span> <span className="kv-att__place">first seen {o.firstSeen}</span></li>)}</ul>
               : <p className="kv-since__none">none</p>}
-          </TabsContent>
+          </TabsContent>}
           <TabsContent value="logic">
             {logic ? <>
               <Facts rows={[['Deployment', logic.deployment], ['Revision', logic.revision], ['Evidence', logic.evidence], ['Last frame', logic.frame]]} />
               <table className="kv-table kv-why__io"><thead><tr><th>Input</th><th className="kv-num-col">Value</th><th>Verdict</th></tr></thead>
                 <tbody>{logic.inputs.map((i) => <tr key={i.name}><td>{i.name}</td><td className="kv-num kv-num-col">{i.value}</td><td>{i.verdict}</td></tr>)}</tbody></table>
               <Button variant="link">Open the live logic view</Button>
-            </> : <p className="kv-since__none">No program writes this point.</p>}
+            </> : <p className="kv-since__none">{source ? 'No fault rule reads this point.' : 'No program writes this point.'}</p>}
           </TabsContent>
           <TabsContent value="timeline">{timeline ? <Timeline {...timeline} /> : <p className="kv-since__none">none</p>}</TabsContent>
           {lineage ? <TabsContent value="lineage"><Lineage {...lineage} /></TabsContent> : null}
