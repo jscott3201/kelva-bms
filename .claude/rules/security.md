@@ -28,9 +28,10 @@ corrected.
 
 ## Defaults the owner decided (2026-12-19 and 2026-12-20)
 
-- A second factor is required by default for Administrator and Engineer; a site may relax it per
-  role for local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a
-  fixed floor (L4), on every remote road from v0.6.
+- A second factor is required by default for Administrator, Engineer, Security administrator and
+  Owner (the last two a design-lead call); a site may relax it per role for
+  local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a fixed
+  floor (L4), on every remote road from v0.6.
 - The Debian package ships a host firewall profile generated from the exposure statement, on by
   default: HTTPS and SSH on management only, BACnet on field only (and, while one is open, on the
   service interface of a routing session or the tunnel port of a remote tunnel), outbound only to what is
@@ -60,7 +61,18 @@ corrected.
   recovery, decommission, interface roles or remote ranges. These are fixed floors, not settings;
   a remote range change from a remote session is refused with `setting.fixed_floor`.
 - A grant without the remote flag is refused on every remote road. An outside party works remotely
-  only inside an access window; a remote session ends at the remote idle limit.
+  only inside an access window, or with the setting "Standing remote access for outside parties" on
+  (off by default) and a flag on their grant that has not reached its own end. The node reads the
+  party mark, the setting, the flag and any window on every request, so turning the setting off
+  refuses the next one; it also takes the flag off every outside grant. Marking someone an outside
+  party, or disabling them, takes their flag off, and a restore leaves the setting off. A remote
+  session ends at the remote idle limit.
+- Turning that setting on, setting the flag on an outside grant, and renewing or widening a flagged
+  grant are kept for an owner administrator (`access.needs_owner_administrator`) in a local session
+  (`setting.remote_cannot_widen` otherwise); the note lists the other kept acts. A publish that flags
+  an outside grant while the setting is off is refused (`access.standing_remote_off`). An outside
+  party's agent works remotely only while its sponsor's grant carries a live flag. The flag never
+  replaces the window for a remote tunnel or for the acts remote update apply covers.
 - A remote session may not make a change that widens remote reach (Cedar rule
   `setting.remote_cannot_widen`). The mark lives in the settings register and any owning note sets
   it; it also covers acts that are not settings, such as adding a trust anchor (`kelva certs trust
@@ -160,8 +172,8 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   local only; unpairing may be remote with a fresh second factor.
 - An inspection authority is trusted for the outer tunnel only, never for an inner session.
 - Writes through the link are a site setting (Remote access), off by default; off means read,
-  acknowledge, shelve, note and trip a stop switch only, apart from occupant requests, which have
-  their own setting, also off by default, that opens no other write. Emergency, restore, node
+  acknowledge, shelve, note, trip a stop switch and end access only, apart from occupant requests,
+  which have their own setting, also off by default, that opens no other write. Emergency, restore, node
   settings and recovery are never reached through the link.
 - Pairing and unpairing need Administer access and a fresh sign-in; never an agent.
 - Our own clients pin the node's listener key through the listener key statement the node signing

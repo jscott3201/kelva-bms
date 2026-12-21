@@ -8,13 +8,18 @@ import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 // ---------- Shell: header, band, left rail (one tree, set by the section), main with fixed sections, one side panel ----------
 export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports'];
 // Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
-// `landing` is the end state: a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order.
+// Landing: the person's own landing choice, then the first tab of `landingByRole` for the role, then `landing`, then the first tab in order; each only once it has arrived and the person can use it.
+// `landingByRole` and `SIGN_IN_WORKSPACE` are for a person whose only role, beside Viewer, is the one named.
 export const WORKSPACES = {
-  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
+  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now', landingByRole: { Analyst: ['Cases'] } },
   engineering: { label: 'Engineering', sections: ['Readiness', 'Drivers', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
-  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
+  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Security', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles',
+    landingByRole: { 'Security administrator': ['Security', 'Sessions and access windows'], Auditor: ['Audit'] } },
   summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };
+// The workspace a role signs in to once it has arrived, where the person has made no landing choice; everyone else signs in to Operations.
+// The form that gives the Analyst role for energy sets the person's landing choice to Energy in 'summary' (v0.12); it is not in this table.
+export const SIGN_IN_WORKSPACE = { 'Security administrator': 'administration', Auditor: 'administration', Owner: 'summary' };
 export const AI_SECTIONS = ['Proposals', 'Agents'];
 
 export function PlaceRail({ items = [], current, view = 'places' }) {

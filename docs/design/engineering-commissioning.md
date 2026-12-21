@@ -21,7 +21,7 @@ Commissioning on a Kelva node is one job per site that ends in a handover the ow
 3. **Functional tests are linear scripts, not a rule engine.** Steps set, wait, expect, conform and release. Each write is a timed claim of the person who started the run. Each check is either a comparison on one point, written like a frame condition of a fault rule gate (AIO-16) with an operator, a value, a unit and a tolerance, or a run of the engine’s commissioning verifier over the recorded window. A result is evidence, never a gate.
 4. **All model work goes through drafts and publish.** Work is split into drafts by work package. Bulk edit is a filter plus a change, written into a draft. Meaning fields (class, owner, relation) stay proposals until a person accepts them, as decided. Templates, naming rules and device profiles are checked text an integrator can write and carry to the next site.
 5. **The sequence editor is a drawn block canvas with the engine’s text form beside it** (owner decision), built on React Flow. Both are views of one draft; the node applies every canvas edit to the engine’s model and validates it, and block positions live outside the content id. Saving changes nothing that runs; admission, shadow and promotion are unchanged. The promotion screen shows every precondition other decisions already set, computed.
-6. **Handover is a package with a digest.** It holds the checkout records, deployments and their evidence, test runs, open items and the configuration handover checklist (AIO-17). It fixes the as-commissioned baseline. The owner’s administrator accepts it in the node, named and dated.
+6. **Handover is a package with a digest.** It holds the checkout records, deployments and their evidence, test runs, open items and the configuration handover checklist (AIO-17). It fixes the as-commissioned baseline. A person who holds Accept handover, the site's Owner or its own Administrator and never an outside party, accepts it in the node, named and dated.
 7. **One `kelva` tool.** It is a client of the public API plus offline commands on files, with no private route. `kelva-node` stays the tool for the box itself.
 
 The note asks nothing new of the engine or the library. It needs three things from sibling notes: the shared shell, point display and report view from the operator workspace (AIO-175), and a listener certificate a phone accepts on the site network from node lifecycle and security (AIO-177). Seven owner decisions are listed at the end, in card order.
@@ -43,7 +43,7 @@ These are settled and the note builds on them without reopening any.
 | The test write must also show a physical effect where a feedback point exists, and recorded commissioning evidence where none does | Yes, 2026-12-19 | AIO-185 |
 | Level table shipped as 7, 8, 10, 12, 13, 14, 15, writes off until confirmed on site; Emergency is local only; two stop switches | Yes | AIO-15 |
 | Priority slot survey before the table is confirmed; one automation owner per piece of equipment; five stages beside a building management system (BMS) that is already there | Yes | AIO-19 |
-| The store is the authority, the site directory a two-way text view; change classes; six roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
+| The store is the authority, the site directory a two-way text view; change classes; fixed roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
 | A fault rule goes live after a trial and a named person, with a gate or a named waiver | Yes | AIO-16 |
 | An alarm can be set out of service, a separate right with a review date | Yes | AIO-10 |
 | First release graphics: generated pages and simple floor plans; drawn editor later | Yes | AIO-175 |
@@ -63,10 +63,10 @@ Only what the node cannot compute. Everything else is read from the records othe
 
 | Record | Holds | Written by |
 | --- | --- | --- |
-| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | Engineer |
-| Waiver | One stage of one piece of equipment, or one point of its Check out stage, that will not be met, with the reason, the person and a review date | Engineer |
-| Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | Engineer |
-| Package | The handover archive, its digest and the owner’s acceptance | Node builds; owner’s administrator accepts |
+| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | A person with Commissioning records |
+| Waiver | One stage of one piece of equipment, or one point of its Check out stage, that will not be met, with the reason, the person and a review date | A person with Commissioning records |
+| Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | A person with Commissioning records |
+| Package | The handover archive, its digest and the owner’s acceptance | Node builds; the owner accepts, with Accept handover |
 
 All four live in the node store and are configuration of the site in a new commissioning section of the site revision stream (AIO-17), except the package acceptance, which is an audited act.
 
@@ -80,7 +80,7 @@ The stages overlap in time: a VAV box can be in checkout while its air handler i
 4. **Check out.** A test write per allow-listed point, with the physical effect where AIO-185 requires it, and a sensor check per sensor (this note). Done when every allow-listed point in scope has a current checkout record and every sensor on the checkout list has a current check that passed.
 5. **Programs.** Fault rules bound, replayed, trialled and made live (AIO-16); sequences bound, run in shadow, reviewed and promoted (AIO-31). Done per deployment.
 6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver.
-7. **Hand over.** Package built, owner accepts, the configuration handover checklist done (AIO-17). Done when the owner’s administrator accepts.
+7. **Hand over.** Package built, owner accepts, the configuration handover checklist done (AIO-17). Done when a person with Accept handover accepts.
 
 ### The readiness board
 
@@ -102,7 +102,7 @@ Beside the board, a **worklist** sorts the next actions by what they unlock, in 
 
 Equipment under commissioning misbehaves on purpose: dampers are stroked, fans start and stop, values go out of range. Without a marker its alarms and fault cases reach operators who cannot act on them.
 
-Decided (owner, 2026-12-19, question 2): an Engineer may mark equipment “in commissioning” with an end date (default 30 days, at most 90). While marked:
+Decided (owner, 2026-12-19, question 2): an Engineer (the right Commissioning records) may mark equipment “in commissioning” with an end date (default 30 days, at most 90). While marked:
 
 - its point alarms are set out of service with the end date as the review date (AIO-10). They are still evaluated and recorded, and are routed only to the job’s team;
 - its fault rules stay in trial and open no case;
@@ -287,6 +287,8 @@ Bulk edit is a filter, a field and a change, written into a draft.
 
 Fields that carry no meaning for binding (labels, descriptions, site tags, poll class, range, stale-after, history settings) change directly in the draft. Fields that carry meaning (class, owner, relation, population) are written as proposals with the source “person, bulk edit”. They are then accepted one by one or, where a template matched, in bulk by template, as the owner decided. Bulk edit cannot accept anything.
 
+Alarm rule fields are refused here with a typed error, in the filter edit and in a returned sheet. Alarm rules are edited live, not through a draft, and changing several in one act needs a plan that names the active Critical alarms it would end. That plan arrives at v0.10 (AIO-117; [alarms-events.md](alarms-events.md)).
+
 **Spreadsheets.** Integrators work in spreadsheets, so the points and equipment tables export to CSV and come back through the same draft: `kelva site export --csv` and `kelva site apply` produce a plan like any text apply. Meaning fields in a returned sheet arrive as proposals.
 
 ### Templates, naming rules and profiles
@@ -347,7 +349,7 @@ The Promote action stays disabled, with each unmet line named, until all hold. T
 
 ## The evidence package and the handover report
 
-Handover ends the job. The node builds one package from its records, the owner reads the report made from it, and the owner’s administrator accepts it in the node. The package fixes the as-commissioned baseline that later drift and conformance are read against.
+Handover ends the job. The node builds one package from its records, the owner reads the report made from it, and a person with Accept handover accepts it in the node. The package fixes the as-commissioned baseline that later drift and conformance are read against.
 
 ### What the package holds
 
@@ -361,7 +363,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
 | Functional tests | Every run with its steps, verdicts and receipts | This note |
 | Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
-| Access | The configuration handover checklist: owner’s administrator exists, recovery sheet confirmed, outside-party grants with their end dates | AIO-17 |
+| Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local sign-in, accounts and providers an outside party made in the owner's name confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17 |
 
 The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
 
@@ -373,7 +375,7 @@ Decided (owner, 2026-12-19, question 5): the package also carries the report as 
 
 ### Acceptance
 
-The owner’s administrator reads the report in the node and records one of: accepted, or accepted with exceptions (listed). The act names the person, the time and the package digest, and goes in the audit trail. After it:
+A person who holds Accept handover (the site's Administrator or Owner, never an outside party) reads the report in the node and records one of: accepted, or accepted with exceptions (listed). The act names the person, the time and the package digest, and goes in the audit trail. After it:
 
 - every piece of equipment in scope leaves “in commissioning”;
 - the site revision in the package becomes the as-commissioned baseline;
@@ -422,9 +424,9 @@ Every step of the job is complete with AI off. The commissioning assistant perso
 
 | Stage | AI off | AI on adds | Never an agent |
 | --- | --- | --- | --- |
-| Connect | Scan, filter, profiles, review | Proposes which devices and points to import | Enabling a point, accepting a device |
+| Connect | Scan, filter, profiles, review | Proposes which devices and points to import, or accepts and enables them itself at level 4 with the Publish right (owner, 2026-12-21, AIO-894; [agent-tools.md](agent-tools.md)) | Starting a scan |
 | Model | Templates, naming rules, tags, files, bulk edit | Proposes classes, owners and relations with reasons, into a draft marked as its own | Accepting a fact |
-| Prepare commands | Allow list and table by a person | Drafts allow-list limits from the site model and the library cards | Changing the allow list or the table (Authority class) |
+| Prepare commands | Allow list and table by a person | Explains which limits the site model and the library cards suggest; it writes no entry ([agent-tools.md](agent-tools.md)) | Changing or drafting the allow list or the table (Authority class) |
 | Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation, a sensor check |
 | Programs | Binding by hand, shadow, promotion | Proposes a point for each refused input; summarises divergence | Promotion (decided) |
 | Test | Scripts by a person | Drafts a script from the sequence’s description and its I/O; explains a failed run | Starting a run |

@@ -210,7 +210,7 @@ A BMS can renumber the objects of its BACnet export when someone edits the expor
 
 ### With AI off and with AI on
 
-With AI off, import is scan, filter, profile and review by a person. With AI on, an agent may propose which points to import, their kinds and units, and candidate bindings to equipment. The node checks each proposal against the device facts and a person confirms. An agent cannot enable a point or accept a device.
+With AI off, import is scan, filter, profile and review by a person. With AI on, an agent may propose which points to import, their kinds and units, and candidate bindings to equipment. The node checks each proposal against the device facts and a person confirms. An agent at level 4 with the Publish right may accept a device and enable points itself, in a draft it wrote (owner, 2026-12-21, AIO-894; [agent-tools.md](agent-tools.md), “Publishing”).
 
 ## The point database
 

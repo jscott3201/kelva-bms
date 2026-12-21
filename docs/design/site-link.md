@@ -220,8 +220,9 @@ A write through the link is a write from origin remote, road `site-link`.
   requests apart (next item): point claims and
   overrides, device actions, test writes, drafts, publish and promotion, settings and authority
   changes, updates. With it off, road `site-link` reads what the grant allows, acknowledges, shelves
-  and notes, and trips a stop switch, since lowering authority is never blocked. Unpairing, which
-  narrows reach, also stays allowed. With it on, the
+  and notes, trips a stop switch and ends access (the rights End access and End outside access,
+  [settings-and-rights.md](settings-and-rights.md), “Ending access”), since lowering authority is
+  never blocked. Unpairing, which narrows reach, also stays allowed. With it on, the
   remote ceiling of [remote-administration.md](remote-administration.md) applies to the road exactly as to the VPN roads, and
   that note's table has a `site-link` line saying so.
 - **Occupant requests have their own setting.** "Occupant requests through the site link" (settings
@@ -240,7 +241,8 @@ A write through the link is a write from origin remote, road `site-link`.
   - Neither setting implies the other: with writes on and this one off, an occupant request through
     the link is refused.
   - A request the node never received is not a request: neither the relay nor the node queues one. A
-    request in place keeps its end when the link drops.
+    request in place keeps its end when the link drops, and when this setting is turned off unless
+    somebody with the right ends it ([after-hours-requests.md](after-hours-requests.md)).
   - Cases to test: this setting off while writes are on, refused; this setting turned on from a remote
     session, refused; a grant without the remote flag, refused; app B cancelling app A's request,
     refused for scope; any other write with only this setting on, refused.
