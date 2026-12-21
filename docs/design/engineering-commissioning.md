@@ -164,7 +164,7 @@ Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7
 
 **Where it is recorded from.** The origin of a check is the origin of the session that delivers it to the node, decided by the node ([remote-administration.md](remote-administration.md)). Nothing in the request states an origin, and a field that claims one is ignored. So a reading typed in a plant room and sent over a cellular connection comes from a remote session and is refused. It stays on the phone with that reason, and is accepted when the same person sends it from a local session.
 
-**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A smaller tolerance is the safer direction. The site may set one from zero up to twice the shipped default and no further, and a larger one is a looser change ([settings-and-rights.md](settings-and-rights.md)). Each check keeps the tolerance it was judged by, and a later change judges nothing again. A class with no shipped tolerance and no states to match, such as a counter or a power reading, is not on the list until the site sets one, from which point it is judged. Until then the board counts those points apart as “no tolerance set”, and they do not hold the stage open. The defaults below are guesses, not measurements, to be set at the pilot like the feedback bands.
+**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A smaller tolerance is the safer direction. The site may set one from zero up to twice the shipped default and no further, and a larger one is a looser change ([settings-and-rights.md](settings-and-rights.md)). Each check keeps the tolerance it was judged by, and a later change judges nothing again. A class with no shipped tolerance and no states to match, such as a power reading, is not on the list until the site sets one, from which point it is judged. Until then the board counts those points apart as “no tolerance set”, and they do not hold the stage open. The defaults below are guesses, not measurements, to be set at the pilot like the feedback bands.
 
 | Class of reading | Default tolerance |
 | --- | --- |
@@ -173,8 +173,9 @@ Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7
 | Relative humidity | 5 percentage points |
 | Carbon dioxide | 100 ppm |
 | Pressure and flow | 10% of the instrument's reading, with a floor per class |
+| Meter register, energy or volume (from v0.12) | 1% of the reading on the meter's display, with a floor per class |
 
-**What it changes.** Nothing in the device. A person corrects the sensor or its offset in the controller, with the controller's own tool, and checks again. The check blocks no write, no fault rule and no promotion: it is evidence that readiness counts and the handover package carries. It also **qualifies nothing**. It is a record kind of its own (`sk_`), and the qualification gate of [command-authority.md](command-authority.md) reads only test write records (`ck_`), so a passing sensor check on an allow-listed point leaves that point unqualified. A sensor nobody can reach is waived by itself: a waiver of the Check out stage may name one point, with a reason and a review date. The other points of the equipment stay owed, and the board shows open and waived counts side by side.
+**What it changes.** Nothing in the device. A person corrects the sensor or its offset in the controller, with the controller's own tool, and checks again. The check blocks no write, no fault rule and no promotion: it is evidence that readiness counts and the handover package carries. One reader asks for it: from v0.12 the energy ledger takes a register read over Modbus only with a check that passed and still stands, or a waiver ([metering-energy-emissions.md](metering-energy-emissions.md), “A register read over Modbus”). It also **qualifies nothing**. It is a record kind of its own (`sk_`), and the qualification gate of [command-authority.md](command-authority.md) reads only test write records (`ck_`), so a passing sensor check on an allow-listed point leaves that point unqualified. A sensor nobody can reach is waived by itself: a waiver of the Check out stage may name one point, with a reason and a review date. The other points of the equipment stay owed, and the board shows open and waived counts side by side.
 
 **Not in the first release:** checking a sample of like sensors in place of each one, and a calibration schedule.
 
@@ -205,7 +206,7 @@ The checkout record (`ck_`) is the test write record of AIO-185, extended. One r
 
 Each check writes the journal kind `checkout.sensor_checked` in the same transaction, with the point, the verdict, whether it is late and whether it became current.
 
-A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. A sensor check also stops being current when the point’s accepted class or its scaling in the node changes. It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
+A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. A sensor check also stops being current when the point’s accepted class or its scaling in the node changes, or, for a Modbus point, its data type, word order or byte order. It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
 
 ### Who and where
 
@@ -305,7 +306,9 @@ The first templates are generated from the library’s point dictionaries and ar
 
 A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951, at v0.10). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
 
-**What the part holds**, one row per rule and equipment class: the rule’s bundle id and content id, the suggested gate it ran with, named by its digest, and each tuned parameter with its unit, the card’s default and the value.
+**What the part holds**, one row per rule and equipment class: the rule’s bundle id and content id, the suggested gate it ran with, named by its digest, and each tuned parameter with its unit, the card’s default and the value. The part has its own format, `kelva/fault-choices/v1`. A site that has tuned nothing, which is every site until a rule can be tuned there (AIO-950), exports choices only.
+
+**Read as hostile input**, by the pack’s one bounded reader (AIO-260): at most 1 MiB and 2,000 rows, 32 parameters a row, 200 characters for an id, a class or a unit and 500 for a reason. An unknown key, a repeated row or a part over a bound refuses the whole part with a typed error, before any row is looked at.
 
 **What never travels:** names of the site, its equipment or its people, device addresses, bindings, installation facts, waivers, a gate the site wrote itself, trial results, labels and cases. Those are answers about one building. A site-written rule does not travel either: it is a program and not a choice, so the export lists it as left out.
 
@@ -318,15 +321,19 @@ A provider who tunes rules on one site should not start from the defaults on the
 | Group | When | What the person can do |
 | --- | --- | --- |
 | Matches | The rule is in this node’s library with the same content id, and each tuned parameter has the same unit and default on its card | Take it |
-| Card changed | The same content id, but the unit or the default of a tuned parameter differs. A card whose words alone changed is a match | Take the rule with the card’s defaults, or with the values after reading both |
+| Card changed | The same content id, but the unit or the default of a tuned parameter differs. A card whose words alone changed is a match | Take the rule with the card’s defaults, or with the values after reading both. A value whose unit changed is refused and never converted: only the default is offered for it |
 | Logic differs | Another content id. An engine or library advance can change many at once | The same choice, for the group or per row. Each value is marked “tuned on other logic”, and the mark stays on its tuning record |
-| Not here | The rule, the class or the parameter is not on this node, or the value is outside what the card or the site allows | Nothing; listed with the reason |
+| Not here | The rule, the class or the parameter is not on this node, or the value is not one that parameter may take | Nothing; listed with the reason |
 
-What the person takes becomes a selection for the one-step trial start ([fault-detection.md](fault-detection.md), “Enabling in bulk”), with the values as proposed tuning (“Site tuning” there). The tuning record names the pack’s digest and the person who took it. Gates are recorded here, on this building, and every rule passes its own trial here.
+**What a value may be** is one check, the one tuning on this node makes (AIO-950): the type and unit of the card’s default, finite, and inside the range the card allows. The library’s cards give no range yet; until they do, the import says so beside each value.
+
+**The gate’s digest** is only compared. The same digest as this node’s suggested gate for the rule reads “same suggested gate here”, another one “the suggested gate has changed”. Neither records a gate.
+
+What the person takes becomes a selection for the one-step trial start ([fault-detection.md](fault-detection.md), “Enabling in bulk”), with the values as proposed tuning (“Site tuning” there). A value the person took is in the deployment from its first frame, so the trial judges the tuned rule and not the default. The tuning record names the pack’s digest and the person who took it. Gates are recorded here, on this building, and every rule passes its own trial here.
 
 Exporting and importing this part need Fault work, and both are audited. Someone who holds only that right imports this part of a mixed pack; the rest is listed as not theirs to import. An agent may read an import’s preview and propose the set; it imports nothing.
 
-Tests the build owes: a round trip between two simulated sites; each group above, and one content id change over every row; two units of a class tuned differently; an export that holds no name, address, label or reason nobody ticked; a class this site lacks; a value outside the range; an oversized or hostile file, refused with a typed error; an import that starts nothing and records no gate; the same pack imported twice.
+Tests the build owes: a round trip between two simulated sites; each group above, and one content id change over every row; two units of a class tuned differently; an export that holds no name, address, label or reason nobody ticked; a class this site lacks; a value of the wrong type, one that is not finite and one outside a range; a changed unit; a changed gate digest; each bound passed by one, an unknown key and a repeated row, refused with a typed error; an export from a site that tuned nothing; an import that starts nothing and records no gate; the same pack imported twice.
 
 ### Binding work
 
@@ -391,7 +398,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
 | Functional tests | Every run with its steps, verdicts and receipts | This note |
 | Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
-| Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local sign-in, accounts and providers an outside party made in the owner's name confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17 |
+| Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local sign-in, accounts and providers an outside party made in the owner's name confirmed, each company set before the site was owner-held confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17, AIO-984 |
 
 The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
 

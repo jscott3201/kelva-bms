@@ -109,7 +109,7 @@ Decided by the owner on 2026-12-20 (AIO-780): every commandable point, whatever 
 There are two kinds of array.
 
 - **Device array.** The device keeps it: a BACnet commandable object, a Haystack writable point (16 levels and a default, patterned on BACnet). The node reads it, mirrors each of its levels to its own slot and reads the holders where the device reports them (Value\_Source\_Array on BACnet, Clause 19.5; the writer column of a Haystack write array). Every rule of this note about other writers applies, and nothing in this section changes it.
-- **Virtual array.** The node keeps it in the ledger, for a point whose protocol has no array: a Modbus register or coil, a BACnet property with no priority array, an OPC UA variable, a readable KNX object, an MQTT point with a state topic, an echoed Sparkplug metric, and every writable node-held point. Only node claims occupy its slots, and the node resolves it exactly as Clause 19.2 does. A node-held point is a virtual array with no driver: it resolves and never writes. Commanding a BACnet property with no priority array is new in v0.6; v0.1 refuses it as not commandable.
+- **Virtual array.** The node keeps it in the ledger, for a point whose protocol has no array: a Modbus register or coil (once Modbus writes are built, after v0.12; until then its write model is “none”), a BACnet property with no priority array, an OPC UA variable, a readable KNX object, an MQTT point with a state topic, an echoed Sparkplug metric, and every writable node-held point. Only node claims occupy its slots, and the node resolves it exactly as Clause 19.2 does. A node-held point is a virtual array with no driver: it resolves and never writes. Commanding a BACnet property with no priority array is new in v0.6; v0.1 refuses it as not commandable.
 
 A point whose write model is “none” (an MQTT command topic with no state topic, a KNX object that cannot be read) has no array and cannot be claimed by anyone.
 
@@ -392,6 +392,8 @@ A write that cannot be ended cleanly should not be started. The archived designs
 | Haystack writable point | Write null at the node’s level on the remote server, then read the write array back | As for BACnet. Detail belongs to AIO-8 |
 
 The comparison uses the value the device reported after the write, so a device that rounds or clamps does not defeat it. The value that was sent counts as the node’s beside it, because a value of the node that stays on the equipment is worse than the release of the same value of somebody else. When the read after the write gets lost, the first read that succeeds counts in its place, for as long as a request may be on its way and the device was not lost. Later nobody can tell a rounded number from another writer’s: the claim ends, and the slot is listed for a person.
+
+The 24 hours count on the boot clock, never the civil clock, and survive a restart (AIO-607): the claim stores how long its end has been under way, with the boot id and boot-clock reading at which that was last counted, at each try and about every 10 minutes while nothing tries, but not while the disk fails; a start in the same boot counts on from that reading, the time the node was down included, and a start in a new boot counts on from the stored time, so what came after that reading (about 10 minutes, more after a disk failure) and while the machine was off is lost, never added: the mark comes late, never early.
 
 ### Rules for every protocol
 

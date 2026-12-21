@@ -6,7 +6,7 @@ use super::*;
 fn a_write_without_a_read_after_it_is_in_doubt_until_its_slot_is_read() {
     let now = after(11 * MINUTE);
     let silent = report(WriteAnswer::Nothing, Err(CallError::NoAnswer));
-    let (held, changed) = Held::new(claim(1), None).written(&silent, IN_FLIGHT, now);
+    let (held, changed) = Held::new(claim(1), None, first_run()).written(&silent, IN_FLIGHT, now);
     let held = held.unwrap();
     assert_eq!(held.claim.state, ClaimState::Unconfirmed);
     assert_eq!(held.claim.outcome, Outcome::Unknown);
@@ -44,7 +44,8 @@ fn a_write_without_an_answer_has_failed_only_once_it_cannot_land_any_more() {
     let just_before = until.checked_sub(Duration::from_nanos(1)).unwrap();
     let as_before = levels_at(sent_at, &[]);
     let silent = report(WriteAnswer::Nothing, Ok(as_before));
-    let (held, changed) = Held::new(claim(1), None).written(&silent, IN_FLIGHT, after(sent_at));
+    let (held, changed) =
+        Held::new(claim(1), None, first_run()).written(&silent, IN_FLIGHT, after(sent_at));
     let held = held.unwrap();
     assert_eq!(held.claim.state, ClaimState::Unconfirmed);
     assert_eq!(held.claim.outcome, Outcome::Unknown);
@@ -83,7 +84,8 @@ fn a_claim_that_is_to_end_stays_open_until_its_write_cannot_land_any_more() {
     let until = sent_at + IN_FLIGHT;
     let silent = report(WriteAnswer::Nothing, Err(CallError::NoAnswer));
     let earlier = in_force(2, 18.0).claim;
-    let write = Held::new(claim(1), Some(earlier)).written(&silent, IN_FLIGHT, after(sent_at));
+    let write =
+        Held::new(claim(1), Some(earlier), first_run()).written(&silent, IN_FLIGHT, after(sent_at));
     let mut held = write.0.unwrap();
     held.end(EndCause::Released, None, None, after(sent_at));
     let ending = held.claim.state;
@@ -180,6 +182,10 @@ fn a_node_that_starts_after_it_may_have_sent_something_gives_that_the_time_to_la
             by: None,
             reason: None,
         });
+        ending.under_way = Some(UnderWay::begins(
+            BootId::new("first").unwrap(),
+            start.monotonic(),
+        ));
         ending.release.sent = sent;
         assert_eq!(resumed(ending).may_change_until(), until);
     }
@@ -194,7 +200,7 @@ fn the_same_value_again_proves_nothing_of_a_write_without_an_answer() {
             before,
             ..report(answer, Ok(there(sent_at)))
         };
-        let again = Held::new(claim(2), Some(in_force(1, 21.0).claim));
+        let again = Held::new(claim(2), Some(in_force(1, 21.0).claim), first_run());
         again.written(&report, IN_FLIGHT, after(sent_at)).0.unwrap()
     };
     let until = Some(after(sent_at + IN_FLIGHT).monotonic());
@@ -227,7 +233,7 @@ fn the_first_read_tells_what_the_device_made_of_a_number_if_it_comes_in_time() {
     let lost = report(WriteAnswer::Accepted, Err(CallError::NoAnswer));
     let earlier = || in_force(1, 18.0).claim;
     let written = || {
-        let held = Held::new(claim(2), Some(earlier()));
+        let held = Held::new(claim(2), Some(earlier()), first_run());
         let held = held.written(&lost, IN_FLIGHT, after(sent_at)).0.unwrap();
         assert_eq!(held.claim.state, ClaimState::Unconfirmed);
         held
@@ -328,7 +334,7 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
     let now = after(12 * MINUTE);
     let earlier = in_force(1, 18.0).claim;
     let silent = report(WriteAnswer::Nothing, Err(CallError::NoAnswer));
-    let later = Held::new(claim(2), Some(earlier.clone()));
+    let later = Held::new(claim(2), Some(earlier.clone()), first_run());
     let mut held = later.written(&silent, IN_FLIGHT, now).0.unwrap();
     assert!(held.end_earlier(claim(3).id, person(), None, now).is_none());
     assert!(held.end_earlier(claim(2).id, person(), None, now).is_none());
@@ -360,11 +366,18 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
         IN_FLIGHT,
         now,
     );
+    let day = 24 * 60 * MINUTE;
     for held in [held, restarted] {
         let (back, _) = held.looked(&before, after(20 * MINUTE));
-        let back = back.unwrap();
+        let mut back = back.unwrap();
         assert_eq!(back.claim.state, ending.state);
         assert_eq!(back.claim.ending, ending.ending);
         assert!(!back.is_in_force());
+        // Its end can be brought about from now on, so its day begins now and not when it was decided.
+        let under_way = UnderWay::begins(first_run(), after(20 * MINUTE).monotonic());
+        assert_eq!(back.claim.under_way, Some(under_way));
+        let early = after(day + 20 * MINUTE - Duration::from_nanos(1));
+        assert!(!back.abandon(day, early.monotonic()));
+        assert!(back.abandon(day, after(day + 20 * MINUTE).monotonic()));
     }
 }
