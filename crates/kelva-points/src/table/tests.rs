@@ -190,30 +190,109 @@ fn no_writer_changes_a_point_while_another_has_the_turn() {
     }
 }
 
-#[test]
-fn a_sample_that_waited_for_its_turn_is_refused_when_the_point_was_disabled_meanwhile() {
-    let (_clock, intake) = table();
+/// Starts `write` on another thread while this test has the turn, and puts what `meanwhile` makes of
+/// the entry in its place, as a writer in its turn would. Then it gives the turn up, and gives what
+/// `write` returned.
+fn waits_for_turn<T: Send + 'static>(
+    intake: &Intake,
+    write: impl FnOnce(&Intake) -> T + Send + 'static,
+    meanwhile: impl FnOnce(&Entry) -> Entry,
+) -> T {
     let before = intake.slot().latest();
     let turn = intake.0.writing();
     let writer = thread::spawn({
         let intake = intake.clone();
-        move || intake.take_now(ON)
+        move || write(&intake)
     });
     // One that looked at the point before its turn has hold of the entry, beside its place in the
     // table and this test.
     happens(|| Arc::strong_count(&before) > 2);
-    let disabled = Point {
-        enabled: false,
-        ..Point::clone(&before.point)
-    };
-    intake
-        .slot()
-        .replace(Entry::without_sample(disabled, before.as_of));
+    intake.slot().replace(meanwhile(&before));
     drop(turn);
+    writer.join().unwrap()
+}
 
-    assert_eq!(writer.join().unwrap(), Err(NotTaken::Disabled(id())));
+/// What a down mark found at `at` makes of `before`.
+fn marked(before: &Entry, reason: &str, at: Moment) -> Entry {
+    Entry {
+        point: Arc::clone(&before.point),
+        as_of: before.as_of.max(at.monotonic()),
+        heard: at.monotonic(),
+        down: Some(DownMark {
+            reason: FieldText::new(reason),
+            at,
+        }),
+        last: before.last.clone(),
+    }
+}
+
+#[test]
+fn a_sample_that_waited_for_its_turn_is_refused_when_the_point_was_disabled_meanwhile() {
+    let (_clock, intake) = table();
+    let taken = waits_for_turn(
+        &intake,
+        |intake| intake.take_now(ON),
+        |before| {
+            let disabled = Point {
+                enabled: false,
+                ..Point::clone(&before.point)
+            };
+            Entry::without_sample(disabled, before.as_of)
+        },
+    );
+    assert_eq!(taken, Err(NotTaken::Disabled(id())));
     let reading = intake.latest_values().read(id()).unwrap();
     assert_eq!(reading.state(), PointState::Disabled);
+}
+
+#[test]
+fn an_enabling_that_waited_for_its_turn_keeps_a_down_mark_given_meanwhile() {
+    let (_clock, intake) = table();
+    intake.set_enabled(id(), false).unwrap();
+    let found = intake.0.clock.now();
+    let enabled = waits_for_turn(
+        &intake,
+        |intake| intake.set_enabled(id(), true),
+        |before| marked(before, "no answer", found),
+    );
+    assert_eq!(enabled, Ok(()));
+    let reading = intake.latest_values().read(id()).unwrap();
+    let down = PointState::Down {
+        reason: &FieldText::new("no answer"),
+        at: found,
+        last: None,
+    };
+    assert_eq!(reading.state(), down);
+}
+
+#[test]
+fn a_refused_answer_that_waited_for_its_turn_leaves_a_newer_down_mark_given_meanwhile() {
+    let (clock, intake) = table();
+    intake.lose_and_disable();
+    clock.advance(Duration::from_secs(1));
+    let answer = Observation {
+        value: Ok(ON),
+        flags: None,
+        via: Via::Poll,
+        arrived: intake.0.clock.now(),
+    };
+    clock.advance(Duration::from_secs(1));
+    let found = intake.0.clock.now();
+    let refused = waits_for_turn(
+        &intake,
+        move |intake| intake.take(id(), answer),
+        |before| marked(before, "another device", found),
+    );
+    assert_eq!(refused, Err(NotTaken::Disabled(id())));
+    // The mark is from after the answer, so the answer leaves it.
+    intake.set_enabled(id(), true).unwrap();
+    let reading = intake.latest_values().read(id()).unwrap();
+    let down = PointState::Down {
+        reason: &FieldText::new("another device"),
+        at: found,
+        last: None,
+    };
+    assert_eq!(reading.state(), down);
 }
 
 #[test]
