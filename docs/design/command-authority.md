@@ -220,6 +220,7 @@ After-hours requests combine differently: every accepted one is kept, and the ai
 - **The two kinds never meet on a point.** A request type is refused when it is saved if it could command a point that a type of the other kind commands. The check runs again when a site revision is published, and a submit that would still bring both kinds to one point is refused. So a “too warm” never replaces or cancels a tenant’s after-hours air.
 - **Requests end with their claim.** When the Request claim ends for any reason other than its own end or a cancel, every request behind it ends at the same moment, each with a status that names the cause. That covers Stop automation, the point’s behaviour on loss, a planned shutdown, a restore or rollback, and another writer taking the slot. It holds for adjustments too. Where the behaviour on loss is Hold, the value stays on the point but the requests are over.
 - **Nothing brings them back.** Resetting Stop automation, a start of the node and a restored ledger never revive an ended request or place a claim from one. The occupant’s app asks again.
+- **Never an agent.** No agent submits, cancels or ends an occupant request, so no Request claim stands behind an agent and Stop agents has none to release ([api-agent-interface.md](api-agent-interface.md), “Operations and callers”).
 
 ### How levels reach a BACnet device
 
