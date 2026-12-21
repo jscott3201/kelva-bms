@@ -200,12 +200,19 @@ impl Commands {
     /// [`write`](Self::write) compares them. `None` for every other request, which only `write` decides: one whose
     /// key no open claim holds, and one whose key an open claim holds for another request.
     ///
+    /// It is `None` as well once the command path has ended, as after a panic in it. Memory may still show the claim
+    /// as open then, but nobody keeps it any more: no end comes at its time, and nothing is released. `write` says
+    /// that nothing is known.
+    ///
     /// It reads what is in memory and nothing else. It waits for no device and no disk, sends nothing and records
     /// nothing. So a repeat of a request whose device takes long to answer can be told its claim at once. From the
     /// moment the claim is stored until it is over, [`write`](Self::write) would answer from the same claim, only
     /// later, and as the claim stands by then.
     #[must_use]
     pub fn repeat_of_open(&self, request: &WriteRequest) -> Option<Answer> {
+        if self.orders.is_closed() {
+            return None;
+        }
         let holds_the_key = |claim: &Claim| {
             claim.is_open() && claim.key.as_ref().is_some_and(|key| *key == request.key)
         };

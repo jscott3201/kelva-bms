@@ -1,6 +1,7 @@
-//! A repeat of a command whose claim is open is told that claim at once: it waits for no turn, counts for no minute,
-//! and nothing is sent for it. Only the same request under the same key is. Anything else goes the way of every
-//! command: a new key, another request under the key of an open claim, and the key of a claim that is over.
+//! A repeat of a command whose claim is open is told that claim at once while the node runs: it waits for no turn,
+//! counts for no minute, and nothing is sent for it. Only the same request under the same key is. Anything else goes
+//! the way of every command: a new key, another request under the key of an open claim, the key of a claim that is
+//! over, and every repeat once the node stops.
 
 use std::sync::Arc;
 
@@ -190,32 +191,28 @@ async fn after_a_restart_the_ledger_answers_for_a_closed_claim_and_memory_for_an
     assert_eq!(building.sent(), (2, 1));
 }
 
-/// Nothing waits for a repeat, so it is told its claim also when the node stops and takes no command.
+/// A node that stops releases its claims a moment later, so what an open claim says then would not hold.
 #[tokio::test(start_paused = true)]
-async fn a_repeat_is_told_its_open_claim_while_the_node_stops() {
+async fn a_repeat_of_an_open_claim_while_the_node_stops_is_refused_as_any_command_is_and_sends_nothing()
+ {
     let (building, node) = Building::with_node().await;
-    building.device.answer_after(2 * SECOND);
     let app = Arc::clone(&node.api.app);
-    let first = {
-        let app = Arc::clone(&app);
-        tokio::spawn(async move { drop(app.changes.write(fan_by_grace("a", true)).await) })
-    };
-    until_pending(&node).await;
+    let claim = app.changes.write(fan_by_grace("a", true)).await;
+    assert!(claim.is_ok());
     node.api.stop();
     let problem = |answer: Result<_, crate::problem::Problem>| {
         let problem = answer.err().unwrap().to_json();
         serde_json::from_slice::<Json>(&problem).unwrap()
     };
-    let asked = Instant::now();
     let new = problem(app.changes.write(fan_by_grace("b", true)).await);
-    assert_eq!(new["code"], "too_many_commands");
     let repeat = problem(app.changes.write(fan_by_grace("a", true)).await);
-    assert!(asked.elapsed() < SECOND / 10, "{:?}", asked.elapsed());
-    assert_eq!(repeat["code"], "outcome_unknown");
-    assert_eq!(repeat["claim"]["state"], json!({"is": "pending"}));
-    // The write goes on, once. Its own caller may be told that nobody knows by then.
-    building.device.answer_truly();
-    first.await.unwrap();
+    for refused in [&new, &repeat] {
+        assert_eq!(refused["code"], "too_many_commands");
+        assert_eq!(refused["sent_to_device"], "no");
+        assert_eq!(refused["detail"], new["detail"]);
+        assert!(refused.get("claim").is_none(), "{refused}");
+    }
+    assert!(repeat["detail"].as_str().unwrap().contains("stops"));
     sleep(5 * SECOND).await;
     assert_eq!(building.rows(), ["applied"]);
     assert_eq!(building.sent(), (1, 0));

@@ -14,10 +14,11 @@
 //! A release counts for no limit, and waits here only while the line of the command path is full. The command path
 //! decides every one before it asks a device for anything new.
 //!
-//! A repeat of a command whose claim is open counts for no limit either, and waits for nothing: the command path
-//! [says](Commands::repeat_of_open) from memory what it would answer to it, so the caller gets the claim even while a
-//! slow device holds the turn. Only the same request under the same key is answered so. Any other goes the way of
-//! every command, and the command path decides it.
+//! A repeat of a command whose claim is open counts for no limit either, and waits for nothing while the node runs:
+//! the command path [says](Commands::repeat_of_open) from memory what it would answer to it, so the caller gets the
+//! claim even while a slow device holds the turn. Only the same request under the same key is answered so. Any other
+//! goes the way of every command, and the command path decides it. So does every repeat once the node stops: its
+//! claims are released a moment later, and what they say now would not hold.
 //!
 //! A caller that hangs up takes nothing back that the command path has. One that still waits here for its turn
 //! does, and so does one that waits when the node stops: the ledger never hears of it.
@@ -100,8 +101,10 @@ impl Changes {
     ///
     /// When it was refused, when it failed, and when nobody can say. These three are never mixed up.
     pub(crate) async fn write(&self, request: WriteRequest) -> Result<ClaimAnswer, Problem> {
-        // It was taken before. Nothing of it is sent again, also while the node stops.
-        if let Some(answer) = self.commands.repeat_of_open(&request) {
+        // It was taken before, and nothing of it is sent again. Not while the node stops: the claim is released a
+        // moment later, so its end and its state would not hold. The repeat is refused then as any command is.
+        let is_stopping = *self.stopping.borrow();
+        if !is_stopping && let Some(answer) = self.commands.repeat_of_open(&request) {
             return self.tell(answer, self.clock.now().monotonic());
         }
         self.has_room(Count::wait)?;

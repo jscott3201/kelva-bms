@@ -140,8 +140,10 @@ async fn without_the_command_path_nobody_knows_and_nothing_is_a_success() {
     let claim = node.set("a", 21.0).await;
     node.end_the_path().await;
     let ended = says("command_path_ended", "unknown", "same_key");
+    // Memory still shows the claim open. Nobody keeps it, so a repeat is no success either.
     for answer in [
         node.command(SETPOINT, "b", &to(22.0)).await,
+        node.command(SETPOINT, "a", &to(21.0)).await,
         node.release(&claim).await,
     ] {
         assert_eq!((answer.status, answer.problem()), (500, ended.clone()));

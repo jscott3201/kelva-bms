@@ -4,10 +4,10 @@ use std::slice::from_ref;
 
 use bacnet_types::primitives::PropertyValue;
 use kelva_points::command::{
-    Answered, AskedEnd, Claim, ClaimState, CommandSettings, EndCause, LedgerError, Outcome,
-    ReleaseRefused, RequestKey, Sent, Slot, WriteRequest,
+    Answered, AskedEnd, Claim, ClaimState, CommandSettings, EndCause, LedgerError, Level, Outcome,
+    PersonName, ReleaseRefused, RequestKey, Sent, Slot, WriteRequest, Writer,
 };
-use kelva_points::point::{Accepts, Point};
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
 
@@ -334,13 +334,23 @@ async fn a_repeat_finds_its_open_claim_at_once_and_only_for_the_same_request() {
     assert_eq!(claim.state, ClaimState::Pending);
     assert_eq!(repeat.sent, claim.write.sent);
     // Every other request is the command path's to decide.
-    let another_reason = WriteRequest {
-        reason: FieldText::new("the room is too warm"),
-        ..set("a", 21.0)
+    let same_but = |change: fn(&mut WriteRequest)| {
+        let mut request = set("a", 21.0);
+        change(&mut request);
+        request
     };
     for other in [
         set("a", 22.0),
-        another_reason,
+        same_but(|request| request.reason = FieldText::new("the room is too warm")),
+        same_but(|request| {
+            request.writer = Writer::PersonAsNamed(PersonName::new("Grace").unwrap());
+        }),
+        same_but(|request| request.level = Level::Demand),
+        same_but(|request| request.unit = None),
+        same_but(|request| {
+            let (unit, scale) = (Unit::DegreesCelsius, Scale::Difference);
+            request.unit = Some(PointUnit { unit, scale });
+        }),
         lasting(MINUTE, set("a", 21.0)),
         turn("a", true),
         set("b", 21.0),
@@ -374,6 +384,22 @@ async fn a_repeat_finds_its_open_claim_at_once_and_only_for_the_same_request() {
     assert_eq!(again.claim, Some(over));
     site.bring_file_back(Some(&node)).await;
     assert_eq!(site.sent(), (1, 1));
+}
+
+/// Memory still shows the claim open once the command path has ended, and nobody keeps it any more.
+#[tokio::test(start_paused = true)]
+async fn a_repeat_finds_no_claim_once_the_command_path_has_ended() {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await;
+    let commands = node.commands.clone();
+    assert!(commands.repeat_of_open(&set("a", 21.0)).is_some());
+    node.crash(&site).await;
+    let open = commands.open_claims();
+    assert!(open.iter().any(|open| open.id == claim.id), "{open:?}");
+    assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);
+    let answer = site.finish(commands.write(set("a", 21.0))).await;
+    assert_eq!((answer.outcome, answer.claim), (Outcome::Unknown, None));
+    assert_eq!(site.sent(), (1, 0));
 }
 
 #[tokio::test(start_paused = true)]
