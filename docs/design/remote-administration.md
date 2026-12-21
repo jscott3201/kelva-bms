@@ -155,8 +155,8 @@ other way does nothing while the setting is off, and:
 - a publish that puts the flag on an outside grant while the setting is off is refused
   (`access.standing_remote_off`), whether the draft came from a person, a site directory or a profile;
 - a restored bundle comes back with the setting off and no flag on any outside grant;
-- marking a person, application or standalone agent as an outside party, or disabling one, takes the
-  flag off its grants in the same change, so turning it back on never brings remote access back.
+- marking a person, application, service or standalone agent as an outside party, or disabling one,
+  takes the flag off its grants in the same change, so turning it back on never brings remote access back.
 
 **Acts kept for an owner administrator.** Each needs a fresh sign-in and a reason. Anyone else is
 refused, an outside Administrator included (`access.needs_owner_administrator`,
@@ -589,8 +589,8 @@ origin, so a VPN onto the management network counts as local; no real equipment 
 the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
 windows and no setting for standing outside access, so outside parties hold no remote flag at all: a
 grant's remote flag is for owner staff only until then. From v0.8 a window, and the check on an
-outside grant's remote flag, read the outside-party mark on the person, application or standalone
-agent. Until v0.12 adds trusted issuers marked by party, that mark is the only one. Who may set or
+outside grant's remote flag, read the outside-party mark on the person, application, service or
+standalone agent. Until v0.12 adds trusted issuers marked by party, that mark is the only one. Who may set or
 change it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
 handover". Clearing an outside mark is also refused from a remote session, as every change that
 widens remote reach is.
