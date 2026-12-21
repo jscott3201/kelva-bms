@@ -435,9 +435,9 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
 | v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. |
-| v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
+| v0.6 Command | Plan and commit, the audit view, `points.control`, request actions, webhooks. |
 | v0.10 Sequences | Deployment operations, model drafts through the API. |
-| v0.11 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
+| v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The read-only Haystack and Brick view lands earlier, in v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
 
 ## What the service notes hand to the API
