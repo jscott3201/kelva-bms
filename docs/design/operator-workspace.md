@@ -107,7 +107,7 @@ Diagnostics holds the exchange log across every network, captures and the Logs v
 **The Security tab** (owner decision of 2026-12-21; AIO-278, AIO-268). One read-only page answers what an IT or OT reviewer asks about the node, for anyone with Read audit:
 
 - **Needs attention first.** Each posture row that is not as it should be, worst first, with why it matters and a link to the page that changes it. A row the node cannot read says “unknown” and counts as needing attention, never as fine.
-- **The posture rows** of [node-lifecycle-security.md](node-lifecycle-security.md) and of the notes that add to them: listeners, certificates and crypto profile, where the data key is held, people without a second factor where their role needs one, outside-party access and when it ends, agents and their sponsors, updates, the last bundle and the last audit export; and, from the threat model, each named proxy and the interface it is on (F7), when the chain head last left the box (F10), whether the host firewall profile is on, and whether the site has declared its remote address ranges or said it has no VPN onto the management network ([remote-administration.md](remote-administration.md)). The posture register holds the full list; a note that adds a row adds it there.
+- **The posture rows** of [node-lifecycle-security.md](node-lifecycle-security.md) and of the notes that add to them: listeners, certificates and crypto profile, where the data key is held, people without a second factor where their role needs one, outside-party access and when it ends, agents and their sponsors, updates, the last bundle and the last audit export; and, from the threat model, each named proxy and the interface it is on (F7), when the chain head last left the box (F10), whether the host firewall profile is on, an owner-held site with no owner administrator, and whether the site has declared its remote address ranges or said it has no VPN onto the management network ([remote-administration.md](remote-administration.md)). The posture register holds the full list; a note that adds a row adds it there.
 - **The network exposure statement**: what the node listens on and what it reaches out to, as `kelva exposure` prints it, with a printable copy.
 - **No act of its own.** Ending access is done on People and roles or Sessions and access windows, which each row links to, so no act has two homes. A person without the right for the linked page sees the row without the link.
 
@@ -121,7 +121,7 @@ Diagnostics holds the exchange log across every network, captures and the Logs v
 | Analyst | Operations | Operations: Cases |
 | Every other role | Operations | None |
 
-Until its workspace arrives a role signs in to Operations. The sign-in column and the role landings are design-lead calls (2026-12-21).
+Until a tab of that workspace the role can use arrives, the role signs in to Operations. The sign-in column and the role landings are design-lead calls (2026-12-21).
 
 By the last two rules Engineering lands on Drivers until Readiness arrives, and Administration lands on Stop switches until People and roles arrives, as “Landing pages” says. Diagnostics is Engineering’s tab; the Diagnostics settings group of [settings-and-rights.md](settings-and-rights.md) is a page under Administration, Settings, and the two share only the word.
 

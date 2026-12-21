@@ -85,7 +85,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   access and never enables or grants. No act or `access` publish may leave the site without a local
   Administrator who can sign in; check and act are one store transaction. Nobody changes their own
   outside-party mark. An "owner administrator" is an Administrator marked as the site's own, not
-  the Owner role; only one turns an outside party's ended access back on, once the site has one.
+  the Owner role. A site is owner-held from the first sign-in of one, for good: a lockout, a disable or
+  a restore never undoes it. From then only an owner administrator changes a mark, makes an account
+  marked as the site's own or gives an outside party back what the owner's side ended (a new or renewed
+  grant, token or window included), and no act by an outside party leaves the site without one.
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

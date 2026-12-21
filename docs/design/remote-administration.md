@@ -161,7 +161,7 @@ every session is.
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
 | End access, End outside access | With the right, fresh sign-in and a reason | The same, with a second factor in the last 5 minutes |
 | Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
-| Stage and apply an update | Administrator, fresh sign-in | Owner Administrator with a fresh second factor; the health window protects it |
+| Stage and apply an update | Administrator, fresh sign-in | An owner administrator with a fresh second factor; the health window protects it |
 | Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
 | Restore a bundle, roll back an update | With the right | Never (fixed) |
 | Node settings file, recovery, decommission | Console only | Never (fixed) |
@@ -441,7 +441,7 @@ case 48 of settings-and-rights.md).
 | Remote flag on a new owner-staff grant (widens remote reach) | Off | On or off per grant |
 | Outside parties need an access window (widens remote reach) | Yes | Yes, or let outside grants carry the remote flag standing |
 | Access window length (widens remote reach) | 8 hours | 1 hour to 7 days |
-| Who may open an access window (widens remote reach) | Owner Administrator | Owner Administrator, or any Administrator |
+| Who may open an access window (widens remote reach) | An owner administrator | An owner administrator, or any Administrator |
 | Remote idle limit (widens remote reach) | 30 minutes | 5 minutes to the local idle limit |
 | Remote absolute session limit (widens remote reach) | The local limit | Shorter only |
 | Kind of second factor on remote sign-in (widens remote reach) | Phishing-resistant where a name exists | Phishing-resistant, or any factor; a second factor itself is a fixed floor |
@@ -452,7 +452,7 @@ case 48 of settings-and-rights.md).
 | Local witness for disruptive device actions (widens remote reach) | Off | Off, or per action |
 | Local witness for remote test writes (widens remote reach) | Required | Required, or waived per point class for setpoints and modes |
 | Remote stop switch reset (widens remote reach) | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
-| Remote update apply (widens remote reach) | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only, which also refuses remote changes to the release channel and automatic get and apply ([releases-and-channels.md](releases-and-channels.md)) |
+| Remote update apply (widens remote reach) | An owner administrator, fresh second factor | Also outside Administrators in a window; or local only, which also refuses remote changes to the release channel and automatic get and apply ([releases-and-channels.md](releases-and-channels.md)) |
 | Trusted identity providers (adding one widens remote reach) | One | Up to four, each marked owner or outside party |
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
