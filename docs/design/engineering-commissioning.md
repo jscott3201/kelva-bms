@@ -8,6 +8,8 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered; bu
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The local witness must be local by the same definition: console or site network, never a remote road. Device actions may be used remotely by whoever holds the right; a local witness per action is a site setting, off by default.
 
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** Classification review by equipment, accepting or rejecting proposed facts one at a time, arrives in v0.5 Watch with a proposer for device profiles and naming rules; template apply, bulk accept by template and the exception list stay in v0.7. From v0.7, Drivers offers a guided "Add a device" flow through scan, accept, enable, describe, publish and bind for one device or one profile batch, writing the same records as the tab pages. The device page carries a computed onboarding strip, the per-device twin of the readiness board.
+
 ## Summary and recommendation
 
 Commissioning on a Kelva node is one job per site that ends in a handover the owner accepts in the node. Every step it uses is already designed in an accepted note; this note ties them into one job and adds four things: a point checkout that records the physical effect as well as the read-back, functional tests, a readiness board per piece of equipment, and the handover package. The recommended design, in seven points:
@@ -47,7 +49,7 @@ These are settled and the note builds on them without reopening any.
 
 **In scope.** Everything from an enabled point to the owner’s acceptance: classification review, templates, drafts and bulk edit, binding work, the allow list, the level table confirmation screen, point checkout, functional tests, the sequence editor, the promotion screen, the evidence package, the handover report and the `kelva` tool.
 
-**Out of scope.** The import pages themselves (scan, review, enable) are drawn in the operator workspace note (AIO-175); this note starts where they end. Programming tools for other vendors’ field controllers stay out, as the feature map chose. The deployment lifecycle rules and the test write mechanics are accepted and not touched here.
+**Out of scope.** The Drivers pages themselves (discover, review, enable) are drawn in the operator workspace note (AIO-175); this note starts where they end. Programming tools for other vendors’ field controllers stay out, as the feature map chose. The deployment lifecycle rules and the test write mechanics are accepted and not touched here.
 
 ## The commissioning job
 
@@ -90,7 +92,7 @@ The board is the job’s main screen: one row per piece of equipment, one column
 
 A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
 
-The board is the Engineering workspace's landing page from v0.7 Commission. Before it lands, from v0.5 Watch, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
+The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7 Commission. Before it lands, from v0.5 Watch, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
 
 Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”.
 
@@ -378,7 +380,7 @@ The release plan needs fault rules live in v0.5, so the model and binding screen
 
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
-| v0.7 Commission | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
+| v0.7 Commission | Template apply with its exception list and bulk accept (classification review by equipment and naming rules arrive at v0.5 Watch, [device-onboarding.md](device-onboarding.md)); drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
 | v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
 | v0.7 Commission | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
 | v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
@@ -395,7 +397,7 @@ This note draws no shell of its own. It uses, from the operator workspace note:
 - the one report view with JSON and CSV export, for checkout, test runs, coverage, divergence and the handover report;
 - the proposals inbox, where the assistant’s `pr_` proposals land; its proposed facts go to the classification review.
 
-The import pages (scan, review, enable) are that note’s, in v0.3.
+The Drivers pages (discover, review, enable) are that note’s, in v0.5 Watch.
 
 ### Where the code lives
 
@@ -457,7 +459,9 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | --- | --- | --- |
 | Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.7 Commission |
 | Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.5 Watch |
-| Workspace: classification review, template apply, drafts, plan and publish | Web workspace | v0.3 Collect |
+| Workspace: classification review by equipment and naming rules as checked text (split from AIO-249, [device-onboarding.md](device-onboarding.md)) | Web workspace | v0.5 Watch |
+| Workspace: template apply with its exception list and bulk accept (AIO-249) | Web workspace | v0.7 Commission |
+| Workspace: drafts, the publish plan and publish (AIO-487) | Web workspace | v0.5 Watch |
 | Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.5 Watch |
 | Workspace: readiness board and worklist | Web workspace | v0.7 Commission |
 | Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7 Commission |

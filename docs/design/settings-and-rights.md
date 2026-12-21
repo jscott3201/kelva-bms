@@ -132,7 +132,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
 | Diagnostics | Capture bounds, counters promoted to health points; log levels per category and scope, timed raises, flight-recorder triggers ([logging.md](logging.md)). Trace on any category, anything above info on `auth`, `api` or a category with personal fields (as a level, a raise or a trigger), a raise scoped to a person's requests and a raise over 24 hours are looser changes. The log store's limits are box settings in Supervision and resources. Log destinations are site configuration, not settings: Administrator, as an authority change | Engineer |
 | Command and safety | Override defaults and ceilings, review dates, agent refusal threshold, behaviour on loss, safe values, node-held ranges, Emergency priority, commands per minute | Administrator |
-| Device actions | Each device action enabled per network or device | Administrator |
+| Device actions | Each device action enabled per network or device, and per device only at a site with a BMS | Administrator |
 | Access and sessions | Session limits, fresh sign-in window, lockout, second factor per role, outside-party grant end, second person to publish, agent publishing, audit retention | Administrator |
 | Remote access | The remote administration settings; the site link's bulk rate cap (25% of the measured path by default, [site-link.md](site-link.md)) | Administrator |
 | Supervision and resources | The supervision note's box settings; the cap on instances read live by graph views, proposed 32 ([graph-views.md](graph-views.md)) | Administrator: Administer node is this group's Change settings right |
@@ -164,14 +164,14 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Run replay; Force in replay | Replay a program or draft over a window of history; force inputs inside that run, which reach nothing outside it ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, inside its budgets |
 | Edit layout | Save a program's positions, frames, notes and folds ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, as a label change |
 | Mark history invalid | Mark a span of a series invalid with a reason; samples are never edited ([histories.md](histories.md)) | Engineer and up | Never; an agent proposes |
-| Engineering write | Toolbox engineering mode: writes of any writable property, object create and delete, File object reads and writes ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
+| Engineering write | Toolbox engineering mode: writes of any writable property except those a device action owns (such as a Recipient_List, a schedule's or calendar's entries, BBMD and foreign-device tables, routing tables), object create and delete, File object reads and writes ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
 | Open routing session | Open, extend or close a BACnet routing session ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
 | Shelve Critical | Shelve, include in maintenance, or end an active Critical alarm by any act | No starter role; granted to a person by name | Never |
 | Diagnose | Passive toolbox tools, traces, probes | Technician and up | Under a grant ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)) |
 | Capture | Start a frame capture or a survey | Technician and up | Never: surveys and captures need a person |
 | Test write and commissioning | Test writes, stroke runs, checkout | Technician and up | Never |
 | Set configured value | Set the relinquish default of a virtual array, or mark it shared or fixed, as the configured value act; also needs Write on the point ([command-authority.md](command-authority.md), AIO-293, AIO-780) | Engineer and up | Never: an agent proposes |
-| Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write, BBMD and foreign-device table edits, device backup, device restore, routing-table edits on site routers | None by default; one right each | Never ([threat-model.md](threat-model.md), W9) |
+| Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write, BBMD and foreign-device table edits, device backup, device restore, routing-table edits on site routers, the node's alarm recipient entry | None by default; one right each | Never ([threat-model.md](threat-model.md), W9) |
 | Edit drafts, Publish | Draft and publish configuration, binding and deployment work | Engineer and up | Edit drafts under a grant; Publish of label and additive changes only, never a settings row |
 | Accept, Promote | Accept a class; promote a deployment | Engineer and up | Never |
 | Engineer alarms | Alarm rules and testing a rule. Classes and routes are settings of the Alarm philosophy and Notifications groups, changed with those groups' Change settings right | Engineer and up | Never; an agent proposes |

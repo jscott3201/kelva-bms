@@ -150,6 +150,7 @@ every session is.
 | Test writes and checkout runs | Yes | With a local witness |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
 | Device time sync | With the right | With the right |
+| BBMD and foreign-device edits, routing-table edits, the node's alarm recipient entry | With the right | With the right, like the other device actions |
 | Trip a stop switch | Yes | Yes |
 | Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
@@ -202,15 +203,18 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 | Way | What the technician gets | Passes command authority | What the node records |
 | --- | --- | --- | --- |
-| Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files | Yes | Every act as a typed operation |
+| Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files, the node's alarm recipient entry | Yes | Every act as a typed operation |
 | BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
 ### Toolbox engineering mode (v0.7 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3 and 6 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
-   and an automatic release time.
+   and an automatic release time, except the properties a device action owns, such as a
+   Notification Class's Recipient_List (item 7), a schedule's or calendar's entries (the field
+   schedule write), BBMD and foreign-device tables (item 2) and routing tables (item 6). Those are
+   refused here and written only by their device action.
 2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
    table before it kept, so one step puts it back. These are not reachability changes of the node:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
@@ -218,10 +222,26 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It
    its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
    “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
    the file signed; the node takes it in, so it is kept with a digest instead.
-4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration (their other properties: writing a schedule's or calendar's entries is the field schedule write device action).
+4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration
+   (their other properties: writing a schedule's or calendar's entries is the field schedule write
+   device action; a Notification Class's recipient list is written only by item 7).
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
    recorded.
 6. Routing-table edits on site routers, behind the device-action right.
+7. The node's alarm recipient entry: add or remove the node's own entry in a controller's
+   Notification Class recipient lists, a device action of its own (owner, 2026-12-21,
+   [device-onboarding.md](device-onboarding.md), question 2; made a device action by the design lead
+   after the build lead's review). A guided act per device finds the classes the device's alarming
+   objects use and previews the change. It changes the list one element at a time, adding or
+   removing the node's entry only, never by writing the whole list, so it cannot drop another
+   recipient such as the BMS's. It reads the list back and refuses if the result differs from the
+   preview, and keeps the list as it stood before, so one step removes the entry again, as item 2
+   keeps its table. It records whether the node added the entry or found it already there, and a
+   removal takes out only an entry the node added. Like every device action it has its own right and
+   is off until an Administrator enables it per network or device, and at a site with a BMS per device
+   only (owner, 2026-12-21). The stack's client offers the list
+   element services (`bacnet-client` `add_list_element` and `remove_list_element` on rusty-bacnet's
+   `dev` branch); the build confirms them at the pinned commit, and anything missing is an ask there.
 
 Engineering mode is entered per session (design lead, 2026-12-21, AIO-563), only with Engineering write; a device-action right alone does not enter it, and each device action inside it still needs its own right. A person with the
 Engineering write right ([settings-and-rights.md](settings-and-rights.md)) turns it on for their own session with a fresh sign-in; it ends when they turn it off, when

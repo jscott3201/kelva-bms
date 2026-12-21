@@ -88,7 +88,7 @@ In some building management systems (BMS) a point has no history until someone a
 | On change | The value moves by more than the dead-band since the last written sample, or the status changes, or the heartbeat is due. A minimum spacing (default 1 s) bounds a chattering point. | Temperatures, pressures, flows, positions, setpoints, states, modes |
 | On interval | The wall clock reaches an aligned instant (1, 5, 15, 30 or 60 minutes). The recorder writes the latest value and its status. | Meters, accumulators, anything a utility or a report expects on a fixed grid |
 
-Defaults come from the point’s accepted class and quantity in the site model: a dead-band per quantity (candidate 0.1 K for air temperature, 1 % for a damper position, zero for a state) and on-interval at 15 minutes for meters. A point with no accepted class is recorded on change with a zero dead-band. The default table ships with the node as schema-checked text and is tuned on the bench before it is trusted.
+Defaults come from the point’s accepted class and quantity in the site model: a dead-band per quantity (candidate 0.1 K for air temperature, 1 % for a damper position, zero for a state) and on-interval at 15 minutes for meters. A point with no accepted class is recorded on change with a zero dead-band. The default table ships with the node as schema-checked text and is tuned on the bench before it is trusted. When a published revision first gives a point an accepted class, or changes it, the point's default policy follows the new class at once and starts a new series epoch, like any policy change; a policy a person set by hand is kept (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)). The class change and the policy switch are one epoch, citing the site revision; the switch is journaled with that revision. A point bound as an input to a deployment keeps its zero dead-band while the deployment exists, whatever its class default says.
 
 A policy change takes effect at once and starts a new series epoch, so a reader can see which rule produced each stretch. Recording policy is an operated field in the configuration note’s terms (AIO-17): a person with the right changes it at once, the change is journaled, and it never moves a site revision.
 
@@ -268,7 +268,7 @@ Samples that did not come through the live stream enter by two doors, and both o
 
 The node keeps no buffer inside a driver. When the node or the network is down, the only copy of that period is in the field: a controller’s BACnet Trend Log, or the history of a supervisor.
 
-- **BACnet Trend Log.** `bacnet-ops` already reads Trend Log, Trend Log Multiple and Event Log objects in pages with a resumable cursor by sequence number, one request at a time under the device’s rate limits (`Device::read_trend`, read in the code at rusty-bacnet `f7b6df9`). A point’s binding may name the log object that trends it. After a gap, and on a slow schedule, the node reads forward from its stored cursor and fills the gap.
+- **BACnet Trend Log.** `bacnet-ops` already reads Trend Log, Trend Log Multiple and Event Log objects in pages with a resumable cursor by sequence number, one request at a time under the device’s rate limits (`Device::read_trend`, read in the code at rusty-bacnet `f7b6df9`). A point’s BACnet row may name the log object that trends it. A person sets it by hand at review until the stack's inventory reports what each Trend Log logs (rusty-bacnet #3144, below); from then the node proposes the pairing and a person accepts it (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md); it was a binding field, but bindings are per consumer and backfill is per point). After a gap, and on a slow schedule, the node reads forward from its stored cursor and fills the gap.
 - **Haystack.** `rusty-haystack-client` already has a bounded, streamed history read (`his_read_stream`) that reports whether the read was complete, limited or interrupted. The Haystack driver uses it the same way.
 - **Modbus.** Has no log concept. A Modbus gap stays a gap.
 
@@ -419,7 +419,7 @@ The design needs nothing new before its first build. Four requests would make la
 | --- | --- | --- | --- |
 | Engine | A commissioning entry in `oce-verify` that takes typed columns, beside the CSV byte entry | The node holds trends as typed columns. Printing them to CSV text and parsing them back costs time and adds a rounding question to an exact comparison. | The conformance check (v0.10) |
 | Engine | Confirmation that `oce-replay`’s columnar source and trace are the supported entry for a host, and how their shapes are pinned while leverage crates sit outside the 1.0 freeze | The frame adapter is written against them. Engine issue #1241 already covers leverage crate stability, so this may be a comment there. | Replay over history (v0.10) |
-| rusty-bacnet | Inventory reports each Trend Log’s logged object and property, its interval or change-of-value mode and its buffer size, so the binding can pair a point with its log | `bacnet-ops` reads a log by object id today. Finding which log trends which point is left to the caller. | Device log backfill |
+| rusty-bacnet | Inventory reports each Trend Log’s logged object and property, its interval or change-of-value mode and its buffer size, so the node can propose which Trend Log a point's BACnet row names | `bacnet-ops` reads a log by object id today. Finding which log trends which point is left to the caller. | Device log backfill |
 | rusty-bacnet | A documented meaning for each log record kind the reader returns (value, failure, time change, log interrupted, buffer purged) | The node maps each to a sample or a status mark and must not guess. | Device log backfill |
 
 Already covered elsewhere, so not asked again: the nominal-instants and frame-continuity helpers (engine #1190 and #1239, now priority work), and published memory figures (engine #1243).
@@ -499,7 +499,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 - No code was written and nothing was measured. Bytes per sample, hot store size, seal time, read time and replay time are estimates.
 - What is said of existing BMS products is from general product knowledge, not from vendor documents read for this note: that a point has no history until one is added, that histories have a record capacity, that a BMS can export histories as BACnet Trend Log objects, and that a Haystack module serves history reads. The owner’s experience should correct these.
-- Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the binding can use.
+- Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the node can use to propose a point's Trend Log.
 - Binary size and build time added by the `parquet` crate, and its behaviour on 32-bit or small ARM boards.
 - Flash wear on the eventual controller hardware.
 - How other products size and structure their stores. The comparison in this note is limited to the usual BMS model and to the storage options.

@@ -187,7 +187,7 @@ These are deliberately left open and are not owner questions today: the contract
 
 Import has four steps, and each one leaves a record. Nothing is read on a cycle and nothing is commandable because a scan found it.
 
-1. **Scan.** A person or an agent with the right starts a scan with a stated scope: the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
+1. **Scan.** A person with the right starts a scan with a stated scope; an agent proposes a scan plan (its scope, budget and time) and a person approves it, as for the toolbox's surveys ([device-onboarding.md](device-onboarding.md), design lead, 2026-12-21). The scope is the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
 2. **Record.** The scan writes a discovery record per device: what was asked, what the device offered, what it refused and what failed. The four outcomes not asked, not offered, failed and withheld stay distinct, so a missing property is never mistaken for an absent one.
 3. **Review.** The workspace shows candidate devices and points beside what the node already has. A person accepts devices and chooses points, singly, by filter or by a device profile. An agent may prepare the selection as a proposal; a person accepts it.
 4. **Enable.** An accepted point, which has had its stable id since import, gets its settings and its enabled flag. It is collected from the moment it is enabled. Only enabled points are collected; a point that was imported and not enabled is a record and causes no traffic (owner decision 3).
@@ -221,12 +221,12 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | Table | One row per | Main columns |
 | --- | --- | --- |
 | `network` | Way of reaching devices | driver, connection settings, request budget, default poll classes, enabled |
-| `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled |
+| `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled. Its physical place (a space and a free "mounted in" label, such as a panel) is a site model relation, `device_place`, changed through a draft ([site-model.md](site-model.md), [device-onboarding.md](device-onboarding.md)) |
 | `point` | Accepted point | stable point id, device, name, kind, unit, direction, poll class, stale-after, enabled, lifecycle state |
-| `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read |
+| `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read, and the Trend Log object that logs it where one does (set by hand at review until the stack's inventory reports what each Trend Log logs, then proposed from it; read by device log backfill, [histories.md](histories.md)) |
 | `point_haystack` | Haystack point | record id on the server, `cur`, `writable` and `his` markers as read |
 | `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
-| `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
+| `discovery_record` | Scan of one device | scope asked, time, who started it, state (complete, or not read with the reason: scan stopped, device lost, budget spent), rows offered, rows refused, rows failed; a record that is not complete offers no rows, so a device is complete or absent ([device-onboarding.md](device-onboarding.md)) |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
 | `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold; for a sequence’s input also last good with a limit, or a fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it, for a sequence as for a fault rule), what out of service does (pass by default, or hold), how the binding was made, by whom |
 
@@ -408,7 +408,7 @@ The driver writes only when the value differs from what it last confirmed at tha
 
 ### What a driver refuses to do
 
-The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits), DeviceCommunicationControl, and writes to any property other than the one named on the point row. Device actions are the one exception, met by command authority’s device action entry (AIO-15): the write half gains one-shot calls for TimeSynchronization, ReinitializeDevice, acknowledging an alarm on the controller (AIO-10) and writing a field schedule (AIO-56). Each is called only by command authority, needs its own right, is audited, is read back where the protocol allows, and is off by default per network or device.
+The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits), DeviceCommunicationControl, and writes to any property other than the one named on the point row. Device actions are the one exception, met by command authority’s device action entry (AIO-15): the write half gains one-shot calls for TimeSynchronization, ReinitializeDevice, acknowledging an alarm on the controller (AIO-10), writing a field schedule (AIO-56) and adding or removing the node's own entry in a Notification Class recipient list, one list element at a time ([remote-administration.md](remote-administration.md), engineering mode item 7). Each is called only by command authority, needs its own right, is audited, is read back where the protocol allows, and is off by default per network or device.
 
 ### The on-site test write
 
@@ -432,7 +432,7 @@ At the target pilot site a BMS is already the BACnet client of every controller.
 - **Paced requests.** One outstanding request per device, a rate per network, and a global rate, all set low by default. The first full inventory of a site is spread over time.
 - **Few subscriptions.** The per-device subscription budget above. A full table is met with polling, not retries.
 - **Scoped scans.** Discovery uses instance ranges and network numbers. A global Who-Is is a deliberate act.
-- **Nothing that changes a device’s behaviour.** No configuration writes and no communication control. Device actions (time synchronisation, field schedule writes, acknowledging on the controller) stay off at a site with a BMS unless enabled per device.
+- **Nothing that changes a device’s behaviour.** No configuration writes and no communication control. Device actions (time synchronisation, field schedule writes, acknowledging on the controller, the node's alarm recipient entry) stay off at a site with a BMS unless enabled per device.
 - **Its own subscriber process identifiers.** The hub takes a range clear of the small numbers other clients tend to use, so cancelling its own subscription cannot cancel another client’s.
 
 ### Reading the BMS itself
@@ -572,7 +572,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. Stored numbers tied to a point are in the point’s unit; display units only at the edge (DF11).
 7. The binding range narrows the point range and never widens it; the host’s gate is the one gate (DF7).
 8. Bindings cite the program key (SHA-256 of the CXF source); a binding revision is a minted, immutable bn\_ id; suspension and rebinding are runtime state (DF1, DF2; AIO-203).
-9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
+9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes, the node's alarm recipient entry) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
 10. Fault rule frame periods also include 150, 180 and 300 s (AIO-7 amendment).
 11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69). A sequence’s binding may pass the fault flag too.
 12. Another device at the known address takes the points down (owner, 2026-12-19; AIO-68), and no write goes to it, a person’s included (design lead; AIO-71). A change of the object list alone no longer counts as a replacement (design lead). How fresh a fault rule’s inputs must be is checked when the binding is made (AIO-189, AIO-208).

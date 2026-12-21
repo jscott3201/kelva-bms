@@ -27,7 +27,10 @@ wins: tell the lead so this file is corrected.
   cannot meet the freshness it asks for.
 - Conversion and units happen at the binding in `kelva-points`, never in a driver.
 - Import is scan, record, review, enable. Only enabled points are collected. Device profiles are
-  schema-checked text and required for Modbus.
+  schema-checked text and required for Modbus. A person starts a scan; an agent only proposes a
+  scan plan for a person to approve. A device row may carry a physical place; a BACnet point row
+  may name the Trend Log that logs it, proposed from the inventory and accepted by a person
+  (`device-onboarding.md`).
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
   per-device subscription budget. Never write COV_Increment.
 - MS/TP is reached through routers only in the first release.
@@ -43,7 +46,7 @@ wins: tell the lead so this file is corrected.
   device answers at the address, every point is down and every write is refused, a person's included.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
-  scans, no configuration writes, duplicate sources flagged.
+  scans, no configuration writes outside device actions enabled per device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
 - SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
   write model "none"; the stack's `set`, `set_many`, `send_trap`, `send_v1_trap`, `send_inform` and
