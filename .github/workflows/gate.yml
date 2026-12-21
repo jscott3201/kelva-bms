@@ -8,8 +8,9 @@ name: Gate
 # - A merge into development runs the same way on the merge commit. Its runs are the only ones that
 #   save the Rust caches, so every pull request starts from development's dependencies and pull
 #   requests do not crowd development's entries out of the repository's 10 GB cache.
-# - A release merged into main runs on main's new commit, so every commit on main has its own CI OK.
-#   A pushed merge commit runs every lane. It restores development's caches and saves none.
+# - A release merged into main runs on the new tip of main, which gets a CI OK of its own; the
+#   commits it carries were gated on development. A pushed merge commit runs every lane. A run on
+#   main restores development's caches and saves none.
 # - A daily run on development runs every lane: new advisories for cargo-deny, a changed runner
 #   image or toolchain under an unchanged tree, and warm caches.
 on:
