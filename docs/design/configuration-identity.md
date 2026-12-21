@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on AIO-17. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Origin gains remote, with its road (a remote interface role, declared remote address ranges, and later the site link); local means console or site network only. Grants carry a remote flag; outside parties work remotely only inside an access window; a remote idle limit applies. A node may trust up to four OpenID Connect issuers, each marked owner or outside party, and offers passkeys when reached by a DNS name. Where this note says “site link” for an origin, read “remote”.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Origin gains remote, with its road (a remote interface role, declared remote address ranges, and later the site link); local means console or site network only. Grants carry a remote flag; outside parties work remotely only inside an access window, unless an owner administrator turns on standing remote access for them (owner, 2026-12-21); a remote idle limit applies. A node may trust up to four OpenID Connect issuers, each marked owner or outside party, and offers passkeys when reached by a DNS name. Where this note says “site link” for an origin, read “remote”.
 
 ## Summary and recommendation
 
