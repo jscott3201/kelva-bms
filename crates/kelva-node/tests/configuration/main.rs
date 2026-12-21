@@ -12,6 +12,8 @@ mod command;
 mod fixture;
 mod guide;
 mod hostile;
+#[path = "../node_user/mod.rs"]
+mod node_user;
 mod properties;
 mod reading;
 mod refused_fields;

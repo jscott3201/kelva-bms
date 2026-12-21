@@ -8,10 +8,16 @@ use std::os::unix::ffi::OsStrExt;
 use std::process::Command;
 
 use crate::fixture::{Folder, good, line_of, set, set_in};
+use crate::node_user;
 
-/// Runs the node in the folder. Gives its exit code, and what it printed on stdout and on stderr.
+/// Runs the node in the folder, as the node's user ([`node_user`]). Gives its exit code, and what it printed on stdout
+/// and on stderr.
 fn node(folder: &Folder, args: &[&OsStr]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_kelva-node"))
+    if let Err(refused) = node_user::hand_over(&folder.0, folder.1) {
+        panic!("{:?} is not handed over: {refused}", folder.0);
+    }
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
+    let output = node_user::as_the_node_user(&mut command)
         .args(args)
         .current_dir(&folder.0)
         .output()

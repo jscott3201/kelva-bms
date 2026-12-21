@@ -47,7 +47,7 @@
 //! find no fault, or let a command stand for longer than it may.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and the command authority note,
-//! `docs/design/command-authority.md` (AIO-8).
+//! `docs/design/command-authority.md` (AIO-15).
 
 pub mod claims;
 pub mod health;
