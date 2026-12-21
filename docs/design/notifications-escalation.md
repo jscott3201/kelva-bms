@@ -97,7 +97,7 @@ A class’s route is the chain. Each step has a delay from the occurrence start,
 | Delay | Minutes from the start of the occurrence. Step one is usually 0 |
 | Reminder | A step may repeat to the same people every N minutes until the next step, at most 3 times. Proposed default: Critical repeats every 5 minutes, others do not |
 | Last step | May repeat every N minutes until acknowledged, with no limit. The default route for Critical does; others stop |
-| Stops on | Acknowledgement, which also sets the occurrence’s owner. Any end of the occurrence before acknowledgement stops it for High, Medium and Low. A Critical that returns to normal runs on until acknowledged; a Critical ended by any other cause stops, since only a person holding the Critical shelve right can bring that about (the same rule as the alarm handling note). Shelving, suppression (except in commissioning, which reroutes), out of service, folding under a case (unless Critical) and a superseded occurrence also stop it. Passing ownership never restarts or pauses it |
+| Stops on | Acknowledgement, which also sets the occurrence’s owner. Any end of the occurrence before acknowledgement stops it for High, Medium and Low. A Critical that returns to normal runs on until acknowledged; a Critical ended by any other cause stops, since only a person holding the Shelve Critical right can bring that about (the same rule as the alarm handling note). Shelving, suppression (except in commissioning, which reroutes), out of service, folding under a case (unless Critical) and a superseded occurrence also stop it. Passing ownership never restarts or pauses it |
 | End message | When an occurrence ends, everyone already told gets one message. It says “cleared” only when the cause is returned to normal or mirrored normal; any other cause, cleared by owner included, sends “ended: <cause>, by <who>”, such as a rule edited or removed. Out of service is an overlay, not an end cause: it stops the chain with “out of service, by <who>” |
 | Rule changed | If the change ends the occurrence, as above. If the occurrence stays active, its chain keeps its start time and follows the class’s route as it now stands; steps already run are not repeated |
 | Shelved or suppressed | Pending steps and reminders are cancelled; nothing more is sent until the alarm returns, and a new occurrence starts its route from step one. Suppression by commissioning is the exception: it reroutes to the job’s team |
@@ -123,7 +123,7 @@ Every channel is a destination of the one outbox, and every outbound connection 
 | Channel | First release | How | Limits |
 | --- | --- | --- | --- |
 | Workspace | v0.5 Watch | The attention list, a counter in the header and a toast. An office console session (R8) may also sound a tone for Critical and High until acknowledged | Truth. Needs a session |
-| Web push | v0.10 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
+| Web push | v0.10 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time. Rotating that key pair ends every browser subscription: the workspace asks each browser to register again when it is next opened, and email and other routes carry on meanwhile ([certificates-and-keys.md](certificates-and-keys.md)) | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
 | Email | v0.9 Notify | The site’s mail relay over STARTTLS or TLS, plain text with a link | No acknowledgement by reply. No tracking pixel |
 | Webhook | v0.9 Notify | HTTPS POST of the stream’s event shape, signed over body and timestamp | As the alarm note set |
 | Paging or messaging service | v0.9 Notify | A webhook destination the site points at the service it already runs, which then sends SMS, calls or chat messages | That service owns its own delivery, replies and receipts |
@@ -209,7 +209,7 @@ Quiet hours and digests decide when a person is told, never whether someone is t
 
 | Kind | Set by | Applies to | Never holds back |
 | --- | --- | --- | --- |
-| Class quiet hours | Engineering right, on the class, by a schedule or calendar | Every recipient of that class’s steps | Critical; any step when the schedule’s value is not good |
+| Class quiet hours | Engineer alarms right, on the class, by a schedule or calendar | Every recipient of that class’s steps | Critical; any step when the schedule’s value is not good |
 | Personal quiet hours | The person, as a weekly time range in the site’s zone | That person only | Critical while the person is on call; any step where the person is the only one left to tell |
 
 What quiet hours hold back goes into that person’s next digest. If quiet hours would leave a step with nobody to tell, the step falls through to the next one, as under escalation.
@@ -398,7 +398,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B1 | Node restarts with 3 escalation steps overdue | Each runs at once, one message per person, same delivery ids for anything already queued |
 | B1 | Occurrence ended while the node was down | Its overdue steps wait for the first evaluation, which finds it ended; no step is sent, and its end message goes once |
 | B1 | Node paused by its hypervisor for 20 minutes | Lost time is reported; due steps run at once; the outage is long, so each recipient gets one summary |
-| B1 | Critical ended by a rule edit by a person with the Critical shelve right | Escalation stops; “ended: rule changed, by <who>”; never “cleared” |
+| B1 | Critical ended by a rule edit by a person with the Shelve Critical right | Escalation stops; “ended: rule changed, by <who>”; never “cleared” |
 | B1 | High alarm with every recipient muted | The role of last resort is told |
 | B4 | Low alarm in quiet hours | Held for the digest; nobody is woken and no Node alarm is raised |
 | B1 | Restore with automation stopped | Each recipient gets one summary; no step-by-step messages |

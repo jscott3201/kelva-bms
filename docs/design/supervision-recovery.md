@@ -352,10 +352,10 @@ from v0.4 Serve (owner, 2026-12-20, question 4). Nothing else leaves the process
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
 and administrators to work off them). Each is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
-store, changed live through the API by a person with the Administer node right, journaled, and shown on the node page
+store, changed live through the API by a person with the Administer node right (this group's Change settings right), journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
-stops has no safe direction. Agents change no
+stops has no safe direction. None of them widens remote reach, so a remote Administrator may change them under those rules. Agents change no
 setting. A setting has a floor or a ceiling where going past it would let a
 fault reach the equipment or hide one; a value outside it is refused with the reason, never clamped. Three kinds of figure differ in how they take effect, marked in the last column:
 

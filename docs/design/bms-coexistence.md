@@ -105,7 +105,7 @@ Each piece of equipment in the site model carries an automation owner: **BMS**, 
 
 - The node refuses to activate a sequence, a schedule or an agent command on equipment owned by the BMS. Shadow runs and fault rules are unaffected, because they write nothing.
 - People’s commands from the node (the Operator and Emergency levels) are allowed on any point that passed its test write, whoever owns the automation.
-- Ownership moves by a named person with the command right, one unit at a time, and the change is recorded with its reason. An agent may propose a handover and cannot make one.
+- Ownership moves by a named person with the Publish right ([settings-and-rights.md](settings-and-rights.md)), one unit at a time, and the change is recorded with its reason. An agent may propose a handover and cannot make one.
 - The owner is a fact in the command ledger’s allow list, so the check sits on the write path and cannot be skipped by a caller.
 
 ### Rule 2: survey the slots before confirming the level table
