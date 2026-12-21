@@ -146,7 +146,7 @@ Until a tab of that workspace the role can use arrives, the role signs in to Ope
 
 By the third and fourth rules Engineering lands on Drivers until Readiness arrives, and Administration lands on Stop switches until People and roles arrives, as “Landing pages” says. Diagnostics is Engineering’s tab; the Diagnostics settings group of [settings-and-rights.md](settings-and-rights.md) is a page under Administration, Settings, and the two share only the word.
 
-**Energy as a landing page** (owner decision of 2026-12-21, AIO-342). From v0.12 First release, a person who works on energy opens Kelva on Site summary, Energy. It adds no landing rule: it is the person’s own landing choice (AIO-557), the first rule of “Which tab a person lands on” above. The form that gives the Analyst role asks whether the person works on fault cases or on energy, and for energy it sets that choice where the person has not made one. The form asks the same for a role the site defines that holds Energy work ([settings-and-rights.md](settings-and-rights.md)). The person can change it at any time, and a choice they may no longer read falls to the next rule. The pages are in [metering-energy-emissions.md](metering-energy-emissions.md), “The energy pages”.
+**Energy as a landing page** (owner decision of 2026-12-21, AIO-342). From v0.12 First release, a person who works on energy opens Kelva on Site summary, Energy. It adds no landing rule: it is the person’s own landing choice, set by the form as said above for an Analyst. The form asks the same for a role the site defines that holds Energy work. A choice the person may no longer read falls to the next rule. The pages are in [metering-energy-emissions.md](metering-energy-emissions.md), “The energy pages”.
 
 ### Addresses
 
@@ -592,7 +592,7 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page; My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525, AIO-945, AIO-298, AIO-944 |
 | v0.10 Sequences | The logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units; the “How it is meant to run” tab | W14, W15, AIO-941 |
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims, schedule one-offs and open proposals in its sheet; assistant panel | W16, W17 |
-| v0.12 First release | Administration: security, updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
+| v0.12 First release | Administration: security, updates and backups, certificates and keys; Site summary, Energy: Overview, Meters, One meter and Emissions; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, AIO-975 to AIO-978, W18 |
 
 After the first release (FS-15, Next): drawn graphics editor, zone regions on floor plans, lobby displays, time-lapse replay of a past period, dashboard builder, translations, PDF and scheduled reports (FS-16). Owner question 6 confirms the three that the gaps review proposed to move.
 
