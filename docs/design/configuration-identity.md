@@ -251,7 +251,7 @@ The publish step works out the class of each change from the rows it touches, no
 | Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings | At once | Administrator right and a fresh sign-in |
 | Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed. Site link pairing is confirmed by its first tunnel handshake and unpairing applies at once ([site-link.md](site-link.md)) |
 
-Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release.
+Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release. An occupant request’s claim belongs to the request service, not to the app’s grant, so it stays when that grant is removed; a point that leaves the allow list ends it there like any claim ([after-hours-requests.md](after-hours-requests.md)).
 
 ### The confirm window
 
