@@ -249,7 +249,7 @@ A site may change these defaults per role. A person may change their own, to any
 
 ### The morning brief
 
-The morning brief is the “since you were last here” summary of the operator workspace note, sent to a person at a time they choose instead of waiting for them to open the Now page.
+The morning brief is the Now page of the operator workspace note (its “needs you” list and its “since you were last here” summary), sent to a person at a time they choose instead of waiting for them to open the Now page.
 
 - **AI off, always present.** The node builds it from the journal with no model: the Now page’s “needs you” list as it stands when the brief is built (alarms and cases, overrides ending or past review, node conditions), the “since you were last here” sections for what changed since the last brief, the shift note, and who is on call today. It is complete on its own.
 - **AI on, a labelled paragraph above it.** If the site has an assistant, it may add a short paragraph marked as written by the assistant, which cites the rows below it. If the assistant does not answer within 60 seconds, the brief goes without it and says so. The brief is never held for a model. The paragraph is plain text: the node strips URLs and markup from it, so the only link in the brief is the node’s own, and field text it quotes stays untrusted.

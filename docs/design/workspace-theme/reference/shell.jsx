@@ -8,11 +8,12 @@ import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 // ---------- Shell: header, band, place rail, main with fixed sections, one side panel ----------
 export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports'];
 // Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
+// `landing` is the end state: a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order.
 export const WORKSPACES = {
   operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
   engineering: { label: 'Engineering', sections: ['Readiness', 'Import', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
   administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
-  summary: { label: 'Site summary', sections: ['Summary', 'Energy', 'Reports'], landing: 'Summary' },
+  summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };
 export const AI_SECTIONS = ['Proposals', 'Agents'];
 
@@ -83,12 +84,12 @@ export function Rollup({ count, kind, parts = [], href = '#' }) {
 }
 
 // ---------- "Since you were last here": the AI-off twin of the morning brief ----------
-export const SINCE_SECTIONS = ['Needs you now', 'Changed in control', 'Equipment and devices', 'Schedules', 'Configuration', 'Agents', 'Shift note'];
-// skipAlarms: on a page that already shows the attention list, leave alarm rows out of "Needs you now".
-export function SinceSummary({ since, sections = {}, ai = false, shiftNote, onMarkSeen, skipAlarms = false }) {
+// The summary lists only what changed since the bookmark; what still needs a person is the Now page's one "needs you" list.
+export const SINCE_SECTIONS = ['Changed in control', 'Equipment and devices', 'Schedules', 'Configuration', 'Agents', 'Shift note'];
+export function SinceSummary({ since, sections = {}, ai = false, shiftNote, onMarkSeen }) {
   const detailed = useView() === 'detailed';
   const all = SINCE_SECTIONS.filter((s) => s !== 'Shift note' && (ai || s !== 'Agents'));
-  const rowsOf = (n) => (sections[n] || []).filter((r) => !(skipAlarms && n === 'Needs you now' && r.priority));
+  const rowsOf = (n) => sections[n] || [];
   const names = detailed ? all : all.filter((n) => rowsOf(n).length);
   const quiet = detailed ? [] : all.filter((n) => !rowsOf(n).length);
   return (
