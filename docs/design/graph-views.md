@@ -170,12 +170,17 @@ program, and the form's own program runs until the copy replaces it.
 ## What this asks of the engine
 
 - **Internal values in replay (needed by AIO-883).** `oce-replay`'s trace records boundary outputs
-  and, on request, inputs, and the engine cannot be reached between `advance` calls. The ask is for
-  internal connector columns in the trace on request, or a borrow of the engine between steps. It
-  goes to the engine's tracker through the owner. Without it, the node steps frames itself through
-  `oce-api` and calls `watch`, which means repeating replay's missing-sample policy.
-- **Catalog facts for the palette (helpful, not blocking).** For each class: a category, a one-line
-  purpose, connector names with type and unit, and its origin, served with the class list the node
-  already reads.
+  and, on request, inputs, and the engine cannot be reached between `advance` calls. The engine
+  agreed (2026-12-21) to add internal output connector columns to the trace on request in 0.15.0,
+  with boundary outputs bit-identical with or without them. AIO-883 waits for a library pin at
+  that engine version. A smaller option, a borrow of the engine between `advance` calls, could come
+  in 0.14.0 if it is asked for. Without either, the node would step frames itself through `oce-api`
+  and call `watch`, which means repeating replay's missing-sample policy.
+- **Catalog facts for the palette.** Most already exist: the category from the class path, a
+  one-line purpose from `oce_api::class_metadata()`, and connectors and parameters with their types
+  from `oce_api::class_ports()`. Most classes carry no unit of their own, because the effective
+  unit is set per instance after load. Fixed class units, an origin field, and these facts served
+  beside oce-author's class list come in engine 0.15.0. Until then the palette shows the origin
+  only as CDL.
 
 Nothing is asked of the library, the ontology or the protocol stacks.
