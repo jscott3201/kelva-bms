@@ -54,12 +54,13 @@ decision, the note wins: tell the lead so this file is corrected.
 - Tool lists in catalog order with cache hints; strict input schemas; a `cost` block and page caps on
   every result; a call that needs a person returns the proposal it made, never an `input_required`
   round trip. Tool names and descriptions come from the catalog's authors, never from site data.
+  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points and a
+  30-second wait, counted against the open-stream cap.
 - Point tagging tools (device-onboarding.md): `kelva_vocabulary`, `kelva_check_proposal`,
   `kelva_try_rule`, `kelva_fit_template` are level 1 reads; `kelva_draft_model` (level 4) also drafts
   naming rules and profiles. Rule trial and template fit return field names in the untrusted envelope.
-  The proposal check is bounded: 500 facts, 2 s, 64 MiB, one at a time and 30 a minute per principal.
-  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points and a
-  30-second wait, counted against the open-stream cap.
+  The proposal check is bounded: 500 facts, 2 s, 64 MiB, one at a time and 30 a minute per principal,
+  two at once per node; the acceptance checks decide, shapes are advice.
 - Assistant conversations are node records; the node never connects to the assistant. The assistant's
   own standalone agent reads only the turn queue and writes its heartbeat; it answers each person with
   a token for that person's Front desk agent, bound to one conversation, handed over only in the

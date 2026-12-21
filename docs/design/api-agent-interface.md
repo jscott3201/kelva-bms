@@ -19,7 +19,7 @@ The node has one API: HTTP with JSON, described by an OpenAPI document, with one
 | Style and transport | Resource-style HTTP and JSON under `/api/v0`, OpenAPI 3.1 generated from the handlers. No GraphQL and no gRPC. |
 | Streaming | Server-Sent Events on one stream endpoint: a snapshot, then changes, resumable and coalesced. Signed webhooks carry events out to other systems. |
 | Describing the site and the caller’s rights | The site, its vocabulary, its equipment, the operations and the caller’s own grants are ordinary read operations. A caller can ask “may I do this” without trying it. |
-| Agent tools | A Model Context Protocol (MCP) server inside the node at `/mcp`, generated from the same catalog, absent until a site enables AI. About sixteen tools. Every agent write is plan, then commit. |
+| Agent tools | A Model Context Protocol (MCP) server inside the node at `/mcp`, generated from the same catalog, absent until a site enables AI. About twenty tools. Every agent write is plan, then commit. |
 | Existing MCP servers | bacnet-mcp stays an engineering tool that runs off the node. The node does not embed it. Its safety ideas are reused. |
 | Agent identity | An agent is either sponsored by a person, and then never holds more than that person holds now, or standalone, created by an administrator with its own grants. Both kinds have their own scope, autonomy level, budgets, expiring credential and off switch. |
 | Where the model runs | Not on the node. The node contains no code that calls a model. An assistant is a separate, optional process that connects as an agent. |
@@ -297,7 +297,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 
 | Tool | Purpose | Lowest level |
 | --- | --- | --- |
-| `kelva_describe_site` | The site, its vocabulary and what is switched on | 1 |
+| `kelva_describe_site` | The site, its vocabulary pack version and what is switched on; class search and class detail are `kelva_vocabulary` | 1 |
 | `kelva_vocabulary` | Search the pinned vocabulary pack by words; a class's ancestors, quantity, kind and expected unit ([device-onboarding.md](device-onboarding.md)) | 1 |
 | `kelva_check_proposal` | Dry run of proposed facts against the acceptance checks and the pack's shapes, bounded as [site-model.md](site-model.md) says | 1 |
 | `kelva_try_rule` | What a draft naming rule or device profile would propose, miss and clash with over the site's points | 1 |
@@ -317,7 +317,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings, or a draft naming rule or device profile, in a draft | 4 |
 
-The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 6) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
+The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
 Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
 

@@ -150,6 +150,7 @@ every session is.
 | Test writes and checkout runs | Yes | With a local witness |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
 | Device time sync | With the right | With the right |
+| BBMD and foreign-device edits, routing-table edits, the node's alarm recipient entry | With the right | With the right, like the other device actions |
 | Trip a stop switch | Yes | Yes |
 | Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
@@ -210,7 +211,9 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
-   and an automatic release time.
+   and an automatic release time, except the properties a device action owns: a Notification
+   Class's Recipient_List (item 7) and a schedule's or calendar's entries (the field schedule write).
+   Those are refused here and written only by their device action.
 2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
    table before it kept, so one step puts it back. These are not reachability changes of the node:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
@@ -232,8 +235,10 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It
    removing the node's entry only, never by writing the whole list, so it cannot drop another
    recipient such as the BMS's. It reads the list back and refuses if the result differs from the
    preview, and keeps the list as it stood before, so one step removes the entry again, as item 2
-   keeps its table. Like every device action it is off by default per network or device, and off at a
-   site with a BMS unless a person enables it for that device. The stack's client offers the list
+   keeps its table. It records whether the node added the entry or found it already there, and a
+   removal takes out only an entry the node added. Like every device action it has its own right and
+   is off until an Administrator enables it per network or device, and at a site with a BMS per device
+   only (owner, 2026-12-21). The stack's client offers the list
    element services (`bacnet-client` `add_list_element` and `remove_list_element` on rusty-bacnet's
    `dev` branch); the build confirms them at the pinned commit, and anything missing is an ask there.
 

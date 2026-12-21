@@ -228,7 +228,7 @@ A change is checked as a whole, shown as a plan, committed in one transaction an
 ### The steps
 
 1. **Draft.** Changes collect in a draft, from the workspace, the command line, a text apply or an agent. Nothing running is affected.
-2. **Validate.** Three passes: each row against its schema; every reference against an existing, unretired id; then whole-site rules. Whole-site rules include the level table order rule, an accepted owner for every accepted point, and no grant wider than its grantor’s own rights.
+2. **Validate.** Three passes: each row against its schema; every reference against an existing, unretired id; then whole-site rules. Whole-site rules include the level table order rule, an accepted owner for every classified point (one with an accepted class; a point with neither class nor owner never blocks), and no grant wider than its grantor’s own rights.
 3. **Prepare.** Each subsystem is asked whether it can take the new revision: the driver layer, the point table, command authority, the runtime, each service. A subsystem that cannot says why, and the publish is blocked.
 4. **Plan.** The node lists what will happen, by change class (next table), with the impact the site model note defines: bindings undercut, derived points changed, applicability gained or lost. The plan has a token.
 5. **Publish.** A person with the right presents the token, or an agent does for a draft of the label and additive classes only. If the head revision moved since the plan and the two touch the same rows, the publish is refused and planned again. The revision, its digests and its audit record are one transaction.

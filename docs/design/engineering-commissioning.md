@@ -456,7 +456,9 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | --- | --- | --- |
 | Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.7 Commission |
 | Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.5 Watch |
-| Workspace: classification review, template apply, drafts, plan and publish | Web workspace | v0.3 Collect |
+| Workspace: classification review by equipment and naming rules as checked text (split from AIO-249, [device-onboarding.md](device-onboarding.md)) | Web workspace | v0.5 Watch |
+| Workspace: template apply with its exception list and bulk accept (AIO-249) | Web workspace | v0.7 Commission |
+| Workspace: drafts, the publish plan and publish (AIO-487) | Web workspace | v0.5 Watch |
 | Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.5 Watch |
 | Workspace: readiness board and worklist | Web workspace | v0.7 Commission |
 | Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7 Commission |
