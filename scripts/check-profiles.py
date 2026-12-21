@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Hold the build profiles of the root manifest to the choices the node depends on.
+
+The build a site runs is the release profile of the root Cargo.toml, and the tests run in the dev
+profile. An integer overflow panics in the tests, so it must panic in the shipped build too, never
+wrap into a wrong value in the field (docs/testing.md, "Build profiles").
+
+    python3 scripts/check-profiles.py               check this repository's Cargo.toml
+                                                    (gate hygiene)
+    python3 scripts/check-profiles.py --self-test   check the rules below against fixed cases
+                                                    (gate hygiene)
+
+Each rule is one function that takes the parsed manifest and returns its failures, each led by the
+key it refuses:
+
+- The release profile sets `overflow-checks = true`.
+- No `profile.release.package.<name>` turns them off, `"*"` included.
+- `profile.release.build-override` does not turn them off: build scripts and procedural macros
+  write code that the shipped binary is built from, so a value one of them wraps ends up there.
+
+A manifest that cannot be read is a failure.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+WHY = "it must stay true, so that an overflow that fails a test does not wrap in the field"
+
+
+def shown(value: object) -> str:
+    """A TOML value as a person reads it in a message."""
+    if value is None:
+        return "not set"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return repr(value)
+
+
+def key(*parts: str) -> str:
+    """A dotted TOML key, each part quoted where TOML needs it (`package."*"`)."""
+    plain = re.compile(r"[A-Za-z0-9_-]+")
+    return ".".join(part if plain.fullmatch(part) else f'"{part}"' for part in parts)
+
+
+def table(manifest: dict, *parts: str) -> dict | str:
+    """The table at the key, an empty one when it is missing, or a failure when it is no table."""
+    found: object = manifest
+    for depth, part in enumerate(parts):
+        found = found.get(part, {})
+        if not isinstance(found, dict):
+            return f"{key(*parts[: depth + 1])} is {shown(found)} in Cargo.toml: it must be a table"
+    return found
+
+
+def kept_on(override: dict, *parts: str) -> list[str]:
+    """Nothing when the override leaves overflow checks unset or true, else a failure naming it."""
+    if "overflow-checks" not in override or override["overflow-checks"] is True:
+        return []
+    value = shown(override["overflow-checks"])
+    return [f"{key(*parts, 'overflow-checks')} is {value} in Cargo.toml: {WHY}"]
+
+
+def release_keeps_overflow_checks(manifest: dict) -> list[str]:
+    """The release profile turns overflow checks on itself: Cargo's default there is off."""
+    release = table(manifest, "profile", "release")
+    if isinstance(release, str):
+        return [release]
+    if release.get("overflow-checks") is True:
+        return []
+    value = shown(release.get("overflow-checks"))
+    return [f"{key('profile', 'release', 'overflow-checks')} is {value} in Cargo.toml: {WHY}"]
+
+
+def no_package_turns_overflow_checks_off(manifest: dict) -> list[str]:
+    """An override for one package, or for every one with `"*"`, inherits them or keeps them on."""
+    packages = table(manifest, "profile", "release", "package")
+    if isinstance(packages, str):
+        return [packages]
+    failures = []
+    for name, override in sorted(packages.items()):
+        named = ("profile", "release", "package", name)
+        if isinstance(override, dict):
+            failures += kept_on(override, *named)
+        else:
+            failures.append(f"{key(*named)} is {shown(override)} in Cargo.toml: it must be a table")
+    return failures
+
+
+def build_override_keeps_overflow_checks(manifest: dict) -> list[str]:
+    """Build scripts and procedural macros inherit them or keep them on: they write shipped code."""
+    override = table(manifest, "profile", "release", "build-override")
+    if isinstance(override, str):
+        return [override]
+    return kept_on(override, "profile", "release", "build-override")
+
+
+RULES = (
+    release_keeps_overflow_checks,
+    no_package_turns_overflow_checks_off,
+    build_override_keeps_overflow_checks,
+)
+
+
+def failures_of(manifest: dict) -> list[str]:
+    """What every rule refuses, each failure once: a table that is missing fails every rule."""
+    return list(dict.fromkeys(failure for rule in RULES for failure in rule(manifest)))
+
+
+def failures_in(root: Path) -> list[str]:
+    """Every failure of the root manifest under root, each led by `FAIL: `."""
+    try:
+        manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        return [f"FAIL: Cargo.toml cannot be read, so its profiles were not checked: {error}"]
+    return [f"FAIL: {failure}" for failure in failures_of(manifest)]
+
+
+GOOD = '[profile.release]\noverflow-checks = true\npanic = "unwind"\ndebug-assertions = false\n'
+WORKSPACE = '[workspace]\nmembers = ["crates/*"]\n'
+OFF = "overflow-checks = false\n"
+ON = "profile.release.overflow-checks"
+# Each case is a manifest and the keys it is refused for, in the order the rules give them.
+CASES: dict[str, tuple[str, list[str]]] = {
+    "the_release_profile_with_overflow_checks": (GOOD, []),
+    "the_shape_of_the_repository_manifest": (
+        WORKSPACE + '[profile.dev.package."*"]\ndebug = false\n' + GOOD,
+        [],
+    ),
+    "a_manifest_without_profiles": (WORKSPACE, [ON]),
+    "a_release_profile_without_the_key": ('[profile.release]\npanic = "unwind"\n', [ON]),
+    "overflow_checks_turned_off": ("[profile.release]\n" + OFF, [ON]),
+    "overflow_checks_as_text": ('[profile.release]\noverflow-checks = "true"\n', [ON]),
+    "only_the_dev_profile_keeps_them": ("[profile.dev]\noverflow-checks = true\n", [ON]),
+    "every_package_turns_them_off": (
+        GOOD + '[profile.release.package."*"]\n' + OFF,
+        ['profile.release.package."*".overflow-checks'],
+    ),
+    "one_named_package_turns_them_off": (
+        GOOD + "[profile.release.package.oce-graph]\n" + OFF,
+        ["profile.release.package.oce-graph.overflow-checks"],
+    ),
+    "a_package_override_with_text_for_the_value": (
+        GOOD + '[profile.release.package.tokio]\noverflow-checks = "false"\n',
+        ["profile.release.package.tokio.overflow-checks"],
+    ),
+    "a_package_that_keeps_them_on": (
+        GOOD + "[profile.release.package.tokio]\noverflow-checks = true\nopt-level = 3\n",
+        [],
+    ),
+    "a_package_override_that_sets_something_else": (
+        GOOD + '[profile.release.package."*"]\nopt-level = 2\n',
+        [],
+    ),
+    "build_scripts_and_macros_turn_them_off": (
+        GOOD + "[profile.release.build-override]\n" + OFF,
+        ["profile.release.build-override.overflow-checks"],
+    ),
+    "a_build_override_with_a_number_for_the_value": (
+        GOOD + "[profile.release.build-override]\noverflow-checks = 0\n",
+        ["profile.release.build-override.overflow-checks"],
+    ),
+    "a_build_override_that_sets_something_else": (
+        GOOD + "[profile.release.build-override]\nopt-level = 3\n",
+        [],
+    ),
+    "every_failure_is_named": (
+        "[profile.release]\n"
+        + OFF
+        + '[profile.release.package."*"]\n'
+        + OFF
+        + "[profile.release.package.serde]\n"
+        + OFF
+        + "[profile.release.build-override]\n"
+        + OFF,
+        [
+            ON,
+            'profile.release.package."*".overflow-checks',
+            "profile.release.package.serde.overflow-checks",
+            "profile.release.build-override.overflow-checks",
+        ],
+    ),
+    "a_release_profile_that_is_no_table": ("[profile]\nrelease = 1\n", ["profile.release"]),
+    "a_package_override_that_is_no_table": (
+        GOOD + "[profile.release.package]\ntokio = false\n",
+        ["profile.release.package.tokio"],
+    ),
+}
+
+
+def self_test() -> None:
+    failures = []
+    for case, (text, refused) in CASES.items():
+        got = [failure.split(" ")[0] for failure in failures_of(tomllib.loads(text))]
+        if got != refused:
+            failures.append(f"FAIL: check-profiles {case}: want {refused}, got {got}")
+    # Each rule refuses a profile that is no table on its own, not only through another rule.
+    for rule in RULES:
+        got = [failure.split(" ")[0] for failure in rule(tomllib.loads("[profile]\nrelease = 1\n"))]
+        if got != ["profile.release"]:
+            failures.append(f"FAIL: check-profiles {rule.__name__} alone: got {got}")
+
+    with tempfile.TemporaryDirectory() as folder:
+        # The whole program, started in another folder than the root of its tree.
+        program = Path(folder, "scripts", "check-profiles.py")
+        program.parent.mkdir()
+        program.write_bytes(Path(__file__).read_bytes())
+        manifest = Path(folder, "Cargo.toml")
+
+        def run(name: str, text: bytes | None, status: int, says: str) -> None:
+            manifest.unlink(missing_ok=True)
+            if text is not None:
+                manifest.write_bytes(text)
+            command = [sys.executable, program]
+            done = subprocess.run(command, cwd=program.parent, capture_output=True, text=True)
+            if done.returncode != status or says not in done.stdout + done.stderr:
+                failures.append(
+                    f"FAIL: check-profiles {name}: want status {status} and {says!r}, got status "
+                    f"{done.returncode}: {done.stdout}{done.stderr}"
+                )
+
+        kept = "The release profile keeps overflow checks on."
+        run("a_good_manifest_passes", GOOD.encode(), 0, kept)
+        named = f"FAIL: {ON} is false in Cargo.toml: it must stay true"
+        run("a_bad_manifest_names_the_key", ("[profile.release]\n" + OFF).encode(), 1, named)
+        unread = "FAIL: Cargo.toml cannot be read, so its profiles were not checked"
+        run("a_manifest_that_is_no_toml", b"[profile.release\n", 1, unread)
+        run("a_manifest_that_is_no_text", b"\xff\xfe", 1, unread)
+        run("a_tree_without_a_manifest", None, 1, unread)
+    if failures:
+        sys.exit("\n".join(failures))
+    print("Profile rules hold.")
+
+
+def check() -> None:
+    failures = failures_in(Path(__file__).resolve().parents[1])
+    if failures:
+        sys.exit("\n".join(failures))
+    print("The release profile keeps overflow checks on.")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+    elif not sys.argv[1:]:
+        check()
+    else:
+        sys.exit("usage: python3 scripts/check-profiles.py [--self-test]")
