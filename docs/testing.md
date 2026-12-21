@@ -63,9 +63,40 @@ hide: timing, ordering or a shared resource is wrong.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
-  that binary.
+  that binary. A fixture that two binaries of one crate need lives in a folder of its own under
+  `tests/`, which each binary includes with `#[path]`, as `kelva-node`'s `tests/node_user/`.
 - **Running one crate.** While working, run the crate you touch (`cargo nextest run -p <crate>`),
   and a single test with a filter. The whole gate runs once, on the final head.
+
+## As root
+
+The node refuses to run as root, and `kelva-node`'s process tests start the real binary. A test
+process may be root all the same, in a container or an agent's session, so the suites give the
+same answer either way:
+
+- **Every process test starts the node as user and group 65534** (nobody) when the test is root,
+  with no supplementary group, through the standard library's `CommandExt::uid` and `gid`. It
+  first gives the test's folder, and what the test put there, to that user. Each test then checks
+  what it checks for any other user. The harness is `crates/kelva-node/tests/node_user/`.
+- **The folder is given over through one descriptor.** Once it is nobody's, a program of that
+  user could move it and put a link in its place. So the harness takes only the folder the test
+  made, by the device and inode it had then, directly in the temporary folder, opened without
+  following a link. It gives over what is in it relative to that descriptor, never following a
+  link, and refuses an entry that has a second name.
+- **One test starts the node as root**, `as_root::started_as_root_the_node_ends_with_1_and_opens_no_store`:
+  exit 1, the refusal's message, and no store, no lock and no traffic to the device. It runs only
+  when the test is root. Otherwise it passes without checking and says so on stderr, which
+  `cargo test` shows and nextest keeps with the test's output. It is the only test that may do
+  that.
+- **When nobody cannot start the node,** because the build or the temporary folder is somewhere
+  only root may enter, or the process may not change its user, every process test fails with the
+  same one line. It says to run the gate as a user that is not root.
+- **The gate's closing report says whether the refusal of root was tested**, from `id -u`, in
+  the parts that run the node's tests (`all`, `rust` and `test`): as root, that it was; otherwise,
+  that it was not. Nothing else it runs changes.
+
+CI's runners are not root, so CI never runs the refusal test. A run in a Linux container as root
+does.
 
 ## CI
 
