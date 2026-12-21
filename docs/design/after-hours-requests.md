@@ -125,7 +125,7 @@ for the other to be confirmed.
   accepted or refused on its own. A tenant who needs air every Saturday for a year needs a schedule
   change, which staff make.
 - **Start early.** A type may start the air 0 to 120 minutes before the start asked for, default 0,
-  so the space is comfortable on time. The request keeps both times, so the use record can show them.
+  so the space is comfortable on time. The request keeps both times, as the start asked for and the planned start.
   The early minutes are air like any other: they count toward the length and the unbroken time below.
   The list of request types gives the longest use an app may ask for with them taken off.
 - **Times are instants.** The app sends RFC 3339 instants, and the node keeps UTC. "Until 22:00" is
@@ -210,6 +210,8 @@ itself ([command-authority.md](command-authority.md), "By failure").
   right to command, and offers to end the requests only to a person who holds that right.
 - **The one exception.** A request ends after its grant only where the grant was cut after the request
   was accepted.
+- **A person who sent requests for occupants** and loses their own access is treated like the app of the
+  first row: the requests keep their times and are listed.
 - **A tenancy that ends** ends no request either. Its plan lists the requests in that space which start
   later, for the same choice.
 
@@ -227,8 +229,9 @@ a stop switch through and no other change to equipment, a release included.
   base schedule. It checks the limits, starts bookings and reports status, for both kinds of request
   type. `kelva-api` calls it, and `kelva-node` declares it as a supervised child
   ([supervision-recovery.md](supervision-recovery.md)). It holds no state of its own.
-- **One transaction.** A request's change, the new end of each claim it touches and the audit record
-  commit together, before any device traffic. If storage fails, new requests are refused, while ends
+- **One transaction.** A request's change, each claim it places or moves at that moment and the audit
+  record commit together, before any device traffic for them. An air handler's claim, placed later in
+  the start, has its own such transaction. If storage fails, new requests are refused, while ends
   and cancels go ahead from memory.
 - **Which clock.** A running request ends on the boot clock, by its claim's deadline. The wall-clock
   end is stored only if the clock was trusted, and decides only after a reboot, as for any claim.
@@ -245,7 +248,8 @@ a stop switch through and no other change to equipment, a release included.
   starts late if at least 30 minutes are left, and says so. Otherwise it ends as "missed".
 - **The clock is not trusted while the node runs.** Bookings do not start and requests with a wall
   time are refused with `request.clock_untrusted`. A request for a length from now, such as 2 hours,
-  is still accepted, and it does not outlive that boot.
+  is still accepted, and it does not outlive that boot. When trust returns, a booking whose start
+  passed meanwhile is treated as after an outage: late with 30 minutes left, otherwise `missed`.
 - **A controller restarts and clears its slot.** The node does not write the claim again. Demand,
   sequences and schedules are written again because they are standing writers; a request is one act,
   so its claim is reported lost like a person's. The request ends on that point with
@@ -256,8 +260,9 @@ a stop switch through and no other change to equipment, a release included.
 - **The link drops.** What the node accepted keeps its times. What it did not receive does not exist,
   and nothing queues it. The app sends the same call again with the same key and gets the first
   answer; a repeat never moves an end.
-- **One key per call.** A submit without an `Idempotency-Key` is refused, because a blind retry would
-  book, and later bill, the same air twice. A call of several dates has one key. The node keeps the
+- **One key per call.** A submit without an `Idempotency-Key` is refused with the API's
+  `invalid_idempotency_key`, because a blind retry would book, and later bill, the same air twice. A
+  call of several dates has one key. The node keeps the
   call with the outcome of each date, refusals included, as long as its requests, so a repeat returns
   all of them and books nothing.
 
@@ -272,8 +277,10 @@ cancelled Saturday would run and be billed, and a booked one would never come on
   serves and before anybody can reset Stop automation. A return keeps some claims; the Request claims
   among them are released with their requests.
 - **A request the store never heard of is answered as lost.** The node records the span between the
-  store's last commit and the swap. A status read or a cancel for an unknown id made in that span gets
-  `request.lost_in_restore` with the span, to any caller, and says nothing about the request.
+  store's last commit and the swap, and keeps every span it knows. An id carries the time it was made
+  (it is a ULID), so a status read or a cancel for an unknown id made in a span gets
+  `request.lost_in_restore` with the span, to any caller, and says nothing about the request. A later
+  restore of a still older store loses the earlier span's record, but its own span covers that one.
 - **The app asks again.** It hears of the ended requests by event and finds the lost ones by reading
   what it holds. A new call needs a new key for a request that ended `restored`; the key of a lost
   request is free again.
@@ -287,10 +294,12 @@ cancelled Saturday would run and be billed, and a booked one would never come on
 | Type, and the app or the person who sent it | Set at the submit |
 | Tenant | Empty from an app: the use record takes the tenant that holds the space. Staff may name one, under the rule for a one-off change |
 | Start and end asked for | Instants, never changed afterwards, whatever ends the claim |
-| Early start, actual start, actual end | Separate instants. The actual start is empty for a request that never ran, so one cancelled while waiting is told apart from one that ran |
+| Planned start | The start asked for less the type's early start: when the node means to begin |
+| Actual start | The instant the request's first claim was placed, so an early start is included. It is written when the request leaves `starting` for any status but `ended`, which takes one whole path confirmed in place, and stays empty otherwise. So a request that was cancelled while waiting or `starting`, was `missed` or `could_not_start` has none and makes no use record. One that is `held_back` from the first moment has one, because it is in place |
+| Actual end | The instant the request ended, with any cause |
 | Spaces reached | Written at the start, from the accepted list. Two suites on one air handler stay two requests |
 | Status and cause | From the closed lists below |
-| Occupant reference | 1 to 64 letters, digits and `- _ . :`. Anything else is refused, so it has no room for a name or an email address |
+| Occupant reference | 1 to 64 ASCII letters, digits and `- _ . :`. Anything else is refused, so it has no room for a name or an email address |
 
 **The occupant reference** goes back to the app that sent it and to a person who may end requests, on
 the request itself. Nobody else reads it. An agent reads a request where its grant holds Read on the
@@ -340,9 +349,14 @@ new one cannot be added there without a cause here.
 
 **When a publish changes a list,** a running request keeps the list it started with, less what the
 publish takes away. Points that joined are not commanded, and an air handler newly marked "follows its
-zones" leaves the path instead of breaking it. A waiting request takes the accepted list at its start;
-if its space is no longer offered it ends at the publish, so the app hears early. The plan of the
-publish names the running and waiting requests it ends.
+zones" leaves the path instead of breaking it.
+
+A waiting request takes the accepted list at its start. A publish that withdraws its type or its space,
+or puts a point on the list that cannot be offered, ends it there and then, so the app hears early. A
+list that only waits to be accepted again takes no new requests but ends no booking: a replaced unit
+should not cost a month of them. A booking whose start comes before the acceptance ends then with
+`no_longer_offered`. The plan of the publish names the requests it ends and the first booking that
+needs the list accepted, and a person with the right may accept it in the same publish.
 
 The status read, the events of AIO-960 and the after-hours use records of
 [schedules-calendars.md](schedules-calendars.md) all read these lists, so they cannot disagree.
@@ -425,7 +439,12 @@ copied into the audit trail, which is kept for the node's life (owner, 2026-12-2
 
 **Records and privacy**
 
-- A request cancelled while waiting has no actual start; one ended early keeps the end asked for.
+- No actual start for a request cancelled while waiting, one that was missed, one whose zone claim was
+  placed and never confirmed, and one cancelled while `starting`. With an early start the actual start
+  lies before the start asked for. One held back by an override from its first moment has one.
+- One ended early keeps the end asked for.
+- A unit is replaced with bookings waiting: they stay, no new one is taken, and one whose start comes
+  before the new list is accepted ends with `no_longer_offered`.
 - A request older than 13 months: the reference is blank and its use record still opens it.
 - An occupant reference with a space, a control character or 65 characters is refused. None appears in
   an event, a webhook, a log line, a use record or an audit record, nor in an agent's read.

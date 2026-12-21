@@ -49,7 +49,8 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   service as overlays of their own. A maintenance mark quiets Medium and Low; High stays live, as
   the accepted note implies, and Critical too unless a person with the Shelve Critical right
   names them (owner, 2026-12-19). Any act that ends an active Critical occurrence needs the
-  Shelve Critical right (owner, 2026-12-20).
+  Shelve Critical right (owner, 2026-12-20), a site model publish included: the publish names the
+  alarm rules it would orphan and is refused without the right, from v0.5 (AIO-986).
   Floods and chatter change how alarms are grouped and sent, never whether they are recorded or
   shown.
 - Acknowledging an alarm means seen; it never moves its fault case. "Acknowledge and take" is two
