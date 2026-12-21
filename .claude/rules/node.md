@@ -79,8 +79,20 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
 - A restored node starts with automation stopped and writes off until an administrator resets them.
-- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles; site-defined
-  roles from the rights register join them in the first release.
+- Sign-in: local accounts plus an optional identity provider (OIDC). The fixed roles are Viewer,
+  Analyst, Owner, Operator, Technician, Engineer, Administrator, Auditor and Security administrator;
+  site-defined roles from the rights register join them in the first release. End access only cuts
+  access and never enables or grants. No act or `access` publish may leave the site without a local
+  Administrator who can sign in; check and act are one store transaction. Nobody changes their own
+  outside-party mark. An "owner administrator" is an Administrator marked as the site's own, not
+  the Owner role. A site is owner-held from the first sign-in of one, for good: a lockout, a disable or
+  a restore never undoes it. From then only an owner administrator changes a mark, makes an account
+  marked as the site's own, gives such a person Administer access, End access, End outside access or
+  Accept handover, resets the sign-in of one who holds them, adds, changes or removes an identity
+  provider marked as the site's own, or gives an outside party back what the owner's side ended (a new
+  or renewed grant, token or window included; a restore on the same box keeps it ended); anyone else is
+  refused with `access.needs_owner_administrator`. No act by an outside party leaves the site without
+  an owner administrator (`access.last_owner_administrator`).
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

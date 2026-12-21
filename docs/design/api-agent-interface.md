@@ -10,7 +10,9 @@ Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothin
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, not the HTTPS listener, with every agent credential it holds bound to that road; it parks, making no model call, while AI is off, Stop agents is tripped or a credential or its version is refused. A box that never opted in holds nothing that can call a model; with the assistant package installed and AI off, the assistant is parked and makes no model call. No QUIC is used between the assistant and the node.
 
-**Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”.
+**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The first tool set grows by 16 tools, so that every promise a note makes to agents has a tool or is named as not for agents. A catalog entry also states its agent road (commit, propose, direct or none) and whether it runs as a job; the stream names the jobs, fault case and device health topics; a short closed list of writes, a release and a renewal among them, needs no plan token. The level table says what each level adds. Every passage on publishing follows the owner's answer to question 3 of the configuration note: an agent at level 4 that holds Publish may publish a draft of its own label and additive changes. The read-only application token marked as an agent's (owner, 2026-12-21) carries the agent column's forbids.
+
+**Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”. The full design of after-hours requests is [after-hours-requests.md](after-hours-requests.md), and the occupant reference no longer enters the audit trail (owner, 2026-12-21, AIO-270).
 
 ## Summary and recommendation
 
@@ -40,7 +42,7 @@ These are settled. The note builds on them and does not reopen them.
 | The level 3 mechanism is open; optimizers and packaged agents are commercial. | Owner, 2026-12-18 | Agent identity, bounds, plan and commit, and the stop switch are all in the open API. |
 | One write path. Rights are Read, Write and Invoke. Dry run returns a plan token. Two stop switches. Emergency level is on site only and never an agent’s. | Command authority (AIO-15) | The API holds no write logic. It calls command authority and returns its four outcomes. |
 | Agents may propose a deployment. Only a named person promotes it. | Sequence deployment (AIO-31) | Promotion is not offered on the agent interface. |
-| Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accept and publish are not agent operations. |
+| Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accepting is never an agent operation. Publishing is one only for a draft of the agent's own label and additive changes (owner, 2026-12-19, [configuration-identity.md](configuration-identity.md) question 3). |
 | One filter language: the Haystack filter plus a class test. | Site model (AIO-9) | Every list operation takes that filter. |
 | The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | A read-only Haystack and Brick view is served from v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
 | The permission engine is Cedar (decided 2026-12-20, after a trial). | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
@@ -58,11 +60,12 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | A stable name | `commands.plan` |
 | Input and output types, from which the JSON schemas come | `PlanCommandRequest`, `CommandPlan` |
 | The right it needs and the kind of thing it is checked against | Write, on a point, at a level |
-| Its effect class | read, plan, change, administer |
+| Its effect class, as [agent-tools.md](agent-tools.md) defines the four | read, plan, change, administer |
 | Whether a fresh sign-in is required | yes for grants, the level table and a stop switch reset |
 | Its audit class | recorded always, recorded on refusal, or counted |
 | Whether it is idempotent, and whether it takes an idempotency key | key required, kept as long as the claim; or idempotent by nature, no key |
-| Its agent exposure | none, or the tool it belongs to and the lowest autonomy level |
+| Its agent exposure | none, or the tool it belongs to and the lowest autonomy level; for a change, its agent road: commit, propose, direct or none ([agent-tools.md](agent-tools.md)). A named action states its road on its own definition, `none` by default |
+| Whether it runs as a job | no, or the job's deadline and progress unit ([agent-tools.md](agent-tools.md), “Long work is a job”) |
 | Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
 From the catalog the build produces:
@@ -138,7 +141,7 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and faults), claims, deployments, proposals, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
+A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
 
 | Behaviour | Rule |
 | --- | --- |
@@ -191,8 +194,8 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 | Change | Path | Who may finish it |
 | --- | --- | --- |
 | Command or release a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
-| Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. | Any holder of Invoke on that action. |
-| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts and publishes. |
+| Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. | Any holder of Invoke on that action; an agent only where the action’s definition gives it the commit road ([agent-tools.md](agent-tools.md), “Named actions”). |
+| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
 | Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. One exception for people: a person holding Connect own agent makes one sponsored agent for themselves at Observe ([agent-experience.md](agent-experience.md)). |
 
@@ -202,7 +205,7 @@ A plan runs the same decision function as the real change and returns what would
 
 - The token is sealed by the node, bound to the caller, usable once, and short-lived (candidate: two minutes).
 - A commit that presents the token is refused with `state_moved` if the claims, the site revision or the device’s state changed since the plan.
-- An agent cannot commit without a token. A person’s client may commit directly; the node runs the same decision either way. The workspace always plans first, because the plan is what it shows as the preview.
+- An agent cannot commit without a token. The writes that are not commits are a closed list ([agent-tools.md](agent-tools.md), “Writes that need no plan”). A person’s client may commit directly; the node runs the same decision either way. The workspace always plans first, because the plan is what it shows as the preview.
 - The result is one of four outcomes: applied, shadowed, refused or failed.
 
 ### Proposals
@@ -212,7 +215,8 @@ A proposal is how a caller that may not finish a change hands it to a person who
 - The node builds what the approver sees from the plan itself: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words are shown as a marked, untrusted note and nowhere else.
 - At approval the plan is run again, and the approver sees the fresh result. Approval of a plan that would now be refused is refused.
 - No caller approves its own proposal. A proposal expires. Approval performs the act the approver chose, as that person: a node-held setting change, a schedule edit or an override with an end date. It passes the same checks as if the person had made it directly, and its record links the proposal.
-- Proposals queue with AI off and with the agent gone. They are ordinary records.
+- Proposals queue with AI off and with the agent gone. They are ordinary records. Stop agents withdraws the ones agents made (owner, 2026-12-21).
+- How many may be open, duplicates, lifetimes and what the proposer hears back are in [agent-tools.md](agent-tools.md), “Limits on proposals” and “Watching”.
 
 ## Identity, sign-in and agent identity
 
@@ -222,7 +226,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 | --- | --- | --- | --- |
 | Person | An operator, integrator, engineer or administrator | Sign-in, then a browser session | Roles and grants |
 | Service | A program: a tenant app, a maintenance system, a script, a portfolio service | A token issued by an administrator, with an expiry | Its own grants |
-| Agent | A model-driven client, sponsored by a person or standalone | A short-lived token issued to the agent record | Its grant; for a sponsored agent, capped by its sponsor’s rights at the moment of each call |
+| Agent | A model-driven client, sponsored by a person or standalone | A short-lived token issued to the agent record | Its grant; for a sponsored agent, capped by its sponsor’s rights at the moment of each call. Until agent records arrive at v0.11, an agent reads with an application token marked as an agent’s ([agent-experience.md](agent-experience.md), “Signing in”) |
 
 ### Sign-in
 
@@ -248,7 +252,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | Autonomy | A level from 0 to 4 per kind of action, set by an administrator. See the table below. |
 | Budgets | A request rate, and the device write budgets command authority enforces. `describe.me` shows what is left. |
 | Credential | An access token that lasts at most an hour (15 minutes on a remote road), renewed with a secret held by the agent’s host through the OAuth client credentials grant ([agent-experience.md](agent-experience.md)). The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
-| Off switches | Three: the sponsor (if there is one) or an administrator disables the one agent; anyone with the operator right trips Stop agents for the site; an administrator turns AI off for the site. |
+| Off switches | Three: the sponsor (if there is one) or anyone with End access disables the one agent; anyone with Trip Stop agents trips it for the site; an administrator turns AI off for the site. |
 | Misbehaviour | Repeated refusals in a short window suspend the agent to observe only. A person restores it. |
 | Never | Create an agent, a grant or a token. Raise its own level. Approve its own proposal. Use the Emergency level. Be treated as on site. |
 | Audit | Every record names the agent, its sponsor or the administrator who created it, the interface it came through, and a digest of what it was shown. |
@@ -256,10 +260,10 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | Level | Name | Catalog operations open to the agent |
 | --- | --- | --- |
 | 0 | Off | None. Calls are refused with `agents-stopped` or `ai-off`. |
-| 1 | Observe | Read operations inside its scope. |
-| 2 | Propose | Also plan, and create proposals. |
-| 3 | Act within bounds | Also commit commands at the Agent level inside its grant’s limits, each with a lease. |
-| 4 | Author | Also write model drafts and submit sequences or rules for verification. Never accept, publish or promote. |
+| 1 | Observe | Read operations inside its scope. Start a replay with the Run replay right, and take back its own proposal or job. |
+| 2 | Propose | Also plan, create proposals, and add marked notes and draft work items. |
+| 3 | Act within bounds | Also commit the changes on the commit road inside its grant’s limits, a command at the Agent level always with a lease; renew and release its own claims; run a probe with the Diagnose right. |
+| 4 | Author | Also write model drafts, submit sequences or rules for verification, and, with the Publish right, publish a draft of its own label and additive changes. Never accept or promote. |
 
 ## The agent interface
 
@@ -290,7 +294,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 4. **Targets are ids.** A tool that changes something never resolves a name. Names are strings anyone on the field network can set.
 5. **Text from devices and people is data.** It comes back in a marked envelope, cleaned and capped. It never appears in a tool description, a title or anything the node writes as its own words.
 6. **A call that returns untrusted text cannot also write.** Reading and changing are always separate calls, with the plan between them.
-7. **Plan is the only road to a change.** The commit tool takes a plan token and nothing else.
+7. **Plan is the only road to a change.** The commit tool takes a plan token and nothing else. The few writes that need no plan, a release and a renewal of the agent's own claims among them, are a closed list the gate holds ([agent-tools.md](agent-tools.md), “Writes that need no plan”).
 8. **Limits are in the schema and in the result.** A write tool states its bounds, and each result says what is left of the budget.
 9. **The node never asks the caller’s model to do work for it**, and never treats a confirmation from the agent’s host as a person’s approval. Approval happens in the workspace, by a signed-in person.
 10. **Annotations are hints.** The node enforces policy itself whatever a tool is annotated as.
@@ -312,16 +316,18 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_alarms` | Alarms and events | 1 |
 | `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
-| `kelva_watch` | Changes to a set of points since a cursor, at most 500 points and a 30-second wait ([agent-experience.md](agent-experience.md)) | 1 |
-| `kelva_plan` | Dry run of a command or an action | 2 |
+| `kelva_watch` | Changes since a cursor to points (at most 500), alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs, with a 30-second wait ([agent-tools.md](agent-tools.md)) | 1 |
+| `kelva_plan` | Dry run of any kind of change the agent may commit or propose | 2 |
 | `kelva_propose` | Hand a plan to a person | 2 |
 | `kelva_commit` | Carry out a plan | 3 |
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings, or a draft naming rule or device profile, in a draft | 4 |
 
+Sixteen more tools, for diagnostics, schedules, energy, reports, drafts, settings, logs, replay, notes, the agent's own open work, cancelling and renewing, are in [agent-tools.md](agent-tools.md), “The tools added”.
+
 The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
-Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
+Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, accepting model facts, publishing anything but a draft of its own label and additive changes, an occupant request of any type, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. The full list is in [agent-tools.md](agent-tools.md), “Not for agents”. Replay against history is the tool `kelva_replay`, on the design in [histories.md](histories.md) (AIO-62).
 
 ### The existing MCP servers
 
@@ -349,8 +355,8 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Effect | Lower the zone’s cooling setpoint by 1 °F |
 | Bound | Never more than 2 °F from the scheduled setpoint |
 | Duration | An adjustment: 2 hours, then released. After hours: the end the occupant asks for, such as 22:00, within the type’s limits |
-| Rate | 2 per space per hour |
-| Hours | Occupied hours only; a separate type covers after-hours air |
+| Rate | An adjustment: 2 per space per hour. After hours: the limits in [after-hours-requests.md](after-hours-requests.md) |
+| Hours | An adjustment: while the space is occupied, by schedule or by an after-hours request. A separate type covers after-hours air |
 | Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19, AIO-159) |
 | How requests combine | Fixed by the kind of request type, *adjustment* or *after hours*; see “Two kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
 
@@ -369,33 +375,21 @@ For after-hours requests this means:
 - Each request keeps its own start, end, status and occupant reference, so its use can be recorded on its own.
 - Cancelling one request ends only that request. The air stops when none is left (design lead, 2026-12-21).
 - The two kinds never share a point: a type that could command a point the other kind commands is refused when it is saved (design lead, 2026-12-21).
-- When the claim ends early, for example at Stop automation, every request behind it ends with its own status, and none comes back at a reset or a restart (design lead, 2026-12-21).
+- When the claim ends early, for example at Stop automation, every request behind it ends with its own status and cause, and none comes back at a reset, a restart or a restore (design lead, 2026-12-21).
 
-These points are open. They are settled in this note before AIO-159 is Ready, and a builder does not choose them:
-
-| Open point | What has to be settled |
-| --- | --- |
-| Reach | What an after-hours request commands beyond one point: the zone and the air handler that serves it |
-| Later start and repeats | Whether a request may start later or repeat, and what each repeat records |
-| Values that differ | Two after-hours requests on one point with different effects, such as 1 °F until 22:00 and 3 °F until 20:00: which value holds when, and whether each bound is measured from the value beneath |
-| Limits | A hard latest end per type, a cap on the requests in place per point and per space, and a typed refusal for each. The occupant reference is untrusted text, so its rate limit alone cannot stop two apps that alternate from holding the air on. A later end raises authority, so it needs the durable commit and its audit record first, stays inside the grant’s lease limit and sends nothing to the device ([command-authority.md](command-authority.md), “Safety asymmetry”) |
-| Who cancels | The app that submitted, inside its own scope; what an operator and an administrator may end; what happens to requests in place when the site link setting is turned off. The last cancel uses the checked release |
-| Link down and late arrival | A request that never reached the node is not a request, and the node never queues one. “Late” is judged on the node’s clock, and a request whose end has passed is refused. A repeat with the same `Idempotency-Key` never moves the claim’s end. A request in place keeps its end when the link drops. What “until 22:00” means while the node’s clock is not trusted, and across a clock change |
-| Restart | Where the request rows live and which clock each end uses. The floor is already set: the request service places nothing again on its own ([supervision-recovery.md](supervision-recovery.md), “The lease rule”; [command-authority.md](command-authority.md), “Leases across a restart”) |
-| Atomicity and audit | The claim’s end and the request change commit in one transaction, and every accept, refusal, cancel and end is an audit record |
-| Statuses | The full list of request statuses, which the after-hours use records read |
+What an after-hours request commands, booking ahead, limits, cancelling, restarts, a lost link and the list of statuses are in [after-hours-requests.md](after-hours-requests.md).
 
 ### Operations and callers
 
-The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
+The API offers five operations: list the request types offered for a space, submit a request, read its status, cancel it, and, for staff, end one request or all on a point. A submit returns accepted or refused with a code and an end time. Accepted for now means starting: the status says when the air is on.
 
-The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant, which the node records in the audit trail as untrusted text. The node keeps no occupant accounts in the first release. A rate applies per space and per occupant reference, so one person cannot starve a floor.
+The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant. The node keeps it on the request only, as untrusted text, blanks it after 13 months and never copies it into the audit trail, which names the app and the request (owner, 2026-12-21, AIO-270). The node keeps no occupant accounts in the first release. A rate applies per space, and that is the one the node relies on, since the reference is text the app chooses. An adjustment type may add a rate per occupant reference, so one person cannot starve a floor while the app tells people apart honestly.
 
 Before the site link ships, a tenant app reaches the node over the site’s own network or a VPN road. A VPN road is remote, so the app’s grant needs the remote flag there, under the rules for its party ([remote-administration.md](remote-administration.md), “Remote as a permission”). Afterwards an off-site tenant app may also use the link, under a setting that covers occupant requests and no other write, off by default ([site-link.md](site-link.md), “Control in”; owner, 2026-12-21, AIO-51).
 
 Submitting, cancelling or ending an occupant request, of either kind, is never an agent operation (design lead, 2026-12-21). The node refuses it to an agent, and to any token marked as an agent’s, even when the grant names the request type, and offers no proposal for it. Otherwise an agent could place a Request claim that Stop agents does not release. A tenant app stays an application whatever software it runs inside: its requests keep their bounds, and Stop automation ends them.
 
-With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s occupant requests page (AIO-962; not designed yet). With AI on, a conversational intake belongs to the tenant app and ends in the same four operations.
+With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s occupant requests page (AIO-962; not designed yet). With AI on, a conversational intake belongs to the tenant app and ends in the same operations.
 
 ## The extension model
 

@@ -251,7 +251,7 @@ The publish step works out the class of each change from the rows it touches, no
 | Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings | At once | Administrator right and a fresh sign-in |
 | Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed. Site link pairing is confirmed by its first tunnel handshake and unpairing applies at once ([site-link.md](site-link.md)) |
 
-Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release.
+Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release. An occupant request’s claim belongs to the request service, not to the app’s grant, so it stays when that grant is removed; a point that leaves the allow list ends it there like any claim ([after-hours-requests.md](after-hours-requests.md)).
 
 ### The confirm window
 
@@ -273,9 +273,9 @@ Rolling back is publishing a draft that reverses one or more revisions, and it g
 
 ### Who may publish
 
-Publishing is a right separate from editing a draft, as the site model note sets out. Decided 2026-12-19 (owner question 3): an agent that holds the Publish right may publish a draft on its own only when every change in it is of the label or additive class. A draft that holds any read behaviour, binding basis, control, authority or reachability change is published by a person; the agent opens it, fills it, runs the plan and asks. The class is worked out by the publish step from the rows touched, so an agent cannot pick it. The earlier decisions stand: only people accept a class, and only people promote a deployment.
+Publishing is a right separate from editing a draft, as the site model note sets out. Decided 2026-12-19 (owner question 3): an agent that holds the Publish right may publish a draft on its own only when every change in it is of the label or additive class. A draft that holds any read behaviour, binding basis, control, authority or reachability change is published by a person; the agent opens it, fills it, runs the plan and asks. The class is worked out by the publish step from the rows touched, so an agent cannot pick it. The earlier decisions stand: only people accept a class, and only people promote a deployment. The agent acts at autonomy level 4, and only on a draft in which it wrote every change (design lead, 2026-12-21, [agent-tools.md](agent-tools.md), “Publishing”).
 
-Limits on an agent’s publish, accepted with the note: the agent stays inside its sponsor’s rights and scope, and a standalone agent (AIO-18), which has no sponsor, stays inside its own grants and still publishes only label and additive changes; the agent stop switch blocks it; the revision records the agent and its sponsor; and a site may switch agent publishing off. An additive publish can start field traffic, since enabling a point is additive; the network’s read budget bounds it, and a site that does not want it switches agent publishing off.
+Limits on an agent’s publish, accepted with the note: the agent stays inside its sponsor’s rights and scope, and a standalone agent (AIO-18), which has no sponsor, stays inside its own grants and still publishes only label and additive changes; the agent stop switch blocks it; the revision records the agent and its sponsor; and a site may switch agent publishing off. An additive publish can start field traffic, since enabling a point is additive; the network’s read budget bounds it, and a site that does not want it switches agent publishing off. The owner confirmed on 2026-12-21 that additive is whole for an agent with the right: it may add a device and enable a point (AIO-894; [agent-tools.md](agent-tools.md), “Publishing”).
 
 A site may also require that the publisher is not the draft’s author, for chosen sections. The setting is off by default, because many sites have one engineer.
 
@@ -334,7 +334,7 @@ This is the opposite of a passphrase known only to whoever commissioned the site
 
 A site can lose every administrator: people leave, and an identity provider can be misconfigured. Recovery needs presence at the box.
 
-`kelva-node recover`, run with operating system rights on the box, prints a single-use code that is valid for 60 minutes. With it a person at the local page creates one new administrator. The act is in the audit trail, raises an alarm, and tells every other administrator. It changes no claim and trips no stop switch: the building keeps running.
+`kelva-node recover`, run with operating system rights on the box, prints a single-use code that is valid for 60 minutes. With it a person at the local page creates one new administrator and says whether they are the site's own or an outside party. The act is in the audit trail, raises an alarm, and tells every other administrator. It changes no claim and trips no stop switch: the building keeps running.
 
 There is no hidden account, no default password and no vendor back door. Whoever controls the box controls the node, which is already true of any system without sealed hardware.
 
@@ -349,6 +349,8 @@ A restore is treated as the hardest kind of restart. The risk is two nodes comma
 5. The node updater stops the node for a restore (a planned shutdown that releases its claims, since the restored ledger replaces them), keeps the displaced store, and has a `kelva` step move the prepared store into place. A restore opens a 15-minute window like an update: a failure in it returns to the displaced store ([`node-updater.md`](node-updater.md), decided 2026-12-20). The node starts with the all-automation stop switch tripped and driver writes off, whatever the bundle says. Reads start.
 6. The boot sweep of the command authority note compares every claim in the ledger with the devices and lists orphans. Deployments start fresh, since snapshots are not restored.
 7. An administrator reviews the sweep and resets the stop switch, with a fresh sign-in.
+
+**A restore never gives back access the owner ended.** Where the node replaces a store it already has, it carries two things over from the displaced one: that the site is owner-held, and what the owner's side has ended (“Outside parties and handover”). Access on that list stays ended after the restore, whoever runs it and whatever the bundle says. On a clean box there is no newer store to read, so the review in step 7 also lists every live grant, token and window of an outside party that the bundle brought back, for the owner to end.
 
 | Kind | For | Site id | Node id | Networks | Writes |
 | --- | --- | --- | --- | --- | --- |
@@ -415,7 +417,7 @@ The node issues sessions and tokens for itself only. It never forwards a caller�
 
 ### Tokens
 
-A token belongs to exactly one agent or application. Its secret is shown once and stored as a hash. It has a required expiry, a last-used time and a visible list in the workspace, and an administrator or the sponsor can revoke it at once.
+A token belongs to exactly one agent or application. Its secret is shown once and stored as a hash. It has a required expiry, a last-used time and a visible list in the workspace, and the sponsor, or anyone with End access, can revoke it at once.
 
 An agent’s effective rights are the overlap of its own grants and its sponsor’s present rights. When the sponsor loses a right, the agent loses it in the same moment (story S31). How an MCP client obtains its token is for the API and agent interface note (AIO-18); this note fixes what the token is.
 
@@ -423,9 +425,22 @@ An agent’s effective rights are the overlap of its own grants and its sponsor�
 
 An integrator and an owner both use the same node, and the integrator usually arrives first. Three rules keep that from becoming lock-in.
 
-- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8.
+- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. The mark sits on the person, not on a grant. An agent takes its sponsor's mark. An application, a service or a standalone agent is marked when it is made. First setup asks which of the two the first administrator is.
+- An **owner administrator**, wherever a note says so, is a person who holds the Administrator role and is marked as the site's own. It is not the Owner role, which holds no Administer access. “Owner staff” means anyone marked as the site's own, whatever their role.
+- Anything an outside party makes (a person, an application, a service, a standalone agent) is marked as an outside party, with the one exception below. Nobody changes their own mark.
+- A site is **owner-held** from the first sign-in of an owner administrator, and stays so for good. A timed lockout, an owner administrator who is disabled or leaves, a restart, a restore and an import do not undo it. The rules below read this fact, never whether an owner administrator can sign in at the moment.
+- **Before the site is owner-held** the integrator, who arrives first, has to make the owner's first account. So an outside Administrator may make a **new** account marked as the site's own. They may not change the mark of an account that exists. A person who was marked wrongly at setup makes a second account this way, and that one corrects the first. Until then a mark is only what the integrator set, and the node cannot prove more, so the handover checklist, the acceptance record and the audit trail each name who made the account that accepts the handover.
+- **Once the site is owner-held** these acts are kept for an owner administrator and refused to anyone else (`access.needs_owner_administrator`):
+  - making an account marked as the site's own, or changing any mark;
+  - giving Administer access, End access, End outside access or Accept handover to a person marked as the site's own, and resetting the password or second factor of such a person who holds one of them, since whoever resets a sign-in can then use it;
+  - giving an outside party back what the owner's side ended ([settings-and-rights.md](settings-and-rights.md), “Ending access”);
+  - from v0.12, adding an identity provider marked as the site's own, marking one so, and changing or removing one that is, its client secret and its mark included. Whoever controls that provider decides who signs in as the owner, and removing it can lock the owner out. An outside Administrator still manages the providers marked as an outside party's;
+  - confirming an account or a provider on the list below.
+- **What an outside party made in the owner's name is listed until confirmed.** Every account marked as the site's own that an outside party made, and every identity provider marked so that one set up, stands on the handover checklist and the Security tab, with who made it and when, until an owner administrator confirms or ends it. That includes the first owner administrator's own account; they may confirm it themselves, since somebody has to be first, and the record says that they did. An entry not yet confirmed keeps its rights: the list is there so that the owner sees it, and it cannot grow once the site is owner-held.
+- **The last owner administrator stays.** On an owner-held site no act by an outside party may leave it without an owner administrator (`access.last_owner_administrator`): not a disable, an ended or changed grant, a publish or import of the `access` section, nor a restore of a bundle that holds none or was made before the site was owner-held. An owner administrator counts while they are enabled, hold a live Administrator grant over the whole site and have a sign-in set up, either a local one or one through a provider that is still configured; a timed lockout does not change that. The check and the act are one store transaction, as for the last Administrator. The site's own people may still disable a last owner administrator they no longer trust; the Security tab then shows that the site has none. A grant that runs out on its own date is not an act and is not refused. The node warns from 14 days before (proposed) when that would leave no owner administrator, and the handover checklist flags every owner administrator whose grant has an end date.
+- **The way back is the box.** On an owner-held site where no owner administrator counts by that test, only `kelva-node recover` at the console makes a new one. It is also the way in for one who counts but has lost their password or second factor. The page asks for the mark, as first setup does (“Losing the way in”). Whoever has operating system rights on the box can do this, so an owner keeps those rights for their own people.
 - Support access is an ordinary, visible grant with an end time. There is no hidden administrator.
-- Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
+- Handover is a checklist the node can show as done: the site is owner-held, at least one owner administrator has a local password and second factor, so no provider or certificate is their only way in, an owner administrator has confirmed what an outside party made in the owner's name, any end date on an owner administrator's grant is shown, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
 
 ## Roles, grants and the permission check
 
@@ -440,12 +455,14 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Edit drafts | Open a draft and change it |
 | Accept | Accept a proposed class or relation (people only, decided) |
 | Publish | Publish a draft of the label, additive, read behaviour and binding basis classes. Held by an agent, it covers the label and additive classes only |
-| Promote | Move a deployment to active (people only, decided) |
+| Promote | Move a sequence deployment to active (people only, decided). Making a fault rule live is Fault work |
+| End access, End outside access | Cut access without being able to give it, for anyone or for outside parties only ([settings-and-rights.md](settings-and-rights.md), “Ending access”) |
+| Accept handover | Accept the handover package for the owner; never an outside party |
 | Administer access | Change people, agents, roles, grants, policies, limits, the allow list and the level table; reset a stop switch |
 | Back up | Take and download a bundle |
 | Restore and update | Restore a bundle, install an update, run recovery steps |
 | Read audit | Read the audit trail and sign-in history |
-| Read logs | Read the node log ([logging.md](logging.md)); held by Technician and up |
+| Read logs | Read the node log ([logging.md](logging.md)); held by Technician and up, and by Security administrator |
 | Manage secrets | Write a secret. No right reads one back |
 | Manage certificates | As the rights register defines it ([settings-and-rights.md](settings-and-rights.md)); never granted by name, never held by an agent |
 | Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
@@ -455,18 +472,21 @@ Every right, including those other notes name, is declared once in the rights re
 
 ### Starter roles
 
-Six built-in roles are proposed, read from the eleven personas and the roles the accepted notes already name. They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
+Nine built-in roles ship: six read from the first eleven personas and the roles the accepted notes already name, and Security administrator, Owner and Analyst, added after the persona reviews (owner, 2026-12-21). They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
 
 The rights register's “Held by role” column is the authority; this table summarises it, and where they differ the register wins (AIO-841).
 
 | Role | For | Holds |
 | --- | --- | --- |
-| Viewer | Owner, energy manager, data specialist | Read; schedule View |
-| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Shed demand; schedule View and one-off changes |
+| Viewer | Data specialist, anyone who only looks | Read; schedule View |
+| Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Run replay, Case triage, Work items, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment, and no commissioning right: a provider who runs tests on site gets Technician or Engineer for the visit |
+| Owner | The building's owner or their asset manager | Viewer, plus Read audit, End outside access, Export site configuration and Accept handover. No engineering or command right |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Case triage; Work items; Shed demand and opting out of it; Share a view; schedule View and one-off changes |
 | Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
-| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
-| Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
+| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Fault work, Energy work, Commissioning records, Run replay, Edit floor plans, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
+| Auditor | Compliance reviewer | Read and Read audit. Nothing else |
+| Security administrator | IT or OT security administrator | Auditor, plus Read logs, End access and Trip Stop agents. No right that commands equipment, and none that gives access |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
 
@@ -488,7 +508,7 @@ Any principal can ask what it may do. “What can I do here” and “why was th
 
 The trial (AIO-59) ran the twenty command authority cases, the twenty below and cases of its own, 57 in all, once in Cedar and once as role tables written in Rust. Both gave every expected answer with the same reason. The owner chose Cedar on 2026-12-20: the rules are short text a reviewer can read, every grant is checked against a schema when it is published, and a solver can prove the safety rules for any set of grants. The cost is a larger binary and more memory, measured below.
 
-- **Schema.** Principals: Person, Agent, Application, Service. Resources: a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle, AuditTrail and the level table. Actions: the operation catalog (AIO-18), grouped by the rights above. The six roles are action groups, each holding the one below it: Viewer sits in Operator and in Auditor, Operator in Technician, Technician in Engineer, Engineer in Administrator. Read audit sits in both Administrator and Auditor, as the table of roles says.
+- **Schema.** Principals: Person, Agent, Application, Service. Resources: a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle, AuditTrail and the level table. Actions: the operation catalog (AIO-18), grouped by the rights above. The starter roles are action groups, each holding the one below it: Viewer sits in Operator, in Analyst and in Auditor, Operator in Technician, Technician in Engineer, Engineer in Administrator; Auditor sits in Security administrator and in Owner. A right two branches share, such as Read audit, End access, Fault work or Trip Stop agents, sits in each, as the table of roles says. A right a role must not inherit stays out of the group below it: Connect own agent is held by Viewer but not by Auditor, Security administrator or Owner, which hold Viewer's group, so it is an action group of its own, joined to each role that holds it. The authorization matrix checks that every role holds exactly the rights the register gives it, so a nesting that passes one on by accident fails the gate.
 - **Shipped rules.** The refusals this note and the command authority note define ship with the node as forbid policies, one per rule, each annotated with its stable reason code. A site does not edit them. The site settings they read, such as which origins count as local for the Emergency level, are attributes of entities, so they stay configurable while the node runs.
 - **Grants.** Grant rows are the `access` section of site configuration: revisioned, diffed and reviewed like the rest. Each row becomes one permit policy, built in Cedar’s JSON form from the row’s typed fields and never by pasting text into policy source, so a grant cannot carry policy of its own. Cedar templates are not used, because a template cannot carry a grant’s end date.
 - **Validation.** A revision’s policies are validated strictly against the schema when it is published, so a misspelled role, right or attribute refuses the revision before it applies. They are validated again at every start, because an update brings a new schema to an accepted revision. The preflight of an update checks the accepted revision against the new schema and refuses the update if it does not fit. If validation still fails at a start, the node refuses every request except recovery at the console, and its running control and the release of its writes go on.
@@ -520,8 +540,8 @@ These cases extend the twenty in the command authority note. With the trial’s 
 | 36 | Application | Write a secret, then read it | Manage secrets | Allow the write; refuse the read for every principal |
 | 37 | Application | Invoke an occupant action for another tenant’s zone | Scope is its own tenant’s spaces | Refuse: scope |
 | 38 | Anyone | Ask what they may do on an air handler | Signed in | Allow; the answer lists rights and ceilings |
-| 39 | Agent | Publish a draft that renames equipment | Holds Publish; sponsor holds it on that equipment; label class | Allow |
-| 40 | Agent | Publish a draft that renames equipment | Agent stop switch is tripped | Refuse: agents stopped |
+| 39 | Agent | Publish a draft it wrote that renames equipment | Autonomy level 4; holds Publish; sponsor holds it on that equipment; label class | Allow |
+| 40 | Agent | Publish a draft it wrote that renames equipment | Agent stop switch is tripped | Refuse: agents stopped |
 
 Case 35 proposes that a restore, like the Emergency level, needs a person on the site network or at the console. Cases 28 and 29 depend on live state about another principal. Case 28 is a shipped rule inside the engine, on a sponsor entity read fresh for each request. Case 29 is the decision function’s second query around the engine, beside bounds that depend on live values. The locality rules for restore and the Emergency level sit inside the engine.
 
@@ -618,7 +638,7 @@ Nothing in this note needs an agent, and an agent gains no path that a person do
 
 | Task | AI off | AI on |
 | --- | --- | --- |
-| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish label and additive changes where it holds the right; a person publishes the rest |
+| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish a draft of its own label and additive changes where it holds the right; a person publishes the rest |
 | Review a change | The plan and the diff | An agent may explain the plan in words. The plan itself is built by the node |
 | Find drift | Drift findings and `kelva site diff` | An agent may sort and summarise findings and propose a draft that resolves them |
 | Access | People, roles and grants | Each agent is a principal with a sponsor, an expiry and a token, never above its sponsor |
@@ -659,7 +679,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 | 6 | How does a restored node start? | With all automation stopped and driver writes off until an administrator reviews the boot sweep and resets the stop. A copy also gets a new site id and disabled networks | Decided 2026-12-19: stopped until reviewed, as recommended |
 | 7 | When do store conversions begin? | With the first build installed at a real site, planned as the `v0.12` pilot. Before that, formats change in place and stores are rebuilt | Decided 2026-12-19: from the first real site, as recommended. Amended 2026-12-20 (owner, after the build lead's review of [releases-and-channels.md](releases-and-channels.md)): the store layout is frozen per minor version and changes only at a minor version's first candidate; patches and later candidates convert nothing; one forward conversion per layout change, tested against that release's fixture site; a security fix that needs a layout change ships as a minor version and needs a person to apply it |
 | 8 | Must an outside party’s access carry an end date? | Yes. Default 90 days, renewable, with no hidden support account | Decided 2026-12-19: yes, 90 days by default, as recommended |
-| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended. Amended 2026-12-20 (owner, AIO-548): site-defined roles also ship in the first release |
+| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended. Amended 2026-12-20 (owner, AIO-548): site-defined roles also ship in the first release. Amended 2026-12-21 (owner, AIO-551, AIO-720): Security administrator, Owner and Analyst join the fixed roles |
 
 ## Options rejected
 
@@ -703,8 +723,9 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
 10. The permission engine is Cedar (owner decision, 2026-12-20, after the trial in AIO-59). “The permission engine: Cedar” under roles and grants says how the node uses it (AIO-113).
-11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 84.
+11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 164.
 12. Certificates and keys (owner decisions, 2026-12-20; AIO-576; [certificates-and-keys.md](certificates-and-keys.md)): bundles go only to age's hybrid post-quantum recipient and the recovery key is a post-quantum identity; the prefix register gains `ky_` and `ce_`; the rights gain Manage certificates, held by the Administrator starter role.
+13. Three starter roles join, Security administrator, Owner and Analyst. The register gains End access, End outside access, Accept handover, Export site configuration, Case triage, Fault work, Energy work and the rights other notes used without declaring them, and the stop switch right is split per switch (owner decisions, 2026-12-21; AIO-551, AIO-720, AIO-908; [settings-and-rights.md](settings-and-rights.md)).
 
 ## Sources, and what was not checked
 

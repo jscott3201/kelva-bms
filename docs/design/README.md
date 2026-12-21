@@ -71,6 +71,7 @@ Path rule: [`points.md`](../../.claude/rules/points.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Command authority](command-authority.md) | AIO-15 | Every write to equipment goes through one service that checks the right and the bounds and records the intent before a driver touches a device: levels, leases, release and the stop switches |
+| [After-hours requests](after-hours-requests.md) | AIO-159 | What a tenant app's request for air outside working hours commands (occupied, on the space and its air handler), the order and limit of a start, booking ahead, limits, who may end one, restarts, restores and lost links, the closed lists of statuses and causes, and what a request keeps after 13 months |
 
 Also read: [Driver binding](driver-binding.md) for how a driver carries out an approved write, and
 [running beside a BMS](bms-coexistence.md) for who owns each write while both systems run.
@@ -119,6 +120,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 | --- | --- | --- |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
 | [Agent experience and the MCP surface](agent-experience.md) | AIO-569 | The four doors (HTTP, MCP, the `kelva` tool, the assistant), how agent hosts sign in and reach `/mcp`, tool rules 11 to 18, the specialist roles and the checks that keep AI-off parity |
+| [The agent tool set](agent-tools.md) | AIO-932 | The 35 agent tools and what is not for agents, one road for every change, what an agent can watch, renewing a lease, limits on proposals, and one job record for long work |
 | [How the assistant runs beside the node](assistant-process.md) | AIO-779 | The assistant on the node box only, reaching the node on the agent socket with road-bound tokens, its unit and secrets, how it parks when AI is off, and how the updater installs its build at the node's version; no QUIC between the two |
 
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
