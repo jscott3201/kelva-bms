@@ -12,6 +12,8 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Log levels are operated site settings, `log.level.<category>`, scoped by site, network or device, and equipment, group Diagnostics; their safer direction is less detail, any level from debug to error is neutral for a category without personal fields, trace is looser, and for `auth`, `api` and every category with personal fields anything more detailed than info is looser, whether set as a level, a timed raise or a trigger's slice. `log.raise.max_duration` and `log.trigger.minutes` are operated site settings in the same group. The log store's age, size, daily share, system-journal threshold and flight-recorder size are box settings in Supervision and resources, each with a declared direction (a shorter age or a smaller store is looser, since it deletes evidence sooner). `auth` and `api` levels have a fixed floor of warn, and setting any category above warn while a destination carries it is looser. One scope kind joins for these settings, a trigger; a destination's own settings live with the destination in site configuration, not in the settings register. Defaults, bounds and safer directions are in that note's Settings table. Log destinations are site configuration, an authority change, not settings. Pausing a destination that carries warn and worse or the journal copy is a looser change. Read logs joins the rights register, and cases 78 to 81 join the acceptance cases.
 
+**Amended by [remote-administration.md](remote-administration.md), question 2a (owner, 2026-12-21; AIO-854).** The Remote access group gains Standing remote access for outside parties (off; operated, at once) and the longest remote flag on an outside grant (90 days, 1 to 365). That note lists the acts it keeps for an owner administrator, refused to anyone else with `access.needs_owner_administrator` and from a remote session with `setting.remote_cannot_widen`. A publish that flags an outside grant while the setting is off is refused with `access.standing_remote_off`. Cases 112 to 126, in a table of their own after the main one, cover them.
+
 ## Summary
 
 Every tunable value in the node comes from **one settings register**, declared once in code, with a shipped default, bounds, the direction that is safer, the scopes where it may be set and the settings group it belongs to. Every right comes from **one rights register** beside it. Cedar's schema, the roles, the workspace settings pages, the API's settings operations and the guide's settings reference are generated from the two registers.
@@ -262,6 +264,26 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 82 | Administrator | Pair a site link | A remote session on any road | Refuse: `setting.remote_cannot_widen`; pairing adds a road in, so it is local only ([site-link.md](site-link.md)) |
 | 83 | Administrator | Set a hosted BACnet/SC network to `hybrid-required` | An enrolled peer's latest session shows a classical key exchange | Refuse: `setting.precondition_unmet` ([sc-integration-hub.md](sc-integration-hub.md)) |
 | 84 | Owner Administrator | Change the release channel to candidate, or turn on get or apply automatically | Remote session, fresh second factor; Remote update apply is local only | Refuse: `setting.remote_update_not_allowed` ([releases-and-channels.md](releases-and-channels.md), AIO-842) |
+
+**Standing remote access for outside parties** ([remote-administration.md](remote-administration.md), owner question 2a). "Setting" below is that setting, and "flag" is the remote flag on an outside party's grant.
+
+| # | Principal | Request | Context | Expected |
+| --- | --- | --- | --- | --- |
+| 112 | Owner Administrator | Turn the setting on, then set the flag on an outside party's grant for 90 days | Local session, fresh sign-in, reason given | Allow both |
+| 113 | Outside Administrator | Turn the setting on; set the flag on their own or a colleague's grant; move a flag's end later | Local session, fresh sign-in, reason given | Refuse each: `access.needs_owner_administrator` |
+| 114 | Outside Administrator | Renew a colleague's flagged grant, or raise it from Technician to Administrator | Local session, fresh sign-in | Refuse: `access.needs_owner_administrator`; the same edit is allowed once the flag is off |
+| 115 | Outside Administrator | Reset the second factor of a flagged colleague, or of an owner administrator | Local session, fresh sign-in | Refuse: `access.needs_owner_administrator` |
+| 116 | Owner Administrator | Turn the setting on, set the flag, or renew a flagged grant | Remote session, fresh second factor | Refuse each: `setting.remote_cannot_widen` |
+| 117 | Agent | Turn the setting on, or set the flag | Sponsor is an owner administrator | Refuse: agent |
+| 118 | Owner Administrator | Set the flag for a year | Longest flag length is 90 days | Refuse: `setting.out_of_bounds` |
+| 119 | Engineer, outside party | Read a point | Remote, no window, setting on, flag not ended | Allow, inside the remote ceiling; the audit record names the standing flag |
+| 120 | Engineer, outside party | The same request | The flag ended yesterday; the grant has a year left | Refuse: no window and no live flag |
+| 121 | Engineer, outside party | The next request of an open remote session | The setting was turned off a second ago | Refuse, and the session ends |
+| 122 | Owner Administrator | Publish a draft or a site directory import that sets the flag | The setting is off | Refuse at publish: `access.standing_remote_off` |
+| 123 | Engineer whose grant carries the flag | Any remote request | Marked as an outside party a second ago | Refuse: the change of mark took the flag off |
+| 124 | Outside Administrator | Apply an update, or change the release channel to candidate | Remote, setting on, live flag, no window | Refuse: `setting.remote_update_not_allowed` |
+| 125 | Agent sponsored by an outside party | Read a point | Remote; its own flag is live, its sponsor's flag was taken off | Refuse: exceeds sponsor |
+| 126 | Any | Any remote request by an outside party with no open window | After a restore of a bundle in which the setting was on | Refuse: a restore leaves the setting off and outside grants unflagged |
 
 ## Agents
 

@@ -60,10 +60,17 @@ corrected.
   recovery, decommission, interface roles or remote ranges. These are fixed floors, not settings;
   a remote range change from a remote session is refused with `setting.fixed_floor`.
 - A grant without the remote flag is refused on every remote road. An outside party works remotely
-  only inside an access window, unless the site setting for standing outside access is on (off by
-  default). Only an owner administrator turns it on, sets the remote flag on an outside grant or
-  renews a grant that carries it; turning it off takes the flag off every outside grant. A remote
-  session ends at the remote idle limit.
+  only inside an access window, or with the setting "Standing remote access for outside parties" on
+  (off by default) and a flag on their grant that has not reached its own end. The node reads the
+  party mark, the setting, the flag and any window on every request, so turning the setting off
+  refuses the next one; it also takes the flag off every outside grant. A remote session ends at the
+  remote idle limit.
+- Turning that setting on, setting the flag on an outside grant, and renewing or widening a flagged
+  grant are kept for an owner administrator (`access.needs_owner_administrator`) in a local session
+  (`setting.remote_cannot_widen` otherwise); the note lists the other kept acts. A publish that flags
+  an outside grant while the setting is off is refused (`access.standing_remote_off`). An outside
+  party's agent works remotely only while its sponsor's grant carries a live flag. The flag never
+  replaces the window for a remote tunnel or for the acts remote update apply covers.
 - A remote session may not make a change that widens remote reach (Cedar rule
   `setting.remote_cannot_widen`). The mark lives in the settings register and any owning note sets
   it; it also covers acts that are not settings, such as adding a trust anchor (`kelva certs trust
