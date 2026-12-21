@@ -252,15 +252,25 @@ fn only_a_sample_uses_up_a_sequence_number() {
     assert_eq!(table.read().arrival().unwrap().stamp.sequence, 2);
 }
 
-/// One thing that happens to a point or to its clocks. `ago` picks one of the moments there have
-/// been, counted back from the newest, and `reason` one of [`REASONS`].
+/// One thing that happens to a point or to its clocks. `when` picks one of the moments there have
+/// been, and `reason` one of [`REASONS`].
 #[derive(Clone, Copy, Debug)]
 enum Event {
-    Sample { number: f64, ago: usize },
-    Down { ago: usize, reason: usize },
+    Sample { number: f64, when: When },
+    Down { when: When, reason: usize },
     Enable(bool),
     Pass(Duration),
     SetCivil(u32),
+}
+
+/// Which of the moments there have been something is from.
+#[derive(Clone, Copy, Debug)]
+enum When {
+    /// Counted back from the newest.
+    Ago(usize),
+    /// Counted back from the last one before the point was enabled last, or from the table's start
+    /// when there is none: what was found before the enabling and comes after it.
+    BeforeEnabling(usize),
 }
 
 /// What a driver may say of a device that does not answer.
@@ -271,12 +281,18 @@ const REASONS: [&str; 3] = [
 ];
 
 fn event() -> impl Strategy<Value = Event> {
-    // Mostly now, and at times from before.
-    let ago = || prop_oneof![3 => Just(0), 2 => 0..4_usize];
+    // Mostly now, and at times from before, the enabling among them.
+    let when = || {
+        prop_oneof![
+            3 => Just(When::Ago(0)),
+            2 => (0..4_usize).prop_map(When::Ago),
+            2 => (0..3_usize).prop_map(When::BeforeEnabling),
+        ]
+    };
     let number = prop_oneof![3 => -40.0..80.0, 1 => Just(f64::NAN)];
     prop_oneof![
-        4 => (number, ago()).prop_map(|(number, ago)| Event::Sample { number, ago }),
-        2 => (ago(), 0..REASONS.len()).prop_map(|(ago, reason)| Event::Down { ago, reason }),
+        4 => (number, when()).prop_map(|(number, when)| Event::Sample { number, when }),
+        2 => (when(), 0..REASONS.len()).prop_map(|(when, reason)| Event::Down { when, reason }),
         2 => any::<bool>().prop_map(Event::Enable),
         3 => (0..20_u64).prop_map(|seconds| Event::Pass(Duration::from_secs(seconds))),
         1 => any::<u32>().prop_map(Event::SetCivil),
@@ -458,11 +474,16 @@ proptest! {
         let mut expected = Expected::default();
         let mut told = Told::new(&table);
         let mut moments = vec![(table.now(), Duration::ZERO)];
+        // The last of the moments from before the point was enabled last.
+        let mut before_enabling: usize = 0;
         for event in events {
-            let moment = |ago: usize| moments[moments.len().saturating_sub(ago + 1)];
+            let moment = |when| match when {
+                When::Ago(ago) => moments[moments.len().saturating_sub(ago + 1)],
+                When::BeforeEnabling(ago) => moments[before_enabling.saturating_sub(ago)],
+            };
             match event {
-                Event::Sample { number, ago } => {
-                    let (arrived, at) = moment(ago);
+                Event::Sample { number, when } => {
+                    let (arrived, at) = moment(when);
                     let mut observation = table.number(number);
                     observation.arrived = arrived;
                     let answer = expected.sample(number, at);
@@ -471,8 +492,8 @@ proptest! {
                     prop_assert_eq!(taken.is_ok(), told.takes_sample(at), "{:?}", event);
                     told.answer(at);
                 }
-                Event::Down { ago, reason } => {
-                    let (moment, at) = moment(ago);
+                Event::Down { when, reason } => {
+                    let (moment, at) = moment(when);
                     let answer = expected.down(moment, at, reason);
                     let given = table.intake.mark_down(id(1), reasons[reason].clone(), moment);
                     prop_assert_eq!(given, answer);
@@ -488,6 +509,8 @@ proptest! {
                         told.disabled = !enabled;
                         if enabled {
                             told.enabled_at = (table.now().monotonic(), expected.now);
+                            let before = moments.iter().rposition(|&(_, at)| at < expected.now);
+                            before_enabling = before.unwrap_or(0);
                         }
                     }
                 }
