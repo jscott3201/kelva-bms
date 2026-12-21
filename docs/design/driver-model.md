@@ -70,7 +70,7 @@ Values from devices and outside systems enter through one intake; services read 
 
 | Path | What it carries | Leaves through | When | State |
 | --- | --- | --- | --- | --- |
-| Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.6 | Designed (AIO-15, AIO-192) |
+| Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.6 writes; v0.7 device actions; field schedule writes with schedules in v0.8 | Designed (AIO-15, AIO-192) |
 | HTTP API reads and the SSE stream | Values, events, claims, model, health | Pull | v0.4 | Designed (AIO-18, AIO-140) |
 | MCP reads | The same, for agents | Pull | v0.11 | Designed (AIO-160) |
 | Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.6 | Designed (AIO-153) |
@@ -375,7 +375,7 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3 | 5, 9, 10 |
 | New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 | 2, 4 |
 | Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 | 3 |
-| Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.6 | 3 |
+| Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.7 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
 | New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.6 | 7 |
 | Comments on AIO-156 and AIO-173: a write through a serving surface is a claim by its principal, or refused | As they are | 8 |
