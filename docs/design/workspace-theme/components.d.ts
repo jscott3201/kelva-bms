@@ -320,7 +320,7 @@ export type WorkspaceKey = 'operations' | 'engineering' | 'administration' | 'su
 export type WorkspaceSection =
   | 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents'
   | 'Readiness' | 'Drivers' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
-  | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
+  | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Security' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
   | 'Summary' | 'Energy';
 /** `landing` is the end state; a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order. */
 export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection }>;

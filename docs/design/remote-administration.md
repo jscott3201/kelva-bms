@@ -132,7 +132,9 @@ every session is.
 - The audit trail records each remote sign-in, each window opened and ended, and every act in a
   remote session with origin remote and its road.
 - The administration page lists open sessions with origin and road, and open windows with their
-  end time. An administrator ends a session or a window there, or revokes the grant.
+  end time. Anyone with End access ends a session or a window there, or
+  ends the grant; an owner with End outside access does so for outside parties
+  ([settings-and-rights.md](settings-and-rights.md), “Ending access”).
 - The idle limit and the window's end time close a forgotten remote session.
 - A site may turn on, as settings: a banner in every local session naming who is in remotely and
   until when; a remote access switch at the console that ends every remote session and refuses new

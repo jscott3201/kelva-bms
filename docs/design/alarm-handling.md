@@ -455,7 +455,7 @@ A work item is a light record that says who will fix something and where that st
 
 ### Where work items come from
 
-- **An alarm row**: any person with the Operator right. At most one open work item per alarm; later occurrences link to it.
+- **An alarm row**: any person with Acknowledge and ownership. At most one open work item per alarm; later occurrences link to it.
 - **The class policy**: none, offered on the row, or opened automatically for priorities at or above a set level. The shipped classes offer and never open automatically.
 - **A case**: its In work state, as accepted.
 - **Any page**, from the operator’s day review (R5), a failed commissioning check, or a comfort call (O3).
@@ -517,7 +517,7 @@ The actor is always one of: a named person, an agent (with its role and grant), 
 - **Per person and per agent**: what each acknowledged, shelved, changed and proposed.
 - **Per handover**: the sheet, who gave it and who took it.
 
-The Auditor role reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node signing pair ([certificates-and-keys.md](certificates-and-keys.md)) with the chain head from v0.12 First release, as the node lifecycle note set. Before then (from the audit reader at v0.8 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
+Anyone with Read audit reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node signing pair ([certificates-and-keys.md](certificates-and-keys.md)) with the chain head from v0.12 First release, as the node lifecycle note set. Before then (from the audit reader at v0.8 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
 
 ## The seam with notifications and escalation
 

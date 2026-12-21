@@ -237,7 +237,7 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 **Check alarms**, through the alarm service at default severity 3: register reset or unexplained drop, negative unmetered remainder, bill mismatch, stale meter.
 
-**Agents** may read the ledger, explain a change in use, draft a report and propose meter facts. They may not accept a fact, choose a factor set, seal or revise a month, or mark readings invalid. These are people’s acts, recorded as such.
+**Agents** may read the ledger, explain a change in use, draft a report and propose meter facts. They may not accept a fact, choose a factor set, seal or revise a month, or mark readings invalid. These are people’s acts, recorded as such: accepting a fact, choosing a factor set and sealing or revising a month need Energy work, and marking readings invalid needs Mark history invalid ([settings-and-rights.md](settings-and-rights.md)).
 
 **Runtime settings** (defaults in brackets): interval edge tolerance (2 min), rate sampling bound (60 s), degree-day bases (18 °C), month close delay (7 days), remainder tolerance (2%), bill tolerance (1%), blended rate per carrier (none), factor set per carrier and region (by country), fiscal year start (January).
 

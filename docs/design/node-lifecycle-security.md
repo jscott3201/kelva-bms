@@ -327,7 +327,7 @@ The node reports on itself through the same machinery it uses for a building: he
 
 A daily integrity check of the store (SQLite’s quick check) runs in the quiet hour; a failure is a High node alarm.
 
-A **security posture view** (screen owned by AIO-175) lists what an IT reviewer asks about: open listeners, which certificate is in use, whether the data key is sealed, people without a second factor where their role requires one, outside-party grants ending in 14 days, agents and their sponsors, update check on or off, the last bundle.
+A **security posture view** (the Security tab of Administration, [operator-workspace.md](operator-workspace.md), “The Security tab”; owner, 2026-12-21) lists what an IT reviewer asks about: open listeners, which certificate is in use, whether the data key is sealed, people without a second factor where their role requires one, outside-party grants ending in 14 days, agents and their sponsors, update check on or off, the last bundle.
 
 ### Logs
 
@@ -357,7 +357,7 @@ Decided 2026-12-19 (owner question 7): A. A person signed in through the provide
 
 ## Audit trail retention and readers
 
-The audit trail is kept for the life of the node with no automatic deletion, the same rule as history (AIO-55). Its size is a health point. An administrator may prune records older than a chosen date only after exporting them with the chain intact; the pruning is itself an audit record, and the chain continues from a record that names the export’s head. Readers: the Read audit right, held by the Auditor and Administrator roles (AIO-17). Every person may also read the records that name them.
+The audit trail is kept for the life of the node with no automatic deletion, the same rule as history (AIO-55). Its size is a health point. An administrator may prune records older than a chosen date only after exporting them with the chain intact; the pruning is itself an audit record, and the chain continues from a record that names the export’s head. Readers: the Read audit right, held by the roles the rights register names. Every person may also read the records that name them.
 
 ## Occupant data and privacy
 
@@ -482,10 +482,10 @@ Build issues were cut on 2026-12-19, after acceptance: AIO-263 to AIO-266 (AIO-2
 - **v0.2 Core:** clock trust from the operating system’s sync state (AIO-83, a comment there).
 - **v0.3 Collect:** health points and node alarms (AIO-266); structured logs with redaction.
 - **v0.4 Serve** (moved from v0.2 to v0.3 Watch when the milestones were first re-cut on 2026-12-20, and to v0.4 Serve when they were re-cut again that day; sign-in opens with the listener): interface roles and the HTTPS listener with the first-boot certificate and fingerprint (AIO-264), the egress guard and its client registry (AIO-868), beside first boot, local accounts and OpenID Connect sign-in (AIO-112).
-- **v0.6 Command:** the signing request and certificate upload, expiry alarms; the exposure statement; the identity provider fallback (linked local credentials, last-administrator rule, with AIO-112 and AIO-113). Audit records are kept for the node's life until v0.12: the signed export and pruning after it arrive at v0.12 with the node signing key (AIO-270, AIO-472), and the audit reader's export at v0.8 Operate (AIO-523) is unsigned and says so in the file and on screen (design lead, 2026-12-21, on the build lead's review).
+- **v0.6 Command:** the signing request and certificate upload, expiry alarms. Audit records are kept for the node's life until v0.12: the signed export and pruning after it arrive at v0.12 with the node signing key (AIO-270, AIO-472), and the audit reader's export at v0.8 Operate (AIO-523) is unsigned and says so in the file and on screen (design lead, 2026-12-21, on the build lead's review).
 - **v0.10 Sequences:** requalification on an update (AIO-223, with the AIO-64 build issue after the loose ends card on shadow periods).
 - **v0.11 Agents:** the agent drain on update, with AIO-157.
-- **v0.12 First release:** the Debian package, archive, service unit and file layout (AIO-263); the data key, TPM sealing and key file (AIO-265; the secrets table is in place before OpenID Connect needs it); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391); the node updater and its units (AIO-546), then the update path with preflight, start-up grace and health window (AIO-271), as Linear places both, in v0.12, not v0.10 (corrected 2026-12-20; the threat model's S11 row already puts the update path here); keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the posture view’s data; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
+- **v0.12 First release:** the Debian package, archive, service unit and file layout (AIO-263); the data key, TPM sealing and key file (AIO-265; the secrets table is in place before OpenID Connect needs it); `kelva setup` and `kelva console`, the two terminal screens at the box (AIO-390, AIO-391); the node updater and its units (AIO-546), then the update path with preflight, start-up grace and health window (AIO-271), as Linear places both, in v0.12, not v0.10 (corrected 2026-12-20; the threat model's S11 row already puts the update path here); keyless release signing, the protected release workflow and environment, and the offline update file; the bill of materials; the support bundle; decommissioning; the BACnet/SC node and the offline authority command; the exposure statement (AIO-268) and the identity provider fallback (linked local credentials, last-administrator rule), as Linear places both; the posture view’s data and the Security tab; a security review against IEC 62443-4-2 level 2 with AIO-155; the install guide’s security chapter (a comment on AIO-219).
 
 Feature map: FS-02’s BACnet/SC part, FS-24 and FS-28 can be marked designed once this note is accepted.
 

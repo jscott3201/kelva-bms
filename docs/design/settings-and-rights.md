@@ -8,6 +8,8 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Amended by [certificate-tooling.md](certificate-tooling.md) (AIO-785), [sc-integration-hub.md](sc-integration-hub.md) (AIO-786) and [releases-and-channels.md](releases-and-channels.md) (AIO-273), owner, 2026-12-20.** Their settings join the groups table where its rows name them: certificate sources, ACME servers and the crypto profile in Certificates and cryptography; a hosted hub's caps and network number in Collection and its enrolments in Certificates and cryptography; the release channel and update choices in Platform as box settings (AIO-842). Cases 71 to 77 cover their remote rules (71 and 72 tooling, 73 and 74 releases, 75 to 77 the hub).
 
+**Amended after the persona reviews (owner, 2026-12-21; AIO-551, AIO-720, AIO-908).** Three starter roles join. Security administrator reads everything, ends access and can stop agents, and never commands equipment. Owner reads everything and the audit trail, ends outside access, exports site data and accepts the handover, and never engineers or commands. Analyst is for commissioning and analytics providers and energy managers: fault rules, cases and energy records, with no equipment writes. The register gains End access, End outside access, Accept handover and Export site configuration, and the stop switch right is split in two so that stopping agents can be held without stopping automation. It also gains the rights other notes used without declaring them: Case triage, Snooze a case until released, Fault work, Energy work, Opt out of demand response, Edit floor plans and Share a view. The History and energy settings group is split in two, so that recording policy stays with the Engineer. Auditor is unchanged. Cases 85 to 106 join. Design-lead calls the owner may change: Security administrator and Owner do not connect their own agent, snoozing a case until released stays with the Engineer, End access needs no second person, and an outside party never accepts a handover.
+
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Five settings join the register: assistant memory high and memory max (box, Supervision and resources, written into the assistant unit by the updater's `limits` act), run record space and age (box, Supervision and resources, changed with Administer node, handed to the assistant in each heartbeat answer), and "Allow plain HTTP to model endpoints on the site network" (site, AI and agents, off by default). Defaults and bounds are in that note.
 
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Log levels are operated site settings, `log.level.<category>`, scoped by site, network or device, and equipment, group Diagnostics; their safer direction is less detail, any level from debug to error is neutral for a category without personal fields, trace is looser, and for `auth`, `api` and every category with personal fields anything more detailed than info is looser, whether set as a level, a timed raise or a trigger's slice. `log.raise.max_duration` and `log.trigger.minutes` are operated site settings in the same group. The log store's age, size, daily share, system-journal threshold and flight-recorder size are box settings in Supervision and resources, each with a declared direction (a shorter age or a smaller store is looser, since it deletes evidence sooner). `auth` and `api` levels have a fixed floor of warn, and setting any category above warn while a destination carries it is looser. One scope kind joins for these settings, a trigger; a destination's own settings live with the destination in site configuration, not in the settings register. Defaults, bounds and safer directions are in that note's Settings table. Log destinations are site configuration, an authority change, not settings. Pausing a destination that carries warn and worse or the journal copy is a looser change. Read logs joins the rights register, and cases 78 to 81 join the acceptance cases.
@@ -128,7 +130,8 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Alarm operations | Shelve, maintenance, out of use and commissioning lengths and ceilings | Engineer |
 | Notifications | Routes and steps, repeats, rate limits, detail form per channel, quiet hours, role default subscriptions | Engineer. Destinations and profiles are not settings: Administer access with a fresh sign-in, and writing a secret for one also needs Manage secrets ([notifications-escalation.md](notifications-escalation.md)) |
 | Faults | Trial length, severity overrides, which cases post alarms | Engineer |
-| History and energy | Recording policy, retention rules, interval tolerance, degree-day bases, month close, blended rates, emissions basis | Engineer |
+| History | Recording policy, retention rules, interval tolerance | Engineer |
+| Energy | Degree-day bases, month close, blended rates, emissions basis | Engineer and Analyst |
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
 | Diagnostics | Capture bounds, counters promoted to health points; log levels per category and scope, timed raises, flight-recorder triggers ([logging.md](logging.md)). Trace on any category, anything above info on `auth`, `api` or a category with personal fields (as a level, a raise or a trigger), a raise scoped to a person's requests and a raise over 24 hours are looser changes. The log store's limits are box settings in Supervision and resources. Log destinations are site configuration, not settings: Administrator, as an authority change | Engineer |
 | Command and safety | Override defaults and ceilings, review dates, agent refusal threshold, behaviour on loss, safe values, node-held ranges, Emergency priority, commands per minute | Administrator |
@@ -145,14 +148,16 @@ A looser change in any group needs Administer access as well as the group's righ
 
 ## The rights register
 
-Every right the notes name is declared once, with the roles that hold it, whether an agent may ever hold it, and whether it is granted by name only. Cedar's action groups, the six roles, site-defined roles and the authorization matrix (AIO-410) are generated from it. "Never" in the agent column is a shipped forbid rule: no grant, role or sponsor gives that right to an agent.
+Every right the notes name is declared once, with the roles that hold it, whether an agent may ever hold it, and whether it is granted by name only. Cedar's action groups, the starter roles, site-defined roles and the authorization matrix (AIO-410) are generated from it. "Never" in the agent column is a shipped forbid rule: no grant, role or sponsor gives that right to an agent.
 
 | Right | Allows | Held by role | Agent may hold |
 | --- | --- | --- | --- |
-| Read | Read points, model, alarms, history, settings and their explanation | Viewer and up | Under a grant |
+| Read | Read points, model, alarms, history, settings and their explanation; export history and reports the person may read ([histories.md](histories.md)) | Every starter role | Under a grant |
+| Export site configuration | Export the site directory as text: references to secrets, never a secret. A backup bundle is Back up, not this | Engineer and up; Owner | Under a grant |
 | Write, with a level ceiling | Claim a point | Operator and up, ceiling per role | Under a grant, at its autonomy level and bounds ([command-authority.md](command-authority.md)) |
 | Invoke | Operator actions | Operator and up | Under a grant |
-| Trip a stop switch | Trip Stop agents or Stop automation | Operator and up ([command-authority.md](command-authority.md)) | Never |
+| Trip Stop agents | Trip the Stop agents switch | Operator and up; Security administrator ([command-authority.md](command-authority.md)) | Never |
+| Trip Stop automation | Trip the Stop automation switch | Operator and up ([command-authority.md](command-authority.md)) | Never |
 | Acknowledge and ownership | Acknowledge; pass to, take over and hand over occurrences | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never: agents note and propose ([alarms-events.md](alarms-events.md), question 7) |
 | Operate alarms | Shelve and set maintenance, within the site's bounds | Operator and up | Never |
 | Out of service | Take an alarm out of service, with a reason and a review date | Operator and up; its own right so a site role can leave it out ([alarms-events.md](alarms-events.md)) | Never |
@@ -161,8 +166,15 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Shed demand | Start or end a shed by hand, at a level, for a time ([demand-response.md](demand-response.md)) | Operator and up | Never; an agent proposes |
 | Schedules: View; Edit one-off changes; Edit events and calendars; Edit weekly; Manage | As [schedules-calendars.md](schedules-calendars.md), “Rights”, defines each | View: Viewer and up. One-off changes: Operator and up. Events and calendars, Edit weekly: Engineer and up. Manage: Engineer and up | One-off changes under a grant, inside the schedule's limits; the rest never, an agent proposes |
 | Read logic | Live internal values of a program or fault rule, case snapshots and point lineage ([graph-views.md](graph-views.md)) | Viewer and up | Under a grant |
-| Run replay; Force in replay | Replay a program or draft over a window of history; force inputs inside that run, which reach nothing outside it ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, inside its budgets |
+| Run replay; Force in replay | Replay a program, fault rule or draft over a window of history; force inputs inside that run, which reach nothing outside it ([graph-views.md](graph-views.md)) | Engineer and up; Run replay also Analyst | Under a grant, inside its budgets |
 | Edit layout | Save a program's positions, frames, notes and folds ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, as a label change |
+| Case triage | Acknowledge, snooze to a date, dismiss and close fault cases, each with its reason ([fault-detection.md](fault-detection.md)) | Operator and up; Analyst | Under a grant, to acknowledge, snooze and dismiss cases of severity 3 and 4; it never closes one |
+| Snooze a case until released | Snooze a case with a review date in place of an end date ([fault-detection.md](fault-detection.md), owner question 5) | Engineer and up | Never |
+| Fault work | Bind a fault rule's inputs, record a gate, an installation fact or a waiver, start and stop a trial, tune a rule inside its bounds, label an episode, make a fault rule live, pause or retire one. It publishes only fault rule deployments and their bindings, and a fault rule never commands equipment ([fault-detection.md](fault-detection.md)) | Engineer and up; Analyst | Never; an agent replays under Run replay and proposes the rest |
+| Energy work | Accept a meter fact, choose a factor set, seal a month or revise it as a new revision with a reason, import interval or bill data ([metering-energy-emissions.md](metering-energy-emissions.md)) | Engineer and up; Analyst | Never; an agent proposes meter facts |
+| Opt out of demand response | Opt an event, a group or the site out, with a reason and an end time, and end an opt out early ([demand-response.md](demand-response.md)) | Operator and up | Never |
+| Edit floor plans | Upload a floor plan and place its markers ([operator-workspace.md](operator-workspace.md)) | Engineer and up | Never |
+| Share a view | Share a saved view with the site ([operator-workspace.md](operator-workspace.md)) | Operator and up | Never |
 | Mark history invalid | Mark a span of a series invalid with a reason; samples are never edited ([histories.md](histories.md)) | Engineer and up | Never; an agent proposes |
 | Engineering write | Toolbox engineering mode: writes of any writable property except those a device action owns (such as a Recipient_List, a schedule's or calendar's entries, BBMD and foreign-device tables, routing tables), object create and delete, File object reads and writes ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
 | Open routing session | Open, extend or close a BACnet routing session ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
@@ -172,15 +184,18 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Test write and commissioning | Test writes, stroke runs, checkout | Technician and up | Never |
 | Set configured value | Set the relinquish default of a virtual array, or mark it shared or fixed, as the configured value act; also needs Write on the point ([command-authority.md](command-authority.md), AIO-293, AIO-780) | Engineer and up | Never: an agent proposes |
 | Each device action | Time sync, reinitialize, communication control, acknowledge on controller, field schedule write, BBMD and foreign-device table edits, device backup, device restore, routing-table edits on site routers, the node's alarm recipient entry | None by default; one right each | Never ([threat-model.md](threat-model.md), W9) |
-| Edit drafts, Publish | Draft and publish configuration, binding and deployment work | Engineer and up | Edit drafts under a grant; Publish of label and additive changes only, never a settings row |
-| Accept, Promote | Accept a class; promote a deployment | Engineer and up | Never |
+| Edit drafts, Publish | Draft and publish configuration, binding and deployment work; Fault work alone covers fault rules | Engineer and up | Edit drafts under a grant; Publish of label and additive changes only, never a settings row |
+| Accept, Promote | Accept a class; promote a sequence deployment. Making a fault rule live is Fault work, and accepting a meter fact is Energy work | Engineer and up | Never |
 | Engineer alarms | Alarm rules and testing a rule. Classes and routes are settings of the Alarm philosophy and Notifications groups, changed with those groups' Change settings right | Engineer and up | Never; an agent proposes |
 | Change settings, one per group | That group's settings, toward the safer side or where no direction exists | As the groups table says | Never; an agent drafts |
 | Administer node | The Supervision and resources group's Change settings right (box settings); restart, park and unpark a part (the log writer may be restarted, never parked or stopped); restart the node (`node.restart`), which alone needs a fresh sign-in | Administrator | Never |
-| Connect own agent | Make one sponsored agent for oneself at Observe, 30 days at most, without the remote flag ([agent-experience.md](agent-experience.md), owner question 2) | Viewer, Operator, Technician, Engineer and Administrator, while AI is on for the site; never Auditor, which stays read-only (owner, 2026-12-21, AIO-841). The AI and agents group's self-serve setting turns it off for the whole site | Never |
+| Connect own agent | Make one sponsored agent for oneself at Observe, 30 days at most, without the remote flag ([agent-experience.md](agent-experience.md), owner question 2) | Viewer, Analyst, Operator, Technician, Engineer and Administrator, while AI is on for the site; never Auditor, which stays read-only (owner, 2026-12-21, AIO-841), nor Security administrator or Owner, which read the audit trail too (design-lead call). The AI and agents group's self-serve setting turns it off for the whole site | Never |
 | Administer access | People, agents, roles, grants, paired readers (off-site copies and sample feeds, [site-link.md](site-link.md)), limits, the allow list, the level table; notification destinations and profiles, log destinations, and the archive target (an authority change, [histories.md](histories.md)); writing a secret for any of them also needs Manage secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
-| Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
-| Read logs | Read the node log without personal fields; `auth` records and personal fields also need Read audit and otherwise come back as ids ([logging.md](logging.md)) | Technician and up | Under a grant; an application principal may hold it to pull logs |
+| End access | Cut access and never give it: disable a person, an agent or an application, end a session or an access window, revoke a token, bring a grant's end forward to now. “Ending access” below has its limits | Administrator; Security administrator | Never |
+| End outside access | The same acts, on an outside party's people, sessions, windows and grants only | Everyone who holds End access; Owner | Never |
+| Accept handover | Accept the handover package for the owner ([engineering-commissioning.md](engineering-commissioning.md)). Refused to an outside party, whatever their role | Administrator; Owner | Never |
+| Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor, Security administrator and Owner | Read audit under a grant; Back up never |
+| Read logs | Read the node log without personal fields; `auth` records and personal fields also need Read audit and otherwise come back as ids ([logging.md](logging.md)) | Technician and up; Security administrator | Under a grant; an application principal may hold it to pull logs |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
 | Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, ACME servers (add, remove, renew now, account key rotation) and each purpose's source, trusted key digests (`kd_`), the web push key rotation, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor or a trusted key digest is a looser change, refused from a remote session | Administrator | Never |
 | Emergency level; Until released | As the command authority note defines | By name only, to a person | Never |
@@ -189,9 +204,20 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 
 **Proposals.** Where the agent column says never, an agent may still raise a proposal (AIO-158) that a person with the right approves. For an operated setting the proposal names key, scope, value and reason, and the approving person's rights decide.
 
+**Ending access** (owner, 2026-12-21, AIO-551). Whoever watches over access must be able to cut it at once without being able to give it, or to command equipment. So End access only reduces:
+
+- It takes effect on the next request, like every disable: sessions end, and the agents a disabled person sponsors are suspended.
+- Turning a person, agent, application or grant back on needs Administer access. So does opening a window or making a token.
+- It never disables the last local Administrator who can sign in, or ends that person's last grant.
+- Each use needs a fresh sign-in and a reason, and is an audit record. It works from a remote session whose grant carries the remote flag, since lowering access is never blocked by the road. It needs no second person.
+- Bringing a grant's end forward publishes a revision of the `access` section that holds that one change. The right publishes nothing else.
+- It writes nothing to equipment. Claims held by a session, person or agent it ends follow the rules those endings already have ([command-authority.md](command-authority.md)).
+
+**End outside access** is the same act where the subject is an outside party: a person whose grant is marked so, a person from an outside identity provider, or an agent such a person sponsors.
+
 ## Site-defined roles
 
-The six fixed roles still ship. From the first release (`v0.12`), a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
+The fixed roles still ship. From the first release (`v0.12`), a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
 
 - A site-defined role is a named set of rights from the register, built as a Cedar action group.
 - It never holds a by-name right (Emergency level, Until released, Shelve Critical). A publish-time check refuses a role that names one.
@@ -262,6 +288,28 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 82 | Administrator | Pair a site link | A remote session on any road | Refuse: `setting.remote_cannot_widen`; pairing adds a road in, so it is local only ([site-link.md](site-link.md)) |
 | 83 | Administrator | Set a hosted BACnet/SC network to `hybrid-required` | An enrolled peer's latest session shows a classical key exchange | Refuse: `setting.precondition_unmet` ([sc-integration-hub.md](sc-integration-hub.md)) |
 | 84 | Owner Administrator | Change the release channel to candidate, or turn on get or apply automatically | Remote session, fresh second factor; Remote update apply is local only | Refuse: `setting.remote_update_not_allowed` ([releases-and-channels.md](releases-and-channels.md), AIO-842) |
+| 85 | Security administrator | Disable an integrator's person who has a session open | Fresh sign-in, reason given | Allow; the next request on that session is refused and the agents they sponsor are suspended |
+| 86 | Security administrator | Enable the person they disabled | Fresh sign-in | Refuse: right |
+| 87 | Security administrator | Disable the last local Administrator who can sign in | Fresh sign-in, reason given | Refuse: last administrator |
+| 88 | Security administrator | End a session | Signed in 40 minutes ago | Refuse: fresh sign-in required |
+| 89 | Security administrator | Write a point, or trip Stop automation | Any | Refuse: right |
+| 90 | Security administrator | Trip Stop agents, then reset it | Fresh sign-in | Allow the trip; refuse the reset: right |
+| 91 | Security administrator | End a grant early; then move its end later | Fresh sign-in, reason given | Allow the first; refuse the second: right |
+| 92 | Owner | End an outside party's access window | Fresh sign-in, reason given | Allow |
+| 93 | Owner | Disable one of the site's own staff | Fresh sign-in, reason given | Refuse: right |
+| 94 | Owner | Export the site directory | Signed in | Allow; the export names secrets by reference only |
+| 95 | Owner | Download a backup bundle | Fresh sign-in | Refuse: right |
+| 96 | Administrator, outside party | Accept the handover package | Fresh sign-in | Refuse: outside party |
+| 97 | Agent | End any session | Sponsor holds End access | Refuse: agent |
+| 98 | Analyst, outside party | Make a fault rule live | Gate recorded, trial finished, grant inside its dates | Allow |
+| 99 | Analyst | Write a point, add a schedule change, or promote a sequence | Any | Refuse: right |
+| 100 | Analyst | Publish a draft that rebinds a fault rule and changes a poll class | The draft holds more than fault rule work | Refuse: right |
+| 101 | Analyst | Revise a sealed month | Reason given | Allow, as a new revision |
+| 102 | Analyst | Change the recording policy of a series | Any | Refuse: right |
+| 103 | Operator | Make a fault rule live | Any | Refuse: right |
+| 104 | Agent | Dismiss a case of severity 4 | Case triage under a grant, reason given | Allow |
+| 105 | Agent | Dismiss a case of severity 2, or close any case | Case triage under a grant | Refuse: agent |
+| 106 | Agent | Make a fault rule live | Sponsor holds Fault work | Refuse: agent |
 
 ## Agents
 
@@ -302,6 +350,9 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | 6 | May a site tighten the shipped bounds? | Decided 2026-12-20: yes, site ranges and locks, as recommended |
 | 7 | Do site-defined roles move into the first release? | Decided 2026-12-20: yes, in `v0.12`, as recommended |
 | 8 | Can settings move between sites as a profile? | Decided 2026-12-20: yes, in `v0.8`, as recommended |
+| 9 | Does a role exist that can cut off access and never grant it? | Decided 2026-12-21: yes, the End access right and a Security administrator role, as recommended |
+| 10 | Does the first release ship a ready-made Owner role? | Decided 2026-12-21: yes, as recommended |
+| 11 | Do providers and energy managers get a role with no equipment writes? | Decided 2026-12-21: yes, one shared Analyst role, as recommended. Until a site splits it with site-defined roles (`v0.12`), an outside fault firm that holds it can also change energy records |
 
 ## Follow-up work
 
@@ -309,13 +360,14 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | --- | --- |
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
-| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 84) land with their features | `v0.4` |
+| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 106) land with their features | `v0.4` |
 | The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |
 | Site ranges and locks, changed from default, posture rows | `v0.8` |
 | Workspace settings pages and personal preferences, generated from the register | `v0.8` |
 | Settings profiles | `v0.8` |
+| Security administrator, Owner and Analyst with the other starter roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5`, Accept handover and Energy work with theirs) | `v0.4` |
 | Site-defined roles | `v0.12` |
 
 The settings pages stay at `v0.8` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but no real site runs before `v0.12`, so until `v0.8` they are read and changed with `kelva settings`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.

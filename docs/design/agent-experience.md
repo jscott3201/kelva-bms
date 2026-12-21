@@ -119,8 +119,8 @@ and answers `server/discover`, which the SDK supplies.
 
 A person holding the **Connect own agent** right may make one sponsored agent for themselves at
 Observe, without an administrator. The right is a new row in the rights register of
-[settings-and-rights.md](settings-and-rights.md): held by every starter role but Auditor while AI is on
-(Auditor stays read-only: owner, 2026-12-21, AIO-841), and never by an agent, so an agent cannot make another. The agent reads only within that person's
+[settings-and-rights.md](settings-and-rights.md): held by every starter role but Auditor, Security
+administrator and Owner while AI is on (Auditor stays read-only: owner, 2026-12-21, AIO-841), and never by an agent, so an agent cannot make another. The agent reads only within that person's
 rights, expires after 30 days at most, is listed on the administrator's agent page, and is disabled
 by the person or an administrator. Any level above Observe, and the remote flag, need an
 administrator under Administer access. A setting in the AI and agents group turns self-serve off;
@@ -206,7 +206,7 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
   conversation's history, and can act for no one.
 - **Who may ask.** A person may start a conversation when AI and the assistant capability are on for
   the site and for their role, which an administrator sets in the AI and agents group
-  ([ai-optional-control.md](ai-optional-control.md)); that is the right, and no grant is made by hand.
+  ([ai-optional-control.md](ai-optional-control.md)); no right and no hand-made grant is involved.
   The same group holds the Front desk level, 2 by default and at most 2, set by an administrator as an
   authority change. Turning self-serve off does not touch the Front desk agent; turning the assistant
   off for a role, or AI off for the site, does.

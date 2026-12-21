@@ -12,7 +12,7 @@ export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 
 export const WORKSPACES = {
   operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
   engineering: { label: 'Engineering', sections: ['Readiness', 'Drivers', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
-  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
+  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Security', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
   summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };
 export const AI_SECTIONS = ['Proposals', 'Agents'];

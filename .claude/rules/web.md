@@ -38,7 +38,8 @@ decision, the note wins: tell the lead so this file is corrected.
   fit go into "More"; names are never cut short. A page head is one row (`operator-workspace.md`,
   "The shell").
 - Landing pages: Operations on Now; Engineering on Drivers from v0.5, on the readiness board from
-  v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
+  v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8
+  (a Security administrator on Security from v0.12, which is read-only and holds no act of its own);
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
 - Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;

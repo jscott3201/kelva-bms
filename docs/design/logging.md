@@ -47,7 +47,7 @@ protocols. The journal stays the record of truth and is never tuned down.
 | Decision | Where |
 | --- | --- |
 | One journal, hash-chained, written in the change's transaction, kept for the life of the node | [command-authority.md](command-authority.md), [configuration-identity.md](configuration-identity.md) |
-| Read audit, for the audit trail and sign-in history, is held by Administrator and Auditor | [configuration-identity.md](configuration-identity.md) |
+| Read audit, for the audit trail and sign-in history, is held by Administrator, Auditor, Security administrator and Owner | [configuration-identity.md](configuration-identity.md) |
 | Secrets live in types whose printed form is redacted; field text is marked untrusted | [node-lifecycle-security.md](node-lifecycle-security.md), "Logs" |
 | No telemetry of any kind; the update check is opt-in | [node-lifecycle-security.md](node-lifecycle-security.md) |
 | A bounded, lossy log queue that counts what it drops; protocol stacks left out | v0.1, threat model H8 |

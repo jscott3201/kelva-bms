@@ -79,8 +79,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
 - A restored node starts with automation stopped and writes off until an administrator resets them.
-- Sign-in: local accounts plus an optional identity provider (OIDC). Six fixed roles; site-defined
-  roles from the rights register join them in the first release.
+- Sign-in: local accounts plus an optional identity provider (OIDC). The fixed roles are Viewer,
+  Analyst, Owner, Operator, Technician, Engineer, Administrator, Auditor and Security administrator;
+  site-defined roles from the rights register join them in the first release. End access only cuts
+  access: it never enables, grants, or disables the last local Administrator.
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

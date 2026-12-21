@@ -415,7 +415,7 @@ The node issues sessions and tokens for itself only. It never forwards a caller�
 
 ### Tokens
 
-A token belongs to exactly one agent or application. Its secret is shown once and stored as a hash. It has a required expiry, a last-used time and a visible list in the workspace, and an administrator or the sponsor can revoke it at once.
+A token belongs to exactly one agent or application. Its secret is shown once and stored as a hash. It has a required expiry, a last-used time and a visible list in the workspace, and the sponsor, or anyone with End access, can revoke it at once.
 
 An agent’s effective rights are the overlap of its own grants and its sponsor’s present rights. When the sponsor loses a right, the agent loses it in the same moment (story S31). How an MCP client obtains its token is for the API and agent interface note (AIO-18); this note fixes what the token is.
 
@@ -441,11 +441,13 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Accept | Accept a proposed class or relation (people only, decided) |
 | Publish | Publish a draft of the label, additive, read behaviour and binding basis classes. Held by an agent, it covers the label and additive classes only |
 | Promote | Move a deployment to active (people only, decided) |
+| End access, End outside access | Cut access without being able to give it, for anyone or for outside parties only ([settings-and-rights.md](settings-and-rights.md), “Ending access”) |
+| Accept handover | Accept the handover package for the owner; never an outside party |
 | Administer access | Change people, agents, roles, grants, policies, limits, the allow list and the level table; reset a stop switch |
 | Back up | Take and download a bundle |
 | Restore and update | Restore a bundle, install an update, run recovery steps |
 | Read audit | Read the audit trail and sign-in history |
-| Read logs | Read the node log ([logging.md](logging.md)); held by Technician and up |
+| Read logs | Read the node log ([logging.md](logging.md)); held by Technician and up, and by Security administrator |
 | Manage secrets | Write a secret. No right reads one back |
 | Manage certificates | As the rights register defines it ([settings-and-rights.md](settings-and-rights.md)); never granted by name, never held by an agent |
 | Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
@@ -455,18 +457,21 @@ Every right, including those other notes name, is declared once in the rights re
 
 ### Starter roles
 
-Six built-in roles are proposed, read from the eleven personas and the roles the accepted notes already name. They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
+Nine built-in roles ship: six read from the first eleven personas and the roles the accepted notes already name, and Security administrator, Owner and Analyst, added after the persona reviews (owner, 2026-12-21). They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
 
 The rights register's “Held by role” column is the authority; this table summarises it, and where they differ the register wins (AIO-841).
 
 | Role | For | Holds |
 | --- | --- | --- |
-| Viewer | Owner, energy manager, data specialist | Read; schedule View |
-| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Shed demand; schedule View and one-off changes |
+| Viewer | Data specialist, anyone who only looks | Read; schedule View |
+| Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Run replay, Case triage, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment |
+| Owner | The building's owner or their asset manager | Viewer, plus Read audit, End outside access, Export site configuration and Accept handover. No engineering or command right |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Case triage; Shed demand and opting out of it; Share a view; schedule View and one-off changes |
 | Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
-| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
-| Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
+| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Fault work, Energy work, Run replay, Edit floor plans, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
+| Auditor | Compliance reviewer | Read and Read audit. Nothing else |
+| Security administrator | IT or OT security administrator | Auditor, plus Read logs, End access and Trip Stop agents. No right that commands equipment, and none that gives access |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
 
@@ -488,7 +493,7 @@ Any principal can ask what it may do. “What can I do here” and “why was th
 
 The trial (AIO-59) ran the twenty command authority cases, the twenty below and cases of its own, 57 in all, once in Cedar and once as role tables written in Rust. Both gave every expected answer with the same reason. The owner chose Cedar on 2026-12-20: the rules are short text a reviewer can read, every grant is checked against a schema when it is published, and a solver can prove the safety rules for any set of grants. The cost is a larger binary and more memory, measured below.
 
-- **Schema.** Principals: Person, Agent, Application, Service. Resources: a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle, AuditTrail and the level table. Actions: the operation catalog (AIO-18), grouped by the rights above. The six roles are action groups, each holding the one below it: Viewer sits in Operator and in Auditor, Operator in Technician, Technician in Engineer, Engineer in Administrator. Read audit sits in both Administrator and Auditor, as the table of roles says.
+- **Schema.** Principals: Person, Agent, Application, Service. Resources: a tree from the site through buildings and spaces; equipment in a space and in a class; points under equipment with a point role; plus Draft, Revision, Grant, Token, Bundle, AuditTrail and the level table. Actions: the operation catalog (AIO-18), grouped by the rights above. The starter roles are action groups, each holding the one below it: Viewer sits in Operator, in Analyst and in Auditor, Operator in Technician, Technician in Engineer, Engineer in Administrator; Auditor sits in Security administrator and in Owner. A right two branches share, such as Read audit, End access, Fault work or Trip Stop agents, sits in each, as the table of roles says.
 - **Shipped rules.** The refusals this note and the command authority note define ship with the node as forbid policies, one per rule, each annotated with its stable reason code. A site does not edit them. The site settings they read, such as which origins count as local for the Emergency level, are attributes of entities, so they stay configurable while the node runs.
 - **Grants.** Grant rows are the `access` section of site configuration: revisioned, diffed and reviewed like the rest. Each row becomes one permit policy, built in Cedar’s JSON form from the row’s typed fields and never by pasting text into policy source, so a grant cannot carry policy of its own. Cedar templates are not used, because a template cannot carry a grant’s end date.
 - **Validation.** A revision’s policies are validated strictly against the schema when it is published, so a misspelled role, right or attribute refuses the revision before it applies. They are validated again at every start, because an update brings a new schema to an accepted revision. The preflight of an update checks the accepted revision against the new schema and refuses the update if it does not fit. If validation still fails at a start, the node refuses every request except recovery at the console, and its running control and the release of its writes go on.
@@ -659,7 +664,7 @@ Nine questions, brought one at a time as decision cards, in this order. Each ans
 | 6 | How does a restored node start? | With all automation stopped and driver writes off until an administrator reviews the boot sweep and resets the stop. A copy also gets a new site id and disabled networks | Decided 2026-12-19: stopped until reviewed, as recommended |
 | 7 | When do store conversions begin? | With the first build installed at a real site, planned as the `v0.12` pilot. Before that, formats change in place and stores are rebuilt | Decided 2026-12-19: from the first real site, as recommended. Amended 2026-12-20 (owner, after the build lead's review of [releases-and-channels.md](releases-and-channels.md)): the store layout is frozen per minor version and changes only at a minor version's first candidate; patches and later candidates convert nothing; one forward conversion per layout change, tested against that release's fixture site; a security fix that needs a layout change ships as a minor version and needs a person to apply it |
 | 8 | Must an outside party’s access carry an end date? | Yes. Default 90 days, renewable, with no hidden support account | Decided 2026-12-19: yes, 90 days by default, as recommended |
-| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended. Amended 2026-12-20 (owner, AIO-548): site-defined roles also ship in the first release |
+| 9 | Which roles ship? | Six fixed roles: Viewer, Operator, Technician, Engineer, Administrator, Auditor. Site-defined roles after the first release | Decided 2026-12-19: six fixed roles, as recommended. Amended 2026-12-20 (owner, AIO-548): site-defined roles also ship in the first release. Amended 2026-12-21 (owner, AIO-551, AIO-720): Security administrator, Owner and Analyst join the fixed roles |
 
 ## Options rejected
 
@@ -703,8 +708,9 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 8. The bottom crate is `kelva-base` (owner decision, 2026-12-19). It sits below every other node crate and depends on none of them. It holds the entity id type and the prefix register first (AIO-109), then the clock port (AIO-244) and the journal (AIO-79).
 9. The prefix register gains `pf_` for a proposed fact in a site model draft, and `pr_` takes the API note as its source: it names the proposal there, not a proposed fact (design lead, 2026-12-19; AIO-109, AIO-18).
 10. The permission engine is Cedar (owner decision, 2026-12-20, after the trial in AIO-59). “The permission engine: Cedar” under roles and grants says how the node uses it (AIO-113).
-11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 84.
+11. Settings and rights (owner decisions, 2026-12-20, AIO-548): one settings register and one rights register; box settings live in the store; the `node` section becomes `settings`; rights gain Change settings per group and Administer node; site-defined roles ship in the first release. [settings-and-rights.md](settings-and-rights.md) holds the detail and the acceptance cases 41 to 106.
 12. Certificates and keys (owner decisions, 2026-12-20; AIO-576; [certificates-and-keys.md](certificates-and-keys.md)): bundles go only to age's hybrid post-quantum recipient and the recovery key is a post-quantum identity; the prefix register gains `ky_` and `ce_`; the rights gain Manage certificates, held by the Administrator starter role.
+13. Three starter roles join, Security administrator, Owner and Analyst. The register gains End access, End outside access, Accept handover, Export site configuration, Case triage, Fault work, Energy work and the rights other notes used without declaring them, and the stop switch right is split per switch (owner decisions, 2026-12-21; AIO-551, AIO-720, AIO-908; [settings-and-rights.md](settings-and-rights.md)).
 
 ## Sources, and what was not checked
 

@@ -221,7 +221,7 @@ The report states what happened and does not claim an accuracy.
 
 ### Going live
 
-A named person makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may run trials, read reports, label nothing, and propose a set to go live; it may not make one live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
+A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may run trials, read reports, label nothing, and propose a set to go live; it may not make one live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
 
 A rule that is live keeps its trial report, and the same figures keep accumulating as running statistics, so the question “is this rule still worth its noise” has a standing answer.
 
@@ -244,16 +244,16 @@ The first episode of a live rule on a piece of equipment opens a case. For a rul
 
 | State | Meaning | Who moves it on |
 | --- | --- | --- |
-| New | Opened by a rule; nobody has looked | Anyone with the right, by acknowledging |
+| New | Opened by a rule; nobody has looked | Anyone with Case triage, by acknowledging |
 | Acknowledged | A person owns the next step | The owner of the case |
-| Diagnosed | A cause from the card’s list, or a written one, is recorded | Operator or engineer |
+| Diagnosed | A cause from the card’s list, or a written one, is recorded | A person with Case triage |
 | In work | A work item exists or a webhook went to the maintenance system | Whoever raised it |
 | Fix claimed | Someone states the repair is done, with a note | Technician, or the maintenance system through the API |
 | Re-test | The rule must now show clear under conditions that exercise it | The service, by itself |
 | Closed, verified | The re-test passed; a receipt is attached | The service |
-| Closed, unverified | A person closed it without a passing re-test, with a reason; “rule replaced” is one (see the amendment after library #209) | A person with the right |
-| Dismissed | Judged a false alarm, a known condition or a duplicate, with a reason | A person with the right |
-| Snoozed | Set aside until a date, with a reason | A person with the right |
+| Closed, unverified | A person closed it without a passing re-test, with a reason; “rule replaced” is one (see the amendment after library #209) | A person with Case triage |
+| Dismissed | Judged a false alarm, a known condition or a duplicate, with a reason | A person with Case triage |
+| Snoozed | Set aside until a date, with a reason | A person with Case triage |
 
 A case may skip states: a small site acknowledges and fixes in one step. It may not skip the record of who did what; every move is a case event with a name, a time and a note. A case reopens by itself if the rule faults again during re-test or inside the recurrence window.
 
