@@ -158,14 +158,26 @@ event_cases() {
     0000000000000000000000000000000000000000
   event 'rust=true web=true' a_scheduled_run docs-change schedule ''
   event 'rust=true web=true' a_dispatched_run docs-change workflow_dispatch ''
+  event 'rust=true web=true' a_merge_commit_whose_first_parent_is_not_the_before_commit \
+    merge-release push "$(git -C "$repo" rev-parse docs-change)"
   # A clone too shallow to hold the parent cannot be diffed.
   git clone -q --depth 1 "file://$repo" "$tmp/shallow" 2>/dev/null
-  local got
+  local got depth clone
   got=$(cd "$tmp/shallow" && EVENT_NAME=push BEFORE=$main from_event 2>/dev/null | tr '\n' ' ')
   if [[ $got != 'rust=true web=true ' ]]; then
     echo "FAIL: ci-lanes event a_clone_without_the_parent: got '$got'" >&2
     failed=1
   fi
+  # A merge commit cloned as CI checks it out (depth 2: both parents present) and with none.
+  for depth in 2 1; do
+    clone=$tmp/merge-$depth
+    git clone -q --depth "$depth" --branch merge-release "file://$repo" "$clone" 2>/dev/null
+    got=$(cd "$clone" && EVENT_NAME=push BEFORE=$main from_event 2>/dev/null | tr '\n' ' ')
+    if [[ $got != 'rust=true web=true ' ]]; then
+      echo "FAIL: ci-lanes event a_shallow_clone_of_a_merge_commit (depth $depth): got '$got'" >&2
+      failed=1
+    fi
+  done
   rm -rf "$tmp"
 }
 
