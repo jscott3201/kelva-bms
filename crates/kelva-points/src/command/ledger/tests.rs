@@ -15,7 +15,7 @@ use kelva_base::store::Writer as StoreWriter;
 use super::*;
 use crate::command::claim::{
     Answered, Attempt, BootId, ClaimState, EndCause, Ending, Failed, Hold, Made, Refusal, Refused,
-    Sent, Slot,
+    Sent, Slot, UnderWay,
 };
 use crate::command::level::Level;
 use crate::command::request::{AskedEnd, PersonName, WriteRequest, Writer};
@@ -92,6 +92,7 @@ fn claim(number: u8, point: u8) -> Claim {
         state: ClaimState::Pending,
         write: Attempt::none(Sent::Unknown),
         ending: None,
+        under_way: None,
         release: Attempt::none(Sent::No),
         release_tries: 0,
         over_at: None,

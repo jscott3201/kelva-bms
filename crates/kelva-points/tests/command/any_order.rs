@@ -605,6 +605,18 @@ impl World {
             Outcome::Failed(_) => assert_ne!(claim.write.sent, Sent::No),
             Outcome::Unknown => assert!(claim.is_open()),
         }
+        // An end is under way exactly while there is one, and never for longer than went by since it was decided.
+        // Both clocks go on together here.
+        assert_eq!(
+            claim.ending.is_some(),
+            claim.under_way.is_some(),
+            "{claim:?}"
+        );
+        if let (Some(ending), Some(under_way)) = (&claim.ending, &claim.under_way) {
+            let since = self.site.date().duration_since(ending.at).unwrap();
+            assert!(under_way.spent <= since, "{since:?} {claim:?}");
+            assert!(under_way.seen <= self.site.now(), "{claim:?}");
+        }
         if let Some(before) = self.told.get(&id) {
             // A claim that a later one took the place of can come back, when that one never landed.
             if before.outcome != Outcome::Unknown && !matches!(before.outcome, Outcome::Refused(_))
