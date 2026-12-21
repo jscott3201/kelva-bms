@@ -41,8 +41,8 @@ decision, the note wins: tell the lead so this file is corrected.
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. A role's own landing tab comes first, for a person whose only role beside
   Viewer is that one: a Security administrator lands on Sessions and access windows from v0.8 and on
-  Security from v0.12 (read-only, no act of its own), an Auditor on Audit, an Analyst on Cases; an
-  Owner signs in to Site summary. Updates and backups is its own Administration tab, not part of the
+  Security from v0.12 (read-only, no act of its own), an Auditor on Audit, an Analyst on Cases, or on
+  Energy from v0.12 when the role was given for energy; an Owner signs in to Site summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
 - Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple

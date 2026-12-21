@@ -325,7 +325,7 @@ export type WorkspaceSection =
 export type StarterRole = 'Viewer' | 'Analyst' | 'Owner' | 'Operator' | 'Technician' | 'Engineer' | 'Administrator' | 'Auditor' | 'Security administrator';
 /** Where a person lands: the first tab of `landingByRole` for their role, then `landing`, then the first tab in order; each only once it has arrived and the role can use it. */
 export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection; landingByRole?: Partial<Record<StarterRole, WorkspaceSection[]>> }>;
-/** The workspace a role signs in to once it has arrived; every other role signs in to Operations. */
+/** The workspace a role signs in to once it has arrived; every other role signs in to Operations. An Analyst given the role for energy signs in to `summary` on Energy from v0.12, read from the grant. */
 export declare const SIGN_IN_WORKSPACE: Partial<Record<StarterRole, WorkspaceKey>>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;

@@ -118,7 +118,8 @@ Diagnostics holds the exchange log across every network, captures and the Logs v
 | Security administrator | Administration | Security, then Sessions and access windows (from v0.8 until Security arrives at v0.12) |
 | Auditor | Administration | Audit |
 | Owner | Site summary | None |
-| Analyst | Operations | Operations: Cases |
+| Analyst, fault cases | Operations | Operations: Cases |
+| Analyst, energy (from v0.12; the form that gives the role asks which of the two) | Site summary | Site summary: Energy |
 | Every other role | Operations | None |
 
 Until a tab of that workspace the role can use arrives, the role signs in to Operations. The sign-in column and the role landings are design-lead calls (2026-12-21).

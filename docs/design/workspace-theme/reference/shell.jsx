@@ -17,6 +17,7 @@ export const WORKSPACES = {
   summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };
 // The workspace a role signs in to once it has arrived; every other role signs in to Operations.
+// An Analyst given the role for energy signs in to 'summary' on Energy from v0.12; the page takes that from the grant, not from this table.
 export const SIGN_IN_WORKSPACE = { 'Security administrator': 'administration', Auditor: 'administration', Owner: 'summary' };
 export const AI_SECTIONS = ['Proposals', 'Agents'];
 
