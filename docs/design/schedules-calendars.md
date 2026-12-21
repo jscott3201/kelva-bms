@@ -409,7 +409,7 @@ The owner decided that day that these records are kept from v0.8, that they outl
 - **Asks that never ran.** A refused request, or one cancelled before its start, makes no record.
 - **Units only.** Rates, minimum hours, free hours and charges are commercial and not in the node.
 
-**Settled with AIO-159, not here:** what an after-hours request reaches beyond one point, whether it may start later or repeat, what happens to it at a restart, and the list of statuses and causes of an early end ([api-agent-interface.md](api-agent-interface.md), “Two kinds of request type”). AIO-926 is not Ready before they are.
+**Settled with AIO-159, not here:** what an after-hours request reaches beyond one point, what happens to it at a restart, and the list of statuses and causes of an early end ([api-agent-interface.md](api-agent-interface.md), “Two kinds of request type”). AIO-926 is not Ready before they are. Decided already: a request may be booked up to 30 days ahead, and the node keeps no repeats (owner, 2026-12-21, AIO-159), so a weekly booking is separate requests and each gets its own record, opened when it starts.
 
 | Table | Kind | Key |
 | --- | --- | --- |
@@ -422,7 +422,7 @@ All are in the node store and belong to `kelva-schedules`. The person-assigned t
 
 **Reading.** Reading needs the Read tenant records right, and assigning a tenant or confirming a correction needs Tenant work ([settings-and-rights.md](settings-and-rights.md)). A tenant app does not read these records; it reads the status of its own requests. A billing system reads them by period, place and tenant through one paged API read, as JSON or CSV. The read also answers “changed since this cursor”, so an assignment made after a month was read is not missed. The records are in the bundle, not in the site export.
 
-**How long.** They are kept for the node’s life (design lead), because a billing dispute can come later than the 13 months a request is kept. From v0.12 First release an administrator may prune records older than a chosen date after exporting them, as for the audit trail, and the pruning is an audit record. A record never holds the occupant’s reference. It links to the request, and after the request is removed it links to the tombstone ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”, which also says what the audit trail still holds).
+**How long.** They are kept for the node’s life (design lead), because a billing dispute can come later than the 13 months a request is kept. From v0.12 First release an administrator may prune records older than a chosen date after exporting them, as for the audit trail, and the pruning is an audit record. A record never holds the occupant’s reference. It links to the request, and after the request is removed it links to the tombstone ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”).
 
 **Tests the build owes.** A one-off that extends the evening gives its hours; A and B as above; the overlap mark holds nothing that names or counts the other tenant; a run with no ask; an override across two tenants; a record across midnight, across the end of a tenancy and across both clock changes; a stale point, a lost device and a restart part way each give *not known*; an ask ended early keeps its asked end; a one-off by an Operator that names a tenant who does not hold the space is refused; a tenant app is refused the read; an assignment after a cursor is returned by the next read.
 
