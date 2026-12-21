@@ -317,6 +317,65 @@ async fn the_same_key_gives_the_same_claim_and_sends_nothing_more() {
     assert_eq!(site.sent(), (1, 1));
 }
 
+/// A repeat is told its open claim without waiting for the command path, and only a repeat of the same request is.
+#[tokio::test(start_paused = true)]
+async fn a_repeat_finds_its_open_claim_at_once_and_only_for_the_same_request() {
+    let (site, node) = Site::with_node().await;
+    let commands = &node.commands;
+    assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);
+    site.device.answer_after(2 * SECOND);
+    let first = tokio::spawn(commands.write(set("a", 21.0)));
+    // The claim is stored before the device hears of it, and the device takes its time.
+    site.pass_until(SECOND / 20, || commands.open_claims().len() == 1)
+        .await;
+    let repeat = commands.repeat_of_open(&set("a", 21.0)).unwrap();
+    let claim = repeat.claim.clone().unwrap();
+    assert_eq!(repeat.outcome, Outcome::Unknown);
+    assert_eq!(claim.state, ClaimState::Pending);
+    assert_eq!(repeat.sent, claim.write.sent);
+    // Every other request is the command path's to decide.
+    let another_reason = WriteRequest {
+        reason: FieldText::new("the room is too warm"),
+        ..set("a", 21.0)
+    };
+    for other in [
+        set("a", 22.0),
+        another_reason,
+        lasting(MINUTE, set("a", 21.0)),
+        turn("a", true),
+        set("b", 21.0),
+    ] {
+        assert_eq!(commands.repeat_of_open(&other), None, "{other:?}");
+    }
+    assert!(site.sent().0 <= 1);
+
+    let first = site.finish(async move { first.await.unwrap() }).await;
+    assert_eq!(first.outcome, Outcome::Applied);
+    // It answers what the command path answers, and sends nothing for it.
+    let repeat = commands.repeat_of_open(&set("a", 21.0));
+    let again = site.write(&node, set("a", 21.0)).await;
+    assert_eq!(repeat, Some(again.clone()));
+    assert_eq!(again, first);
+    assert_eq!(site.sent(), (1, 0));
+
+    // A claim that was refused, and one that is over, are never open: the command path answers for them. That
+    // holds while the disk does not have them yet, and memory still does.
+    let refused = site.write(&node, set("r", 99.0)).await;
+    assert!(
+        matches!(refused.outcome, Outcome::Refused(_)),
+        "{refused:?}"
+    );
+    assert_eq!(commands.repeat_of_open(&set("r", 99.0)), None);
+    site.take_file_away();
+    let over = site.release(&node, claim.id).await.unwrap();
+    assert!(!over.is_open() && !over.is_recorded, "{over:?}");
+    assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);
+    let again = site.write(&node, set("a", 21.0)).await;
+    assert_eq!(again.claim, Some(over));
+    site.bring_file_back(Some(&node)).await;
+    assert_eq!(site.sent(), (1, 1));
+}
+
 #[tokio::test(start_paused = true)]
 async fn whoever_hangs_up_takes_nothing_back() {
     let (site, node) = Site::with_node().await;

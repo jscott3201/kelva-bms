@@ -105,8 +105,14 @@ A command with the same key and the same body is never written twice, also after
 the claim as it stands then, which can be `over`. So after a lost connection, send the same command with the same
 key.
 
-Once you have a claim, read that. Do not send the command again to see how it went: each one counts for the
-minute.
+While the claim is open, the node answers such a repeat at once. It does not wait behind another command, and it
+does not count for the minute. Until the device has said what came of the write, the answer is `outcome_unknown`
+with the claim.
+
+A repeat of a claim that is over waits and counts like a new command. So does the same key with another body,
+which is refused with `key_of_another_request`.
+
+Once you have a claim, read that rather than send the command again.
 
 When something is refused, `ask_again_with` says which key comes next:
 
