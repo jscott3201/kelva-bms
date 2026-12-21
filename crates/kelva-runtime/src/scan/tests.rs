@@ -7,7 +7,7 @@ use std::sync::mpsc::RecvTimeoutError;
 
 use super::*;
 use crate::continuity::Reason;
-use crate::frame::{Frame, RunStart};
+use crate::frame::{Answer, Frame, NotEvaluated, RunStart};
 use crate::made_up_rule::Table;
 use crate::sink::frame_queue;
 
@@ -89,6 +89,41 @@ fn a_machine_that_slept_through_frames_makes_none_up_and_starts_fresh_on_the_nex
     );
     assert_eq!(next.run.cause, RunStart::NotContinuous(Reason::Missed));
     assert_eq!((next.skipped, next.late_by()), (0, Duration::ZERO));
+}
+
+#[test]
+fn an_answer_of_the_wrong_shape_does_not_end_the_scan() {
+    // The engine answers its first frame with no output at all. Read in order and taken by index, as
+    // before, that answer would have ended the thread, and with it the node.
+    let table = Table::new();
+    table.take(20.0, None);
+    let mut instance = Instance::start(table.bound(), table.now());
+    let high = ("high", "Reals.GreaterThreshold", &[("t", 0.1)][..]);
+    let nothing = crate::made_up_rule::program(&[high], &[("x", "high.u")]);
+    instance.answer_with(crate::made_up_rule::engine_of(&nothing));
+    let mut frames = Vec::new();
+    let mut waited = 0;
+    scan(
+        instance,
+        &table.latest,
+        &table.clock.clock(),
+        Seen(&mut frames),
+        |asked| {
+            waited += 1;
+            table.clock.advance(asked);
+            table.take(20.0, None);
+            waited < 5 * 4
+        },
+    );
+    let text =
+        "its answer does not fit the program: 0 values came for its 3 outputs, and none for yFault";
+    let refused = Answer::NotEvaluated(NotEvaluated::EngineRefused(text.to_owned()));
+    assert_eq!(frames[0].answer, refused);
+    assert_eq!(frames.len(), 4);
+    for frame in &frames[1..] {
+        assert_eq!(frame.run.number, 2);
+        assert_eq!(frame.outputs.len(), 3);
+    }
 }
 
 /// Starts a thread on the system clock, on a point that was never read.

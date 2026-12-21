@@ -52,7 +52,8 @@ pub struct Frame {
     pub out_of_service_input: bool,
     /// Every input as the frame saw it, in the order of the program.
     pub inputs: Vec<InputRecord>,
-    /// Every output the program gave, `yFault` among them. Empty when the program did not run.
+    /// Every output the program gave, `yFault` among them. Empty when the program did not run, and when
+    /// its answer did not fit the program: no frame has only some of them.
     pub outputs: Vec<Output>,
 }
 
@@ -125,8 +126,11 @@ pub enum NotEvaluated {
     /// [together](crate::rule::FaultRule::settling). It may hold back a fault that is there. A frame that
     /// was too late to count for its instant says this too. The record has the outputs.
     Restarted,
-    /// The engine refused the frame and changed nothing. The instance is holding, and starts fresh at the
-    /// next frame that has its inputs. The text is the engine's.
+    /// The engine refused the frame and changed nothing, or it gave an answer that does not fit the
+    /// program: more or fewer values than the program has outputs, or one of another type than its output
+    /// had at load. Nothing of such an answer is read. Either way the frame was not accepted: the instance
+    /// is holding, and starts fresh at the next frame that has its inputs. The text is the engine's error,
+    /// or it names the output that did not fit and what came.
     EngineRefused(String),
 }
 
