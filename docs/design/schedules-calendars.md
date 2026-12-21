@@ -394,8 +394,8 @@ The owner decided that day that these records are kept from v0.8, that they outl
 | Spaces | The space asked for, or the spaces the occupied point serves |
 | Tenant | One tenant or *unassigned*, and where it came from: named on the ask, the space’s tenancy, a confirmed correction, or assigned by a person |
 | Source | Occupant request, one-off change, operator override, the controller itself (a button or its own schedule), or not known |
-| Asked | Start and end; the early end and its cause, if any; empty when nobody asked through the node |
-| Ran inside the ask | The part of the place’s run that falls inside the asked window, cut at an early end; *not known* for any part that could not be read |
+| Asked | Start and end; the instant the node started early to be ready, if it did, and the early end with its cause, if any; empty when nobody asked through the node |
+| Ran inside the ask | The part of the place’s run that falls inside the asked window, opened at an early start and cut at an early end; *not known* for any part that could not be read |
 | Overlap | Whether another record covers part of the same time and place. It is a yes or no and never says whose |
 | Links | The request, exception or claim behind it, and the schedule and site revisions used |
 
