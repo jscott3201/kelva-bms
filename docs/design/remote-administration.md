@@ -277,7 +277,7 @@ remote work apply to them without anyone remembering to mark it. An integrator's
 company identity, and an engineer disabled there can start no new session through the provider at any
 site. A session already open runs to its limits, and a linked local password and a role from a
 provider group stop within the provider sign-in limit, 30 days by default. End access cuts all of
-them at once ([configuration-identity.md](configuration-identity.md), "When a person is disabled at
+them at once on the node where it is used, and on no other ([configuration-identity.md](configuration-identity.md), "When a person is disabled at
 the provider").
 
 ## Stronger sign-in
