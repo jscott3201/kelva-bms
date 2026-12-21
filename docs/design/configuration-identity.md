@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 as the baseline for configuration and identity, with all nine owner questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked on AIO-17. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Origin gains remote, with its road (a remote interface role, declared remote address ranges, and later the site link); local means console or site network only. Grants carry a remote flag; outside parties work remotely only inside an access window; a remote idle limit applies. A node may trust up to four OpenID Connect issuers, each marked owner or outside party, and offers passkeys when reached by a DNS name. Where this note says “site link” for an origin, read “remote”.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** Origin gains remote, with its road (a remote interface role, declared remote address ranges, and later the site link); local means console or site network only. Grants carry a remote flag; outside parties work remotely only inside an access window, unless the site allows standing remote access and an owner administrator flags their grant (owner, 2026-12-21); a remote idle limit applies. A node may trust up to four OpenID Connect issuers, each marked owner or outside party, and offers passkeys when reached by a DNS name. Where this note says “site link” for an origin, read “remote”.
 
 ## Summary and recommendation
 
@@ -346,7 +346,7 @@ A restore is treated as the hardest kind of restart. The risk is two nodes comma
 2. Give the recovery key. The node verifies every digest before it writes anything.
 3. Preflight, the same one an update runs: the bundle’s node version is this one or an earlier one this build can convert; the store converts on a copy; deployed revisions requalify on this engine.
 4. Choose the kind of restore (table below).
-5. The node updater stops the node for a restore (a planned shutdown that releases its claims, since the restored ledger replaces them), keeps the displaced store, and has a `kelva` step move the prepared store into place. A restore opens a 15-minute window like an update: a failure in it returns to the displaced store ([`node-updater.md`](node-updater.md), decided 2026-12-20). The node starts with the all-automation stop switch tripped and driver writes off, whatever the bundle says. Reads start.
+5. The node updater stops the node for a restore (a planned shutdown that releases its claims, since the restored ledger replaces them), keeps the displaced store, and has a `kelva` step move the prepared store into place. A restore opens a 15-minute window like an update: a failure in it returns to the displaced store ([`node-updater.md`](node-updater.md), decided 2026-12-20). The node starts with the all-automation stop switch tripped and driver writes off, whatever the bundle says. Standing remote access for outside parties is off and no outside grant carries the remote flag, whatever the bundle says ([remote-administration.md](remote-administration.md)). Reads start.
 6. The boot sweep of the command authority note compares every claim in the ledger with the devices and lists orphans. Deployments start fresh, since snapshots are not restored.
 7. An administrator reviews the sweep and resets the stop switch, with a fresh sign-in.
 
@@ -479,13 +479,13 @@ The rights register's “Held by role” column is the authority; this table sum
 | Role | For | Holds |
 | --- | --- | --- |
 | Viewer | Data specialist, anyone who only looks | Read; schedule View |
-| Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Run replay, Case triage, Work items, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment, and no commissioning right: a provider who runs tests on site gets Technician or Engineer for the visit |
-| Owner | The building's owner or their asset manager | Viewer, plus Read audit, End outside access, Export site configuration and Accept handover. No engineering or command right |
+| Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Read tenant records, Run replay, Case triage, Work items, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment, and no commissioning right: a provider who runs tests on site gets Technician or Engineer for the visit |
+| Owner | The building's owner or their asset manager | Viewer, plus Read audit, Read tenant records, End outside access, Export site configuration and Accept handover. No engineering or command right |
 | Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Case triage; Work items; Shed demand and opting out of it; Share a view; schedule View and one-off changes |
 | Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
 | Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Fault work, Energy work, Commissioning records, Run replay, Edit floor plans, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
-| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
-| Auditor | Compliance reviewer | Read and Read audit. Nothing else |
+| Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit, Read tenant records, Tenant work. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
+| Auditor | Compliance reviewer | Read, Read audit and Read tenant records. Nothing else |
 | Security administrator | IT or OT security administrator | Auditor, plus Read logs, End access and Trip Stop agents. No right that commands equipment, and none that gives access |
 
 The right to use the Emergency level and the right to make an override “until released” are not in any role. They are granted by name to a person, as the command authority decisions require.
