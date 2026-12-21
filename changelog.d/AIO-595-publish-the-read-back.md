@@ -9,7 +9,8 @@ section: Fixed
   one more request after the read back, together with the device's name: three requests on a device that
   reads one property at a time. Nothing is handed on, and no such request is sent, when that read did not
   confirm the device, to a point that is down, not read yet or not watched, or while anything newer is
-  known of the device; nothing is handed on either when the flags do not come. A release reads back for
-  command authority alone and sends exactly the requests it sent before, so a mass release keeps its
-  pace; the value it leaves comes with the next regular read. What command authority is told of an order
-  is unchanged (AIO-595).
+  known of the device; nothing is handed on either when the flags do not come. A down mark the driver
+  tells later is not dated before that sample, so another device that a scan found meanwhile still takes
+  the point down. A release reads back for command authority alone and sends exactly the requests it sent
+  before, so a mass release keeps its pace; the value it leaves comes with the next regular read. What
+  command authority is told of an order is unchanged (AIO-595).

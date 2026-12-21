@@ -139,7 +139,20 @@ async fn a_device_silent_before_the_flags_publishes_nothing_and_the_report_keeps
     let (bench, device, mut updates) = paced().await;
     let applied = after_requests(&bench, 3).await;
     device.stop_answering();
+    let silent = bench.now().monotonic();
     let report = finished(&bench, Box::pin(applied)).await.unwrap().unwrap();
+    // The flags wait for their turn at one request a second, and for one request's time: the order is not
+    // held up for longer than that, and not for a whole step of an order.
+    let took = bench
+        .now()
+        .monotonic()
+        .checked_duration_since(silent)
+        .unwrap();
+    let step = std::time::Duration::from_millis(50);
+    assert!(
+        took <= Limits::default().request_timeout + SECOND + step,
+        "{took:?}"
+    );
     assert_eq!(report.answer, WriteAnswer::Accepted);
     assert_eq!(report.after.unwrap().present, Ok(Value::Number(21.0)));
     assert_eq!(last_order(&bench), (Operation::Write, Outcome::Answered));

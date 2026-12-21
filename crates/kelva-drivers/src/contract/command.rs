@@ -52,9 +52,10 @@ use super::updates::DownReason;
 ///   newer one, or its reader has taken it. Whether the reader has put it anywhere yet is
 ///   up to the reader: the driver waits for no reader, and a stream that nobody reads takes nothing. A
 ///   driver hands nothing on when that read did not confirm the device or brought no flags, to a point that
-///   is down or not read since its collection began, or while anything newer is known of the device.
-///   Nothing of this changes the [`Report`]. A driver that reads the flags in a request of its own adds
-///   that request to the write. A [`release`](Self::release) reads back for its report alone, hands nothing
+///   is down or not read since its collection began, or while anything newer is known of the device. No
+///   down mark of the device that it tells afterwards is dated before a sample it handed on, also when
+///   what the mark tells was found out before. Nothing of this changes the [`Report`]. A driver that
+///   reads the flags in a request of its own adds that request to the write. A [`release`](Self::release) reads back for its report alone, hands nothing
 ///   on and sends no more than it did without it, so lowering authority keeps its pace: the value it leaves
 ///   comes to the points with the next regular read.
 ///
