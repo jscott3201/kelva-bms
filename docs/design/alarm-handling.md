@@ -239,10 +239,10 @@ The node ships a default **site alarm philosophy** as a settings page: the four 
 
 | Place | Who | How it lands |
 | --- | --- | --- |
-| A point page | Operator for limits, delays and deadbands; engineer for the rest | Live, journaled, with a reason |
-| An equipment template | Engineer | Proposed for each unit the template is applied to; a person accepts, singly or in bulk |
-| A selection of points or units | Engineer | A bulk edit: a plan first, then one act with a group id |
-| A manual point (O4) | As on a point page | The same five algorithms; “no data” means a round was missed |
+| One rule: through the API from v0.5 (AIO-656), and on the point page from v0.9 with the rule editor (AIO-488) | Operator for limits, delays and deadbands; engineer for the rest | Live, journaled, with a reason |
+| An equipment template (v0.10, AIO-117) | Engineer | Proposed for each unit the template is applied to; a person accepts, singly or in bulk |
+| A selection of points or units (v0.10, AIO-117) | Engineer | A bulk edit of alarm rules: a plan first, then one act with a group id. The site model’s bulk edit (v0.7, AIO-255) refuses alarm rule fields |
+| A manual point (O4) | As for one rule | The same five algorithms; “no data” means a round was missed |
 | A Haystack or Modbus alarm point | Engineer | A State rule on the bound point (next section) |
 | A file pack (AIO-260) | Engineer | Imported as templates, then applied as above |
 | An agent | Never writes | Proposes a rule or an edit; a person accepts it in one step |
@@ -258,7 +258,7 @@ A bulk edit, an accepted template, or an edit to a class shows a plan before it 
 - **Algorithm or point** is a new rule: the old one’s occurrence ends as “rule removed” and the new one starts unknown.
 - **Revert** is an edit back to an earlier version, picked from the rule’s history, with a reason.
 
-Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, and a model publish that would orphan the rule. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right.
+Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, a model publish that would orphan the rule, and a dismissal, snooze or hand close of the case that posted it. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right. For a publish this lands at v0.5 with the rules themselves (AIO-986); templates and bulk rule edits do not exist before their plan does (AIO-117, v0.10).
 
 ### Drift from the template
 
@@ -392,7 +392,7 @@ Kelva adds measures the standards leave to each site, because a building’s ala
 
 ### Where people see them
 
-- **Monthly alarm report** (accepted, AIO-102) carries every measure above, with each row linked to its rule or unit.
+- **Monthly alarm report** (accepted, AIO-923) carries every measure above, with each row linked to its rule or unit.
 - **A tile on the site summary**: alarms per day this week against target, and acknowledged within response time.
 - **The handover sheet** carries the shift’s flood summaries and stale alarms.
 
@@ -420,10 +420,10 @@ Agents triage alarms by proposal: the Alarm watch role groups, ranks, explains a
 - **Never** acknowledge, shelve, take out of service, pass or take over ownership, change a rule, class, target or the philosophy, or clear a posted condition.
 - **No agent act stops an escalation**, because only acknowledgement and the presentation overlays stop it and agents set none of them.
 - **Cases that hold an alarm.** An agent may acknowledge, snooze or dismiss a case of severity 3 or 4 under a grant (owner decision on the fault note), but only while the case holds no posted alarm. Otherwise it proposes. This closes conflict K3 (owner, 2026-12-19).
-- **Proposals expire** when the occurrence they are about closes, or after 24 hours, whichever is first, so a person never accepts advice about a state that has passed.
+- **Proposals expire** when the occurrence they are about closes, or at the site’s lifetime for a proposed act, 24 hours at most ([agent-tools.md](agent-tools.md)), whichever is first, so a person never accepts advice about a state that has passed.
 - **Pace.** At most one agent note per occurrence per hour unless a person asks for more, so a flood does not become a flood of notes.
 - **Untrusted text.** Device message text and point names reach the agent marked as field text, never as instructions.
-- **Stop agents** withdraws open proposals and ends notes and drafts at once.
+- **Stop agents** withdraws agents’ open proposals (the rule for the whole node since 2026-12-21, [agent-tools.md](agent-tools.md)) and ends notes and drafts at once.
 
 ### Counting what agents did
 
@@ -450,9 +450,9 @@ A work item is a light record that says who will fix something and where that st
 | Status | Set by |
 | --- | --- |
 | Draft | An agent, or a person saving without sending |
-| Open | A person; or the class policy when an occurrence is raised |
+| Open | A person with Work items; or the class policy when an occurrence is raised |
 | Sent | The node, when the outside system confirmed receipt |
-| In progress, Done, Cancelled | A person, or the outside system through the API under its grant |
+| In progress, Done, Cancelled | A person with Work items, or the outside system through the API under its grant |
 
 ### Companies
 
@@ -465,7 +465,7 @@ A company record says who does work on the site, so that a work item, a person a
   1. Nobody sets their own company (`company.own`). An outside Administrator cannot set it on an agent, application or service they made or sponsor either; an owner administrator can, and gains nothing by it.
   2. Only an owner administrator gives Site staff to an outside person, application, service or destination, for example to a facility manager whom a managing agent employs. Before the site is owner-held nobody can (`company.site_not_owner_held`).
   3. Once the site is owner-held, an outside Administrator may give only their own company, and only to a subject that has none. Any other company, and any change of one already set, needs an owner administrator, so nobody reads a competitor’s times by joining a colleague to it. The same holds for the records: an outside Administrator may add a company, but renames, erases or retires only their own. Every refusal of an act that rules 2 and 3 keep for an owner administrator on an owner-held site is `access.needs_owner_administrator`.
-  4. Before the site is owner-held an outside Administrator may set any company but Site staff, so that a site can be set up. They may also make a new account marked as the site’s own, which counts as Site staff, so until then the node cannot prove who reads every company’s times. The handover checklist lists every company set before the site was owner-held for the owner to confirm, and names who made the account that accepts.
+  4. Before the site is owner-held an outside Administrator may set any company but Site staff, so that a site can be set up. They may also make a new account marked as the site’s own, which counts as Site staff, so until then the node cannot prove who reads every company’s times. Both stand on the list of what an outside party made in the owner’s name, on the handover checklist and the Security tab, until an owner administrator confirms or ends them.
 - **What a work item starts with.** The destination’s company; otherwise the assigned person’s; otherwise not set. A role has no company, so an item assigned to a role stays not set until a person takes it. A company a person chose by hand is never overwritten by a later assignment.
 - **Changing it on a work item.** Whoever holds the Work items right ([settings-and-rights.md](settings-and-rights.md), “The rights register”), except a person whose own company is not Site staff. An outside system’s grant and an agent never change it. Each change is journaled with the company before and after, and who.
 - **Retiring one.** People, destinations and work items that name it keep it, and it is offered on nothing new.
@@ -474,7 +474,7 @@ Tests the build owes: an outside party with no company; an owner’s person give
 
 ### Where work items come from
 
-- **An alarm row**: any person with the Operator right. At most one open work item per alarm; later occurrences link to it.
+- **An alarm row**: any person with Work items ([settings-and-rights.md](settings-and-rights.md)). At most one open work item per alarm; later occurrences link to it.
 - **The class policy**: none, offered on the row, or opened automatically for priorities at or above a set level. The shipped classes offer and never open automatically.
 - **A case**: its In work state, as accepted.
 - **Any page**, from the operator’s day review (R5), a failed commissioning check, or a comfort call (O3).
@@ -538,7 +538,7 @@ The actor is always one of: a named person, an agent (with its role and grant), 
 - **Per person and per agent**: what each acknowledged, shelved, changed and proposed.
 - **Per handover**: the sheet, who gave it and who took it.
 
-The Auditor role reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node signing pair ([certificates-and-keys.md](certificates-and-keys.md)) with the chain head from v0.12 First release, as the node lifecycle note set. Before then (from the audit reader at v0.8 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
+Anyone with Read audit reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node signing pair ([certificates-and-keys.md](certificates-and-keys.md)) with the chain head from v0.12 First release, as the node lifecycle note set. Before then (from the audit reader at v0.8 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
 
 ## The seam with notifications and escalation
 
@@ -575,7 +575,7 @@ Thirteen gaps are filled by this note, and nine conflicts are named; two of the 
 
 | Id | Gap in the accepted notes | Filled here by | Build issue it lands in |
 | --- | --- | --- | --- |
-| A1 | An occurrence ended by a rule edit, a suppression or a case snooze looked like a return to normal | End causes from a closed list; only true recoveries count as normal | AIO-81, AIO-102 |
+| A1 | An occurrence ended by a rule edit, a suppression or a case snooze looked like a return to normal | End causes from a closed list; only true recoveries count as normal | AIO-81, AIO-102, AIO-923 |
 | A2 | A flood had a start rule and no end rule | Ends after a 10-minute window with fewer than 5 new alarms; flood summary | AIO-102 |
 | A3 | Chattering had no end | Ends after 60 minutes with no new occurrence | AIO-102 |
 | A4 | An acknowledged alarm had no owner after the acknowledging person left | Owner on the occurrence; pass to and take over; flag after 12 hours | AIO-93, new handover issue |
@@ -585,7 +585,7 @@ Thirteen gaps are filled by this note, and nine conflicts are named; two of the 
 | A8 | Rules held no reason for their priority | Rationalisation fields; the site alarm philosophy page | AIO-81, AIO-93 |
 | A9 | Who acknowledged at the device is unknown | Later: read BACnet audit logs where devices keep them | No issue yet |
 | A10 | “The site picks one notifier per kind of event” had no shape | The notifier-per-kind table | AIO-92, AIO-93 |
-| A11 | The monthly report had six measures and no targets | Ten standard measures with targets, six Kelva measures, the counting rules | AIO-102 |
+| A11 | The monthly report had six measures and no targets | Ten standard measures with targets, six Kelva measures, the counting rules | AIO-923 |
 | A12 | Work items had a name and no record | The record, its statuses, inbound updates with an idempotency key | New issue |
 | A13 | A failed sensor taken out of use could silence a Critical rule unnoticed | “Critical alarm not watching” on the Now page daily | O1 maintenance issue |
 
@@ -648,20 +648,23 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | AIO-81 record and five algorithms | End causes (A1), proven normal (A6), rationalisation fields (A8), the Shelve Critical right on an edit that ends an active Critical occurrence |
 | AIO-92 mirrored BACnet | Only a complete sweep ends a mirrored occurrence; the property-by-property mapping, event enrollment subjects, life safety band rules, the notifier-per-kind setting (A10) |
 | AIO-93 classes, acknowledgement, operations | Owner, pass to and take over (A4); the full class fields; the site alarm philosophy page (A8) |
-| AIO-95 workspace alarm list | Owner column, flood grouped view and first-out (K5), end cause in the detail |
-| AIO-97 shelving and suppression | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
+| AIO-95 workspace alarm list (v0.5 Watch) | Owner column, end cause in the detail |
+| AIO-987 attention list during a flood (v0.9 Notify, with AIO-102) | Flood grouped view and first-out (K5) |
+| AIO-97 shelving and suppression (v0.7 Commission) | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
 | AIO-98 routes and delivery | Moves to the notifications note’s issues; keeps the class’s route id |
 | AIO-100 attention list across cases | Acknowledge on a case row acknowledges the alarm only; “Acknowledge and take” as two acts (A5, K8) |
-| AIO-102 chatter, flood, stale, report | End rules (A2, A3), the metric set and counting rules (A11) |
+| AIO-102 chatter, flood, stale (v0.9 Notify) | End rules (A2, A3) |
+| AIO-923 monthly alarm report (v0.10 Sequences) | The metric set and counting rules (A11) |
 | AIO-103 agent access | Bounds, proposal expiry, pace, the answer to owner question 2 (K3) |
-| AIO-117 rules on templates | Bulk edit plan, “changed from template” view |
+| AIO-986 publish and alarm rules (v0.5 Watch) | Orphaned rules named before a publish; the Shelve Critical right on a publish that ends an active Critical occurrence |
+| AIO-117 rules on templates (v0.10 Sequences) | Bulk edit plan, “changed from template” view |
 
 ### New issues proposed
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.6 Command |
-| Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7) | Site services | v0.6 Command |
+| Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.9 Notify (AIO-439, AIO-440) |
+| Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7); its screen is part of the rule editor (AIO-488) | Site services | v0.9 Notify (AIO-441) |
 | Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.9 Notify (AIO-442, AIO-443) |
 | Read who acknowledged at the device from BACnet audit logs (A9) | Kelva drivers | None (after the first release) |
 

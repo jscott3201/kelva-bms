@@ -28,9 +28,10 @@ corrected.
 
 ## Defaults the owner decided (2026-12-19 and 2026-12-20)
 
-- A second factor is required by default for Administrator and Engineer; a site may relax it per
-  role for local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a
-  fixed floor (L4), on every remote road from v0.6.
+- A second factor is required by default for Administrator, Engineer, Security administrator and
+  Owner (the last two a design-lead call); a site may relax it per role for
+  local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a fixed
+  floor (L4), on every remote road from v0.6.
 - The Debian package ships a host firewall profile generated from the exposure statement, on by
   default: HTTPS and SSH on management only, BACnet on field only (and, while one is open, on the
   service interface of a routing session or the tunnel port of a remote tunnel), outbound only to what is
@@ -160,8 +161,8 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   local only; unpairing may be remote with a fresh second factor.
 - An inspection authority is trusted for the outer tunnel only, never for an inner session.
 - Writes through the link are a site setting (Remote access), off by default; off means read,
-  acknowledge, shelve, note and trip a stop switch only, apart from occupant requests, which have
-  their own setting, also off by default, that opens no other write. Emergency, restore, node
+  acknowledge, shelve, note, trip a stop switch and end access only, apart from occupant requests,
+  which have their own setting, also off by default, that opens no other write. Emergency, restore, node
   settings and recovery are never reached through the link.
 - Pairing and unpairing need Administer access and a fresh sign-in; never an agent.
 - Our own clients pin the node's listener key through the listener key statement the node signing

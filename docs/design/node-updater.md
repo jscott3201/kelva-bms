@@ -319,7 +319,7 @@ process").
 
 Staging, preflight, switching and cancelling an update are the Administrator's "Restore and update" right with a
 fresh sign-in, as for any update (configuration note). A restore and a rollback are local only (configuration note, case 35). Node
-settings, interface roles, `recover` and `decommission` are at the console, as already decided. From a remote session, staging and applying an update need an owner Administrator with a
+settings, interface roles, `recover` and `decommission` are at the console, as already decided. From a remote session, staging and applying an update need an owner administrator with a
 fresh second factor, a restore and a rollback are refused, and a site setting may widen apply to outside Administrators inside an
 access window ([remote-administration.md](remote-administration.md), AIO-560). The updater adds
 no way in of its own: it has no listener, and the request file is written only by the node.

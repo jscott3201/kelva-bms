@@ -78,7 +78,7 @@ The alternative to rule 4 is a fixed ranking of sources, for example utility fir
 
 An opt out is one action from one place, as Title 24 asks. It has a scope (one event, one group, or the site), a reason, and an end time. Opting out of an event ends with the event. A standing opt out for a group or the site defaults to 24 hours and is capped at 7 days, the same ceiling as an operator override. The node shows the program’s stated consequence before the person confirms, where the enrollment recorded one.
 
-The opt out is recorded in the journal and in the event report, and it is reported to the program where the program asks for it. Ending an opt out early is the same right. Opting out is separate from the two stop switches: it stops demand response for a scope and touches nothing else.
+The opt out is recorded in the journal and in the event report, and it is reported to the program where the program asks for it. Both this and ending an opt out early need the right Opt out of demand response ([settings-and-rights.md](settings-and-rights.md)). Opting out is separate from the two stop switches: it stops demand response for a scope and touches nothing else.
 
 ### The demand policy
 

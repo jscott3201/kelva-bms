@@ -306,7 +306,7 @@ The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: 
 
 ### MCP, with AI on
 
-Five tools in the node’s MCP route (AIO-160): `kelva_explain_point` (the trace), `kelva_health`, `kelva_exchanges`, `kelva_run_diagnostic` (by tool name, limited to what the agent’s rights allow) and `kelva_capture_summary` (counts by service, outcome and device, not raw frames). One prompt mirrors bacnet-mcp’s `investigate_point`. Agents run passive tools, traces and probes on their own; surveys and captures need a person (owner question 2).
+Four tools in the node’s MCP route (AIO-160; [agent-tools.md](agent-tools.md)): `kelva_explain_point` (the trace), `kelva_health`, `kelva_exchanges` (exchange records, or a capture’s counts by service, outcome and device, never raw frames; it replaces the separate `kelva_capture_summary`, AIO-932) and `kelva_run_diagnostic` (by tool name, limited to what the agent’s rights allow; a probe needs level 3). One prompt mirrors bacnet-mcp’s `investigate_point`. Agents run passive tools, traces and probes on their own; surveys and captures need a person (owner question 2).
 
 ### Off-node tools
 
@@ -365,7 +365,7 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
 | v0.3 Collect | Health counters and events; passive evidence; the point trace for BACnet: the data the later tools read | AIO-189, AIO-190 |
 | v0.7 Commission | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands beside the commissioning worklist and readiness board | AIO-304 to 308, AIO-310, AIO-262, AIO-249 to 251, AIO-392 |
-| v0.11 Agents | The five MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
+| v0.11 Agents | The four MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
 | v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
 | After the first release | Modbus tools and a Modbus frame tap, with the Modbus driver after the stack refresh; wire capture if owner question 1 is answered yes later | Modbus driver issue (not cut yet) |
 

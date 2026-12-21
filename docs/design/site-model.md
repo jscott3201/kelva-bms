@@ -232,7 +232,7 @@ Before a publish goes through, the node works out what it touches:
 - **Bindings.** Each binding records the model facts it relied on, in a `binding_basis` table: the points, their classes and owners, the part and feeds edges, the pairings, populations and derivations. If the revision changes or retires any of them, the binding is listed. The basis cites the site revision number and the model section digest it was built from.
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
-- **Saved views, alarms and schedules** that name a retired entity.
+- **Saved views, alarm rules and schedules** that name a retired entity. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, and `kelva-node` wires the two. If the answer does not come, the publish is refused, never let through unasked.
 
 The list is shown to the publisher. Nothing in it is fixed up automatically.
 
