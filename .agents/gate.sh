@@ -3,14 +3,14 @@
 # nothing else, so a green local run and a green CI run execute the same commands.
 #
 #   bash .agents/gate.sh            every part
-#   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, changelog fragments,
-#                                   CI lane, CI OK and bench containment rules, the design index;
-#                                   needs no toolchain and no network
+#   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,
+#                                   changelog fragments, CI lane, CI OK and bench containment rules,
+#                                   the design index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, fmt, clippy, rustdoc, cargo-deny (check builds), then the
-#                                   node and the `kelva` tool built in the release profile with
-#                                   warnings denied
+#                                   node and the `kelva` tool each built alone in the release
+#                                   profile with warnings denied
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
 #                                   guide's check and build (a broken internal link fails it)
@@ -27,6 +27,8 @@ hygiene() {
   python3 scripts/check-file-size.py
   bash scripts/check-pins.sh --self-test
   bash scripts/check-pins.sh --manifests
+  python3 scripts/check-profiles.py --self-test
+  python3 scripts/check-profiles.py
   python3 scripts/changelog.py check
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
@@ -44,7 +46,9 @@ rust_lint() {
   cargo deny --locked check
   # The binaries a site runs, in the profile it runs them in: overflow checks on (Cargo.toml). A
   # warning only this profile shows fails here; cargo caps the lints of non-path dependencies.
-  RUSTFLAGS='-D warnings' cargo build --release --locked -p kelva-node -p kelva-cli
+  # One build each: together, cargo would unify features and build the tool with the store.
+  RUSTFLAGS='-D warnings' cargo build --release --locked -p kelva-node
+  RUSTFLAGS='-D warnings' cargo build --release --locked -p kelva-cli
 }
 
 rust_test() {

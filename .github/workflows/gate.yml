@@ -83,7 +83,10 @@ jobs:
       # rustup reads the channel and components from rust-toolchain.toml.
       - run: rustup toolchain install
       # The key names the root manifest: its profiles change what the cache holds, and rust-cache
-      # does not hash a virtual manifest. The test job's step carries the same key.
+      # does not hash a virtual manifest. The test job's step carries the same key. The cost,
+      # accepted: any edit to the root Cargo.toml, a new workspace dependency included, is a full
+      # cold miss on both Rust jobs with no partial restore, about 6 minutes for lint (timeout 20)
+      # and 9 for test (timeout 30).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ hashFiles('Cargo.toml') }}
