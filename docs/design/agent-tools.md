@@ -53,7 +53,7 @@ operation exists by then, and with its operation otherwise.
 | `kelva_run_diagnostic` | List a device's or network's tools with class and cost, or run a passive tool or a probe by name | 1 passive, 3 probe | Toolbox |
 | `kelva_schedules` | Schedules, calendars, the preview, the timeline and drift | 1 | Schedules |
 | `kelva_energy` | The energy ledger and emissions; the demand state, events and event reports | 1 | Metering, demand response |
-| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness. Each through its one filtered read operation, inside the agent's scope and its sponsor's, never the stored document of a closed month | 1 | Workspace, alarm handling |
+| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness. Each through its one filtered read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month | 1 | Workspace, alarm handling |
 | `kelva_model` | A draft and its plan, revisions and their difference, drift from files, the applicability table; a bounded SPARQL query where the graph path is on | 1 | Site model, configuration |
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
@@ -111,8 +111,8 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 | --- | --- |
 | `kelva_release` | Lowering authority is never made to wait |
 | `kelva_renew` | No new value; it is judged like a write ("Renewing a lease") |
-| `kelva_propose` | It takes a plan and changes nothing itself |
-| `kelva_cancel` | It only takes back the agent's own proposal or job |
+| `kelva_propose` | The plan token it carries is the plan. It adds a row to the inbox and touches nothing else |
+| `kelva_cancel` | It only takes back the agent's own proposal or job. A proposal is a record others rely on, so withdrawing one is of the change class; a job is of the plan class |
 | `kelva_note` | Words marked as the agent's, inside their own limits |
 | `kelva_draft_model`, `kelva_draft_program` | A draft runs nowhere until it is planned and published, or promoted |
 | `kelva_run_diagnostic`, for a probe | It writes no property; it has its own class, cost and share |
@@ -124,7 +124,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 | Agent road | Kinds |
 | --- | --- |
 | Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing") |
-| Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; bulk acknowledgement, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
+| Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; an acknowledgement of one to 50 alarms, none of them Critical, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a meter's high-use limit; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
 | Direct | The list in "Writes that need no plan" |
 | None | The table "Not for agents" |
 
@@ -147,14 +147,16 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 The road stands on each action's definition, never on `actions.commit`, and an action whose definition
 does not name one has `none`. The gate refuses a definition whose road breaks this table.
 
-| Road | An action may have it only when |
+| What the action does | Its road |
 | --- | --- |
-| `commit` | Every effect is a claim at the Agent level with a lease, inside the grant's limits, or the release of the calling agent's own claims |
-| `propose` | It would release, shorten or overwrite a claim of another writer, or claim at any other level. "Release every override on this air handler" is one |
-| `none` | It is a stop switch, a commissioning test write, or an occupant request of any type |
+| It is a stop switch, a commissioning test write, or an occupant request of any type | `none` |
+| Every effect is a claim at the Agent level with a lease, inside the grant's limits, or the release of the calling agent's own claims | `commit` at most |
+| It would release, shorten or overwrite a claim of another writer, or claim at any other level. "Release every override on this air handler" is one | `propose` at most |
+| It has no effect on a claim | The road its act has in "The roads", and `none` if the act is not listed there. Acknowledge, shelve and out of service are `propose` |
 
-The effects are checked again at the commit against the claims then in force. An action that would now
-reach another writer's claim is refused.
+An action that fits two rows takes the stricter road. "At most" means its definition may be stricter
+still, from `commit` to `propose` to `none`. The effects are checked again at the commit against the
+claims then in force. An action that would now reach another writer's claim is refused.
 
 ### Publishing
 
@@ -178,6 +180,9 @@ to it. What bounds that:
 - An enabled point is read only. Commanding it still needs the allow list and a test write, both a
   person's.
 - Starting the scan that finds a device, and accepting a class, stay with people.
+
+A company record, and which company a person or an agent belongs to, decide what a reader sees. They are
+of the authority class, so an agent never publishes them (AIO-984).
 
 ### Not for agents
 
@@ -283,7 +288,7 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 | --- | --- |
 | Length | 2,000 characters |
 | Notes per occurrence or case | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
-| Handover sheet or morning brief | One paragraph for each sheet; a newer one replaces it until a person accepts the sheet |
+| Handover sheet or morning brief | One paragraph from each agent on each sheet; its newer one replaces it until a person accepts the sheet |
 | Draft work items | They count toward the agent's 10 open proposals, and nothing is sent until a person sends it |
 
 A note is marked as the agent's wherever it is shown, and reads as untrusted text to every other agent.
@@ -317,7 +322,9 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
 
 ## Suspension
 
-Notes and issues differ on what suspends an agent. The rule: a refusal counts toward the threshold when
+[api-agent-interface.md](api-agent-interface.md) ("What an agent is") and
+[command-authority.md](command-authority.md) ("An agent that misbehaves") suspend an agent for repeated
+refusals, and did not say which refusals. The rule: a refusal counts toward the threshold when
 the agent asked for something it may not have, and does not when the agent did as it was told or could
 not have known.
 
@@ -336,7 +343,8 @@ list, where an administrator revokes it.
 Decided by the owner on 2026-12-21: tripping Stop agents withdraws every open proposal an agent made.
 
 - It happens in the same act as the release of agent claims, and Stop automation does it too, since it
-  stops agents as well. The confirmation sheet counts the proposals and lists them first.
+  stops agents as well. The confirmation sheet shows their count with its other counts, and the list
+  behind it ([operator-workspace.md](operator-workspace.md)).
 - An approval committed before the stop stands. One that arrives after it is refused with
   `proposal_withdrawn`.
 - The switch lives in the command ledger and proposals do not, so an approval compares the proposal with
@@ -398,6 +406,10 @@ Made in the same pull request:
 - A named action: one with no road is `none`; "release every override on this air handler" cannot be
   committed by an agent, only proposed; one that says `commit` but would release a person's claim fails
   the gate, and one whose target gained a person's claim after the plan is refused.
+- A named action with no effect on a claim: acknowledge, shelve and out of service build as `propose`,
+  and one of them that says `commit` fails the gate; so does a claimless action that is not listed and
+  names any road but `none`. An agent's proposal to acknowledge 50 alarms reaches the inbox; 51, or one
+  that holds a Critical alarm, is refused.
 - An occupant request of each kind submitted, cancelled and ended by an agent whose grant names the
   request type, and by a marked token: refused, with no proposal made.
 - Publishing: at level 3; at level 4 with another writer's row in the draft; with a read behaviour row;

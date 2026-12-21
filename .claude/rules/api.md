@@ -43,9 +43,9 @@ decision, the note wins: tell the lead so this file is corrected.
   It appears only in `kelva-api` and, for the stdio bridge, `kelva-cli`.
 - Until v0.11 an agent reads over HTTP with an application token marked "for an agent" (owner,
   2026-12-21): administrator-issued, 30 days at most, never on a remote road, read effect class only
-  (`agent_token_read_only` otherwise: no probe, replay or job cancel), judged as an agent at level 1 so
-  every "never" of the agent column binds it, no Read audit, the mark in every audit record, refused
-  while Stop agents is tripped or AI is off for the site. No new ones once agent records exist.
+  (`agent_token_read_only` otherwise: no probe, replay or job cancel), judged as an agent at level 1, read
+  class only, so every "never" of the agent column binds it, no Read audit, the mark in every audit
+  record, refused while Stop agents is tripped or AI is off for the site. No new ones once agent records exist.
 - `/mcp` accepts agent principals only, by a bearer access token of at most an hour (15 minutes on a
   remote road), got with the client credentials grant from a renewal secret the host holds; it serves
   OAuth protected resource metadata and answers 401 with `WWW-Authenticate`. A token the node did not
@@ -72,8 +72,9 @@ decision, the note wins: tell the lead so this file is corrected.
   kind of change. The four effect classes mean what agent-tools.md says.
 - A named action states its road on its own definition, never on `actions.commit`; the default is
   `none`. `commit` only if every effect is an Agent-level claim with a lease or a release of the
-  agent's own; `propose` if it touches another writer's claim. Occupant requests of every type are
-  `none` for agents and marked tokens, with no proposal.
+  agent's own; `propose` at most if it touches another writer's claim. An action with no effect on a
+  claim takes its act's road in agent-tools.md, "The roads" (acknowledge, shelve and out of service:
+  `propose`), `none` if not listed. Occupant requests of every type are `none` for agents and marked tokens, with no proposal.
 - An agent publishes at level 4 only, a draft in which it wrote every change, label and additive classes
   only, with the site's agent publishing setting on. Additive is whole: with the right it may add a
   device and enable a point (owner, 2026-12-21). No agent drafts an allow-list limit, a level table row
@@ -89,6 +90,8 @@ decision, the note wins: tell the lead so this file is corrected.
   journal sequence, never wall time. Nobody approves their own. Stop agents withdraws every open one an
   agent made, in the same act as the claims (owner, 2026-12-21); a later approval is refused with
   `proposal_withdrawn`, and people's proposals stay.
+- An agent's note: 2,000 characters, one an hour for each occurrence or case unless a person asks for
+  more, one paragraph from each agent on a handover sheet; beyond that `note_limit`.
 - Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept
   24 hours; at most 2 open per agent; a restart fails it with `node_restarted`, never restarts it.
 - Point tagging tools (device-onboarding.md): `kelva_vocabulary`, `kelva_check_proposal`,

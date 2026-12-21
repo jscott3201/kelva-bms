@@ -102,7 +102,7 @@ and answers `server/discover`, which the SDK supplies.
   issues an application token marked "for an agent", 30 days at most, on site only. It opens
   operations of the read effect class and nothing else, whatever its grant says, so no probe, no
   replay and no job cancel; anything else is refused with `agent_token_read_only`. The decision
-  function treats it as an agent at level 1: every forbid of the rights register's agent column binds
+  function treats it as an agent at level 1, read class only: every forbid of the rights register's agent column binds
   it. Read audit is never granted to it. Every audit record and the
   token list show the mark. From v0.6 Command on, Stop agents refuses it while the switch is tripped.
   It speaks HTTP only: there is no `/mcp` before v0.11. When agent records arrive, no new marked token
@@ -326,6 +326,7 @@ rusty-bacnet.
 
 | Milestone | Work |
 | --- | --- |
+| v0.4 Serve | The read-only token marked as an agent's (AIO-630) |
 | v0.7 Commission | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
 | v0.11 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
 | v0.12 First release | Browser sign-in for sponsored agents; Alarm watch, Fault analyst and Network doctor |
