@@ -151,7 +151,7 @@ By default email and webhook carry the full form, and web push and the webhook�
 
 ### On the phone
 
-A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline data). The alarm page on a phone puts, top to bottom:
+A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline building data). The alarm page on a phone puts, top to bottom:
 
 1. A priority band with the alarm name and the place path, and “active 12 min” or “cleared 3 min ago”.
 2. The value against its limit, with units in the person’s units, and a 1-hour sparkline.

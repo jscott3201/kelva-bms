@@ -87,8 +87,12 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   outside-party mark. An "owner administrator" is an Administrator marked as the site's own, not
   the Owner role. A site is owner-held from the first sign-in of one, for good: a lockout, a disable or
   a restore never undoes it. From then only an owner administrator changes a mark, makes an account
-  marked as the site's own or gives an outside party back what the owner's side ended (a new or renewed
-  grant, token or window included), and no act by an outside party leaves the site without one.
+  marked as the site's own, gives such a person Administer access, End access, End outside access or
+  Accept handover, resets the sign-in of one who holds them, adds, changes or removes an identity
+  provider marked as the site's own, or gives an outside party back what the owner's side ended (a new
+  or renewed grant, token or window included; a restore on the same box keeps it ended); anyone else is
+  refused with `access.needs_owner_administrator`. No act by an outside party leaves the site without
+  an owner administrator (`access.last_owner_administrator`).
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

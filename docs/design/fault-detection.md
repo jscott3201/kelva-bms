@@ -221,7 +221,7 @@ The report states what happened and does not claim an accuracy.
 
 ### Going live
 
-A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose a trial or a set to go live. It starts no trial, labels nothing and makes nothing live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
+A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose enabling a rule or a set of them, to start a trial or to go live, and a retune. It starts no trial, labels nothing and makes nothing live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
 
 A rule that is live keeps its trial report, and the same figures keep accumulating as running statistics, so the question “is this rule still worth its noise” has a standing answer.
 

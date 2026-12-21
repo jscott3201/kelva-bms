@@ -323,9 +323,9 @@ export type WorkspaceSection =
   | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Security' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
   | 'Summary' | 'Energy';
 export type StarterRole = 'Viewer' | 'Analyst' | 'Owner' | 'Operator' | 'Technician' | 'Engineer' | 'Administrator' | 'Auditor' | 'Security administrator';
-/** Where a person lands: the first tab of `landingByRole` for their role, then `landing`, then the first tab in order; each only once it has arrived and the role can use it. */
+/** Where a person lands: their own landing choice (a personal preference), then the first tab of `landingByRole` for their role, then `landing`, then the first tab in order; each only once it has arrived and the person can use it. `landingByRole` is for a person whose only role, beside Viewer, is that one. */
 export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection; landingByRole?: Partial<Record<StarterRole, WorkspaceSection[]>> }>;
-/** The workspace a role signs in to once it has arrived; every other role signs in to Operations. An Analyst given the role for energy signs in to `summary` on Energy from v0.12, read from the grant. */
+/** The workspace a role signs in to once it has arrived, where the person has made no landing choice and holds no other role beside Viewer; everyone else signs in to Operations. The form that gives the Analyst role for energy sets the person's landing choice to Energy in `summary` (v0.12). */
 export declare const SIGN_IN_WORKSPACE: Partial<Record<StarterRole, WorkspaceKey>>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;

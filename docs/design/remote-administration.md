@@ -153,6 +153,7 @@ every session is.
 | The Emergency level | With the right | Never (fixed) |
 | Submit or cancel an occupant request, as a tenant app or for an occupant | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
 | Test writes and checkout runs | Yes | With a local witness |
+| Sensor checks | Yes | Never: the person who measured records it ([engineering-commissioning.md](engineering-commissioning.md), AIO-929) |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
 | Device time sync | With the right | With the right |
 | BBMD and foreign-device edits, routing-table edits, the node's alarm recipient entry | With the right | With the right, like the other device actions |
