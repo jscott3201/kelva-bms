@@ -307,3 +307,50 @@ fn a_down_mark_beside_a_writer_never_brings_an_older_sample_back() {
         }
     });
 }
+
+#[test]
+fn a_point_switched_off_and_on_beside_a_writer_of_down_marks_never_reads_as_if_its_device_answered()
+{
+    const ROUNDS: u32 = 20_000;
+    // The clock stands still, so that no mark is refused for its time.
+    let table = Table::with_temperature();
+    table.mark_down("no answer");
+    let done = AtomicBool::new(false);
+    let start = Barrier::new(3);
+    let mut wrong = Vec::new();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let deadline = Instant::now() + DEADLINE;
+            start.wait();
+            while !done.load(Ordering::Relaxed) && Instant::now() < deadline {
+                table.mark_down("no answer");
+            }
+        });
+        let reader = scope.spawn(|| {
+            let deadline = Instant::now() + DEADLINE;
+            let mut seen = Vec::new();
+            start.wait();
+            while !done.load(Ordering::Relaxed) && Instant::now() < deadline {
+                let quality = table.quality();
+                if !matches!(quality, Quality::Down | Quality::Disabled) {
+                    seen.push(quality);
+                }
+            }
+            seen
+        });
+        start.wait();
+        for _ in 0..ROUNDS {
+            table.intake.set_enabled(id(1), false).unwrap();
+            if table.quality() != Quality::Disabled {
+                wrong.push(table.quality());
+            }
+            table.intake.set_enabled(id(1), true).unwrap();
+            if table.quality() != Quality::Down {
+                wrong.push(table.quality());
+            }
+        }
+        done.store(true, Ordering::Relaxed);
+        wrong.extend(reader.join().unwrap());
+    });
+    assert_eq!(wrong, [], "of {ROUNDS} rounds");
+}

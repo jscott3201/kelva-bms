@@ -4,6 +4,7 @@
 
 mod checks;
 mod concurrency;
+mod enabling;
 mod quality;
 mod records;
 mod support;

@@ -10,9 +10,13 @@
 //! up anew, or because the driver does not ask for it. A point that declares no unit takes the number as
 //! it is.
 //!
-//! A down mark is told once, when the driver finds the loss. A point that is disabled and enabled
-//! again while its device is lost therefore shows as never read, and not as down, until the device
-//! answers or the reason of the loss changes.
+//! A down mark is told once, when the driver finds the loss. The table keeps it while the point is
+//! disabled, and takes one that comes then, or after the enabling although it was found before. So a
+//! point that is enabled again while its device is lost or replaced is down, with the driver's reason
+//! and time, however late the collector hands the mark over, unless the device answered after it.
+//! That holds while the driver watches the disabled point. A driver that is told to stop watching a
+//! point drops what it holds for it, a mark on its way included, and says nothing more of it until it
+//! watches the point again.
 //!
 //! A driver's stream holds at most one sample and one down mark for a point, the newest, so a
 //! collector that falls behind loses the samples in between and never the last state. The driver
@@ -41,11 +45,12 @@ pub struct Collector {
 pub struct Counts {
     /// Samples that the table took, those without a usable value among them.
     pub samples: u64,
-    /// Down marks that the table took.
+    /// Down marks that the table took, those of disabled points among them: it keeps them for when the
+    /// point is enabled again.
     pub downs: u64,
     /// Updates from before what the table already knew of the point. A few are normal.
     pub outdated: u64,
-    /// Updates of a point that is disabled. They are normal until its collection ends.
+    /// Samples of a point that is disabled. They are normal until its collection ends.
     pub disabled: u64,
     /// Updates of a point that the table does not have. Any is a mistake of whoever watches points.
     pub unknown: u64,
@@ -81,7 +86,10 @@ impl Collector {
         }
     }
 
-    /// Takes one update. One that the table refuses is counted and changes nothing.
+    /// Takes one update, and counts what became of it. One that the table refuses changes nothing,
+    /// with one exception: a sample refused because its point is disabled or something newer is known
+    /// of it still says that the device answered, unless it is dated after now. It ends a down mark
+    /// that is not from after it, as [`NotTaken`] says.
     pub fn take(&self, update: Update) {
         let point = update.point();
         let (taken, is_sample) = match update {

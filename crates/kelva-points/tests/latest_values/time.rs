@@ -2,7 +2,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use kelva_base::clock::{Moment, SimulatedClock};
+use kelva_base::clock::{Moment, MonotonicTime, SimulatedClock};
 use kelva_points::sample::{BadCause, Value};
 use kelva_points::table::{Intake, LastValue, NotTaken, PointState, Quality};
 use kelva_points::text::FieldText;
@@ -146,9 +146,12 @@ fn a_sample_from_before_the_point_was_disabled_does_not_come_back_when_it_is_ena
     table.clock.advance(SECOND);
     table.intake.set_enabled(id(1), true).unwrap();
 
+    // A down mark from before the enabling is not refused for that, and the enabling tests have it.
     for old in [queued, while_disabled] {
-        refuses(&table, old.arrived, NotTaken::Outdated(id(1)));
+        let refused = Err(NotTaken::Outdated(id(1)));
+        assert_eq!(table.intake.take(id(1), old), refused);
         assert_eq!(table.read().state(), PointState::NeverRead);
+        assert_eq!(table.read().arrival(), None);
     }
     table.take_number(14.0);
     assert_eq!(table.read().arrival().unwrap().stamp.sequence, 1);
@@ -249,24 +252,47 @@ fn only_a_sample_uses_up_a_sequence_number() {
     assert_eq!(table.read().arrival().unwrap().stamp.sequence, 2);
 }
 
-/// One thing that happens to a point or to its clocks. `ago` picks one of the moments there have
-/// been, counted back from the newest.
+/// One thing that happens to a point or to its clocks. `when` picks one of the moments there have
+/// been, and `reason` one of [`REASONS`].
 #[derive(Clone, Copy, Debug)]
 enum Event {
-    Sample { number: f64, ago: usize },
-    Down { ago: usize },
+    Sample { number: f64, when: When },
+    Down { when: When, reason: usize },
     Enable(bool),
     Pass(Duration),
     SetCivil(u32),
 }
 
+/// Which of the moments there have been something is from.
+#[derive(Clone, Copy, Debug)]
+enum When {
+    /// Counted back from the newest.
+    Ago(usize),
+    /// Counted back from the last one before the point was enabled last, or from the table's start
+    /// when there is none: what was found before the enabling and comes after it.
+    BeforeEnabling(usize),
+}
+
+/// What a driver may say of a device that does not answer.
+const REASONS: [&str; 3] = [
+    "the device did not answer 3 requests in a row",
+    "another device was found at the device's address",
+    "there is no route to the device",
+];
+
 fn event() -> impl Strategy<Value = Event> {
-    // Mostly now, and at times from before.
-    let ago = || prop_oneof![3 => Just(0), 2 => 0..4_usize];
+    // Mostly now, and at times from before, the enabling among them.
+    let when = || {
+        prop_oneof![
+            3 => Just(When::Ago(0)),
+            2 => (0..4_usize).prop_map(When::Ago),
+            2 => (0..3_usize).prop_map(When::BeforeEnabling),
+        ]
+    };
     let number = prop_oneof![3 => -40.0..80.0, 1 => Just(f64::NAN)];
     prop_oneof![
-        4 => (number, ago()).prop_map(|(number, ago)| Event::Sample { number, ago }),
-        1 => ago().prop_map(|ago| Event::Down { ago }),
+        4 => (number, when()).prop_map(|(number, when)| Event::Sample { number, when }),
+        2 => (when(), 0..REASONS.len()).prop_map(|(when, reason)| Event::Down { when, reason }),
         2 => any::<bool>().prop_map(Event::Enable),
         3 => (0..20_u64).prop_map(|seconds| Event::Pass(Duration::from_secs(seconds))),
         1 => any::<u32>().prop_map(Event::SetCivil),
@@ -278,8 +304,13 @@ fn event() -> impl Strategy<Value = Event> {
 struct Expected {
     now: Duration,
     disabled: bool,
+    /// The bound of a sample.
     as_of: Duration,
-    down: Option<Moment>,
+    /// The bound of a down mark: the newest word of the device.
+    heard: Duration,
+    /// The down mark, when it was found and the number of its reason. It stays while the point is
+    /// disabled.
+    down: Option<(Moment, Duration, usize)>,
     /// When the last sample arrived, and whether it was good.
     last: Option<(Duration, bool)>,
     good: Option<(Value, Duration)>,
@@ -289,24 +320,71 @@ struct Expected {
 }
 
 impl Expected {
-    fn answer(&self, at: Duration) -> Result<(), NotTaken> {
-        if self.disabled {
+    /// What the table answers to a sample that arrived at `at`, and what it knows afterwards.
+    fn sample(&mut self, number: f64, at: Duration) -> Result<(), NotTaken> {
+        let answer = if self.disabled {
             Err(NotTaken::Disabled(id(1)))
         } else if at < self.as_of {
             Err(NotTaken::Outdated(id(1)))
         } else {
             Ok(())
+        };
+        if answer.is_ok() {
+            self.sequence += 1;
+            self.shown = Some(self.sequence);
+            self.as_of = at;
+            self.heard = at;
+            self.down = None;
+            self.last = Some((at, number.is_finite()));
+            if number.is_finite() {
+                self.good = Some((Value::Number(number), at));
+            }
+        } else {
+            // The value is not wanted, but the device answered.
+            self.down = self.down.filter(|&(_, found, _)| found > at);
+            self.heard = self.heard.max(at);
+            self.as_of = self.as_of.max(self.heard);
+        }
+        answer
+    }
+
+    /// What the table answers to a down mark found at `at`, and what it knows afterwards.
+    fn down(&mut self, moment: Moment, at: Duration, reason: usize) -> Result<(), NotTaken> {
+        if at < self.heard {
+            return Err(NotTaken::Outdated(id(1)));
+        }
+        self.heard = at;
+        self.as_of = self.as_of.max(at);
+        self.down = Some((moment, at, reason));
+        Ok(())
+    }
+
+    fn enable(&mut self, enabled: bool) {
+        if self.disabled != enabled {
+            // As asked already.
+            return;
+        }
+        self.disabled = !enabled;
+        self.last = None;
+        self.good = None;
+        self.shown = None;
+        if enabled {
+            self.as_of = self.as_of.max(self.now);
         }
     }
 
-    fn state<'a>(&'a self, reason: &'a FieldText) -> PointState<'a> {
+    fn state<'a>(&'a self, reasons: &'a [FieldText]) -> PointState<'a> {
         let last = self.good.as_ref().map(|(value, at)| LastValue {
             value,
             age: Some(self.now - *at),
         });
         match (self.disabled, self.down, self.last) {
             (true, ..) => PointState::Disabled,
-            (_, Some(at), _) => PointState::Down { reason, at, last },
+            (_, Some((at, _, reason)), _) => PointState::Down {
+                reason: &reasons[reason],
+                at,
+                last,
+            },
             (_, _, None) => PointState::NeverRead,
             (_, _, Some((at, _))) if self.now - at >= STALE_AFTER => PointState::Stale { last },
             (_, _, Some((_, false))) => PointState::Bad {
@@ -321,57 +399,119 @@ impl Expected {
     }
 }
 
+/// What the table was told of the device, kept apart from [`Expected`] and from the table's rules:
+/// the newest word, by when it was found and, at one instant, the one told last.
+struct Told {
+    /// When the word was found, from the start, and the down mark it was, if it was one.
+    newest: Option<(Duration, Option<(Moment, usize)>)>,
+    disabled: bool,
+    /// When the point was enabled last, also from the start. The table's start counts as one.
+    enabled_at: (MonotonicTime, Duration),
+}
+
+impl Told {
+    fn new(table: &Table) -> Self {
+        Self {
+            newest: None,
+            disabled: false,
+            enabled_at: (table.now().monotonic(), Duration::ZERO),
+        }
+    }
+
+    /// When the newest word was found. Nothing came before the table's start.
+    fn heard(&self) -> Duration {
+        self.newest.map_or(Duration::ZERO, |(at, _)| at)
+    }
+
+    /// Whether a down mark found at `at` is to be taken: nothing newer was heard of the device. The
+    /// enabling does not count.
+    fn takes_down(&self, at: Duration) -> bool {
+        at >= self.heard()
+    }
+
+    /// Whether a sample that arrived at `at` is to be taken: the point is enabled, and the sample is
+    /// newer than the newest word of the device and than the enabling.
+    fn takes_sample(&self, at: Duration) -> bool {
+        !self.disabled && at >= self.heard() && at >= self.enabled_at.1
+    }
+
+    /// The device answered at `at`, whatever became of the value.
+    fn answer(&mut self, at: Duration) {
+        self.word(at, None);
+    }
+
+    /// The table took a down mark found at `at`.
+    fn down(&mut self, moment: Moment, at: Duration, reason: usize) {
+        self.word(at, Some((moment, reason)));
+    }
+
+    fn word(&mut self, at: Duration, down: Option<(Moment, usize)>) {
+        if self.newest.is_none_or(|(newest, _)| at >= newest) {
+            self.newest = Some((at, down));
+        }
+    }
+
+    /// The mark that an enabled point must show: the newest word, when that is a down mark.
+    fn shown_down<'a>(&self, reasons: &'a [FieldText]) -> Option<(Moment, &'a FieldText)> {
+        let (_, down) = self.newest?;
+        down.map(|(moment, reason)| (moment, &reasons[reason]))
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
     /// Whatever happens in whatever order, a point shows what its history says, and no value is ok
-    /// that is not the newest, good and fresh.
+    /// that is not the newest, good and fresh. A down mark is taken exactly when nothing newer was
+    /// heard of the device, whenever the point was enabled, and a sample only when it is newer than
+    /// that and than the enabling. An enabled point is down exactly when the newest word of its
+    /// device is a down mark, however often it was disabled and enabled on the way, and it never
+    /// shows a sample from before it was enabled.
     #[test]
     fn a_point_shows_the_newest_that_is_known_of_it(events in vec(event(), 1..80)) {
         let table = Table::with_temperature();
-        let reason = FieldText::new("no answer");
+        let reasons = REASONS.map(FieldText::new);
         let mut expected = Expected::default();
+        let mut told = Told::new(&table);
         let mut moments = vec![(table.now(), Duration::ZERO)];
+        // The last of the moments from before the point was enabled last.
+        let mut before_enabling: usize = 0;
         for event in events {
-            let moment = |ago: usize| moments[moments.len().saturating_sub(ago + 1)];
+            let moment = |when| match when {
+                When::Ago(ago) => moments[moments.len().saturating_sub(ago + 1)],
+                When::BeforeEnabling(ago) => moments[before_enabling.saturating_sub(ago)],
+            };
             match event {
-                Event::Sample { number, ago } => {
-                    let (arrived, at) = moment(ago);
+                Event::Sample { number, when } => {
+                    let (arrived, at) = moment(when);
                     let mut observation = table.number(number);
                     observation.arrived = arrived;
-                    let answer = expected.answer(at);
-                    prop_assert_eq!(table.intake.take(id(1), observation), answer);
-                    if answer.is_ok() {
-                        expected.sequence += 1;
-                        expected.shown = Some(expected.sequence);
-                        expected.as_of = at;
-                        expected.down = None;
-                        expected.last = Some((at, number.is_finite()));
-                        if number.is_finite() {
-                            expected.good = Some((Value::Number(number), at));
-                        }
-                    }
+                    let answer = expected.sample(number, at);
+                    let taken = table.intake.take(id(1), observation);
+                    prop_assert_eq!(taken, answer);
+                    prop_assert_eq!(taken.is_ok(), told.takes_sample(at), "{:?}", event);
+                    told.answer(at);
                 }
-                Event::Down { ago } => {
-                    let (moment, at) = moment(ago);
-                    let answer = expected.answer(at);
-                    let given = table.intake.mark_down(id(1), reason.clone(), moment);
+                Event::Down { when, reason } => {
+                    let (moment, at) = moment(when);
+                    let answer = expected.down(moment, at, reason);
+                    let given = table.intake.mark_down(id(1), reasons[reason].clone(), moment);
                     prop_assert_eq!(given, answer);
-                    if answer.is_ok() {
-                        expected.as_of = at;
-                        expected.down = Some(moment);
+                    prop_assert_eq!(given.is_ok(), told.takes_down(at), "{:?}", event);
+                    if given.is_ok() {
+                        told.down(moment, at, reason);
                     }
                 }
                 Event::Enable(enabled) => {
                     table.intake.set_enabled(id(1), enabled).unwrap();
-                    if expected.disabled == enabled {
-                        expected = Expected {
-                            now: expected.now,
-                            disabled: !enabled,
-                            as_of: expected.now,
-                            sequence: expected.sequence,
-                            ..Expected::default()
-                        };
+                    expected.enable(enabled);
+                    if told.disabled == enabled {
+                        told.disabled = !enabled;
+                        if enabled {
+                            told.enabled_at = (table.now().monotonic(), expected.now);
+                            let before = moments.iter().rposition(|&(_, at)| at < expected.now);
+                            before_enabling = before.unwrap_or(0);
+                        }
                     }
                 }
                 Event::Pass(time) => {
@@ -385,9 +525,24 @@ proptest! {
                 }
             }
             let reading = table.read();
-            prop_assert_eq!(reading.state(), expected.state(&reason), "after {:?}", event);
+            prop_assert_eq!(reading.state(), expected.state(&reasons), "after {:?}", event);
             let sequence = reading.arrival().map(|arrival| arrival.stamp.sequence);
             prop_assert_eq!(sequence, expected.shown);
+
+            // The same, without the model.
+            let down = match reading.state() {
+                PointState::Down { reason, at, .. } => Some((at, reason)),
+                PointState::Disabled => {
+                    prop_assert!(told.disabled, "after {:?}", event);
+                    continue;
+                }
+                _ => None,
+            };
+            prop_assert!(!told.disabled, "after {:?}", event);
+            prop_assert_eq!(down, told.shown_down(&reasons), "after {:?}", event);
+            if let Some(arrival) = reading.arrival() {
+                prop_assert!(arrival.received >= told.enabled_at.0, "after {:?}", event);
+            }
         }
     }
 }
