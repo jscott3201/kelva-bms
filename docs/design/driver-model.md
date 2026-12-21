@@ -6,7 +6,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 ## Summary and recommendation
 
-Kelva can take on new protocols and new outside systems without changing its core if every value comes in through one intake, every change to equipment goes out through command authority, and everything else that leaves goes through one outbox. The driver contract in the accepted driver binding note (AIO-8) already has the right shape. This note widens it into a model a fourth, fifth and tenth protocol can follow, maps every path data takes in and out of the node, and lists the twelve gaps the map shows.
+Kelva can take on new protocols and new outside systems without changing its core if every value comes in through one intake, every change to equipment goes out through command authority, and every delivery the node pushes goes through one outbox; everything else that leaves is a served read or one of the two cursor exporters ("Data out: one egress model"). The driver contract in the accepted driver binding note (AIO-8) already has the right shape. This note widens it into a model a fourth, fifth and tenth protocol can follow, maps every path data takes in and out of the node, and lists the twelve gaps the map shows.
 
 Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner questions decided as recommended. Design only; nothing here is built, compiled or measured.
 
@@ -49,7 +49,7 @@ In scope: the paths data takes in and out of the node, the common driver contrac
 
 The node has 12 ways in and 13 ways out once the accepted notes are built. Every way in that carries a value already lands in the point table, and every way out that changes equipment already passes command authority. Two paths are missing: outside data that has no device, and pushing samples to another system. The diagram below shows the layers; the two tables list each path.
 
-*Diagram: One intake in, command authority to equipment, one outbox out (data paths through the node · the two new parts highlighted)*
+*Diagram: One intake in, command authority to equipment, one outbox for deliveries out (data paths through the node · the two new parts highlighted)*
 
 Values from devices and outside systems enter through one intake; services read the latest values; every change to equipment passes command authority; every change is journaled, and the journal feeds the outbox. The highlighted boxes are what this note adds.
 
@@ -77,8 +77,8 @@ Values from devices and outside systems enter through one intake; services read 
 | Field writes and device actions | Approved claims, time sync, reinitialise, acknowledge, schedule writes | Command authority, then the write half | v0.6 writes; v0.7 device actions; field schedule writes with schedules in v0.8 | Designed (AIO-15, AIO-192) |
 | HTTP API reads and the SSE stream | Values, events, claims, model, health | Pull | v0.4 | Designed (AIO-18, AIO-140) |
 | MCP reads | The same, for agents | Pull | v0.11 | Designed (AIO-160) |
-| Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.6 | Designed (AIO-153) |
-| Alarm routes | Email, webhook, work item | Push, own outbox per destination | v0.6 | Designed (AIO-98) |
+| Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.9 | Designed (AIO-153) |
+| Alarm routes | Email, webhook, work item | Push, own outbox per destination | v0.9 | Designed (AIO-98) |
 | History export and archive | CSV and Parquet files; sealed files to a path or an S3 bucket | Pull; push to the archive | v0.5; archive v0.12 | Designed (AIO-122, AIO-135) |
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
 | Packages and bundles | Handover package, support bundle, audit export, decommission record, backup bundle | Files; the first four signed by the node signing pair as [certificates-and-keys.md](certificates-and-keys.md) lists (the audit export, from v0.8, is unsigned and marked so until v0.12); the backup bundle encrypted, not signed | v0.12 | Designed (AIO-261, AIO-275) |
@@ -274,7 +274,7 @@ Webhooks, alarm email and web push, and OpenADR reports: events and acts. Sample
 Two copies off the node push without the outbox, each from a cursor of its own, because what they carry is a stream of records or of immutable files rather than events: a gap there is not "the oldest entries marked", and their budgets differ.
 
 - **Log destinations and the journal copy** read the log store and the journal by cursors kept in the log store directory, never in the node store, with their own budget, retry and gap rules ([logging.md](logging.md), "Delivery").
-- **The archive copy** copies sealed history files to the site's own archive target, each verified by digest after the copy; the manifest records what is archived, and a failed copy is retried, never marked as a gap ([histories.md](histories.md)).
+- **The archive copy** copies sealed history files and scheduled bundles to the site's own archive target, each verified by digest after the copy. The history manifest records which sealed files are archived, and `bundles/index.json` which bundles are. A bundle is removed from the box after its copy is verified, or earlier only when the bundle retention cap forces it, with a node alarm ([configuration-identity.md](configuration-identity.md), "Where bundles go"). A failed copy is retried, never marked as a gap ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)).
 
 Both go through the egress guard and are rows of the exposure statement. Nothing else pushes off the node.
 
@@ -401,7 +401,7 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 | 3 |
 | Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.7 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
-| New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.6 | 7 |
+| New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.9 | 7 |
 | Comments on AIO-156 and AIO-173: a write through a serving surface is a claim by its principal, or refused | As they are | 8 |
 | Comments on AIO-189 and AIO-179: silence rules per collection mode; status mapping tables | As they are | 5, 9 |
 | New (question 1, decided): API-fed networks, read only, and the catalog operation that feeds them | Kelva drivers and API and agents, v0.10 | 1 |

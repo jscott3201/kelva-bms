@@ -108,8 +108,12 @@ corrected.
   hub; the hosted port refuses writes, DeviceCommunicationControl and ReinitializeDevice as F5 does; an
   enrolled peer is no principal (B12 to B17, `sc-integration-hub.md`).
 - Outbound requests resolve and check the address at every connect, pin it for the request and
-  refuse redirects; strip line breaks from every email header field. One egress guard serves the
-  outbox, the OpenADR client, the update check, log destinations and the archive client (F6); a log destination's
+  refuse redirects; strip line breaks from every email header field. One egress guard serves every
+  outbound client the node makes on the management side, each registered with it by kind; an
+  unregistered kind cannot connect, and the exposure statement's outbound rows and the firewall
+  profile are generated from that registry (F6, AIO-825). The guard is built at v0.4 Serve, where S6 starts
+  (AIO-868); each entry may allow exact private addresses, never loopback, link-local, the node's own
+  or a field subnet; a log destination's
   client is bounded in connect, handshake and request time and in response size (`logging.md`).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
@@ -164,8 +168,8 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   means refuse, never fall back to the certificate.
 - Off-site copies pull by cursor; the node adds no push outbox for them, except log destinations and
   the journal copy, which push from the node's own cursor through the egress guard (`logging.md`),
-  and the copy of sealed history files to the site's own archive target, also through the egress
-  guard (`histories.md`). A reader past retention
+  and the copy of sealed history files and scheduled bundles to the site's own archive target, each
+  verified by digest after the copy and also through the egress guard (`histories.md`). A reader past retention
   restarts from a snapshot. A sample feed to a broker or data platform is `kelva feed`, a reader outside
   the node; the node holds no broker address or credentials (`driver-model.md`). 0-RTT stays off on both layers. Remote tunnels never ride the link.
 

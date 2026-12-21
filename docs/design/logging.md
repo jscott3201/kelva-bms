@@ -2,7 +2,7 @@
 
 Status: accepted by the owner on 2026-12-20, with all six owner questions answered as recommended.
 Corrected after the build lead's first and second reviews the same day. Push destinations are a scoped exception
-to the site link's pull rule (C1), which the owner confirmed as industry practice. Personal fields and
+to the site link's pull rule (C1), which the owner confirmed as industry practice; the copy of sealed history files and scheduled bundles to the archive target is the second ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)). Personal fields and
 `auth` records sit behind Read audit (C2). The review also brought: the settings declared with an
 order; triggers inside the personal-data rule; a reserved lane and flood limits; pausing a security
 destination as a looser change; gap stubs, fork markers and redaction on the journal copy; bounds on
@@ -158,10 +158,14 @@ The node never waits on the log. In front of the store:
 
 ### The writer and the exporters
 
-The log writer is a core part in the supervision note's terms: if it stops, the node restarts it in
-place, and while it is down records go to the system journal only, counted. Each destination's exporter
-is a service part: past its daily restarts it is parked, its destination shows failing, and parking it
-never touches the store. Export events never go to their own destination. The flight recorder's ring is
+The log writer is a service part in the supervision note's terms, named in its table with its own
+field values: restart rule always, restart limit none, back-off doubling to a cap of 60 s, and no person
+may park or stop it. If it stops, the node restarts it in place and never restarts the process for it,
+and while it is down records go to the system journal only, counted. A stall or an abandoned worker of
+the writer restarts it like any end; after three abandoned writer threads it is wedged: journal only, a High
+node alarm, no new thread until a person restarts it or the node restarts. It is never parked. Each destination's exporter is a service part
+with the service defaults: at its restart limit (3 in 10 minutes) it is parked with its destination
+shown failing, a person may park, stop or unpark it, and parking it never touches the store. Export events never go to their own destination. The flight recorder's ring is
 written per runtime thread without a lock; its cost on the scan threads is measured on the bench
 (AIO-802).
 
@@ -222,7 +226,8 @@ failed release, a Critical alarm on the equipment. After a restart the ring is e
 ## Settings
 
 Each joins the settings register ([settings-and-rights.md](settings-and-rights.md), amended), group
-Diagnostics unless named.
+Diagnostics unless named, except a destination's own settings, which live with the destination in site
+configuration and are not register keys.
 
 | Key | Default | Bounds | Safer direction | Scope | Home |
 | --- | --- | --- | --- | --- | --- |
@@ -310,7 +315,7 @@ and sessions, grants and roles, settings changes, commands and releases, stop sw
 
 - **By its own cursor**, the journal's sequence number, never changing or delaying the journal.
 - **Stubs for the rest.** For every entry of a kind not chosen it sends a stub: sequence, kind and chain
-  hash, nothing else. Every 5 minutes it sends the chain head. The receiver can verify the chain's links
+  hash, nothing else. Every 5 minutes it sends the chain head. A copy with no kinds chosen sends stubs and heads only, which is how a site sends the chain head off the box ([threat-model.md](threat-model.md), F10). The receiver can verify the chain's links
   and tell a filtered entry from a missing one; under a redaction profile the entries' own hashes cannot
   be recomputed from what was sent, so it verifies links, not content.
 - **Fork markers.** A return, a restore or a rollback reuses sequence numbers with new hashes, so the

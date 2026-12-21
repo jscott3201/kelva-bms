@@ -319,7 +319,7 @@ The node sits on the building network, so a webhook is an outbound request from 
 
 ### A dead node sends nothing
 
-No alarm system can report its own death. A site can turn on a heartbeat: a signed webhook or an email on a fixed interval, so that an outside monitor notices silence. This is the one notification that goes out when nothing is wrong.
+No alarm system can report its own death. A site can turn on a heartbeat: a signed webhook or an email on a fixed interval, so that an outside monitor notices silence. Each heartbeat carries the newest audit chain head, one of its four senders ([threat-model.md](threat-model.md), F10). This is the one notification that goes out when nothing is wrong.
 
 ## Storage, crate and language
 
