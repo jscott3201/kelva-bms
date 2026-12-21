@@ -49,6 +49,8 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - `kelva mcp connect` bridges a stdio agent host to the node's `/mcp`: it holds the agent's renewal
   secret (from an environment variable or a file, never an argument), renews the access token, and
   holds no tools, caches nothing and answers nothing itself.
+- `kelva settings list`, `explain` and `change` (v0.4, AIO-814) call the three settings operations and nothing
+  else; bounds, direction and rights are the node's, and a refusal prints the node's reason code.
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
   at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic. `kelva-node` gains no
