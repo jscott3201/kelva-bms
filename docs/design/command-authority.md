@@ -339,6 +339,8 @@ Budgets count real device writes, not requests. Because the node writes only on 
 
 Every agent write carries a lease that the node enforces locally. The agent renews it while it is alive and working. If the agent, its model or the network goes away, the lease runs out and the node releases the point to the level beneath. No message from the agent is needed for that.
 
+A renewal is its own operation, `commands.renew`: the caller’s own live claims, no value, judged by the same decision as a write, never journaled one by one when the value is unchanged, and refused without ending the claim early ([agent-tools.md](agent-tools.md), “Renewing a lease”; AIO-932).
+
 ### Dry run
 
 A dry run calls the same decision function as a real write, on a snapshot of the ledger and the device’s priority array. It returns:
@@ -363,7 +365,7 @@ The bar to stop is low on purpose and the bar to restart is high. The state surv
 
 ### An agent that misbehaves
 
-Repeated refusals in a short window suspend the agent to observe only, and a person restores it. The threshold is a site setting. Related rules that belong to the agent interface note (AIO-18): a tool call that reads untrusted text cannot also write, and a write tool states its limits in its schema.
+Repeated refusals in a short window suspend the agent to observe only, and a person restores it. The threshold is a site setting. A write budget breach counts as a refusal; an answer about call rate, a proposal or job limit, a moved state or load does not ([agent-tools.md](agent-tools.md), “Suspension”). Related rules that belong to the agent interface note (AIO-18): a tool call that reads untrusted text cannot also write, and a write tool states its limits in its schema.
 
 ## How writes end
 

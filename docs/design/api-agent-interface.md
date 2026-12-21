@@ -10,6 +10,8 @@ Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothin
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, not the HTTPS listener, with every agent credential it holds bound to that road; it parks, making no model call, while AI is off, Stop agents is tripped or a credential or its version is refused. A box that never opted in holds nothing that can call a model; with the assistant package installed and AI off, the assistant is parked and makes no model call. No QUIC is used between the assistant and the node.
 
+**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The first tool set grows by 16 tools, so that every promise a note makes to agents has a tool or is named as not for agents. A catalog entry also states its agent road (commit, propose or none) and whether it runs as a job; the stream gains the jobs topic; a renewal, like a release, needs no plan token. Level 4 and the list of what is never a tool follow the owner's answer to question 3 of the configuration note: an agent holding Publish may publish label and additive changes.
+
 ## Summary and recommendation
 
 The node has one API: HTTP with JSON, described by an OpenAPI document, with one event stream beside it. Every operation is defined once in a typed catalog. The HTTP routes, the agent tools, the description of what a caller may do and the generated clients all come from that catalog. An operation therefore has one schema, one permission check and one audit record, whichever door the call came through.
@@ -60,7 +62,8 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | Whether a fresh sign-in is required | yes for grants, the level table and a stop switch reset |
 | Its audit class | recorded always, recorded on refusal, or counted |
 | Whether it is idempotent, and whether it takes an idempotency key | key required, kept as long as the claim; or idempotent by nature, no key |
-| Its agent exposure | none, or the tool it belongs to and the lowest autonomy level |
+| Its agent exposure | none, or the tool it belongs to and the lowest autonomy level; for a change, its agent road: commit, propose or none ([agent-tools.md](agent-tools.md)) |
+| Whether it runs as a job | no, or the job's deadline and progress unit ([agent-tools.md](agent-tools.md), “Long work is a job”) |
 | Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
 From the catalog the build produces:
@@ -136,7 +139,7 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and faults), claims, deployments, proposals, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
+A caller names topics and a selection. Topics are samples, events (alarms and faults), claims, deployments, proposals, jobs, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
 
 | Behaviour | Rule |
 | --- | --- |
@@ -211,6 +214,7 @@ A proposal is how a caller that may not finish a change hands it to a person who
 - At approval the plan is run again, and the approver sees the fresh result. Approval of a plan that would now be refused is refused.
 - No caller approves its own proposal. A proposal expires. Approval performs the act the approver chose, as that person: a node-held setting change, a schedule edit or an override with an end date. It passes the same checks as if the person had made it directly, and its record links the proposal.
 - Proposals queue with AI off and with the agent gone. They are ordinary records.
+- How many may be open, duplicates, lifetimes and what the proposer hears back are in [agent-tools.md](agent-tools.md), “Limits on proposals” and “Watching”.
 
 ## Identity, sign-in and agent identity
 
@@ -220,7 +224,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 | --- | --- | --- | --- |
 | Person | An operator, integrator, engineer or administrator | Sign-in, then a browser session | Roles and grants |
 | Service | A program: a tenant app, a maintenance system, a script, a portfolio service | A token issued by an administrator, with an expiry | Its own grants |
-| Agent | A model-driven client, sponsored by a person or standalone | A short-lived token issued to the agent record | Its grant; for a sponsored agent, capped by its sponsor’s rights at the moment of each call |
+| Agent | A model-driven client, sponsored by a person or standalone | A short-lived token issued to the agent record | Its grant; for a sponsored agent, capped by its sponsor’s rights at the moment of each call. Until agent records arrive at v0.11, an agent reads with an application token marked as an agent’s ([agent-experience.md](agent-experience.md), “Signing in”) |
 
 ### Sign-in
 
@@ -257,7 +261,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | 1 | Observe | Read operations inside its scope. |
 | 2 | Propose | Also plan, and create proposals. |
 | 3 | Act within bounds | Also commit commands at the Agent level inside its grant’s limits, each with a lease. |
-| 4 | Author | Also write model drafts and submit sequences or rules for verification. Never accept, publish or promote. |
+| 4 | Author | Also write model drafts and submit sequences or rules for verification. Never accept or promote; publish only label and additive changes, and only with the Publish right. |
 
 ## The agent interface
 
@@ -288,7 +292,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 4. **Targets are ids.** A tool that changes something never resolves a name. Names are strings anyone on the field network can set.
 5. **Text from devices and people is data.** It comes back in a marked envelope, cleaned and capped. It never appears in a tool description, a title or anything the node writes as its own words.
 6. **A call that returns untrusted text cannot also write.** Reading and changing are always separate calls, with the plan between them.
-7. **Plan is the only road to a change.** The commit tool takes a plan token and nothing else.
+7. **Plan is the only road to a change.** The commit tool takes a plan token and nothing else. A release and a renewal of the agent's own claims are the two calls that need no plan ([agent-tools.md](agent-tools.md)).
 8. **Limits are in the schema and in the result.** A write tool states its bounds, and each result says what is left of the budget.
 9. **The node never asks the caller’s model to do work for it**, and never treats a confirmation from the agent’s host as a person’s approval. Approval happens in the workspace, by a signed-in person.
 10. **Annotations are hints.** The node enforces policy itself whatever a tool is annotated as.
@@ -310,16 +314,18 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_alarms` | Alarms and events | 1 |
 | `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
-| `kelva_watch` | Changes to a set of points since a cursor, at most 500 points and a 30-second wait ([agent-experience.md](agent-experience.md)) | 1 |
-| `kelva_plan` | Dry run of a command or an action | 2 |
+| `kelva_watch` | Changes since a cursor to points (at most 500), alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs, with a 30-second wait ([agent-tools.md](agent-tools.md)) | 1 |
+| `kelva_plan` | Dry run of any kind of change the agent may commit or propose | 2 |
 | `kelva_propose` | Hand a plan to a person | 2 |
 | `kelva_commit` | Carry out a plan | 3 |
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings, or a draft naming rule or device profile, in a draft | 4 |
 
+Sixteen more tools, for diagnostics, schedules, energy, reports, drafts, settings, logs, replay, notes, the agent's own open work, cancelling and renewing, are in [agent-tools.md](agent-tools.md), “The tools added”.
+
 The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
-Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
+Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, accepting model facts, publishing anything beyond label and additive changes, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. The full list is in [agent-tools.md](agent-tools.md), “Not for agents”. Replay against history is the tool `kelva_replay`, on the design in [histories.md](histories.md) (AIO-62).
 
 ### The existing MCP servers
 

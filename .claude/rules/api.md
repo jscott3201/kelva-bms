@@ -7,6 +7,7 @@ paths:
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
+[`agent-tools.md`](../../docs/design/agent-tools.md) (AIO-932),
 [`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
 [`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
@@ -40,6 +41,10 @@ decision, the note wins: tell the lead so this file is corrected.
 - `rmcp`: exact pin aged two weeks, `default-features = false`, server role, Streamable HTTP,
   `legacy_session_mode` off (stateless for every revision), Host and Origin checks set, body capped.
   It appears only in `kelva-api` and, for the stdio bridge, `kelva-cli`.
+- Until v0.11 an agent reads over HTTP with an application token marked "for an agent" (owner,
+  2026-12-21): administrator-issued, 30 days at most, never on a remote road, read effect class only
+  (`agent_token_read_only` otherwise), no Read audit, the mark in every audit record, refused while
+  Stop agents is tripped. No new ones once agent records exist.
 - `/mcp` accepts agent principals only, by a bearer access token of at most an hour (15 minutes on a
   remote road), got with the client credentials grant from a renewal secret the host holds; it serves
   OAuth protected resource metadata and answers 401 with `WWW-Authenticate`. A token the node did not
@@ -54,8 +59,21 @@ decision, the note wins: tell the lead so this file is corrected.
 - Tool lists in catalog order with cache hints; strict input schemas; a `cost` block and page caps on
   every result; a call that needs a person returns the proposal it made, never an `input_required`
   round trip. Tool names and descriptions come from the catalog's authors, never from site data.
-  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points and a
-  30-second wait, counted against the open-stream cap.
+  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points, 200
+  changes and a 30-second wait, counted against the open-stream cap. It also covers alarms, cases,
+  deployments, device health and the agent's own claims, proposals and jobs; a journal gap answers
+  `reset`; a person's reason comes back as untrusted text with the role, never the name.
+- Every change operation in the catalog names its agent road: `commit`, `propose` or `none`; one
+  without it does not build. `kelva_plan`, `kelva_propose` and `kelva_commit` carry every kind; never
+  add a tool per kind of change. Agent publishing covers label and additive changes only.
+- `commands.renew` (`kelva_renew`): 1 to 50 of the caller's own live claims, no value, the same decision
+  as a write, no write budget, no idempotency key; a refusal leaves the claim to its present lease.
+- Proposals: 10 open per agent (setting), 200 per node with 50 kept for people, one per agent, act and
+  target (`replaces` swaps it), 24 hours for an act and 7 days for an edit at most, no repeat for 24
+  hours after a rejection. Nobody approves their own. What Stop agents does to open ones is an open
+  owner question: build neither way until the note says.
+- Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept
+  24 hours; at most 2 open per agent; a restart fails it with `node_restarted`, never restarts it.
 - Point tagging tools (device-onboarding.md): `kelva_vocabulary`, `kelva_check_proposal`,
   `kelva_try_rule`, `kelva_fit_template` are level 1 reads; `kelva_draft_model` (level 4) also drafts
   naming rules and profiles. Rule trial and template fit return field names in the untrusted envelope.
