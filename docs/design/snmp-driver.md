@@ -64,12 +64,13 @@ How it is taken in:
   (`async_snmp::v3`); the notification receiver and processor types (`async_snmp::notification`);
   the error types; and the transport items two of this note's designs need. Binding a client to the
   field interface goes through `UdpEndpoint`, `UdpEndpointBuilder`, `UdpHandle`, `RunningUdpEndpoint`
-  and `UdpControl` (the client builder has no bind option; `build_with_transport` takes the endpoint's
-  handle). Filtering notifications before they are decoded means the node owns the listener socket
+  and `UdpControl` (the client builder has no bind option; the driver builds each client with
+  `TargetClientBuilder::build_with(&endpoint)`, which also applies `strict_source` to the handle it
+  builds, so the configuration test sees it). Filtering notifications before they are decoded means the node owns the listener socket
   and hands accepted datagrams to the processor, which takes `ProcessingInput`, `ReceivedPacket`,
   `ReceivedMessageInfo` and `ProcessingLimits`. Because a transport handle can send raw bytes,
-  `disallowed-methods` also refuses `async_snmp::transport::RequestTransport::send` and
-  `send_with_timeout`: only the client sends on it. Everything else is refused, the PDU types, `ber`,
+  `disallowed-methods` also refuses `async_snmp::transport::RequestTransport::send`,
+  `send_with_timeout` and `request_with`: only the client sends on it. Everything else is refused, the PDU types, `ber`,
   `message`, the other `transport` items, `agent`, `handler` and `prelude` included, and so are glob
   imports and renaming imports of the crate. Adding an item to the list is a reviewed change to
   the check. A test asserts the driver's manifest declares write
@@ -94,7 +95,7 @@ How it is taken in:
 | Level | What it is | Holds |
 | --- | --- | --- |
 | Network | One SNMP network on a field interface | Version (v2c or v3), default security, poll pacing, the request budget |
-| Device | One agent at an address and port (default UDP 161) | Its credentials, its learned engine id, `sysObjectID`, the profile it uses |
+| Device | One agent at an address and port (default UDP 161) | Its credentials, its learned engine id and message size, `sysObjectID`, the profile it uses |
 | Point | One object instance, or one column of a table at one index | OID, expected SMI type, decoding, unit, plausible range, poll class |
 
 - **Versions.** v3 with authentication and privacy is the default security level. v2c is allowed per
@@ -122,8 +123,9 @@ How it is taken in:
   out authenticated with keys localized to whatever id came back; a compare made afterwards could not
   keep that first message off an id an attacker chose, so pinning has to come first. The driver
   discovers again only through `rediscover_engine()`, after a person confirms. As a second line of
-  defence, the engine id in every authenticated reply is compared with the device row, and a mismatch
-  is treated as a replaced device, below, never as a refresh. A different
+  defence, the stack itself refuses an authenticated reply whose engine id differs from the client's,
+  and the driver compares the cached engine (`EngineCache::get` for the device's address) with the
+  device row after every poll cycle; a mismatch is treated as a replaced device, below, never as a refresh. A different
   engine id or `sysObjectID` at the same address is a replaced device: its points go down until a
   person confirms, as for BACnet (AIO-8, owner question 4), and only then is the engine id discovered
   again and the keys localized to it.
