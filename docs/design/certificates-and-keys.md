@@ -215,7 +215,7 @@ ECDSA stays the default (owner question 5). The opt-in all-ML-DSA BACnet/SC hier
 
 ## The workspace
 
-One page under node administration, **Certificates and keys**, for Administrators, read only for Auditors:
+One page under node administration, **Certificates and keys**, for Administrators, read only for anyone with Read audit:
 
 - One row per register entry: purpose, subject, issuer, algorithm, a quantum status chip, days left (amber at 30, red at 7), state; filters by purpose and "needs action".
 - A banner counts certificates waiting for a signature, ending within 30 days, or superseded but still trusted, each with one action.

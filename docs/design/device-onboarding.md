@@ -18,11 +18,12 @@ settled where the tables below point, and those notes win where this one summari
 - **History is not a step.** Every enabled point is recorded from the moment it is enabled, with a
   policy from its class ([histories.md](histories.md), "Collection"). A person only tunes a policy
   where the default is wrong.
-- **Commissioning a device is three things**: point checkout (test write and physical effect), the
-  device actions of command authority (time sync, reinitialize, the node's alarm recipient entry and
-  the rest, each off by default per network or device), and from v0.7 the toolbox's engineering mode
-  ([remote-administration.md](remote-administration.md)). Every one is an audited command authority
-  act; the node writes no control program of its own into a controller.
+- **Commissioning a device is three things**: point checkout (test write and physical effect, and
+  sensors against an instrument), the device actions of command authority (time sync, reinitialize,
+  the node's alarm recipient entry and the rest, each off by default per network or device), and
+  from v0.7 the toolbox's engineering mode
+  ([remote-administration.md](remote-administration.md)). Every one that writes is an audited
+  command authority act; the node writes no control program of its own into a controller.
 - **Rules first, agents second, people accept.** Device profiles and naming rules propose classes
   with AI off from v0.5. With AI on, an agent's main output is naming rules and profiles drafted from
   a few examples a person labels, which then run with AI off.
@@ -37,16 +38,16 @@ only after its checkout at stage 8. Stages overlap in time on a real job, and ev
 | --- | --- | --- | --- | --- | --- |
 | 0. Network | Interface, port, network number, foreign device registration, request budget | `network` row | Engineer | Node file v0.3; network settings on Drivers v0.7 (AIO-311) | [driver-binding.md](driver-binding.md) |
 | 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered | People; an agent proposes a plan | API v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
-| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People only | v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
-| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People only | v0.3; page v0.5 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
+| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People; an agent with the Publish right | v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
+| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People; an agent with the Publish right | v0.3; page v0.5 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
 | 4. Describe | Accept proposed classes, owners and relations; make equipment; place it | Proposed and accepted facts in a draft | Engineer accepts; agents propose | Profile and naming-rule proposals and review by equipment v0.5; templates and bulk accept v0.7 | [site-model.md](site-model.md) |
 | 5. Publish | Read the plan and its impact; publish | Site revision | Engineer | v0.5 | [site-model.md](site-model.md) |
 | 6. Watch | Fault rules bind, trial and go live; alarms; controller alarms mirrored, faster where a person adds the node's alarm recipient entry | Binding revisions, deployments, alarm rules; the recipient entry's device action record | Engineer; the recipient entry needs its own device-action right; agents propose rules only | v0.5; binding by hand on screen and the recipient entry v0.7 | [fault-detection.md](fault-detection.md), [alarms-events.md](alarms-events.md) |
 | 7. Prepare commands | Allow list, fallback or safe-to-hold, slot survey, level table | Allow list, survey, confirmed table | Engineer, Administrator | API v0.6; allow list editor, slot survey and level table screens v0.7 | [command-authority.md](command-authority.md) |
-| 8. Check out | Test write with read-back and physical effect, from a phone | Checkout record | Technician and up; never agents | v0.7 | [engineering-commissioning.md](engineering-commissioning.md) |
+| 8. Check out | Test write with read-back and physical effect, and each sensor checked against an instrument, from a phone | Checkout record | Technician and up; never agents | v0.7 | [engineering-commissioning.md](engineering-commissioning.md) |
 | 9. Programs | Sequences in shadow, promoted by a named person | Program and binding revisions | Engineer | v0.10 | [sequence-deployment.md](sequence-deployment.md) |
 | 10. Test | Functional test scripts per unit | Test runs | Technician and up | v0.10 | [engineering-commissioning.md](engineering-commissioning.md) |
-| 11. Hand over | Package; the owner's administrator accepts | Package with digest | Owner's administrator | v0.12 | [engineering-commissioning.md](engineering-commissioning.md) |
+| 11. Hand over | Package; the site's Administrator or Owner accepts | Package with digest | A person with Accept handover, never an outside party | v0.12 | [engineering-commissioning.md](engineering-commissioning.md) |
 | 12. Run and change | Rescan differences, replaced devices, device actions (the node's alarm recipient entry among them), the toolbox | Differences, confirmations, audited acts | Engineer; each device action needs its own right | v0.7 toolbox and device actions | [driver-binding.md](driver-binding.md), [troubleshooting-toolbox.md](troubleshooting-toolbox.md) |
 
 ## The onboarding strip
@@ -167,8 +168,9 @@ output that matters most is the naming rules and profiles a person saves: they k
 off and carry to the next site in a file pack.
 
 The agent's limits on the whole path: it proposes a scan plan, sent as a proposal (`kelva_propose`) that a person allowed to
-start that scan approves in the workspace (surveys need a person, [troubleshooting-toolbox.md](troubleshooting-toolbox.md), question 2); it never accepts a
-device, enables a point, accepts a fact, makes a rule live, edits the allow list, makes a test write
+start that scan approves in the workspace (surveys need a person, [troubleshooting-toolbox.md](troubleshooting-toolbox.md), question 2). At level 4 with the
+Publish right it may accept a device and enable points itself, in a draft it wrote (owner, 2026-12-21, AIO-894;
+[agent-tools.md](agent-tools.md), "Publishing"); without the right it proposes them. It never accepts a fact, makes a rule live, edits the allow list, makes a test write
 or records an observation.
 
 ### Measuring it

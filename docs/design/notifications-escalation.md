@@ -38,7 +38,7 @@ This note covers notification in feature set FS-12 and the morning brief of stor
 | One egress guard: resolve and pin the address per connect, refuse private ranges unless allowed, no redirects, strip line breaks from mail headers | Threat model note F6, owner decision 2026-12-19 | Every channel goes through it |
 | “Since you were last here” is the AI-off twin of the morning brief | Operator workspace note | This note adds its delivery outside the workspace |
 | Units: site default plus personal override. Locale, clock format and week start: site setting plus personal override. English only, through catalogues | Operator workspace and units, locale and time notes | Messages are rendered per recipient with these |
-| The node holds as little personal data as it can; audit is readable by Auditor, Administrator and the person themself | Node lifecycle and security note | Contact details are kept apart from delivery records |
+| The node holds as little personal data as it can; audit is readable by anyone with Read audit and the person themself | Node lifecycle and security note | Contact details are kept apart from delivery records |
 | No product names where a general term will do | Owner, 2026-12-19 | A paging or messaging service is named by kind, never by product |
 
 ### What this note changes
@@ -67,7 +67,7 @@ A route step names who, and the node resolves that to people at the moment the s
 | Recipient | Resolves to | Example |
 | --- | --- | --- |
 | Person | That person | The chief engineer |
-| Role | Everyone holding one of the six node roles, optionally only those responsible for the place | Every Operator |
+| Role | Everyone holding one of the node's roles, optionally only those responsible for the place | Every Operator |
 | Responsible for the place | People named responsible for the alarm’s place, found by walking up the place tree from the point to equipment, space, floor, building and site; the nearest level that names someone wins | Building B’s technician, else whoever the site names at site level |
 | On-call rota | Whoever is on call in that rota now, with cover applied | Mechanical on-call |
 | Destination | A webhook, an email list, a paging or messaging service | The maintenance system’s inbox |
@@ -102,13 +102,13 @@ A class’s route is the chain. Each step has a delay from the occurrence start,
 | Rule changed | If the change ends the occurrence, as above. If the occurrence stays active, its chain keeps its start time and follows the class’s route as it now stands; steps already run are not repeated |
 | Shelved or suppressed | Pending steps and reminders are cancelled; nothing more is sent until the alarm returns, and a new occurrence starts its route from step one. Suppression by commissioning is the exception: it reroutes to the job’s team |
 | Everyone skipped | If every recipient of a step is in quiet hours, muted or not on call, the step counts as run with nobody told, and the next step runs at once. A step that reaches nobody never holds the chain |
-| Last resort | For High and Critical only, every route ends in a role of last resort, Administrator unless the site sets another. If the last step reaches nobody, not even by a digest, that role is told regardless of quiet hours and mutes; if that too reaches nobody, the node raises a High Node alarm “alarm reached nobody” in the workspace and on any console session. A Medium or Low alarm held for a digest has reached someone, and wakes nobody |
+| Last resort | For High and Critical only, every route ends in a role of last resort, Administrator unless the site sets another. If the last step reaches nobody, not even by a digest, that role is told regardless of quiet hours and mutes; if that too reaches nobody, the node raises a High Node alarm “alarm reached nobody” in the workspace, on every open session. A Medium or Low alarm held for a digest has reached someone, and wakes nobody |
 
 *Diagram: Escalation runs until a person acknowledges (escalation chain · one loop per step)*
 
 Each step resolves its people afresh, so a rota handoff between steps changes who is told next. Only acknowledgement, or one of the stop events above, ends the loop; a Critical alarm does not stop on clear.
 
-The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The six node roles are Viewer, Operator, Technician, Engineer, Administrator and Auditor; “facility manager” is a person named responsible, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
+The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The node's fixed roles are in [settings-and-rights.md](settings-and-rights.md); “facility manager” is a persona and here the person named responsible for the site, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
 
 Running timers wait on the monotonic clock, and the clock port decides when a step is due (pattern 14 of the data and service patterns note). Wall time is stored only so a due time survives a restart. The boot clock runs through a suspend but does not count a hypervisor pause, so on any possible or confirmed lost time the planner checks every pending step against wall time and runs the due ones at once.
 
@@ -122,7 +122,7 @@ Every channel is a destination of the one outbox, and every outbound connection 
 
 | Channel | First release | How | Limits |
 | --- | --- | --- | --- |
-| Workspace | v0.5 Watch | The attention list, a counter in the header and a toast. An office console session (R8) may also sound a tone for Critical and High until acknowledged | Truth. Needs a session |
+| Workspace | v0.5 Watch | The attention list, a counter in the header and a toast. A workstation may also turn on a sound for a new Critical alarm, off by default ([operator-workspace.md](operator-workspace.md), “New Critical alarms”). An office screen with nobody signed in is still to be designed (AIO-940, v0.9), its sound included | Truth. Needs a session |
 | Web push | v0.10 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time. Rotating that key pair ends every browser subscription: the workspace asks each browser to register again when it is next opened, and email and other routes carry on meanwhile ([certificates-and-keys.md](certificates-and-keys.md)) | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
 | Email | v0.9 Notify | The site’s mail relay over STARTTLS or TLS, plain text with a link | No acknowledgement by reply. No tracking pixel |
 | Webhook | v0.9 Notify | HTTPS POST of the stream’s event shape, signed over body and timestamp | As the alarm note set |
@@ -151,7 +151,7 @@ By default email and webhook carry the full form, and web push and the webhook�
 
 ### On the phone
 
-A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline data). The alarm page on a phone puts, top to bottom:
+A notification opens `/alarms/<id>` in the installed workspace (the operator workspace note: phone is the same workspace, with no offline building data). The alarm page on a phone puts, top to bottom:
 
 1. A priority band with the alarm name and the place path, and “active 12 min” or “cleared 3 min ago”.
 2. The value against its limit, with units in the person’s units, and a 1-hour sparkline.
@@ -183,7 +183,7 @@ A notification is a pointer, not a key: whoever holds the message learns that an
 
 ### When nobody can reach the node from outside
 
-The node opens no inbound path to the internet, and the open product has no relay. Off site, a person reaches the workspace only if the site gives them a way in, such as its VPN. Where it does not, an on-call technician at home can be told but cannot acknowledge, so escalation would keep calling more people while the first one is already driving in.
+The node opens no inbound path to the internet, and the first release has no relay: the open relay a site can host itself comes with the site link after it ([site-link.md](site-link.md)). Until then, off site, a person reaches the workspace only if the site gives them a way in, such as its VPN. Where it does not, an on-call technician at home can be told but cannot acknowledge, so escalation would keep calling more people while the first one is already driving in.
 
 A possible answer, owner question 2, was a reply code that pauses escalation for 30 minutes, never acknowledges, and reaches the node only by outbound polling. It was deferred on 2026-12-19, and with SMS, voice and chat behind a webhook (question 3) the node has no channel to poll for replies. In the first release, a person off site with no way in is told and drives in; a paging service with its own acknowledgement may stop its own calls, but not Kelva’s escalation. When question 2 returns, alarm handling’s rule that acknowledgement is the one fact that stops escalation needs an amendment to admit a pause.
 
@@ -300,8 +300,8 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 | --- | --- | --- |
 | Node restarts with messages queued | Each is delivered once more at most, with the same delivery id. Escalation steps whose time passed run at once, coalesced per person | Nothing extra beyond one “while the node restarted” line |
 | Mail relay down for two days | Email queue fills to its cap, lowest priority folded or dropped first and never Critical before lower, Node alarm in the workspace, people with a second channel are reached on it | A Node alarm; receipts show “failed” |
-| Site internet down | Every outbound channel queues. The workspace and an office console session still alarm on site | A Node alarm “notifications not leaving the site” with the queue length |
-| Outbox store full or not writable | The planner stops at its cursor, so nothing is lost; the journal keeps every transition. The node raises a Critical Node alarm in the workspace and the console | The list stays true; messages resume from the cursor when the store recovers |
+| Site internet down | Every outbound channel queues. An open workspace page still shows and announces alarms on site | A Node alarm “notifications not leaving the site” with the queue length |
+| Outbox store full or not writable | The planner stops at its cursor, so nothing is lost; the journal keeps every transition. The node raises a Critical Node alarm in the workspace | The list stays true; messages resume from the cursor when the store recovers |
 | Node down or hung | Nothing is sent. systemd restarts a hung node. The optional heartbeat stops, so an outside monitor the site chooses raises the alarm | Their monitor’s message, not Kelva’s |
 | Node clock not trusted | Quiet hours do not apply; escalation runs early rather than late | More messages, never fewer |
 
@@ -357,7 +357,7 @@ No `notify.reply` entry exists until question 2 is answered. The `notify.*` kind
 
 The email address or push device itself lives in the person’s contact record, not the journal; the journal names the contact method id. Deleting a person’s contact method leaves the history readable as “email to a removed address”. Message bodies are not kept beyond their digest, because the occurrence and the person’s settings at that time rebuild them.
 
-Readers: Auditor and Administrator, and each person for their own deliveries, as the lifecycle note set. An occurrence’s notification timeline is one read operation and part of its export for an incident review.
+Readers: anyone with Read audit, and each person for their own deliveries, as the lifecycle note set. An occurrence’s notification timeline is one read operation and part of its export for an incident review.
 
 ### Storage and crate
 
@@ -480,7 +480,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B2 | Recipients: persons, roles, “responsible for”, route filters by place, equipment and priority (AIO-428) | Site services | v0.9 Notify |
 | B3 | Per-recipient rendering: catalogues, full, short and minimal forms, short-form length, pseudo-locale test (AIO-429) | Site services | v0.9 Notify |
 | B4 | Contact methods with verification, contact plans, personal quiet hours, mutes (AIO-430); the preferences page (AIO-524) | Site services and Web workspace | v0.9 Notify |
-| B5 | Receipts, fallback by person and by step, the notification timeline read and “who was told” on the alarm page (AIO-431) | Site services | v0.9 Notify |
+| B5 | Receipts, fallback by person and by step, the notification timeline read (AIO-431); “who was told” on the alarm page (AIO-525) | Site services and Web workspace | v0.9 Notify |
 | B6 | Digests: held, flood, rate, subscription (AIO-432) | Site services | v0.9 Notify |
 | B7 | Phone alarm page and remembered phone sessions | Web workspace and Node platform | v0.9 Notify |
 | B8 | On-call rotas: handoff rules, cover, look-ahead, “who is on call”, Now page line (question 1; AIO-434) | Site services | v0.10 Sequences |

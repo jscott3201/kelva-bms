@@ -220,8 +220,9 @@ A write through the link is a write from origin remote, road `site-link`.
   requests apart (next item): point claims and
   overrides, device actions, test writes, drafts, publish and promotion, settings and authority
   changes, updates. With it off, road `site-link` reads what the grant allows, acknowledges, shelves
-  and notes, and trips a stop switch, since lowering authority is never blocked. Unpairing, which
-  narrows reach, also stays allowed. With it on, the
+  and notes, trips a stop switch and ends access (the rights End access and End outside access,
+  [settings-and-rights.md](settings-and-rights.md), “Ending access”), since lowering authority is
+  never blocked. Unpairing, which narrows reach, also stays allowed. With it on, the
   remote ceiling of [remote-administration.md](remote-administration.md) applies to the road exactly as to the VPN roads, and
   that note's table has a `site-link` line saying so.
 - **Occupant requests have their own setting.** "Occupant requests through the site link" (settings

@@ -14,7 +14,7 @@ It decides nothing an accepted note decided. Where it proposes, it says so. Stat
 
 1. **Six homes of data, each with one job.** The node settings file, the node store, the history store, the log store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
 2. **Eight record kinds.** Every table is one of: entity, content revision, operated record, ledger record, append-only log, queue, derived, runtime. The kind fixes its identity, whether it may change, whether it may be deleted, how it is journaled and where it is exported. A new table picks its kind first.
-3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Thirteen records in the notes have no rule yet; the note proposes nine prefixes and keys the rest by parent or digest.
+3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Fifteen records in the notes have no rule yet; the note proposes eleven prefixes and keys the rest by parent or digest.
 4. **Node store conventions** that every crate follows: one SQLite file, a connection per crate, table names prefixed by crate, strict tables, ids as text, units in column names, enumerations as one word shared with the API, immediate transactions, full durability, short write transactions, and a shape check that refuses a store of another layout. The first table (AIO-70) already does most of this; the note makes it the rule and moves the opener to `kelva-base`.
 5. **One journal envelope.** AIO-79’s entry and AIO-17’s audit envelope differ today. One merged envelope, appended through the caller’s own transaction.
 6. **Fifteen service patterns,** most already visible in the merged code: ports given at construction, a synchronous core that takes time as an argument, one-way handles, one owner per fact, bounded queues that drop and count, typed refusals, a common prepare and apply contract for configuration, and every service a supervised child.
@@ -81,7 +81,9 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | --- | --- | --- | --- |
 | Alarm occurrence | AIO-10, alarm handling | Ack, notes, owner, notifications, journal | Mint `ao_` |
 | Commissioning job | AIO-176 | Checkout records, test plan, route override, package | Mint `cj_` |
-| Point checkout record | AIO-176, AIO-185 | Readiness board, qualification gate, package | Mint `ck_` |
+| Job (long work: a survey, capture, replay, trial or export) | [agent-tools.md](agent-tools.md) (AIO-932) | API, event stream, journal, the proposal or case that cites it | Mint `jb_`. A ledger record in the node store, in `kelva-base` beside the journal; its progress stays in memory |
+| Point checkout record (a test write) | AIO-176, AIO-185 | Readiness board, qualification gate, package | Mint `ck_` |
+| Sensor check | AIO-929 | Readiness board, package, visit report; never the qualification gate | Mint `sk_` |
 | Functional test run | AIO-176 | Package, readiness board, API | Mint `tr_` |
 | Notification destination (webhook or mail endpoint) | AIO-10, notifications | Routes, outbox, journal | Mint `ds_` |
 | Rota | Notifications | Routes, contact plans | Mint `ro_` |
@@ -89,11 +91,11 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Floor plan | AIO-175, AIO-227 | Pages, markers, export | Mint `fp_` |
 | Saved view | AIO-175, AIO-224 | URLs, sharing | Mint `vw_` |
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
-| Waiver, sign-off | AIO-176 | Only through the job | `cj_…/n` |
+| Waiver, sign-off | AIO-176 | Only through its commissioning job | `cj_…/n` |
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
 | Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest | SHA-256 |
 
-Check before minting: `ao`, `cj`, `ck`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `jb`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
 
@@ -325,7 +327,7 @@ Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is
 | D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by the journal, history stamps and the API; `faults_event.session` stays a count of the starts of the recorder for one rule and equipment (the instance’s run is `run_number`), and monotonic deadlines stay beside the boot id | AIO-457 | v0.2 |
 | D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.6 |
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
-| D6 | Nine records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-224 (`vw_`), AIO-227 (`fp_`), the commissioning issues (`cj_`, `ck_`, `tr_`), the notification issues (`ds_`, `ro_`) | As each is built |
+| D6 | Eleven records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-224 (`vw_`), AIO-227 (`fp_`), AIO-985 (`jb_`), the commissioning issues (`cj_`, `ck_`, `sk_`, `tr_`), the notification issues (`ds_`, `ro_`) | As each is built |
 | D7 | Wording: “node-local id” for program and deployment; journal table called `event` | `pg_`, `dp_`; `base_journal` | Docs sweep | Any time |
 | D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.7 (AIO-286), v0.11 (AIO-205) |
 | D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.7, beside AIO-285 and AIO-286 | v0.7 |

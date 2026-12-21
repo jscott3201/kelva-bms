@@ -263,7 +263,7 @@ Three rights are granted separately, and nothing is granted by default.
 | Write | Place or release a claim on a point, up to a named level | An operator overrides a setpoint for two hours |
 | Invoke | Run a named action whose effect and limits the node defines | An occupant asks for one more degree for two hours |
 
-Invoke without Write is the point of the split. An occupant request, “release every override on this air handler”, the stop switch and a commissioning test write are all actions. The holder can run the action and cannot write the points it touches. The action’s own definition sets its bounds.
+Invoke without Write is the point of the split. An occupant request, “release every override on this air handler”, the stop switch and a commissioning test write are all actions. The holder can run the action and cannot write the points it touches. The action’s own definition sets its bounds, and says whether an agent may run it, propose it or neither; neither is the default ([agent-tools.md](agent-tools.md), “Named actions”).
 
 ### What a grant contains
 
@@ -280,7 +280,7 @@ Scopes come from the site model (AIO-9), so a grant follows equipment as points 
 ### Two gates before any grant counts
 
 1. **The allow list.** A discovered point is read-only. It becomes commandable when a person with Administer access adds it to the site’s allow list, as an authority change with a fresh sign-in ([configuration-identity.md](configuration-identity.md), change classes; amended 2026-12-20, AIO-548), with its limits and its behaviour on loss.
-2. **Qualification.** Before a sequence, a schedule or an agent may command a point, a person runs a test write on site: command, read back, release, read back. People with Write may command an unqualified point, since that is how the test is made. The owner decided on 2026-12-19 that qualification is required. Decided by the owner on 2026-12-19 (AIO-185): before automation or an agent drives a direct output that has a feedback point, the test write must also show the physical effect on that feedback point; where no feedback point exists, recorded commissioning evidence stands in. Node-held points are exempt from the test write, since there is no device to test. Decided by the owner on 2026-12-20 (AIO-409): a published binding change that changes a point’s target device or object returns it to unqualified, so automation and agents wait for a new test write while people with Write can still command it; a new network address for the same device instance and object keeps the qualification.
+2. **Qualification.** Before a sequence, a schedule or an agent may command a point, a person runs a test write on site: command, read back, release, read back. People with Write may command an unqualified point, since that is how the test is made. The owner decided on 2026-12-19 that qualification is required. Decided by the owner on 2026-12-19 (AIO-185): before automation or an agent drives a direct output that has a feedback point, the test write must also show the physical effect on that feedback point; where no feedback point exists, recorded commissioning evidence stands in. That evidence is the on-site observation in the test write's own record, received by the node while the step it names was open; one that arrives later is a note and qualifies nothing, and neither does a sensor check ([engineering-commissioning.md](engineering-commissioning.md); AIO-929, AIO-935). Node-held points are exempt from the test write, since there is no device to test. Decided by the owner on 2026-12-20 (AIO-409): a published binding change that changes a point’s target device or object returns it to unqualified, so automation and agents wait for a new test write while people with Write can still command it; a new network address for the same device instance and object keeps the qualification.
 
 Until v0.6 Command closes, every write to a device that is not on loopback is refused, with no switch, whatever the allow list and qualification say (owner, 2026-12-20; AIO-536 builds it, AIO-526 lifts it).
 
@@ -349,6 +349,8 @@ Budgets count real device writes, not requests. Because the node writes only on 
 
 Every agent write carries a lease that the node enforces locally. The agent renews it while it is alive and working. If the agent, its model or the network goes away, the lease runs out and the node releases the point to the level beneath. No message from the agent is needed for that.
 
+A renewal is its own operation, `commands.renew`: the caller’s own live claims, no value, judged by the same checks as a write (steps 2 to 4), and refused without ending the claim early. One journal entry per call covers its claims, old and new ends and refusals, and commits with the new ends before the call answers; if storage fails the renewal is refused and every claim keeps its present end ([agent-tools.md](agent-tools.md), “Renewing a lease”; AIO-932).
+
 ### Dry run
 
 A dry run calls the same decision function as a real write, on a snapshot of the ledger and the device’s priority array. It returns:
@@ -366,14 +368,14 @@ Decided by the owner on 2026-12-19: two switches, both on every local page.
 
 | Switch | Effect | Who may trip it | Who may reset it |
 | --- | --- | --- | --- |
-| Stop agents | Sets every agent to autonomy level 0, releases all Agent claims, and at once removes the schedule one-off changes agents made, listing what it removed (decided 2026-12-19) | Anyone with the operator right | Administrator, fresh sign-in |
-| Stop automation | Also releases Demand, Request, Sequence and Schedule claims and refuses new ones (Request included by owner decision 2026-12-19, AIO-159). Field controllers run on their own logic. People can still command and release | Anyone with the operator right | Administrator, fresh sign-in |
+| Stop agents | Sets every agent to autonomy level 0, releases all Agent claims, and at once removes the schedule one-off changes agents made, listing what it removed (decided 2026-12-19). Withdraws agents’ open proposals (owner, 2026-12-21, [agent-tools.md](agent-tools.md)) | Anyone with Trip Stop agents: Operator and up, and Security administrator | Administrator, fresh sign-in |
+| Stop automation | Also releases Demand, Request, Sequence and Schedule claims and refuses new ones (Request included by owner decision 2026-12-19, AIO-159). Field controllers run on their own logic. People can still command and release | Anyone with Trip Stop automation: Operator and up | Administrator, fresh sign-in |
 
 The bar to stop is low on purpose and the bar to restart is high. The state survives a restart: a reboot never re-enables writes. Releases are paced, and their progress is saved. A point whose behaviour on loss is Hold keeps its value on a stop, as on any other loss; there is no separate hold-on-stop flag. Resetting Stop automation first shows a dry-run plan of the claims it will re-assert, and the node re-asserts them paced, within a write budget per network. Request claims are never among them: the requests behind them ended with the stop (“Two writers at one level”).
 
 ### An agent that misbehaves
 
-Repeated refusals in a short window suspend the agent to observe only, and a person restores it. The threshold is a site setting. Related rules that belong to the agent interface note (AIO-18): a tool call that reads untrusted text cannot also write, and a write tool states its limits in its schema.
+Repeated refusals in a short window suspend the agent to observe only, and a person restores it. The threshold is a site setting. A write budget breach counts as a refusal; an answer about call rate, a proposal, note or job limit, a moved state or load, and a refused renewal, do not ([agent-tools.md](agent-tools.md), “Suspension”). Related rules that belong to the agent interface note (AIO-18): a tool call that reads untrusted text cannot also write, and a write tool states its limits in its schema.
 
 ## How writes end
 
@@ -452,6 +454,7 @@ Agent claims always release. An agent has no hold setting.
 | An input to a sequence goes stale | The runtime holds the frame (AIO-7). The sequence’s claims stop renewing. When their leases run out, each point follows its setting |
 | An agent, its model or its network | The agent’s leases run out and its claims are released to the level beneath |
 | An operator signs out or loses the connection | Nothing. The override belongs to the person and runs to its expiry |
+| A person, agent, application or service is disabled, or its grant ends ([settings-and-rights.md](settings-and-rights.md), “Ending access”) | Cutting access never changes equipment by itself. A person's overrides run to their end; one held until released stays, and its review date becomes now. The register lists all of them as “access ended” until somebody with Write on the point releases or takes over each one. Claims on a lease, an agent's included, are not renewed and lapse. The Request claim behind an app's occupant requests is held by the request service, not the app; whether those requests keep their times when the app is cut off is settled with after-hours requests (AIO-159), not here (design-lead call, 2026-12-21) |
 | A device cannot be reached | The claim stays in the ledger marked unconfirmed. When the device answers, the node checks the slot and then applies or releases what is due |
 | Storage fails | New and stronger claims are refused. Releases and expiries go ahead from memory and are recorded when storage returns. An end waits at most one second for the disk, also when it is busy, slow or never answers |
 | One claim in the ledger cannot be read | The node starts, and every other claim ends in time. The row is listed for a person with what can still be read of it. It is never changed, and its slot is never released by the node. New writes to its point are refused, and to every point when the row does not name one that can be read. An error of the store itself still refuses the start |
@@ -530,7 +533,7 @@ The write path is the same in both. An agent is one more kind of writer, with th
 | Stop switches | Stop automation | Stop agents, and stop automation |
 | Audit | Every decision | The same record, with the sponsor and an input digest |
 
-Turning AI off on a running site is the Stop agents switch plus removing the agent identities. Every Agent claim is released and nothing else changes.
+Turning AI off on a running site is the Stop agents switch plus removing the agent identities. Every Agent claim is released and nothing else changes. Agents’ open proposals are the one difference: Stop agents withdraws them, and AI off leaves them to a person or their expiry ([agent-tools.md](agent-tools.md)).
 
 An agent at autonomy level 2 never reaches this path as a writer. It drafts a proposal, a person approves it, and the write is made under the person’s own grant and recorded as theirs with the proposal linked. Approval performs the act the person chose, as that person: a node-held setting change, a schedule edit, or an override with an end date.
 

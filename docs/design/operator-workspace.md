@@ -12,6 +12,14 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
+**Amended on 2026-12-21 (owner).** Administration gains a Security tab at v0.12 First release (“The Security tab” below), and the new starter roles Security administrator, Owner and Analyst see the workspaces their rights allow ([settings-and-rights.md](settings-and-rights.md)).
+
+**Amended on 2026-12-21 (owner, building operator review).** Open fault cases join the attention list at v0.8 Operate, not v0.10 (AIO-100, AIO-959). Five items the operator’s day review of 2026-12-19 asked for now have a place here: equipment summary tables (AIO-938), the shelve and out of service screens (AIO-939), favourites (AIO-484), an office alarm screen, still to be designed (AIO-940), and the “How it is meant to run” tab (AIO-941). A person may approve some proposals on a phone (AIO-243), and every page head has a help link (AIO-612). Operators first use the workspace at the pilot. The screen inventory follows the milestones Linear holds. The bounds around these items (sort rules, caps, addresses, what a count says before the node can count it) are design lead calls of the same day.
+
+**Amended on 2026-12-21 (owner, AIO-935).** A phone keeps what a person typed and has not yet sent, and nothing else, so a dropped signal does not lose it. Building data is still never stored on a phone, and no command ever waits there (“Unsent input on a phone”).
+
+**Amended on 2026-12-21 (owner, AIO-945).** A technician's service visit gets one page at v0.9 Notify, “My visit”: my jobs, what I still hold, my notes and photos, and Finish visit, which makes the visit report.
+
 ## Summary
 
 The operator workspace is one web application, served by the node, that shows the building by place and puts what needs a person first. It is built from six shared parts that every screen reuses (the shell, the point display, the “why” panel, the attention list, the trend view and the report view), so a value, an alarm or a report looks and behaves the same everywhere. The engineering workspace (AIO-176) builds on the same shell and parts.
@@ -22,7 +30,7 @@ The operator workspace is one web application, served by the node, that shows th
 - **One point display.** Value, unit, quality, age and who is in control, the same at every size. A value is never shown as live unless the stream has confirmed it.
 - **One “why is this value” panel.** It joins the claim in control and those it shadows (AIO-15), the sequence’s frame and logic (AIO-31) and the equipment timeline (AIO-56).
 - **One report view.** Every report is a document the node builds, shown as tables with units, exported as JSON or CSV. The alarm, coverage, trial, divergence and handover reports all use it.
-- **Phone is the same workspace.** Responsive pages for the technician at the unit, installable to a home screen, with no offline data.
+- **Phone is the same workspace.** Responsive pages for the technician at the unit, installable to a home screen, with no offline building data.
 - **Safe by construction in the browser.** Writes always show the node’s plan first and never update optimistically. Device text is plain text. Both stop switches are on every page.
 
 The workspace is an API client with no private route (AIO-18). Every page reads through the generated TypeScript client and the event stream, so anything a person sees, a script or an agent can read the same way.
@@ -46,7 +54,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 | Saved trend views, chart styling and comparison layouts belong to FS-15 (AIO-55) | Designed below; history guarantees the raw, aligned and rollup reads |
 | Schedule editor, 14 day preview, a site timeline and an equipment timeline (AIO-56, issue AIO-107) | Reused as built in AIO-107: the site timeline is the Schedules section’s landing view, and the equipment timeline is one tab of the “why” panel |
 | Read-only live logic view and output trace (AIO-31) | The logic tab of the “why” panel, drawn by the shared graph canvas in live mode ([graph-views.md](graph-views.md)); the panel also gains a Lineage tab at v0.8 (who reads and who writes the point, AIO-880) |
-| Six built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
+| Fixed built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
 | Site setting “units of display” and one IANA time zone per site (AIO-17, AIO-56) | The default for every person on the site |
 | AI is off by default; every AI feature has a manual path; AI output is labelled; proposals look like diffs; no dead ends (AI-optional note, AIO-6) | The assistant panel, the proposals inbox and the Now page follow these rules |
 | Agents may not acknowledge or shelve; only people promote, accept and approve (AIO-10, AIO-18, AIO-31) | No such action is ever offered to an agent session or rendered inside the assistant panel |
@@ -72,13 +80,19 @@ The top level of the main area has a short, fixed set of sections, each a list s
 
 The rail collapses to a strip of icons with tooltips, 56 CSS pixels wide, by a button or a key. The choice is kept per person and per workspace; below 1100 pixels the rail starts collapsed.
 
+**Favourites** (AIO-484, v0.8). A person pins places, equipment, points and saved views, at most 50, in their own order. They are kept by id, so a rename keeps the pin. They show as a group at the top of the place tree, so in Operations and Site summary; where the rail holds a section’s own tree they are not in it, and the search box lists them before anything is typed, on every page. In the 56 pixel strip the group is one star icon that opens the list; in the phone drawer it is the first group. A favourite whose subject is gone, or that the person may no longer read, leaves the list with one notice that does not name it.
+
+**Where a person’s display choices are kept.** Units, locale and clock format are personal settings: the node holds them from v0.4 ([settings-and-rights.md](settings-and-rights.md), AIO-552), and until the preferences page arrives at v0.8 (AIO-557) a person changes them with `kelva settings`. Layout choices, which change no figure (the rail’s state, the simple or detailed view per page kind, the theme), are kept in the browser from v0.5, under the person’s id, and hold no building data. At v0.8 they move to the node with favourites and saved trend views (AIO-484), so they follow the person to another machine.
+
 **What the side panel may cover** (design lead, 2026-12-21, AIO-612). From 1280 CSS pixels the panel sits beside the main area and covers nothing. Below 1280 it lies over the right part of the main area instead of narrowing it, so it can cover page content and the page's own controls, such as an override's release button. It never covers the header, the status band, the section tabs, an open command or confirmation dialog, or the attention list. Dialogs open above the panel. Where the main area is the attention list or the “needs you” list on Now, the panel sits beside the list at every width, with the rail collapsed; where that would leave the list under 400 pixels, the detail opens as its own page with a way back to the same row. A covered control is reached by closing the panel, with its close button or Escape, and the page is then as it was. Keyboard focus never rests on a covered control: moving focus out of the panel into the part it covers closes the panel. On a phone the panel is a full-screen sheet, and the header and the status band stay above it.
 
-**What folds as the window narrows** (design lead, 2026-12-21, AIO-612). The site name and node state, the attention counter, the stop switches and the status band never fold or scroll away. The rest of the header folds in a fixed order: site time moves into the person menu below 1280 pixels, and returns to the header while the page is not live; search becomes an icon that opens the search field over the header below 1180; the person's name becomes initials, and the workspace switch a short label, below 1100. Section tabs that do not fit move into a “More” menu from the right; the current tab is always visible, tab order never changes with width, and a tab name is never cut short. A page's head is one row: breadcrumb, title, state in words, then the page's own tabs; a second row appears only for filters. The header and section tabs stay in place on a long page; the page head scrolls away, and a table's column header and the draft bar stick instead.
+**Help on every page** (owner, 2026-12-21, AIO-612, from v0.5). The page head carries a help link that opens the guide page for that screen, or the nearest guide section where the screen has no page of its own. The node serves the guide at `/help/` from v0.4 (AIO-362), so it works with no internet. The link is an icon with a label for screen readers at the right end of the one-row head, after the page’s own tabs; it is already as small as it gets, so it never folds. The gate fails when a screen names a guide page that does not exist (design lead; built with the link in AIO-612).
+
+**What folds as the window narrows** (design lead, 2026-12-21, AIO-612). The site name and node state, the attention counter, the stop switches and the status band never fold or scroll away. The rest of the header folds in a fixed order: site time moves into the person menu below 1280 pixels, and returns to the header while the page is not live; search becomes an icon that opens the search field over the header below 1180; the person's name becomes initials, and the workspace switch a short label, below 1100. Section tabs that do not fit move into a “More” menu from the right; the current tab is always visible, tab order never changes with width, and a tab name is never cut short. A page's head is one row: breadcrumb, title, state in words, then the page's own tabs; a second row appears only for filters. The header and section tabs stay in place on a long page; the page head scrolls away, and a table's column header and the draft bar stick instead. On the attention list the strip of hidden counts sticks too, above the column header.
 
 **Workspaces.** People move between workspaces with a switch in the header, beside the person menu (owner decision of 2026-12-20, AIO-773). Operations holds the sections above; Engineering holds the engineering sections; Administration holds settings, people and roles, the node page, the audit reader and the other administration pages; the owner's Site summary is a fourth. Each workspace has its own short, fixed set of section tabs. The header's safety parts (attention counter, both stop switches, the status band), the left rail's slot and the side panel are the same in every workspace, and the selected place is kept across a switch. A person lands in the workspace their role names and sees only the workspaces their role can use; with one workspace the switch is not shown. Adding engineering and administration sections to the operator tab bar, and opening them from the person menu, were rejected: the first grows past fifteen tabs for an integrator, the second leaves the engineer without a home page.
 
-**Landing pages, and when each workspace arrives** (design lead, 2026-12-21, AIO-251, AIO-557, AIO-774, AIO-775, AIO-815). Operations lands on Now from v0.5 Watch. Engineering arrives at v0.5 Watch with Drivers (each network's scan, review and enable, AIO-232) drafts and publish (AIO-487), and Model with the classification review and naming rules ([device-onboarding.md](device-onboarding.md)), and lands on Drivers until v0.7 Commission, when the readiness board (AIO-251) becomes its landing page. Administration arrives at v0.6 Command with one tab, the stop switch reset page (AIO-815), which is its landing page until v0.8 Operate; from v0.8 it lands on People and roles (AIO-775), beside Settings (AIO-557), Node (AIO-545), Sessions and access windows (AIO-564) and Audit (AIO-523), and at v0.12 First release it gains Updates and backups (AIO-774) and Certificates (AIO-580). Site summary arrives with the owner's summary and lands on it. Updates and backups is its own tab rather than part of the node page: the node page shows the running parts and their state, while backups and updates are jobs with their own records, preflight and history, and the two together would pass the size of one issue. The node line on Now (last backup, update ready) opens that tab. Before a workspace page exists, the same operations are reached through the API and the `kelva` tool: settings through `kelva settings` from v0.4 Serve ([settings-and-rights.md](settings-and-rights.md)), people, roles and grants through the API and, from v0.7, `kelva site plan` and `apply`. No real site runs before v0.12, so no release needs a page earlier.
+**Landing pages, and when each workspace arrives** (design lead, 2026-12-21, AIO-251, AIO-557, AIO-774, AIO-775, AIO-815). Operations lands on Now from v0.5 Watch. Engineering arrives at v0.5 Watch with Drivers (each network's scan, review and enable, AIO-232) drafts and publish (AIO-487), and Model with the classification review and naming rules ([device-onboarding.md](device-onboarding.md)), and lands on Drivers until v0.7 Commission, when the readiness board (AIO-251) becomes its landing page. Administration arrives at v0.6 Command with one tab, the stop switch reset page (AIO-815), which is its landing page until v0.8 Operate; from v0.8 it lands on People and roles (AIO-775), beside Settings (AIO-557), Node (AIO-545), Sessions and access windows (AIO-564) and Audit (AIO-523), and at v0.12 First release it gains Security, Updates and backups (AIO-774) and Certificates (AIO-580). Site summary arrives with the owner's summary and lands on it. Updates and backups is its own tab rather than part of the node page: the node page shows the running parts and their state, while backups and updates are jobs with their own records, preflight and history, and the two together would pass the size of one issue. The node line on Now (last backup, update ready) opens that tab. Before a workspace page exists, the same operations are reached through the API and the `kelva` tool: settings through `kelva settings` from v0.4 Serve ([settings-and-rights.md](settings-and-rights.md)), people, roles and grants through the API and, from v0.7, `kelva site plan` and `apply`. No real site runs before v0.12, so no release needs a page earlier.
 
 **Section tabs** (design lead, 2026-12-21, AIO-834). Each workspace has these tabs, in this order; a tab appears in the release named and only to a person whose role can use it, so a role that can use one tab of a workspace sees that tab alone. A page has one home tab and one address; another workspace links to it rather than holding a copy.
 
@@ -86,10 +100,10 @@ The rail collapses to a strip of icons with tooltips, 56 CSS pixels wide, by a b
 | --- | --- | --- |
 | Operations | Now, Attention, Cases, Overrides, Schedules, Trends, Reports; Proposals and Agents on a site with AI on | Now, Attention, Cases, Trends and Reports v0.5 Watch; Overrides v0.6 Command; Schedules v0.8 Operate; Proposals and Agents v0.11 Agents |
 | Engineering | Readiness, Drivers, Model, Drafts, Diagnostics, Sequences, Tests, Handover | Drivers, Drafts and Model (classification review and naming rules) v0.5 Watch; Readiness and Diagnostics v0.7 Commission, when Model fills out; Sequences and Tests (functional tests) v0.10 Sequences; Handover v0.12 First release |
-| Administration | People and roles, Settings, Node, Sessions and access windows, Audit, Updates and backups, Certificates, Stop switches | Stop switches v0.6 Command; People and roles, Settings, Node, Sessions and access windows and Audit v0.8 Operate; Updates and backups and Certificates v0.12 First release |
-| Site summary | Summary, Energy | Summary v0.6 Command; Energy v0.12 First release, with the meter and energy views of [metering-energy-emissions.md](metering-energy-emissions.md). Reports stays Operations’ tab; the summary links to it |
+| Administration | People and roles, Settings, Node, Sessions and access windows, Security, Audit, Updates and backups, Certificates, Stop switches | Stop switches v0.6 Command; People and roles, Settings, Node, Sessions and access windows and Audit v0.8 Operate; Security, Updates and backups and Certificates v0.12 First release |
+| Site summary | Summary, Energy | Summary v0.8 Operate; Energy v0.12 First release, with the meter and energy views of [metering-energy-emissions.md](metering-energy-emissions.md). Reports stays Operations’ tab; the summary links to it |
 
-Diagnostics holds the exchange log across every network, captures and the Logs viewer ([troubleshooting-toolbox.md](troubleshooting-toolbox.md), “The workspace”; [logging.md](logging.md), “Screens”); the device, network and equipment pages keep their own diagnostics and Logs tabs. The audit reader’s trail is the Audit tab of Administration and nowhere else: an Auditor sees Operations as a Viewer and, in Administration, the Audit tab alone until Certificates arrives at v0.12, which it then reads too ([certificates-and-keys.md](certificates-and-keys.md)); it lands on Audit; the owner reaches it there with Read audit. The site summary’s tiles open the Operations lists they count, so Site summary holds no second attention or case list. The Schedules tab opens on the site timeline, every site schedule as a row on one day or week axis, and a row opens the week editor ([schedules-calendars.md](schedules-calendars.md), “In the workspace”). The two timelines are named apart everywhere: the **site timeline** is the Schedules tab’s landing view, and the **equipment timeline** is the Timeline tab of the “why” panel, and the equipment page’s timeline tab shows the same equipment timeline.
+Diagnostics holds the exchange log across every network, captures and the Logs viewer ([troubleshooting-toolbox.md](troubleshooting-toolbox.md), “The workspace”; [logging.md](logging.md), “Screens”); the device, network and equipment pages keep their own diagnostics and Logs tabs. The audit reader’s trail is the Audit tab of Administration and nowhere else: an Auditor sees Operations as a Viewer and, in Administration, the Audit tab alone until Security and Certificates arrive at v0.12, which it then reads too ([certificates-and-keys.md](certificates-and-keys.md)). A Security administrator and an Owner see the same three and also People and roles and Sessions and access windows, where the only acts offered are the ones that end access, an Owner's on outside parties only. An Owner also sees Engineering's Handover tab, to accept the handover. An Analyst sees every Operations tab a Viewer sees, Site summary with Energy, and in Engineering Readiness and Drafts, for fault rule work. “Which tab a person lands on” says where each arrives. The site summary’s tiles open the Operations lists they count, so Site summary holds no second attention or case list. The Schedules tab opens on the site timeline, every site schedule as a row on one day or week axis, and a row opens the week editor ([schedules-calendars.md](schedules-calendars.md), “In the workspace”). The two timelines are named apart everywhere: the **site timeline** is the Schedules tab’s landing view, and the **equipment timeline** is the Timeline tab of the “why” panel, and the equipment page’s timeline tab shows the same equipment timeline.
 
 **Drivers** (owner decision of 2026-12-21; AIO-232, AIO-311, AIO-869). Engineering's Drivers tab replaces the Import tab and is the one home of field communication, laid out the way integrators already work in a building management system's engineering tool: driver, then network, then device, then points. A tree in the left rail (“One left rail” above) lists each compiled-in driver as its own section, its networks under it and its devices under each network; a driver that is not compiled in is not listed. The pages of a section come from that driver's manifest ([driver-model.md](driver-model.md), "The driver manifest"): its settings form from the settings schema, its tools from the diagnostic tools it declares, its device tabs (alarms, schedules, trend logs) from its capabilities, so a new protocol gains a section without new screens.
 
@@ -102,11 +116,41 @@ Diagnostics holds the exchange log across every network, captures and the Logs v
 
 **Where the engineering screens sit** ([engineering-commissioning.md](engineering-commissioning.md), “Follow-up build issues”; milestones as Linear holds them). Model arrives at v0.5 with classification review by equipment and naming rules entered as checked text, and gains template apply, bulk accept by template and the allow list editor, slot survey and level table confirmation at v0.7 ([device-onboarding.md](device-onboarding.md)). Drafts holds drafts, the publish plan and publish (v0.5), and bulk edit by filter with the CSV round trip (v0.7). Readiness holds the board and its worklist, including the coverage worklist, bulk binding and binding by hand (v0.7); point checkout on a phone opens from a Readiness row or the equipment page, with no tab of its own. Sequences holds the sequence editor, shadow, divergence and the promotion checklist (v0.10); Tests holds the functional test screens (v0.10).
 
-**Which tab a person lands on.** A workspace opens on its landing tab when that tab has arrived and the person’s role can use it; otherwise on the first tab in the table’s order that has arrived and that the role can use. So Engineering lands on Drivers until Readiness arrives, and Administration lands on Stop switches until People and roles arrives, as “Landing pages” says. Diagnostics is Engineering’s tab; the Diagnostics settings group of [settings-and-rights.md](settings-and-rights.md) is a page under Administration, Settings, and the two share only the word.
+**The Security tab** (owner decision of 2026-12-21; AIO-278, AIO-268). One read-only page answers what an IT or OT reviewer asks about the node, for anyone with Read audit:
+
+- **Needs attention first.** Each posture row that is not as it should be, worst first, with why it matters and a link to the page that changes it. A row the node cannot read says “unknown” and counts as needing attention, never as fine.
+- **The posture rows** of [node-lifecycle-security.md](node-lifecycle-security.md) and of the notes that add to them: listeners, certificates and crypto profile, where the data key is held, people without a second factor where their role needs one, outside-party access and when it ends, agents and their sponsors, updates, the last bundle and the last audit export; and, from the threat model, each named proxy and the interface it is on (F7), when the chain head last left the box (F10), whether the host firewall profile is on, an owner-held site with no owner administrator or one whose last grant is about to run out, accounts and identity providers an outside party made in the owner's name and nobody has confirmed, and whether the site has declared its remote address ranges or said it has no VPN onto the management network ([remote-administration.md](remote-administration.md)). The posture register holds the full list; a note that adds a row adds it there.
+- **The network exposure statement**: what the node listens on and what it reaches out to, as `kelva exposure` prints it, with a printable copy.
+- **No act of its own.** Ending access is done on People and roles or Sessions and access windows, which each row links to, so no act has two homes. A person without the right for the linked page sees the row without the link.
+
+**Which tab a person lands on.** Four rules, in order, each skipped when its tab has not arrived or the person may not use it:
+
+1. The person's own landing choice, a personal preference (AIO-557): any tab they may still use.
+2. The role's own landing tabs, in the order below.
+3. The workspace's landing tab.
+4. The first tab in the table's order.
+
+The first rule decides where a person opens the workspace after signing in. Moving to another workspace with the switch starts at the second. The role landings, and the workspace a role signs in to, are for a person whose only role, beside Viewer, is the one named; anybody with more roles skips the second rule and, with no choice of their own, signs in to Operations.
+
+| Role | Signs in to | Its own landing tabs |
+| --- | --- | --- |
+| Security administrator | Administration | Security, then Sessions and access windows (from v0.8 until Security arrives at v0.12) |
+| Auditor | Administration | Audit |
+| Owner | Site summary | None |
+| Analyst | Operations | Operations: Cases |
+| Every other role | Operations | None |
+
+An Analyst works on fault cases or on energy. From v0.12 the form that gives the role asks which, and for energy it sets the person's own landing choice to Site summary, Energy, where they have not made one. The choice is the person's to change. It is a preference and not part of the grant, so it is not in the `access` section and decides no right.
+
+Until a tab of that workspace the role can use arrives, the role signs in to Operations. The sign-in column and the role landings are design-lead calls (2026-12-21).
+
+By the third and fourth rules Engineering lands on Drivers until Readiness arrives, and Administration lands on Stop switches until People and roles arrives, as “Landing pages” says. Diagnostics is Engineering’s tab; the Diagnostics settings group of [settings-and-rights.md](settings-and-rights.md) is a page under Administration, Settings, and the two share only the word.
 
 ### Addresses
 
 Every page has a URL built from the stable id: `/e/eq_…` for equipment, `/s/sp_…` for a space, `/p/pt_…` for a point, `/cases/…`, `/alarms/…`. A name in a URL is accepted and redirected to the id, never stored. Links in email, webhooks and reports use these addresses, so a link from an alarm email opens the right page on any screen.
+
+A few addresses name a view, not a record: `/class/<class>` for an equipment summary, with the place as a parameter; `/attention/shelved`, `/attention/suppressed` and `/attention/out-of-service`; `/visit` and `/unsent`. The class there is a name from the vocabulary, not an id of this site. A name the site's vocabulary does not hold gets a page that says so, never an empty table.
 
 ### Search
 
@@ -118,6 +162,8 @@ A page opens one event stream for the ids it shows and follows it. Long lists re
 
 A value is shown as live only while the stream is confirmed. If two heartbeats are missed (the stream sends one every 15 seconds), the page shows a red “not live since 09:42” band, greys every value and shows its age, and stops colouring anything by value. On reconnect it resumes from its sequence number and the band clears. This is the workspace’s one safety rule for reading: a stale screen that looks live is a hazard.
 
+The same care holds for what the node does not do yet. Pages, reads and sheets gather sections from services that arrive in later releases. A section or count whose service this node does not run says “not available on this node yet”, never “none” and never 0, in the read operation as well as on the page.
+
 ## Pages generated from the model, and floor plans
 
 Every page is built from the published site model revision, never drawn. A page template is chosen by class and fills itself from accepted facts: the equipment’s class, its points’ roles, what feeds it and what it serves. Two sites with the same equipment look the same, which is the operator’s pain the personas note names (“graphics that differ per site”).
@@ -128,15 +174,20 @@ Every page is built from the published site model revision, never drawn. A page 
 | --- | --- | --- |
 | Site and building | Site and building rows | Attention counts, open overrides, equipment by kind with a status dot each, the floors, node and network health |
 | Floor or space | Space rows, equipment located there, points about the space | The space’s own values (temperature, setpoint, occupancy, CO2 where present), the equipment serving it, the floor plan where one exists |
+| Equipment summary (AIO-938) | An equipment class within a place, and its template’s key roles | One row per unit of the class: each key value with its unit, quality and age, who is in control, and open alarm and case counts. The unit’s name is a pinned first column; at most 12 value columns. “Sorting a table of live values” below says how it sorts. Opens from “equipment by kind”, at `/class/<class>` with the place as a parameter |
 | System | Equipment groups (loops, systems) and the feeds relation | Members in flow order, one summary value each, served equipment rolled up (for example 42 VAV boxes: 3 in alarm, 5 overridden, 2 not live) |
-| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal |
+| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal; from v0.10 a “How it is meant to run” tab, for every class (AIO-941) |
 | Point | Point row and meaning, binding, device object | The point display at full size, the “why” panel open by default, trend, alarm rules, history status, source device and object, and the override action where the person may write |
+
+**Sorting a table of live values** (AIO-938). The node sorts, not the page: one read operation takes the place, the class, the sort column and direction, and returns pages of 100 rows from one snapshot. A value that is stale, bad, never read or missing sorts last in either direction, with its reason in the cell. The rows on screen then follow the stream, and only those, but the order stays as it was read: a row that jumps while a person reaches for it is a wrong click. The head says “sorted at 09:42” and offers to sort again. Export takes every row the person may read, not only the page, up to 5,000 rows (a guess); above that it is refused with the count, and a smaller place narrows it.
 
 ### Templates by class
 
 An equipment template is a list of sections, each naming point roles in display order. Air handler, for example: supply air (temperature, setpoint, static pressure, fan command, status, speed), return and mixed air, outside air and economiser, heating and cooling coils, filters. The first release ships templates for the fifteen equipment kinds the library’s point dictionaries cover (air handlers, rooftop units, VAV and fan-powered boxes, fan coils, energy recovery units, heat pumps, chilled and hot water systems, cooling towers, heat exchangers, pumps, drives, zones and the system level), plus a generic template that groups by Brick point class. The section each role goes in is Kelva’s own data, keyed by Brick class; presentation is not the library’s business, so nothing is asked of it.
 
 Two rules keep templates honest. A point that matches no section is listed under “Other points”, never hidden. A point whose meaning is only proposed, not accepted, shows with a “not confirmed” mark, because automation does not use it either (AIO-9).
+
+**How it is meant to run** (AIO-941, v0.10). A read-only tab on the equipment page, for every class, with or without a schematic. It says in plain words what should happen on the unit: each deployed sequence with its description, mode and evidence level, the schedule that governs it, and its as-commissioned values beside the present ones, differences first. The as-commissioned baseline is the site revision an owner accepts at handover ([engineering-commissioning.md](engineering-commissioning.md), “Acceptance”; AIO-261, v0.12), so before a handover every such value reads “not recorded”, never as if it matched. A value always shows its date and source. Text an agent wrote is never shown as intended operation. Still to be designed on the issue: where a sequence’s description comes from, and whether a value signed off at commissioning may stand in before the handover.
 
 Templates are code and data shipped with the node release, versioned with it. Sites do not edit them in the first release; a site that needs a different layout waits for the drawn editor or uses a saved trend view. Where a class has a natural flow, the template draws a generated schematic strip (outside air, mixing, filter, coils, fan, supply, each box carrying its live value). It is generated from roles, not drawn, and the first release has it for air handlers and terminal units only.
 
@@ -147,7 +198,7 @@ A floor plan is an uploaded image of one floor or space with markers placed on i
 - **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side, checked by the node on upload. SVG is refused in the first release because it can carry script; a person exports the drawing to PNG.
 - **Markers.** Each marker is a point or a space, at a position stored as fractions of the image’s width and height, with an optional short label. A space marker shows that space’s representative value, usually its temperature.
 - **Colour by value.** A marker is coloured against a band: the space’s setpoint plus or minus its deadband where both exist, otherwise the point’s display range. The value is always printed in the marker as well, so colour is never the only signal. A marker whose value is not ok, or a page that is not live, is grey and hatched with its age.
-- **Editing.** Placing markers is a presentation edit: live, journaled, with the Engineer right, and saved as a numbered revision with author and time (owner question 2). Floor plans and their markers are part of the configuration export and the backup bundle (AIO-17).
+- **Editing.** Placing markers is a presentation edit: live, journaled, with the Edit floor plans right, and saved as a numbered revision with author and time (owner question 2). Floor plans and their markers are part of the configuration export and the backup bundle (AIO-17).
 - **Later.** Shaded zone regions, layers and symbols come with the drawn editor after the first release.
 
 ## The point display and “why is this value”
@@ -188,19 +239,25 @@ The panel lists facts and links; it does not explain in prose. With AI on, the a
 
 ### The attention list (the alarm list design AIO-95 asked for)
 
-The attention list is the operator’s working list. At v0.5 it holds alarms; from v0.10 open fault cases join it as a second kind of row (AIO-100), with the boundary the alarm and fault notes agreed. It is one read operation on the node, so the workspace, the phone and an agent see the same list in the same order.
+The attention list is the operator’s working list. At v0.5 it holds alarms; from v0.8 open fault cases join it as a second kind of row (AIO-100, AIO-959), with the boundary the alarm and fault notes agreed. It is one read operation on the node, so the workspace, the phone and an agent see the same list in the same order.
 
 **Order.** Active and unacknowledged, then active and acknowledged, then cleared but unacknowledged where the class requires it. Within each group, by priority (Critical, High, Medium, Low), then oldest first. A fault case sorts by its severity mapped to the same four priorities.
 
-**Always-visible counts.** Shelved, suppressed and out of service alarms live in their own views. Their counts sit in a strip above the list on every screen size and can never be scrolled away or filtered to zero silently. A filter that hides rows says how many it hides.
+**Case rows** (v0.8). A case that holds a posted alarm is one row, the case, and sits where that alarm’s state puts it. A case with no posted alarm sits by its own state: New with the unacknowledged, Acknowledged to Fix claimed with the acknowledged, Re-test in the last group. Such a row has nothing to acknowledge, so it offers the case’s own moves instead and cannot be selected for a bulk acknowledgement; the selection says how many rows it left out and why. A bulk acknowledgement on rows that hold a posted alarm acknowledges the alarms only. The header’s attention counter counts alarms, a posted one once, because an alarm is what somebody must act on within a day. A site can turn posting off, even for severity 1, so the counter shows beside the alarms, whenever it is not 0, how many severity 1 and 2 cases in the list hold no posted alarm, as “2 cases”. That part never folds either. The list’s own head counts alarms and cases apart, at every severity.
+
+**Always-visible counts.** Shelved, suppressed and out of service alarms live in their own views. Their counts sit in a strip above the list on every screen size, which stays in place when the list scrolls and cannot be filtered to zero silently. A filter that hides rows says how many it hides. The strip is there from v0.5, but the node counts these states only from v0.7 (AIO-97), so until then each count reads “not available”: an enable condition can already quiet an alarm at v0.5, and “Suppressed 0” would say otherwise.
+
+**The three views** (AIO-939, v0.7). Each count opens its view, a part of the Attention tab at `/attention/shelved`, `/attention/suppressed` and `/attention/out-of-service`: what is quiet, why, by whom, and until when. A shelf shows its end time and an out of service mark its review date. A suppression with no end time says what ends it, such as “until the supply fan runs” or “until the device answers”, never a blank. Critical rows come first in each view and are marked.
 
 **A row.** Priority, as a word and a shape (not colour alone); the subject as equipment and point with its place; the condition (high, low, state, command failure, no data, device offline, or the case’s rule name); value against limit, with the point display; since when; acknowledgement state; class. A device offline row shows how many point alarms it rolls up and expands to list them.
 
 **Detail, in the side panel.** Value and limit with a small trend around the onset; occurrences; notes, newest first; the response steps from the rule or its class; the rule and its change history; for a mirrored alarm, the device’s own event text as untrusted plain text.
 
-**Actions, by right.** Acknowledge with an optional note, or a required one where the class says so. Add a note. Shelve with a reason and an end time (default 8 hours, at most 7 days). Take out of service, with its own right and a review date. Edit the rule with a required reason, under the operator or engineering alarm right (AIO-10). Several rows can be acknowledged together, each journaled as its own act.
+**Actions, by right.** Acknowledge with an optional note, or a required one where the class says so. Add a note. Shelve with a reason and an end time (default 8 hours, at most 7 days). Take out of service, with its own right and a review date. Both have dialogs from v0.7 (AIO-939). For a Critical alarm the shelve dialog says that Shelve Critical is needed; a person without it sees that reason in place of the button, and the node refuses the act whatever the page shows. Several rows can be acknowledged together, never a Critical one and at most 50, each journaled as its own act. Edit the rule with a required reason, under the operator or engineering alarm right (AIO-10), from v0.9, when the rule editor arrives (AIO-488) with the test of a rule beside it (AIO-441); from v0.5 until then rules are written and edited through the API (AIO-656), and the list offers no Edit.
 
 **New Critical alarms.** A new Critical row is announced to screen readers through a polite live region and flashes the attention counter once. An audible cue is off by default and can be switched on per workstation, never per site, so a phone in a pocket stays quiet.
+
+**An office alarm screen, still to be designed** (AIO-940, v0.9). The owner agreed on 2026-12-21 that a workstation in the plant office should show the attention list all day with nobody signed in. Its session, its limits, its setting and its threat-model row are designed on the issue before anything is built. Until then every session belongs to a person who signed in, and none is exempt from the session limits.
 
 ### Fault cases
 
@@ -224,7 +281,7 @@ A trend view is a set of series, a time range and a layout. It opens from any pa
 - **Context on the chart.** Overrides as shaded bands, alarm occurrences and case onsets as markers, schedule occupied periods as a strip, each switchable.
 - **Layouts.** Stacked panes sharing a time axis, up to four; two periods overlaid (this week against last week); one series per unit on its own axis, never two units on one axis.
 - **Live.** A view whose range ends at now loads history once, then follows the stream, and obeys the “not live” rule.
-- **Saved views.** Personal by default. A person with the Operator right may share a view with the site, where it appears in Trends and on the pages of the equipment it covers. A saved view stores ids, never names, so a rename changes nothing (owner question 2 covers shared views with floor plans).
+- **Saved views.** Personal by default. A person with Share a view may share one with the site, where it appears in Trends and on the pages of the equipment it covers. A saved view stores ids, never names, so a rename changes nothing (owner question 2 covers shared views with floor plans). Saved trend views arrive at v0.8 (AIO-484).
 - **Export.** The view’s data as CSV or JSON through the history read the view used, with units in the column headers and the time zone stated.
 
 ### One report view
@@ -239,7 +296,7 @@ A report is a document the node builds, never a page the browser assembles. The 
 
 The viewer sorts and filters tables, totals numeric columns where the report says a total is meaningful, and exports. JSON exports the whole document as the node returned it. CSV exports one table at a time, with units in the header row and the file name carrying the report kind and time; the header part stays in the JSON. A print style sheet lets the browser print or save as PDF; this is not the PDF reporting of FS-16, which stays in Next.
 
-The first release has these reports, all on this one view: the monthly alarm report (AIO-102), the fault coverage report and the trial report (AIO-16), the divergence report of a shadow deployment (AIO-31), the handover report (AIO-17, AIO-176), the override register export, and the site summary below.
+The first release has these reports, all on this one view: the monthly alarm report (AIO-923), the fault coverage report and the trial report (AIO-16), the divergence report of a shadow deployment (AIO-31), the handover report (AIO-17, AIO-176), the override register export, and the site summary below.
 
 ## The Now page, the site summary and the audit reader
 
@@ -248,6 +305,8 @@ The first release has these reports, all on this one view: the monthly alarm rep
 The Now page answers “what needs me” for the place selected, the whole site by default. Top to bottom: the stop switch state, one “needs you” list, then “since you were last here”. It is the same page on a phone, stacked.
 
 **One list, ordered by urgency** (owner decision 2026-12-20, AIO-231). The “needs you” list merges the attention list (alarms and fault cases, in its own order) with every other item that asks a person to act by a time: overrides ending soon or past review, maintenance and out-of-use marks ending, comfort call follow-ups due, one-off schedule changes today, rounds overdue, node conditions (an update waiting, a failed backup, disk), and three rows from [alarm-handling.md](alarm-handling.md): “Critical alarm not watching” each day for a point taken out of use under a Critical rule, an occurrence acknowledged more than 12 hours ago and still active with its owner, and a handover sheet nobody has taken over, which sits at the top. Rows are grouped by urgency: alarms by priority first, then items due within the hour, then items due today. Each row says what it is, where, and when it is due, and carries its one action (acknowledge, extend, release, log the follow-up). Filter chips narrow it by kind and priority; the place comes from the rail, as on every Operations list. The attention list keeps its own page under Attention; the Now list only reads the same records, so nothing is acknowledged or changed twice. The place rail and section tabs stay as the shell defines them; an activity-first shell without the rail and a picture-first home were drawn and set aside.
+
+The list arrives at v0.5 with alarms and open overrides, read only. Overrides gain their acts at v0.6, fault cases join at v0.8 with the attention list (AIO-959), and every other kind joins with the feature it comes from.
 
 ### “Since you were last here”, the AI-off twin of the morning brief
 
@@ -287,24 +346,24 @@ Story S17’s single-site scorecard is one page for the Viewer role and up, buil
 Story S18 needs “who changed what, when, under whose authority, including agents”. Two readers serve it, in two places.
 
 - **Changes on this thing.** Every page of equipment, point, schedule or rule has a “changes” tab: the journal entries for that subject, for anyone with Read.
-- **The audit trail.** For the Auditor and Administrator roles: filter by person or agent, kind of act, subject and time; each entry shows the acting principal, the sponsor for an agent, the session’s origin (on site or through the site link) and the linked proposal or plan. The chain check result is shown at the top: intact, or the first broken sequence number. Export as JSON lines or CSV through the report view.
+- **The audit trail.** For anyone with Read audit: filter by person or agent, kind of act, subject and time; each entry shows the acting principal, the sponsor for an agent, the session’s origin (on site or through the site link) and the linked proposal or plan. The chain check result is shown at the top: intact, or the first broken sequence number. Export as JSON lines or CSV through the report view.
 
 ## Stop switches, proposals, agent activity and the assistant
 
 ### The two stop switches on screen
 
-Both switches sit in the header of every page for anyone with the operator right, including on a phone and in a session through the site link, as AIO-15 decided. Pressing one never acts at once: it opens a confirmation sheet that says what it will undo, read from the node a moment before.
+Both switches sit in the header of every page for anyone who may trip that switch, including on a phone and in a session through the site link, as AIO-15 decided. Pressing one never acts at once: it opens a confirmation sheet that says what it will undo, read from the node a moment before.
 
 | Switch | The sheet lists | Then |
 | --- | --- | --- |
-| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); proposals that will stay queued; agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
+| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); agents' open proposals that will be withdrawn (owner, 2026-12-21, [agent-tools.md](agent-tools.md)); agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
 | Stop automation | Everything above, plus Demand, Request, Sequence and Schedule claims that will be released; points whose behaviour on loss is Hold, which keep their value; that people can still command | Same, with its own band |
 
 The sheet shows counts first and the full list behind them, so a large site does not turn the confirmation into a scroll. While releases are paced out, the band shows progress (“312 of 480 released”). Resetting is not in the header: it is an administration page that needs the Administrator right and a fresh sign-in, and it shows what will resume before it does.
 
 ### Proposals inbox (v0.11)
 
-The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone.
+The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone, but Stop agents withdraws the ones agents made ([agent-tools.md](agent-tools.md), “Stop agents and open proposals”). Two agents that propose the same act share one row with both reasons, and approving one closes the other as replaced. A proposal whose agent is suspended, disabled or stopped by AI off says so on its row.
 
 ### Agent activity (v0.11)
 
@@ -326,11 +385,56 @@ The assistant is a separate optional process that connects as an agent sponsored
 
 Story S07: open an equipment page on a phone at the unit and see live values, trends and active faults. The phone gets the same workspace, laid out for a narrow screen, not a second application (owner question 3).
 
-- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, and both stop switches.
+- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, My visit from v0.9, and both stop switches.
+- **Approving a proposal on a phone** (owner, 2026-12-21, AIO-243, v0.11). A person may approve an agent’s or another person’s proposal on a phone when the act is one the phone already offers directly, such as an override or a one-off schedule change. The diff, the right needed and the sign-in rules are the same as on a large screen. Any other proposal can be read and rejected on a phone, and says it is approved on a large screen. Editing a proposal is a large-screen task whatever the act. With no connection the approve control is disabled and says why.
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the left rail becomes a drawer; the side panel becomes a full-screen sheet below the header and the status band; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
-- **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current.
+- **Installable, with no offline building data.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
 - **Reaching the node.** On site the phone reaches the node over the site network, which keeps working when the internet is down (S09). Sign-in when the identity provider is unreachable is AIO-177’s to state; its draft keeps open sessions and recommends opt-in linked local credentials per person. Its listener certificate proposal lets a phone trust the node once from a QR code, so the phone sees no browser warning.
+
+### My visit
+
+Decided (owner, 2026-12-21, AIO-945), for v0.9 Notify, when work items arrive. A service visit touches jobs, overrides, checks and notes that live on different pages, and nothing asked a technician about their own overrides before they left. My visit gathers one person's part of those records on one page, phone first. It keeps no copy and is not a second register.
+
+It opens from a button on Now and from the person menu, for the Technician role and up. It is a page of Operations with no tab of its own, at `/visit`.
+
+| Part | What it lists | What a person can do there |
+| --- | --- | --- |
+| My jobs | Open work items assigned to me or to my role, by due date, then place | Open the work item, move its status, add a note |
+| What I still hold | My overrides, maintenance and out of service marks, alarms I shelved, open captures, engineering mode and routing sessions, each with where and until when | Release, end or extend, one at a time, through that act's usual plan and right |
+| This visit | My notes, photos, checks and other acts since the visit began, and the count of unsent input | Open or add |
+
+**The node lists what is held.** One read returns everything a person holds, so a service added later appears here without a change to the page. An item leaves the list only when the node says it ended.
+
+**The visit is a window, not a record.** It starts at the person's first sign-in or act of the day, in site time, and never before their last finish. The person can move the start back by up to 7 days, a constant, which covers a visit across midnight or one nobody finished.
+
+**Finish visit** asks about each thing still held: release it now, or leave it until its end time. It releases nothing by itself, and a person may finish with things held. Something held “until released” has no end, so it is shown first and Finish needs a separate confirm that names each one. It warns about unsent input. While the page is not live, Finish is disabled. Finishing writes one journal entry of the kind `visit.finished`, a workspace kind and not an alarm one, with the person, the window, the last journal sequence covered and the report's digest.
+
+**The visit report** (AIO-298) opens in the report view, with JSON, CSV and print. It lists the person's acts from the audit trail, with their outcomes, and what they left held with each end time. An act the report does not know by kind is listed under “Other”, never dropped. A person reads their own report; another person's needs Read audit. To a reader without Read audit the report names nobody else: where another person's act belongs beside theirs, such as the witness of a test write or who assigned a work item, it says “another person”. A late item, typed during a visit and received after its finish, belongs to the next report, so a report never changes once made. The first release does not send it by email.
+
+### Unsent input on a phone
+
+Decided (owner, 2026-12-21, AIO-935): the phone keeps a person's own unsent input when the signal drops, and sends it later with both times. Plant rooms often have poor signal, and typing an observation twice is how observations stop being recorded. The rule against offline data was about building values, which can look current when they are not; a person's own words cannot. It arrives at v0.7 Commission with point checkout, the first page where a person types at the equipment.
+
+**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. Photos join when their storage on the node is designed. An observation, a reading, a note and a photo are each an ordinary API call with a key and a time typed; the node knows no special “late” call.
+
+**What never waits.** Commands, test writes, releases, acknowledgements, approvals, sign-offs, the stop switches and every change to configuration. Each needs the node's answer at that moment, so with no connection its control is disabled and says why. A write that left a phone late could move equipment nobody is watching.
+
+**What is stored.** In the browser's storage for the node's own address: the node id, the person, the subject's id and the name shown for it, the run and step for an observation, the kind, the text or image, the unit, the time typed and an idempotency key made at that moment. No value, trend, alarm or API answer is stored, and no token. An item is sent only to a node that answers with the same node id, since an address can come to mean another box.
+
+**How it is sent.** Items send by themselves, oldest first and one per request, once the page is live and the same person is signed in. Only an open page sends: the service worker holds no item and there is no background sync, so nothing leaves the phone while nobody is looking. The person sees each result, accepted or refused with its reason, and what an accepted item did: judged, kept as a note, or could not measure. An “Unsent” count in the header opens the list at `/unsent`, where each item can be sent, edited or discarded. An item leaves the list only when the node confirms it or the person discards it.
+
+**The key** is scoped to the person, so one person's key never answers another's call. The record on the node holds it, so a repeat after a lost answer makes no second record, however late it comes. The same key with a different body is refused, as for every call ([api-agent-interface.md](api-agent-interface.md)). So an item that was never sent, or that the node refused, may be edited, and an edit makes a new key and a new time typed. An item that was sent and got no answer may have arrived, so it is locked: the page sends it again unchanged and offers no edit until the node answers, and discarding it says that it may already be recorded.
+
+**Two times.** The node stores the time it received the item and, beside it, the time typed as the phone claimed it. Audit order always uses the first. The page shows both when they differ by more than 1 minute. The page also sends how far the phone's clock stood from the node's at the last contact before the item was typed and at sending. The node corrects the typed time by that, and marks it uncertain when the two differ by more than 5 seconds.
+
+**On arrival** the node checks rights, the subject and the origin of the delivering session as for any call; nothing the phone says about where or when changes that. It writes the ordinary journal entry of the item's kind, with both times, so the journal needs no kind of its own for a late one. A refused item stays on the phone with the reason, and its text can be copied.
+
+**A late item changes no decision.** A late observation is a note on its record and never judges a run or qualifies a point. A late reading is judged from history and never replaces a check the node received before it. Both rules, with their tests, are in [engineering-commissioning.md](engineering-commissioning.md) (“Late readings”, “On a phone”). A late note or photo is only ever a note or a photo.
+
+**What the node accepts.** The phone's own limits are a courtesy; the node keeps its own, and each is a typed refusal: text of at most 4,000 characters, a photo within the file store's limits, one item per request, at most 60 items a minute for one person, and a typed time at most 30 days old and at most 2 minutes ahead of the node after the correction above. The numbers are guesses. While the node's own clock is not trusted it accepts the item and marks the typed time uncertain.
+
+**Limits on the phone.** 100 items and 100 MB per person and node (guesses). These limits, the 1 minute, the 5 seconds and the bounds above are constants, not settings. At a limit the page says so before the person types more. Input belongs to the person who typed it: anyone else who signs in on that phone sees only that another person has unsent input, never the text. A session that ends keeps the items. Signing out asks first, and signing out anyway deletes them. A browser may clear its storage by its own rules, and WebKit's browsers do so for a site left unused, so the page asks the browser to keep it and never calls an unsent item saved ([WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)). A lost phone can expose what its owner had not yet sent, and no more than that.
 
 ### Units
 
@@ -386,7 +490,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 4. **Text is text.** Device, site and proposer text is rendered as text; raw HTML insertion is banned by lint. Untrusted fields keep their marking from the API.
 5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from.
 6. **Nothing in the browser decides authority.** The workspace hides what a role cannot do, as AIO-17 says, but every check happens on the node; the tests include a client that shows a hidden action and is refused.
-7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage.
+7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage. It keeps no building data there either, and a person's own unsent input is the only content it does keep (“Unsent input on a phone”).
 
 ## With AI off and with AI on
 
@@ -418,12 +522,26 @@ A screen that misleads an operator is a hazard as real as a wrong write. Each ca
 | An override dialog is open while someone else overrides the same point | The commit is refused because the plan moved; the dialog shows the new plan; nothing is sent |
 | A write is refused, or applied but shadowed | The display shows the outcome and the level in control; no new value is drawn |
 | A write fails at the device | “Failed” with the device code; the value shown is the read-back |
+| The signal is lost while an item is being sent | The item stays, locked, and is sent again unchanged; the node holds one record |
+| The same key arrives twice, or with a different body, or from another person | One record and the first result; a refusal; and an unrelated call |
+| An observation arrives after its step has closed | Kept as a note; the verdict and the point's qualification do not move |
+| A late pass arrives after a failed sensor check, or a late failure after a pass | The earlier received check stays current; the point says “check again” |
+| A reading typed on site is sent over a remote session | Refused with the reason and kept on the phone; accepted later from a local session |
+| A second person signs in on the phone | They see that another person has unsent input, never its text, and none of it is sent |
+| The phone's clock is wrong, or changes while items wait | The typed time is corrected or marked uncertain; an uncertain reading judges nothing |
+| The browser clears its storage | The count goes to zero and the page never claims the items were sent |
+| The item limit is reached | The page says so before more is typed; nothing older is dropped |
+| Finish visit while not live, with unsent items, or with something held until released | Disabled; a warning with the count; a confirm that names each one |
 | The person’s role lacks a right but a crafted request sends it | The node refuses; the workspace shows the refusal; nothing changes |
 | Device or proposer text holds markup, script or 10 kB of text | Rendered as capped plain text; no element created from it |
 | A floor plan upload is SVG, 40 MB, or not an image | Refused on the node with a reason; nothing stored |
 | A floor plan marker’s point is removed by a model publish | Marker shows “point removed”; nothing else on the plan moves |
 | 300 alarms arrive in a minute | List stays responsive; counts correct; one announcement, not 300 |
 | Shelved alarms are filtered away | The shelved count stays visible and non-zero |
+| The node does not count shelved, suppressed or out of service alarms yet | Each count reads “not available”, never 0 |
+| A fault case with no posted alarm is in a bulk selection | It cannot be selected; the selection says how many rows it left out and why |
+| A value in a sorted summary table goes stale | Its cell says so and the row stays put; the next sort puts it last |
+| A favourite’s equipment is removed, or leaves the person’s grant | The pin goes with one notice that does not name it |
 | Stop agents is pressed on a phone through the site link | The sheet lists what it undoes; one confirm trips it; the band shows on every open page |
 | A remote engineer in another time zone | Every time in site time, labelled; hover shows UTC |
 | A daylight saving day | Day charts span 23 or 25 hours with no duplicated or missing bucket |
@@ -448,7 +566,7 @@ Other Kelva notes and their issues:
 
 | Note | What this note needs from it |
 | --- | --- |
-| API and agents (AIO-18) | Catalog operations the workspace calls and nothing private: search over the published model; one equipment page read that returns the page’s facts in one call; the “why” query as an operation; the journal summary for a range with a per-person bookmark; per-person display preferences; saved views; floor plans and markers; one report document shape shared by every report kind. Stream topics already cover samples, events, claims, deployments, proposals and model changes |
+| API and agents (AIO-18) | Catalog operations the workspace calls and nothing private: search over the published model; one equipment page read that returns the page’s facts in one call; the “why” query as an operation; the journal summary for a range with a per-person bookmark; per-person layout choices, favourites and saved trend views (AIO-484, v0.8); the equipment summary read (AIO-938, v0.5); floor plans and markers; one report document shape shared by every report kind. Stream topics already cover samples, events, claims, deployments, proposals and model changes |
 | Command authority (AIO-15) | The “why does this output have its present value” query as a read any caller may run; the stop switch “what will this undo” as a dry run of the stop |
 | Alarms and events (AIO-10) | The attention list as one read; a journal read by subject for the “changes” tab; a shift note as a journal entry kind |
 | Configuration and identity (AIO-17) | Per-person display preferences (units, time format, theme) beside the site’s units of display; floor plans, markers and shared views in the configuration export and the backup bundle; presentation edits recorded in the audit trail |
@@ -461,17 +579,18 @@ Other Kelva notes and their issues:
 
 ## Screen inventory by milestone
 
-Each milestone adds the screens its kind of risk needs and nothing earlier: reading at v0.5, people writing at v0.6, sequences at v0.10, agents at v0.11. Issue labels W and N refer to the follow-up list below; AIO numbers already exist.
+Each milestone adds the screens its kind of risk needs and nothing earlier: reading at v0.5, people writing at v0.6, commissioning at v0.7, daily operation at v0.8, telling people at v0.9, sequences at v0.10, agents at v0.11. Milestones are as Linear holds them on 2026-12-21. Issue labels W and N refer to the follow-up list below; AIO numbers already exist.
 
 | Milestone | Screens | Issues |
 | --- | --- | --- |
-| v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
-| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans; owner site summary | W10 to W13, N4, AIO-815 |
-| v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879 |
-| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880 |
-| v0.10 Sequences | Attention list with cases joined; the logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
-| v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
-| v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
+| v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; equipment summary tables; attention list with alarms; alarm detail; case lists, case page, coverage and trial reports; trend views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95, AIO-938 |
+| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab | W10, W11, AIO-815 |
+| v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab; the shelve and out of service dialogs, with the shelved, suppressed and out of service lists | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879, AIO-939 |
+| v0.8 Operate | Attention list with cases joined; maintenance and out-of-use marks; floor plans; saved trend views and favourites; Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab; the site summary | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880, AIO-959, AIO-329, AIO-484, W12, N4, W13 |
+| v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page; My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525, AIO-945, AIO-298, AIO-944 |
+| v0.10 Sequences | The logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units; the “How it is meant to run” tab | W14, W15, AIO-941 |
+| v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims, schedule one-offs and open proposals in its sheet; assistant panel | W16, W17 |
+| v0.12 First release | Administration: security, updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
 
 After the first release (FS-15, Next): drawn graphics editor, zone regions on floor plans, lobby displays, time-lapse replay of a past period, dashboard builder, translations, PDF and scheduled reports (FS-16). Owner question 6 confirms the three that the gaps review proposed to move.
 
@@ -483,7 +602,7 @@ Each goes to the owner as one decision card with the recommendation below, in th
 | --- | --- | --- | --- | --- |
 | 1 | How is the workspace organised? | By place (site, building, space, equipment, point) with a Now page as home; alarms, cases, overrides, schedules and trends are lists that follow the place | Operators and technicians think in places; a device or component tree is the engineer’s view and lives in AIO-176 | Decided 2026-12-19: by place, with a Now home page |
 | 2 | How are floor plans and shared trend views edited? | Live, as presentation edits: journaled, kept as numbered revisions, Engineer right for floor plans and Operator right to share a view; not through the site model’s draft and publish | They change what people see, never what the node does; the alarm rule decision set the same pattern | Decided 2026-12-19: live, journaled, with revisions |
-| 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data |
+| 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data. Narrowed 2026-12-21 (AIO-935): the phone also keeps the person's own unsent input, never building data or a command |
 | 4 | Which units and languages does the first release show? | Units from the site setting, overridable per person; English only, with every string in a catalogue so a translation is a file | Mixed crews and remote engineers need their own units; translations wait for a site that needs one | Decided 2026-12-19: site units + personal override, English with catalogues |
 | 5 | What accessibility target does the first release meet? | WCAG 2.2 level AA on every screen, checked automatically in the gate and by hand at v0.12 | Public buildings and schools often require it in procurement, and it is far cheaper built in than retrofitted | Decided 2026-12-19: AA on every screen, checked |
 | 6 | Do lobby displays, time-lapse replay and the dashboard builder move after the first release? | Yes, to Next with the drawn editor | Generated pages and the Now page cover the operator’s daily need; these three add surface without a v1 story behind them | Decided 2026-12-19: all three to Next |
@@ -498,20 +617,25 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W2 | Point display in three sizes and the “why” panel: control and source tabs | Web workspace | v0.5 Watch |
 | W3 | Generated pages: site, building, space, system, equipment and point, with templates for the fifteen library kinds and a generic template | Web workspace | v0.5 Watch |
 | W4 | Fault case lists in two orders, the case page, and the coverage and trial reports | Web workspace | v0.5 Watch |
-| W5 | Trend views: honest drawing, context overlays, layouts, saved views, export | Web workspace | v0.5 Watch |
+| W5 | Trend views: honest drawing, context overlays, layouts, export (saved views were split out as AIO-484, v0.8 Operate) | Web workspace | v0.5 Watch |
 | W6 | Report view: tables with units, sort and filter, JSON and CSV export, print style | Web workspace | v0.5 Watch |
 | W7 | Now page and “since you were last here”, with mark as seen and the shift note | Web workspace | v0.5 Watch |
 | W8 | Drivers pages: each network's scan, review and enable, as AIO-8 decided | Web workspace | v0.5 Watch |
 | W9 | Phone layout pass: drawer, sheets, touch targets, web manifest, application-only service worker | Web workspace | v0.5 Watch |
-| N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.5 Watch |
-| N2 | One report document shape and the report operations that use it | API and agents | v0.5 Watch |
+| W19 | Unsent input on a phone: four kinds, sent once, both times kept (AIO-935, added 2026-12-21) | Web workspace | v0.7 Commission |
+| N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query (layout choices, favourites and saved trend views were split out as AIO-484, v0.8 Operate; the equipment summary read comes with AIO-938, v0.5 Watch) | API and agents | v0.4 Serve |
+| N2 | One report document shape and the report operations that use it | API and agents | v0.4 Serve |
+| N5 | Input typed earlier, on the node's side: key, both times, the bounds and typed refusals the four calls share (AIO-982); each record's issue uses it (AIO-929 readings, AIO-252 observations, AIO-872 notes) | API and agents | v0.7 Commission |
+| N6 | One read of everything a person holds, across claims, marks, shelves, captures and sessions, with where and until when (AIO-983) | API and agents | v0.9 Notify |
+| N7 | The visit window, `visit.finished` and the visit report built from the audit trail (AIO-298) | Site services | v0.9 Notify |
 | N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
 | W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
 | W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
-| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
-| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
-| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
-| W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
+| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.8 Operate |
+| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.8 Operate |
+| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.8 Operate |
+| W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the work item sheet (AIO-944); its report is N7 | Web workspace | v0.9 Notify |
+| W14 | The logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view. The attention list with cases joined was split out as AIO-959, v0.8 Operate | Web workspace | v0.10 Sequences |
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
 | W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.11 Agents |
@@ -534,4 +658,4 @@ Not checked:
 - Whether procurement at the pilot target (a school or an office) requires a named accessibility level.
 - The stream’s real caps and heartbeat; the 2,000 points and 15 seconds are AIO-18’s guesses, and the “not live” rule follows whatever the stream sets.
 - How a technician’s phone reaches the node on a real site network; that depends on AIO-177’s listener and certificate choices.
-- Any operator: no screen here was shown to an operator or technician. A bench walkthrough at v0.5 with someone who runs a building would test the organisation by place before more pages are built on it.
+- Any operator: no screen here was shown to an operator or technician. Operators first use it at the pilot, v0.12 First release (owner, 2026-12-21), so the pilot needs an operator with time for it and room to change screens afterwards.
