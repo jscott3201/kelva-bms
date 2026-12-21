@@ -4,14 +4,15 @@ use std::time::Duration;
 
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::scenario::{
-    END, FAN_COMMANDED_AT, FAN_PROVES_AT, START_PROOF_TIME, supply_fan_fails_to_start,
+    END, FAN_COMMANDED_AT, FAN_PROVES_AT, supply_fan_fails_to_start,
 };
 use kelva_bench_device::{ACTIVE, DeviceOptions, INACTIVE, Point};
 use tokio::time::{Instant, sleep_until};
 
 use crate::support::start;
 
-/// The step that the fault rule AHU-0039 is verified at.
+/// How often the test reads every point. No step of the scenario falls on a reading, so each
+/// reading sees the device before a step or after it, never the step itself.
 const STEP: Duration = Duration::from_secs(5);
 
 /// One reading of every point, at a time from the start of the scenario.
@@ -86,7 +87,7 @@ async fn the_fan_is_commanded_on_and_proves_only_after_the_hold() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_failure_outlasts_the_start_proof_time_once_and_then_ends() {
+async fn the_fan_fails_to_start_once_from_its_command_until_it_proves() {
     let trace = play().await;
     let runs: Vec<_> = trace
         .chunk_by(|a, b| a.fails_to_start() == b.fails_to_start())
@@ -95,20 +96,23 @@ async fn the_failure_outlasts_the_start_proof_time_once_and_then_ends() {
         panic!("the fan fails to start once: {trace:#?}");
     };
     assert!(failing[0].fails_to_start());
-    // The rule trips at the first step this long after the failure began, and must be seen tripped.
-    let lasted = failing[failing.len() - 1].at - failing[0].at;
-    assert!(lasted > START_PROOF_TIME, "{lasted:?}");
-    assert!(!before.is_empty() && after.len() > 1, "{trace:#?}");
+    // The readings are a step apart, so the failure is read from the first reading after the
+    // command to the last one before the fan proves, and at no other.
+    let (first, last) = (failing[0].at, failing[failing.len() - 1].at);
+    let (read_before, read_after) = (before[before.len() - 1].at, after[0].at);
+    assert!(
+        read_before < FAN_COMMANDED_AT && FAN_COMMANDED_AT < first,
+        "{trace:#?}"
+    );
+    assert!(
+        last < FAN_PROVES_AT && FAN_PROVES_AT < read_after,
+        "{trace:#?}"
+    );
+    assert!(after.len() > 1, "the fan keeps running: {trace:#?}");
 }
 
 #[test]
-fn the_start_proof_time_is_the_librarys() {
-    // AHU-0039 in the library's vectors: the failure to start is sustained for 15 s.
-    assert_eq!(START_PROOF_TIME, Duration::from_secs(15));
-}
-
-#[test]
-fn no_step_of_the_scenario_falls_on_a_step_of_the_rule() {
+fn no_step_of_the_scenario_falls_on_a_reading() {
     for at in [FAN_COMMANDED_AT, FAN_PROVES_AT] {
         assert_ne!(at.as_millis() % STEP.as_millis(), 0, "{at:?}");
     }
