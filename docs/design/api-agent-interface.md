@@ -12,6 +12,8 @@ Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothin
 
 **Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The first tool set grows by 16 tools, so that every promise a note makes to agents has a tool or is named as not for agents. A catalog entry also states its agent road (commit, propose or none) and whether it runs as a job; the stream gains the jobs topic; a renewal, like a release, needs no plan token. Level 4 and the list of what is never a tool follow the owner's answer to question 3 of the configuration note: an agent holding Publish may publish label and additive changes.
 
+**Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”.
+
 ## Summary and recommendation
 
 The node has one API: HTTP with JSON, described by an OpenAPI document, with one event stream beside it. Every operation is defined once in a typed catalog. The HTTP routes, the agent tools, the description of what a caller may do and the generated clients all come from that catalog. An operation therefore has one schema, one permission check and one audit record, whichever door the call came through.
@@ -352,17 +354,54 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Where it is offered | Office spaces on floors 2 to 5, by filter |
 | Effect | Lower the zone’s cooling setpoint by 1 °F |
 | Bound | Never more than 2 °F from the scheduled setpoint |
-| Duration | 2 hours, then released |
+| Duration | An adjustment: 2 hours, then released. After hours: the end the occupant asks for, such as 22:00, within the type’s limits |
 | Rate | 2 per space per hour |
 | Hours | Occupied hours only; a separate type covers after-hours air |
-| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19). Stop automation and how requests combine: next row (decided 2026-12-19, AIO-159) |
-| How requests combine | The latest request inside the bound wins and restarts its duration; the bound is measured from the value beneath, so requests never stack; an opposite request cancels the first (decided 2026-12-19, AIO-159). Stop automation releases request claims and refuses new ones |
+| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19, AIO-159) |
+| How requests combine | Fixed by the kind of request type, *adjustment* or *after hours*; see “Two kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
+
+### Two kinds of request type
+
+| Kind | Example | Two requests on the same point |
+| --- | --- | --- |
+| Adjustment | Too warm, too cold | The latest request inside the bound wins and restarts its duration. The bound is measured from the value beneath, so requests never stack. An opposite request cancels the first (decided 2026-12-19, AIO-159) |
+| After hours | Air until 22:00 | Every accepted request is kept, and the air runs until the latest end. A later, shorter request never ends another tenant’s air early (owner, 2026-12-21, AIO-159) |
+
+Two tenants on one air handler show why. One asks for air until 22:00, then the other until 20:00. Under “latest wins” the first would lose its air at 20:00.
+
+For after-hours requests this means:
+
+- The point still carries one Request claim, held by the request service. Its end is the latest end of the requests in place ([command-authority.md](command-authority.md), “Two writers at one level”).
+- Each request keeps its own start, end, status and occupant reference, so its use can be recorded on its own.
+- Cancelling one request ends only that request. The air stops when none is left (design lead, 2026-12-21).
+- The two kinds never share a point: a type that could command a point the other kind commands is refused when it is saved (design lead, 2026-12-21).
+- When the claim ends early, for example at Stop automation, every request behind it ends with its own status, and none comes back at a reset or a restart (design lead, 2026-12-21).
+
+These points are open. They are settled in this note before AIO-159 is Ready, and a builder does not choose them:
+
+| Open point | What has to be settled |
+| --- | --- |
+| Reach | What an after-hours request commands beyond one point: the zone and the air handler that serves it |
+| Later start and repeats | Whether a request may start later or repeat, and what each repeat records |
+| Values that differ | Two after-hours requests on one point with different effects, such as 1 °F until 22:00 and 3 °F until 20:00: which value holds when, and whether each bound is measured from the value beneath |
+| Limits | A hard latest end per type, a cap on the requests in place per point and per space, and a typed refusal for each. The occupant reference is untrusted text, so its rate limit alone cannot stop two apps that alternate from holding the air on. A later end raises authority, so it needs the durable commit and its audit record first, stays inside the grant’s lease limit and sends nothing to the device ([command-authority.md](command-authority.md), “Safety asymmetry”) |
+| Who cancels | The app that submitted, inside its own scope; what an operator and an administrator may end; what happens to requests in place when the site link setting is turned off. The last cancel uses the checked release |
+| Link down and late arrival | A request that never reached the node is not a request, and the node never queues one. “Late” is judged on the node’s clock, and a request whose end has passed is refused. A repeat with the same `Idempotency-Key` never moves the claim’s end. A request in place keeps its end when the link drops. What “until 22:00” means while the node’s clock is not trusted, and across a clock change |
+| Restart | Where the request rows live and which clock each end uses. The floor is already set: the request service places nothing again on its own ([supervision-recovery.md](supervision-recovery.md), “The lease rule”; [command-authority.md](command-authority.md), “Leases across a restart”) |
+| Atomicity and audit | The claim’s end and the request change commit in one transaction, and every accept, refusal, cancel and end is an audit record |
+| Statuses | The full list of request statuses, which the after-hours use records read |
+
+### Operations and callers
 
 The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
 
 The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant, which the node records in the audit trail as untrusted text. The node keeps no occupant accounts in the first release. A rate applies per space and per occupant reference, so one person cannot starve a floor.
 
-With no tenant app, an operator submits the same request from the workspace on an occupant’s behalf. With AI on, a conversational intake belongs to the tenant app and ends in the same four operations.
+Before the site link ships, a tenant app reaches the node over the site’s own network or a VPN road. A VPN road is remote, so the app’s grant needs the remote flag there, under the rules for its party ([remote-administration.md](remote-administration.md), “Remote as a permission”). Afterwards an off-site tenant app may also use the link, under a setting that covers occupant requests and no other write, off by default ([site-link.md](site-link.md), “Control in”; owner, 2026-12-21, AIO-51).
+
+Submitting, cancelling or ending an occupant request, of either kind, is never an agent operation (design lead, 2026-12-21). The node refuses it to an agent, and to any token marked as an agent’s, even when the grant names the request type, and offers no proposal for it. Otherwise an agent could place a Request claim that Stop agents does not release. A tenant app stays an application whatever software it runs inside: its requests keep their bounds, and Stop automation ends them.
+
+With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s occupant requests page (AIO-962; not designed yet). With AI on, a conversational intake belongs to the tenant app and ends in the same four operations.
 
 ## The extension model
 
@@ -508,7 +547,7 @@ All eight were answered by the owner on 2026-12-19, on decision cards.
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), the plan check and the loose ends doc. No owner decision of this note was changed.
 
-1. Occupant request actions claim at the Request level (13), decided 2026-12-19 (G1; AIO-181). Not settled, and kept open here: whether Stop automation releases request claims, and how two request types on one point combine (AIO-159).
+1. Occupant request actions claim at the Request level (13), decided 2026-12-19 (G1; AIO-181). Settled since on AIO-159: Stop automation releases request claims and refuses new ones (2026-12-19), and how requests combine depends on the kind of request type (2026-12-19 and 2026-12-21).
 2. An approved proposal performs the act the approver chose, as that person, and links the proposal (G8).
 3. The stream and describe operations cite the site revision number and the model section’s digest, never a bare model revision (DF3).
 4. The stream resumes from the node’s one journal in a bottom crate (DF17, decided; AIO-79).

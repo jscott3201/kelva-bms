@@ -164,7 +164,7 @@ Every value on every page, the floor plan included, is drawn by one component in
 | Age | Hidden while fresh and ok; shown as “4 min” when stale, not ok, or when the page is not live | Age comes from the node’s monotonic clock, never from the device’s time (AIO-8) |
 | Who is in control | A badge for commandable points, naming what is in control of the point’s priority array: Emergency, Operator, Demand, Agent, Request, Sequence or Schedule; a field schedule, observed or managed; “Outside at 8” for another writer’s slot on a device array, or “Outside” with no number over a virtual array; “Default” for the relinquish default, marked “following” on a shared point; or “Left at” a value when the array is empty and the point has no relinquish default | A shadowed claim adds a small mark; an override shows its end time |
 
-The badge’s level names are the node’s level names, not BACnet numbers; the slot number appears only for another writer’s slot on a device array and in the “why” panel. Request (slot 13) reads “Request” and names the tenant app; the occupant reference the app passed is shown only in the panel, as untrusted text.
+The badge’s level names are the node’s level names, not BACnet numbers; the slot number appears only for another writer’s slot on a device array and in the “why” panel. Request (slot 13) reads “Request” and names the tenant app, or the number of requests when several after-hours requests stand behind one claim; the panel lists each with its app and its end. The occupant reference the app passed is shown only in the panel, as untrusted text.
 
 A value the node has never confirmed is never drawn as if it were live. A point that was never read shows “never read”, not 0.
 

@@ -8,6 +8,8 @@ Status: accepted by the owner on 2026-12-19 with all eight decisions answered, a
 
 **Amended by the scheduling pass (AIO-56, 2026-12-20).** A slot a field schedule holds cannot be taken over: the schedule writes it again at its next transition, so a takeover would fight it (“Other writers on the same device”).
 
+**Amended by the building occupants review (AIO-159, owner, 2026-12-21).** Overlapping after-hours requests are all kept behind one Request claim, which ends at the latest of their ends. Requests end with their claim and are never brought back (“Two writers at one level”).
+
 **Amended by the priority array pass (AIO-780, owner, 2026-12-20).** Every commandable point has one priority array of sixteen slots with a relinquish default. A device array is the device's own, mirrored as before; a virtual array is kept by the node where the protocol has none. The section “One priority array for every point” states the model, and the level table maps levels to slots used on every point.
 
 ## Summary and recommendation
@@ -178,7 +180,7 @@ The node ranks writers by named levels and keeps numbers at the protocol edge. C
 | Operator | People: manual and timed overrides | 8 | The standard’s manual operator level |
 | Demand | Demand response sequences acting on the demand state | 10 | Below the operator, above all other automation |
 | Agent | Agents at autonomy level 3 | 12 | Above the sequence it adjusts, below demand |
-| Request | Occupant request actions, for a fixed duration per request type | 13 | Decided 2026-12-19 (AIO-159): below Agent, above Sequence. Demand and people beat it; it beats sequences and schedules |
+| Request | Occupant request actions, always with an end: a fixed duration for an adjustment, the end asked for within the type’s limits for after-hours air | 13 | Decided 2026-12-19 (AIO-159): below Agent, above Sequence. Demand and people beat it; it beats sequences and schedules |
 | Sequence | Deployed supervisory sequences | 14 |  |
 | Schedule | Schedules that write a point directly | 15 |  |
 
@@ -210,7 +212,15 @@ An edit is planned before it is applied. The plan lists every held claim that wo
 | Demand, Sequence | One deployment per point per level. A conflict is refused when the sequence is deployed (AIO-31), not at run time |
 | Schedule | One schedule per point, a field schedule that references the point included. A conflict is refused when the schedule is saved or published, naming both schedules (schedules-calendars.md, “One schedule per point”), not at run time |
 
-Request level, decided by the owner on 2026-12-19 (AIO-159): one Request claim per point, held by the request service. The latest accepted request replaces the earlier one and restarts its duration. Its bound is measured from the value beneath (the sequence or schedule value), so requests never stack. An opposite request cancels the one in place and the point returns to the value beneath. The rate limits per space and per occupant reference stop a point from being pushed back and forth.
+Request level, decided by the owner on 2026-12-19 (AIO-159): one Request claim per point, held by the request service. For adjustments such as too warm and too cold, the latest accepted request replaces the earlier one and restarts its duration. Its bound is measured from the value beneath (the sequence or schedule value), so requests never stack. An opposite request cancels the one in place and the point returns to the value beneath. The rate limits per space and per occupant reference stop a point from being pushed back and forth.
+
+After-hours requests combine differently: every accepted one is kept, and the air runs until the latest of their ends (owner, 2026-12-21, AIO-159). A later request with an earlier end leaves the end where it is. The rule holds for after-hours requests only ([api-agent-interface.md](api-agent-interface.md), “Two kinds of request type”). What follows from it is the design lead’s call (2026-12-21):
+
+- **One claim.** The point still carries one Request claim, held by the request service, with the kept requests behind it. Cancelling one request moves the claim’s end to the latest one left, and cancelling the last releases the claim.
+- **The two kinds never meet on a point.** A request type is refused when it is saved if it could command a point that a type of the other kind commands. The check runs again when a site revision is published, and a submit that would still bring both kinds to one point is refused. So a “too warm” never replaces or cancels a tenant’s after-hours air.
+- **Requests end with their claim.** When the Request claim ends for any reason other than its own end or a cancel, every request behind it ends at the same moment, each with a status that names the cause. That covers Stop automation, the point’s behaviour on loss, a planned shutdown, a restore or rollback, and another writer taking the slot. It holds for adjustments too. Where the behaviour on loss is Hold, the value stays on the point but the requests are over.
+- **Nothing brings them back.** Resetting Stop automation, a start of the node and a restored ledger never revive an ended request or place a claim from one. The occupant’s app asks again.
+- **Never an agent.** No agent submits, cancels or ends an occupant request, so no Request claim stands behind an agent and Stop agents has none to release ([api-agent-interface.md](api-agent-interface.md), “Operations and callers”).
 
 ### How levels reach a BACnet device
 
@@ -361,7 +371,7 @@ Decided by the owner on 2026-12-19: two switches, both on every local page.
 | Stop agents | Sets every agent to autonomy level 0, releases all Agent claims, and at once removes the schedule one-off changes agents made, listing what it removed (decided 2026-12-19). Withdraws agents’ open proposals (owner, 2026-12-21, [agent-tools.md](agent-tools.md)) | Anyone with the operator right | Administrator, fresh sign-in |
 | Stop automation | Also releases Demand, Request, Sequence and Schedule claims and refuses new ones (Request included by owner decision 2026-12-19, AIO-159). Field controllers run on their own logic. People can still command and release | Anyone with the operator right | Administrator, fresh sign-in |
 
-The bar to stop is low on purpose and the bar to restart is high. The state survives a restart: a reboot never re-enables writes. Releases are paced, and their progress is saved. A point whose behaviour on loss is Hold keeps its value on a stop, as on any other loss; there is no separate hold-on-stop flag. Resetting Stop automation first shows a dry-run plan of the claims it will re-assert, and the node re-asserts them paced, within a write budget per network.
+The bar to stop is low on purpose and the bar to restart is high. The state survives a restart: a reboot never re-enables writes. Releases are paced, and their progress is saved. A point whose behaviour on loss is Hold keeps its value on a stop, as on any other loss; there is no separate hold-on-stop flag. Resetting Stop automation first shows a dry-run plan of the claims it will re-assert, and the node re-asserts them paced, within a write budget per network. Request claims are never among them: the requests behind them ended with the stop (“Two writers at one level”).
 
 ### An agent that misbehaves
 
@@ -647,7 +657,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 14. The hard-stop risk is managed with device-side fallbacks for occupancy and demand targets and a site risk page (G13).
 15. An approved agent proposal performs the act the person chose, as that person (G8; AIO-158). Limits are stored in the point’s unit (DF11).
 
-Stop automation also releases Request claims already in place and refuses new ones, like the other node automation; a point whose behaviour on loss is Hold keeps its value (owner decision 2026-12-19, AIO-159). Two requests on one point: the latest wins and restarts its duration, the bound is measured from the value beneath so requests never stack, and an opposite request cancels (owner decision 2026-12-19, AIO-159).
+Stop automation also releases Request claims already in place and refuses new ones, like the other node automation; a point whose behaviour on loss is Hold keeps its value (owner decision 2026-12-19, AIO-159). Two requests on one point: the latest wins and restarts its duration, the bound is measured from the value beneath so requests never stack, and an opposite request cancels (owner decision 2026-12-19, AIO-159). The last three hold for adjustments; after-hours requests are all kept and the air runs until the latest end (owner decision 2026-12-21, AIO-159).
 
 ### Amendment for one priority array (AIO-780)
 
