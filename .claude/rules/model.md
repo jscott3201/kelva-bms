@@ -55,3 +55,6 @@ wins: tell the lead so this file is corrected.
   publish into the cache directory, never backed up, removed at the next publish or node update;
   the last revision that passed its check keeps its file until a newer one passes.
 - Generated output is deterministic: the same revision gives the same bytes and digest.
+- Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
+  it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
+  "Companies"). A company is not a tenant.

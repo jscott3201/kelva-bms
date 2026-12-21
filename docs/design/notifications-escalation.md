@@ -6,6 +6,8 @@ Accepted by the owner on 2026-12-19. Four of the six owner questions are answere
 
 **Since acceptance.** Personal quiet hours are stored as the person's own Boolean schedule with no targets, evaluated by the schedule service and edited in its week editor (owner decision, 2026-12-20; [schedules-calendars.md](schedules-calendars.md), “Time across the node”). Question 2 (reply codes) stays open and is to be asked again before v0.10 Sequences, when rotas are built. Milestones were renamed on 2026-12-20: the rest of notification lands in v0.9 Notify, and rotas, web push and the morning brief in v0.10 Sequences; “v0.4” in the owner answers below is the old name. Amended after the build lead’s review on 2026-12-20: a delivery id is unique per recipient, step, repeat and channel and cannot be guessed; only returned to normal and mirrored normal send “cleared”; in commissioning keeps notifying the job’s team; notification is a module of `kelva-alarms`; timers wait on the monotonic clock; the outbox has a cap and drops lowest priority first; every route ends in a role of last resort; each build issue carries its own test rows. [alarms-events.md](alarms-events.md) still describes routes and delivery as first written; where it differs from this note, this note is the later one and wins.
 
+**Amended on 2026-12-21 (owner, AIO-948).** From v0.10 Sequences a person may subscribe to the monthly site summary by email (“The monthly site summary”).
+
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
 
 ## Summary
@@ -243,9 +245,10 @@ Only alarms escalate. Every other notice is something a person subscribes to, to
 | A demand event announced or changed | The Operator role, and whoever is responsible for metering at the site, at once |
 | A comfort call follow-up due | Its owner, in the daily digest |
 | A place or equipment I follow changes condition | Nobody by default; any person can follow any place |
+| The monthly site summary | Nobody. Email only, and only the person can turn it on (“The monthly site summary” below) |
 | An update waiting, a backup made or failed | Administrators, in the daily digest (a failed backup is also a Node alarm) |
 
-A site may change these defaults per role. A person may change their own, to any channel, or to off.
+A site may change these defaults per role. A person may change their own, to any channel, or to off. The monthly site summary follows its own rules instead.
 
 ### The morning brief
 
@@ -258,6 +261,42 @@ The morning brief is the Now page of the operator workspace note (its “needs y
 - **Data leaving the site.** The AI paragraph sends the brief’s rows to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
 
 The brief is sent outside the workspace from v0.10 Sequences, by email or push as each person chooses (owner question 5, decided 2026-12-19).
+
+### The monthly site summary
+
+The one scheduled report of the first release: email only, from v0.10, off until a person subscribes, written without AI (owner decision of 2026-12-21, AIO-948). Every other scheduled report stays with FS-16. It exists for people who will not sign in each month, first of all the owner. The rest of this section is the design lead’s, 2026-12-21.
+
+**Who turns it on.** Only the person, for themselves. It is outside a site’s defaults per role and outside what an Administrator may set for someone else; an Administrator may only turn it off for them. A site switch, “Monthly site summary by email” in the Notifications settings group, stops it for everyone at once; it ships on, and turning it back on is a looser change. An agent or an application cannot subscribe.
+
+**What is sent.** The closed month’s stored report, read for that person through the one function that filters it by place and company ([operator-workspace.md](operator-workspace.md), “The month as a record”). Nothing is built for the email.
+
+| Who, and how the channel is set | What the message holds |
+| --- | --- |
+| A person of the owner’s side, email in full form | Plain text, complete on its own: the month’s sentence, each figure with its basis, fixed and verified, times per company, what was still open, and the link |
+| Email marked minimal | The site’s short name, “The June 2026 summary is ready” and the link. No figure and no name leaves the site |
+| A person of an outside party, however the channel is set | The minimal form. An email reaches them whether or not an access window is open, unless that grant has standing remote access, so the figures always wait for a sign-in |
+
+**What it never holds.** The name of a person as the node knows them (an account, an assignee, whoever closed a case) or their contact details, a work item’s title, note or any other free text, text written by a model, an attachment, or a link other than the node’s own. Equipment, place, rule and company names are the site’s text: URLs, markup and control characters are stripped from them, and each is cut to 80 characters. A section lists at most 50 rows, then a count of the rest, and the whole message is at most 64 KiB: past that, sections end early and say so.
+
+The full form does name companies, because times per company mean nothing without them, and a sole trader’s company name is a person’s name. So it goes only to the owner’s side; a site that does not want it to leave marks email minimal; and since an erasure cannot reach a message already sent, the page where a person turns the summary on says so.
+
+**When.** The planner reads the journal entry `report.closed` and writes one due row per report, person and channel, a unique key. It is due on the 1st at the person’s Digest time (07:00 by default), or when the month closes if that is later; the skipped and repeated hour follow the housekeeping job rule (“A job catches up once”, [schedules-calendars.md](schedules-calendars.md)). Personal quiet hours move it to their end, on its own and not inside the held digest. If it goes more than 24 hours late it says so. After a long outage the due rows are written once every missed month is closed, and only for the newest; its text names the older months, which are in the workspace, and each is journaled “skipped, newer month”.
+
+**How it travels.** When it is due, the node checks again that the person’s access stands, that the address is verified and that both switches are on, then writes one outbox row, which goes to the site’s mail relay through the egress guard like every other message.
+
+- **Priority.** Below every alarm: one that waits for the same relay goes first. It is never folded into a digest and does not count toward the rate limit. While the outbox is at its cap the due row waits, so it takes no room from an alarm and is not dropped.
+- **Once, with one honest exception.** One row is planned per person and month. If the node stops between the relay’s acceptance and the record of it, the message goes once more with the same delivery id. After a restore from a backup made before the send, the month may go again, and it says that the node was restored.
+- **Retries.** For 7 days from the day it was due, instead of the usual 24 hours, because it is not urgent. Then it is marked undelivered.
+
+| Failure | What happens |
+| --- | --- |
+| Mail relay down | It waits and is retried for up to 7 days. The failing destination raises its Node alarm as usual |
+| No mail relay set up | The preference cannot be turned on, and says why. If the relay is removed later: journaled “skipped, no mail relay” |
+| The address is removed, or was never verified | Journaled “skipped, no verified address”; a queued row is cancelled |
+| Access ended, or the person may no longer read the site summary | Journaled “skipped, no access” |
+| Undelivered after 7 days | The person sees it on their site summary: “The June email did not reach you” |
+
+There is no fallback to another channel. The stored report stays readable in the workspace whatever happens to the email, and the message is not an alarm, so it never escalates.
 
 ## Delivery, receipts and what happens when things fail
 
@@ -280,7 +319,7 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 | Queued | Written to the outbox | The planner |
 | Sent | The relay or provider accepted it | SMTP 250, HTTP 2xx |
 | Delivered | Reached the device | Not in the first release: the node opens no listener and polls no service, so a paging service keeps its own delivery reports |
-| Failed | Refused, or undelivered after 24 hours | The sender |
+| Failed | Refused, or undelivered after 24 hours (7 days for the monthly site summary) | The sender |
 | Opened | The person signed in through that link | The node itself, after sign-in |
 | Acknowledged | The person acknowledged the occurrence | Alarm handling |
 
@@ -288,9 +327,9 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 
 ### Retries and fallback
 
-- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note).
+- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note), and the monthly site summary after 7 days.
 - After 5 failed attempts in a row a destination is marked failing, and a Node alarm shows in the workspace only.
-- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped; Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
+- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped, except the monthly site summary, which is never folded or dropped and gets no row while the outbox is full (“The monthly site summary”); Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
 - **Fallback by person.** Each person’s contact plan lists channels in order. If a message to that person on one channel fails or stays unsent for 2 minutes while its destination is failing, the next channel in their plan is tried. A Critical message to an on-call person always uses at least two channels where the person has two.
 - **Fallback by step.** A route step may name a fallback destination for when its own is failing, such as the paging service’s webhook when the mail relay is down.
 
@@ -323,10 +362,11 @@ Each person sets how they are reached, inside limits the site sets per role, so 
 | Digest time | 07:00 site time | None |
 | Morning brief | Off; on for the Operator role if the site says so | None |
 | Subscriptions | The role’s defaults | None |
+| Monthly site summary by email | Off | The site switch. Only the person turns it on; it goes at their Digest time |
 | Mute an occurrence | None | Mutes that person for that occurrence only; the route still runs; not for Critical while on call |
 | Language, units, number and date format, 12 or 24-hour clock | The site’s settings | The first release ships English only |
 
-Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did.
+Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did; the monthly site summary they may only turn off.
 
 ### Language and units per recipient
 
@@ -347,7 +387,7 @@ The journal can answer “who was told about this, when, how, and what did they 
 
 | Entry | Holds |
 | --- | --- |
-| `notify.planned` | The journal entry it answers, the route and step, each recipient resolved and why (rota and who was on call, responsibility, role), who was skipped and why (quiet hours, muted, not verified) |
+| `notify.planned` | The journal entry it answers, the route and step, each recipient resolved and why (rota and who was on call, responsibility, role), who was skipped and why (quiet hours, muted, not verified; for the monthly site summary also no access, no verified address, no mail relay, switched off, newer month) |
 | `notify.attempt` | Delivery id, destination, contact method id, channel, the first and last attempt with their results and the count between, provider’s message id, a digest of the body. Every attempt is kept in the `delivery_attempt` table, pruned with the outbox |
 | `notify.receipt` | Delivered, failed, opened, with time |
 | `notify.digest` | The delivery ids a digest replaced |
@@ -440,6 +480,26 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B8 | Rota handoff across a daylight saving change | The handoff moves with the site’s clock |
 | B12 | Assistant paragraph containing a URL or markup | Stripped; the only link is the node’s own |
 | B12 | Assistant does not answer in 60 seconds | The brief goes without the paragraph and says so |
+| B14 | Node off from the 31st to the 3rd | The summary goes once after the month closes and says it is late |
+| B14 | Node off for three months | Three months closed; one message, for the newest, naming the other two |
+| B14 | The node stops after the relay accepted and before it recorded that | At most one more message, with the same delivery id |
+| B14 | Restore from a backup made before the send | At most one more message, which says the node was restored |
+| B14 | Mail relay down for 25 hours, and for 8 days | Sent when it returns; undelivered after 7 days, shown on the person’s site summary |
+| B14 | No mail relay, then a relay that is removed | The preference is refused with the reason; “skipped, no mail relay” |
+| B14 | Outbox at its cap on the 1st, with alarms waiting | The alarms go first; the summary waits, whole |
+| B14 | The person passed 10 messages in 10 minutes | The summary goes on its own, not in the rate digest |
+| B14 | Quiet hours until 08:00, summary due at 07:00 | It goes at 08:00 on its own, not in the held digest |
+| B14 | The clocks change on the 1st, and the Digest time falls in the skipped or the repeated hour | One message |
+| B14 | A subscriber’s access ended on the 30th; an address removed while the row is queued | Not sent; journaled with the reason |
+| B14 | A subscriber who may read one building of three | That building’s figures only, and no total that counts another |
+| B14 | A subscriber from an outside party, email in full form | The minimal form; a remote sign-in through the link outside an access window is refused, unless that grant has standing remote access |
+| B14 | A company whose name was erased before the send | “Removed company” |
+| B14 | Email marked minimal | Site short name, the fixed line and the link only |
+| B14 | A role default or an Administrator turns the summary on for someone | Refused |
+| B14 | The site switch is turned off while rows are waiting | None is sent |
+| B14 | A section of 300 rows; names of 500 characters | 50 rows and a count; names cut; the message within 64 KiB |
+| B14 | Equipment name with a line break, a mail header and a URL in it, listed as fixed | Header unchanged; the only link is the node’s own |
+| B14 | One work item, titled with a person’s name | Its id, equipment and times; the title is nowhere in the message |
 | All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
 
 ## Owner questions
@@ -488,6 +548,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B10 | Web push: VAPID keys, device subscriptions, service worker (AIO-435) | Site services and Web workspace | v0.10 Sequences |
 | B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
 | B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.10 Sequences |
+| B14 | Monthly site summary by email (AIO-948) | Site services | v0.10 Sequences |
 
 The bench scenarios that were B13 now sit with the issue each tests, in the table above.
 

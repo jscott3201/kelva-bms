@@ -33,6 +33,13 @@ decision, the note wins: tell the lead so this file is corrected.
   column beside it; where the rail holds another tree, place is a filter chip in the page head. The
   rail collapses to a 56 pixel icon strip, kept per person and workspace, and starts collapsed below
   1100 pixels (AIO-612).
+- Site summary reads top to bottom: status sentence, "needs you", tiles, fixed and verified, times per
+  company (AIO-240). The sentence comes from the note's table, worst row first; it never says
+  "normally" with a stop switch tripped, a Critical alarm active, a restricted start, a failed backup
+  or a figure not live. Sentence and "needs you" cover all the reader may read, whatever the rail has
+  selected. "Needs you" is at most five rows of the Now list and a link to it, with no act.
+- A closed month reads "as of" its close and describes the month, never the present. The node filters
+  places and companies in the read; the page never hides a row itself.
 - The side panel is one slot. From 1280 pixels it sits beside the main area; below that it lies over
   part of it and may cover page content and the page's own controls. It never covers the header, the
   status band, the section tabs, an open command or confirmation dialog, or the attention list, which
@@ -49,6 +56,10 @@ decision, the note wins: tell the lead so this file is corrected.
   Security from v0.12 (read-only, no act of its own), an Auditor on Audit, an Analyst on Cases
   (the form that gives the role for energy sets the person's own choice to Energy); an Owner signs in to Site summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
+- Energy is Site summary's second tab (v0.12): Overview, Meters, Emissions and a page per meter. People
+  whose work is energy land there. The meter tree is a table in the page. Its list holds energy
+  decisions, never alarms. Under 95% measured (a guess), show the measured part and no comparison
+  (`metering-energy-emissions.md`, "The energy pages").
 - Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
   and a detailed view per page, a personal preference, with the same records, acts and rights.

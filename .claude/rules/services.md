@@ -1,11 +1,12 @@
 ---
 paths:
   - "crates/kelva-alarms/**"
+  - "crates/kelva-energy/**"
   - "crates/kelva-history/**"
   - "crates/kelva-schedules/**"
 ---
 
-# kelva-alarms, kelva-history, kelva-schedules: site services
+# kelva-alarms, kelva-energy, kelva-history, kelva-schedules: site services
 
 Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
 [`alarm-handling.md`](../../docs/design/alarm-handling.md) (AIO-438),
@@ -69,6 +70,19 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - The workspace is the truth; every other channel is a copy. A message never carries a credential
   and never changes an alarm on its own. Acknowledging needs a signed-in session.
 - Only alarms escalate. Everything else is a subscription told once or folded into a digest.
+- The monthly site summary is the one scheduled report (v0.10, AIO-948): email only, opt-in by the
+  person alone (no role default, no Administrator), with a site switch. One due row per report, person
+  and channel; access, verified address and switches are checked again at the send. Not an alarm:
+  never escalated, never folded, no fallback channel, retried 7 days, once and marked late after an
+  outage. An outside party, and a channel marked minimal, get a pointer and the link only. No
+  account's name, free text, model text or link but the node's own; the full form does name companies.
+- A closed month is one whole-site document of rows, built once by `kelva-alarms` on a trusted clock,
+  named by digest and never edited (AIO-946). One function there filters it by the reader's places and
+  company and adds up the totals; the API operation and the email both call it, and nothing else opens it.
+- A work item's company comes from the site's list (`co_`, AIO-984). Never guess one; a person of
+  another company, an outside system and an agent never change it. A reader not of Site staff sees
+  only their own company's times. Nobody sets their own company, and only an Administrator marked as the
+  site's own gives an outside party Site staff.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
   step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
@@ -140,3 +154,19 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   Written after the request, with missing ones added at start (`occupant-services.md`).
 - An exception's 1 to 16 is its exception priority; the Schedule level's slot in the priority array is
   a different thing. Never call either one a bare "priority".
+
+## Energy
+
+- High-use check (v0.12): a limit a person sets per meter, outside occupied hours or at any time;
+  judged intervals in a row over it for the hold (60 minutes by default) raise a Low alarm. It judges
+  only complete or integrated intervals, says "not evaluated" with a reason otherwise, and never
+  writes to equipment or starts a demand event. The result is a pure function of the ledger, the
+  schedule and limit revisions and the after-hours requests with their actual times: a restart loses
+  no count and raises no duplicate.
+- A register rise above the meter's highest plausible rate is a broken interval, never energy. A
+  register read over Modbus feeds the ledger only with that rate accepted and a standing sensor check
+  or waiver.
+- A month's peak demand is a figure to read, with its time and measured share; a gap is never zero.
+- Every energy answer carries its coverage and basis; a total over meters the reader may not read
+  gives no number. Setting a limit and revising a month are
+  people's acts (`metering-energy-emissions.md`, "High-use check" and "The energy pages").
