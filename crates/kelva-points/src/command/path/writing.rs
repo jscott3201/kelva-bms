@@ -112,6 +112,7 @@ impl CommandPath {
             state: ClaimState::Pending,
             write: Attempt::none(Sent::No),
             ending: None,
+            under_way: None,
             release: Attempt::none(Sent::No),
             release_tries: 0,
             over_at: None,
@@ -267,7 +268,7 @@ impl CommandPath {
         let id = claim.id;
         // A release of the earlier claim may wait too. If this write never lands, that one is not to come back.
         if let Some(spot) = self.spots.get_mut(&point) {
-            spot.held = Some(Held::new(claim.clone(), earlier));
+            spot.held = Some(Held::new(claim.clone(), earlier, self.boot.id.clone()));
         }
         self.decide_releases().await;
         let result = self.device.apply(order).await;
