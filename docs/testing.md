@@ -60,7 +60,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   `kelva-node` checks the sample on it. A change confined to `docs/`, `changelog.d/`,
   `.claude/`, the licences and root Markdown runs hygiene only. The script fails closed: a path
   no rule names runs every lane, and so does a push of anything but one squash commit: several
-  commits, a new branch, or a merge commit such as a release merged into `main`. `CI OK` accepts a skipped job only when its lane was off
+  commits, a new branch, or a merge commit such as a release merged into `main`. `CI OK`
+  accepts a skipped job only when its lane was off
   ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
   part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
   web module that reads a file outside its own directory, which would let a prose-only change skip
