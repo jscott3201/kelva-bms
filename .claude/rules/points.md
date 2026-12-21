@@ -7,7 +7,8 @@ paths:
 
 Source: [`docs/design/command-authority.md`](../../docs/design/command-authority.md) (AIO-15),
 [`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
-[`docs/design/units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
+[`docs/design/units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
+[`docs/design/after-hours-requests.md`](../../docs/design/after-hours-requests.md) (AIO-159) and the owner decisions
 recorded on them. If a rule here disagrees with the note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
@@ -127,6 +128,22 @@ wins: tell the lead so this file is corrected.
   Requests end with their claim (Stop automation, loss, shutdown, restore, another writer), and no
   reset, start or restored ledger revives one or places a claim from it. An agent never submits,
   cancels or ends one, whatever its grant says (AIO-159).
+- An after-hours request commands only occupied, on the units that feed the space and the air handlers
+  upstream of them (not one marked "follows its zones"), and never on a point whose behaviour on loss is
+  Hold or Safe value, that has no relinquish default, or whose write model is "none". Every point is
+  checked before the first write. Zone units are written first; an air handler only once a unit on its
+  path is confirmed. Points unconfirmed at the start limit (5 min) are dropped. A request with no whole
+  air path left (a unit and its air handlers) ends everywhere.
+- Defaults: 12 h a request, 24 h unbroken per space, 30 days ahead; past a limit refuse, never shorten.
+  A submit needs an `Idempotency-Key`. The request, the claims' ends and the audit record commit in one
+  transaction. The occupant reference stays on the request row (never audit, events or logs) and is
+  blanked after 13 months.
+- Request statuses: `waiting`, `starting`, `running`, `partly`, `held_back`, `ended` with one cause from
+  the note's closed list. Every way a Request claim can end maps to one cause; add both together.
+- Request claims survive a restart of the process, and a reboot with a trusted clock; a planned shutdown
+  ends running requests. One lost at the device is not written again. The first start on a restored,
+  rolled-back or returned store ends every open request, waiting ones included. An app that loses its
+  access ends none of its requests.
 - A standing claim's slot (Demand, Sequence, Schedule) found empty after a device restart is written
   again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
   the point is marked contested. The node never fights another writer.
@@ -140,7 +157,8 @@ wins: tell the lead so this file is corrected.
   on-site test write before automation may command a point. People are exempt from both.
 - A sensor check compares a point with an instrument and writes nothing. Only a person in a local
   session records one; a stale, faulted, overridden or out of service value is never judged. It
-  blocks no write, fault rule or promotion, and it qualifies nothing: it is its own record kind
+  blocks no write, fault rule or promotion (from v0.12 the energy ledger asks for one on a Modbus
+  meter register), and it qualifies nothing: it is its own record kind
   (`sk_`), and the qualification gate reads only test write records (`ck_`)
   (`engineering-commissioning.md`, "Sensor checks", AIO-929).
 - An observation judges a test write only when the node receives it while the step it names is

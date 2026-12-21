@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”).
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”). Amended on 2026-12-21 with tenant records (see “Tenants”; owner decisions of that day).
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** The device profile and naming rule proposers, and review by equipment with accept and reject, arrive in v0.5 Watch, so a person can classify before templates and bulk acceptance arrive in v0.7. With AI on, an agent's main output is naming rules and profiles drafted from examples a person labels, checked by a rule trial and a proposal check against the pinned vocabulary pack before it writes them. The proposal check is a bounded dry run ("Amendment: graph store and SHACL validation"). A device's physical place is a model relation, `device_place` (device, space, mounted-in label), so a retired space fails the publish check like a retired population member.
 
@@ -45,7 +45,7 @@ Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-1
 
 ## Entities and relations
 
-The model has six kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name.
+The model has seven kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name. The seventh, the company, says who does work on the site and is not part of the building.
 
 ### Entities
 
@@ -57,6 +57,9 @@ The model has six kinds of entity. Five are the usual ones. The sixth, the group
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
 | `equip_group` | Loop, system or named set: a chilled water loop, a hot water system, “north wing VAVs” | id, kind (loop, system, set), class, name | Brick `Loop` and `System` subclasses for loops and systems; none for a plain set |
 | `point_meaning` | Meaning of one point | point id, class, owner (equipment, space, group or site), quantity, role note, lifecycle state | Brick `Point` subclasses and the `oco:` ones |
+| `company` | Company that does work on the site, from v0.9 Notify | id (`co_`), lifecycle state. The name is an operated record kept apart, so that it can be erased | None; not in the generated graph, the Haystack view or the Turtle export |
+
+The company record, who may set a person’s company and how it differs from a tenant are in [alarm-handling.md](alarm-handling.md), “Companies” (AIO-984).
 
 The `point` table itself belongs to the point layer (AIO-8): stable id, device, name, kind, unit, direction, poll class. The site model adds `point_meaning` beside it and never writes to `point`. A point with no `point_meaning` row is collected and trended but is invisible to binding.
 
@@ -80,6 +83,49 @@ A relation that has one target is a column. A relation that has many is a small 
 | A device is mounted in a space | `device_place` (device, space, mounted-in label) | none; host fact | Finding a controller on site; the onboarding strip ([device-onboarding.md](device-onboarding.md)) |
 
 Medium on `feeds` is a short closed list: air, chilled water, hot water, condenser water, steam, refrigerant, electricity, gas. It is as deep as the first release goes. Ducts, pipes and connection points are not modelled.
+
+### Tenants
+
+Added on 2026-12-21 (AIO-925). From v0.8 Operate the model records which tenant held which spaces and meters, from when to when. Who held a suite on a given evening cannot be worked out later, so the node records it before anything reports on it. A site tag cannot do this: it has no dates.
+
+The owner decided four things that day: tenants are kept with dates from v0.8; the statement per tenant comes after the first release; a tenant’s share of a shared meter is in the open node; rates, lease rules and charges are not. The rest of this section is the design lead’s, and the calls a site would notice are marked.
+
+**Tenants are operated records, not part of a site revision** (design lead). They change with the people who rent, not with the building; nothing a program, a rule or a graph reads depends on them; and a revision is read, compared, exported and handed over by everyone who holds Read. So a change to a tenancy takes effect when it is saved, moves no site revision, and keeps every earlier version, like the other operated records ([data-and-service-patterns.md](data-and-service-patterns.md), “Record kinds”).
+
+| Table | One row per | Main columns | Kind and key |
+| --- | --- | --- | --- |
+| `tenant` | Organisation that holds space in the building | id, name, external reference (what the site’s own accounting system calls it), lifecycle state | Operated record, `te_…` |
+| `tenant_space` | Tenancy of one space | tenant or *vacant*, space, first day, last day or none | Operated record, keyed by space and ordinal, because a vacant row has no tenant |
+| `tenant_meter` | A tenant’s use of one meter | tenant, meter, share, first day, last day or none | Operated record, keyed by tenant and ordinal |
+
+All three are in the node store and belong to `kelva-model`. Each save has a number of its own, the *tenant change*, which the audit trail and the after-hours records cite.
+
+- **Days are site days.** A tenancy runs from the start of its first day to the end of its last day in the site’s time zone, so the day clocks change has 23 or 25 hours. With no last day it is still running. A first day after the last day is refused.
+- **One tenant per space at a time** (design lead). A save refuses two rows of one space that overlap, whether they name the same tenant, two tenants or *vacant*. A suite two tenants share is modelled as two spaces.
+- **A space inherits.** A space with no row for a day takes the row of the nearest space above it that has one, so a tenant of a whole floor needs one row. A vacant suite on a leased floor therefore needs its own *vacant* row, which stops the inheritance. Ending a suite’s own tenancy hands it back to the floor’s tenant from the next day, and the preview says so and offers the *vacant* row.
+- **Shares.** A share is a whole number of hundredths of a percent, from 1 to 10,000. The shares of one meter on one day add up to at most 100 % (design lead), and the rest is shown as unassigned; a save refuses more, and refuses two overlapping rows of one tenant on one meter. A tenant’s own meter is a share of 100 %. From v0.8 the node only stores the share. Splitting units by it comes with the statement per tenant, after the first release, and it splits units, never money.
+- **No tenant is an answer.** A question about a day with no row returns “none recorded”, and a vacant day returns “vacant”; never the tenant before or after.
+- **Leaving.** A tenant that leaves is retired, not deleted. Retiring a tenant, or publishing a revision that retires a space or a meter, is refused while a row on it is still open; the refusal names the space or meter, not the tenant, and says that a person with Tenant work ends the tenancy first. The preview of an ended tenancy also lists the grants whose scope covers its spaces, because a tenant app may still hold them, and the after-hours requests there that start later, for staff to keep or end. Ending a tenancy ends no request by itself.
+- **Host facts.** Tenants are not in a site revision, the generated graph, the Haystack view or the Turtle export. The binder never reads them. A grant’s scope names spaces, not tenants (design lead).
+- **Bounds, proposed.** 2,000 tenants, 20,000 rows of tenancies and shares together, and 20,000 rows in one import, checked before the file is parsed further. Name and reference are untrusted text, cleaned as `FieldText` and at most 256 and 64 bytes.
+
+**Changes and corrections.** A person changes tenancies by hand or loads them from a file; one file is one save, taken whole or refused whole. A save is previewed first:
+
+1. **Preview.** The node checks the rows and lists the after-hours records whose tenant the change would alter, with their number and hours per tenant ([schedules-calendars.md](schedules-calendars.md), “After-hours use records”). The model declares the question as an interface and `kelva-node` wires the schedule service to answer it, so `kelva-model` never depends on `kelva-schedules`. If the answer does not come, the save is refused and nothing changes. A change that would alter more than 5,000 records (proposed) is refused too, with the advice to split it by space or by dates.
+2. **Save.** The save carries the preview’s token and a reason, and is refused if anything it listed has changed. The tenancy changes at once, and records opened from then on use it. A record already written keeps its tenant and is marked “correction waiting”, with the tenant the change gives. The schedule service writes the marks by following the numbered tenant changes with a cursor, so a crash after the save loses none; until its cursor reaches the newest change, every read of after-hours records says that corrections are still being worked out.
+3. **Confirm.** A person accepts or declines each waiting correction (design lead), or all that one tenant change made in a single act, which shows the number and refuses if the list has changed since it was shown. Loading months of past tenancies uses the same act. Until then every read shows the earlier tenant and the mark.
+
+A record whose tenant a person named or assigned is listed apart and is never part of the single act. A later change that touches the same record replaces the waiting correction. A correction may give a tenant that has since been retired, because that tenant did hold the space then.
+
+**Personal data.** A tenant is an organisation, and the record has no contact and no lease text. But an organisation’s name can be a person’s name, and beside dated evening use it is then personal data, so name and reference are classed personal everywhere. To erase them, an administrator blanks both with every earlier version of them; the id, the dates and the hours stay. The audit record of an erasure or a rename says that the name changed, not what it was or became. Two limits, shown to the person who asks: a bundle or export made earlier still holds the name until it is deleted, and restoring such a bundle brings it back, so the erasure is done again after a restore.
+
+**Rights.** Two rights cover all of this, and [settings-and-rights.md](settings-and-rights.md) says who holds them. *Read tenant records* reads names, tenancies, shares and after-hours records. *Tenant work* creates, names, renames and retires a tenant, saves and imports tenancies and shares, assigns a tenant to an after-hours record and confirms corrections. Read alone shows whether a space is let, not to whom. An export of the site directory holds the tenant files only for a person who also holds Read tenant records; for anyone else it leaves them out and its manifest says so. A backup bundle holds them, encrypted like the rest.
+
+**Agents have no part in it.** An agent never holds either right, whatever its grant says. No agent tool returns a tenant’s name, a tenancy or an after-hours record, the model tools included, so none of it reaches a model provider through the node, and there is no proposal for a tenancy. A person can still have any assistant turn a list into an import file, and loads it themselves.
+
+The reads and acts here are operations of the one API catalog like any other, marked not for agents.
+
+**Tests the build owes.** A move on a clock change day; two rows that overlap by one day; a vacant suite on a leased floor; shares of 100.00 % and 100.01 %; a retired space with an open row; a correction to a past day before, during and after a restart; a revision, its difference and its export hold no tenant; an export with and without the right; an agent whose sponsor holds both rights is refused; a single act on a list that changed; a save while the schedule service is down, one over the record limit, and a crash between the save and its marks; an erased name after a restore; a name with control characters, and an import one row over the limit.
 
 ### Derived points
 
@@ -196,7 +242,7 @@ The view itself is in the first release because the workspace’s filter languag
 
 ### Site tags
 
-A site also needs labels the vocabulary will never hold: a tenant name, a cost centre, a maintenance contract, “critical”. These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
+A site also needs labels the vocabulary will never hold: a cost centre, a maintenance contract, “critical”. (A tenant is a record with dates, not a tag: “Tenants” above.) These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
 
 A site may not go further and define its own classes (owner decision, 2026-12-19). A missing class is proposed to the ontology repository.
 
@@ -230,6 +276,7 @@ Before a publish goes through, the node works out what it touches:
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
 - **Saved views, alarm rules and schedules** that name a retired entity. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, and `kelva-node` wires the two. If the answer does not come, the publish is refused, never let through unasked.
+- **Open tenancies** on a space or meter the revision retires, which block it (“Tenants” above).
 
 The list is shown to the publisher. Nothing in it is fixed up automatically.
 
@@ -254,7 +301,7 @@ On every publish a generator walks the accepted rows and writes RDF triples for 
 | Each entity’s class, name and stable IRI | Live values and history |
 | Part, point, feeds, location, membership and metering edges, written in both directions | Proposed or rejected facts |
 | Each point’s unit as a QUDT unit and its quantity | Protocol addresses, unless export asks for them |
-| Site tags | Pairings, populations and derivations, which are host facts with no Brick term |
+| Site tags | Pairings, populations, derivations and tenants, which are host facts with no Brick term |
 | The revision number and digest, on the graph itself | Drafts |
 
 The node runs no reasoner. Inverse edges are written out by the generator. A question about subclasses (“every temperature sensor”) is answered by a SPARQL property path over the loaded vocabulary, or, on the hot path, by a stored class closure table.

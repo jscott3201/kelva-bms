@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-**Since acceptance.** Amended on 2026-12-20 by the scheduling-across-the-system design pass, with three owner decisions taken that day (questions 7 to 9 below): following schedules (a site, building and zone layer, flattened at save), one time vocabulary for the whole node (state schedules, windows and jobs), and one shipped occupancy mode set. The pass also states BACnet's date and schedule types at full fidelity and how a value is encoded at each kind of target. New sections: “Following schedules”, “BACnet types and value encoding”, “Time across the node” and “Brick, Haystack and 223P”. Words: the 1 to 16 on an exception is its *exception priority* (BACnet's eventPriority); the Schedule level's slot in the priority array is a different thing. Amended on 2026-12-21 after the build lead's cross-note pass (AIO-818, AIO-823): a field schedule's slot is never an orphan, an outside override or a manual override, and the slot survey refuses it per point.
+**Since acceptance.** Amended on 2026-12-20 by the scheduling-across-the-system design pass, with three owner decisions taken that day (questions 7 to 9 below): following schedules (a site, building and zone layer, flattened at save), one time vocabulary for the whole node (state schedules, windows and jobs), and one shipped occupancy mode set. The pass also states BACnet's date and schedule types at full fidelity and how a value is encoded at each kind of target. New sections: “Following schedules”, “BACnet types and value encoding”, “Time across the node” and “Brick, Haystack and 223P”. Words: the 1 to 16 on an exception is its *exception priority* (BACnet's eventPriority); the Schedule level's slot in the priority array is a different thing. Amended on 2026-12-21 after the build lead's cross-note pass (AIO-818, AIO-823): a field schedule's slot is never an orphan, an outside override or a manual override, and the slot survey refuses it per point. Amended the same day with “After-hours use records” (owner decision, AIO-926).
 
 ## Summary
 
@@ -318,7 +318,7 @@ Added on 2026-12-20 (owner decision, question 8). Every timed feature in the nod
 - **Outside the window shape.** An until-released override has no end and is not a window; it stays in the override register with its review date, and the review date is a reminder in the register, not an entry in Ending soon.
 - **One list of what ends soon.** The “Ending soon” view of the alarm handling note reads every window kind through one query.
 - **A one-off change stays a special event.** It must reach a controller, so it is stored in local wall time inside its schedule, and shown as a window with its end and time left.
-- **A job catches up once.** A job missed during an outage runs once at the next start and is recorded as late. A job due at a local time in a skipped or repeated hour runs once for that local date, at the first instant after a skipped hour. Jobs wait for a trusted clock. A missed schedule change is still never replayed: a job is housekeeping, not equipment intent.
+- **A job catches up once.** A job missed during an outage runs once at the next start and is recorded as late. A job due at a local time in a skipped or repeated hour runs once for that local date, at the first instant after a skipped hour. Jobs wait for a trusted clock. A missed schedule change is still never replayed: a job is housekeeping, not equipment intent. The close of a month for the site summary is one job per month, so each missed month is closed ([operator-workspace.md](operator-workspace.md), “The month as a record”).
 - **A job never writes by itself.** Removing expired one-offs from a controller is a job that asks command authority for a property write, after it checks the field schedule's drift digest; a diverged schedule gets no write. The job timer lives in `kelva-node` and reads next-run instants from `kelva-schedules`.
 
 ## Brick, Haystack and 223P
@@ -376,7 +376,60 @@ Neither changes a schedule. Both read it and act at their own level.
 
 **Demand response** acts at the Demand level, above Schedule and Sequence. The demand response note (AIO-58) owns the strategies. From schedules it needs only read access: is the space occupied, when does that change, what is scheduled during the event window. Pre-cooling before an event is a sequence reading the same points.
 
-**Occupant after-hours requests** are bounded claims under command authority’s Invoke right, not schedule edits. The schedule service contributes two things: the answer to “which schedule governs this zone”, and the comparison of scheduled and effective occupancy, which is the after-hours usage record the open core keeps for billing systems.
+**Occupant after-hours requests** are bounded claims under command authority’s Invoke right, not schedule edits. The schedule service contributes two things: the answer to “which schedule governs this zone”, and the comparison of scheduled and effective occupancy, from which the node keeps its after-hours use records (next).
+
+### After-hours use records
+
+Added on 2026-12-21 (AIO-926). From v0.8 Operate the node keeps one list of the air that ran outside the schedule, with the tenant it was for. Comparing scheduled with effective occupancy gives the hours, but not who asked, and that cannot be worked out later.
+
+The owner decided that day that these records are kept from v0.8, that they outlive the occupant request behind them, that overlapping requests are all kept, and that the statement per tenant follows the first release. The rest is the design lead’s, and the calls a site would notice are marked.
+
+**Two facts, kept apart: what was asked, and what ran.**
+
+- *Asked* belongs to the ask: a start and an end, as they were asked. The actual start and end stand beside them, and the asked times are never overwritten.
+- *Run* belongs to the place: every span in which effective occupancy was occupied while the **base schedule** said it was not. The base schedule is the resolved schedule with its one-off changes left out; the evaluator is pure, so it gives that value from the same revision. A one-off to stay open late therefore counts as after-hours use here, while the high-use check of [metering-energy-emissions.md](metering-energy-emissions.md) counts it as occupied, because there it is expected use. Without the base schedule, “stay open until 21:00 tonight” would count as no use at all, because the schedule itself then says occupied.
+
+| A record holds | From |
+| --- | --- |
+| Spaces | The space asked for, or the spaces the occupied point serves |
+| Tenant | One tenant or *unassigned*, and where it came from: named on the ask, the space’s tenancy, a confirmed correction, or assigned by a person |
+| Source | Occupant request, one-off change, operator override, the controller itself (a button or its own schedule), or not known |
+| Asked | Start and end; empty when nobody asked through the node |
+| Actual start and end | When the ask really began, an early start to be ready included, and really ended, with the cause of an early end. For a request both are the request’s own ([after-hours-requests.md](after-hours-requests.md), “What a request keeps”); for a one-off or an override they are when it took effect and when it ended |
+| Ran inside the ask | The part of the place’s run that falls between the actual start and the actual end; *not known* for any part that could not be read |
+| Overlap | Whether another record covers part of the same time and place. It is a yes or no and never says whose |
+| Links | The request, exception or claim behind it, and the schedule revision and tenant change used |
+
+- **One record per ask and tenant.** Overlapping after-hours requests on shared equipment are all kept and the air runs until the latest end (owner, 2026-12-21, AIO-159). If A asks for 18:00 to 22:00 and B for 18:00 to 20:00, the place ran from 18:00 to 22:00, A’s record shows four hours and B’s shows two, each with the overlap mark. B is never shown the hours A added. The node does not divide shared hours.
+- **Several tenants behind one ask.** An override or a one-off on an air handler can reach suites of several tenants. It makes one record for each tenant and one unassigned for the rest, each with its own spaces.
+- **A space’s run is read at the space.** It comes from the zone’s own occupied point, never from the air handler’s where a zone has one. Otherwise tenant B would show hours each time A books air on the same air handler. Where no point below the air handler exists, its point is used and the record says “read at the air handler”, because those hours may be somebody else’s.
+- **No hour is left out because of how it started.** A run, or a part of one, that no ask covers gets a record of its own with nothing asked. A part shorter than 5 minutes (proposed) stays on the place’s run and gets no record.
+- **Where the tenant comes from.** A tenant named on the ask wins. Otherwise it is the tenancy of the space on that site day ([site-model.md](site-model.md), “Tenants”), and this is always so for a request from a tenant app, a wall button, the controller’s own schedule and an override, which name nobody. A vacant space, or one with none recorded, gives *unassigned*: a state, not a guess.
+- **A one-off change, or a request staff send for somebody, may name a tenant;** a one-off may also carry a ticket number, for a request taken by phone. The right to make the change is enough to pick “the tenant of this space”, shown without a name to a person who does not hold Read tenant records; naming any other needs Tenant work. An agent’s one-off names nobody. The ticket number is at most 20 digits, `-`, `/` and `.`, with no letters, because it stays in the schedule’s revisions, where a caller’s name could not be erased. The record does not copy it.
+- **Midnight, tenancies and clock changes.** Times are instants, so a record that crosses midnight is one record and a night when clocks change counts the hours that passed. A tenancy ends at midnight on the site’s clock; a record still running then ends there and a new one opens for whoever holds the space next. A read for a period returns every record that touches it, with the hours inside the period.
+- **What cannot be read is not known.** Time when effective occupancy was stale or bad, its device was lost, the node was off or its clock was not trusted is *not known* and shown as such. A last value is never held over it. A place with no effective occupancy to read has every hour not known, and its records still hold what was asked.
+- **Asks that never began.** A refused request, and one with no actual start (cancelled while waiting or starting, missed, or could not start), makes no record.
+- **Field schedules.** For a managed field schedule the base schedule is the node’s own revision. For one the node only observes, it is the copy last read, whole: a one-off made at the controller cannot be told from an event, so it counts as schedule and its hours are not after-hours use. While that copy is stale the run is *not known*, and so it is where no schedule governs the space.
+- **A point that flaps.** Runs less than 1 minute apart are one run. A point keeps at most 100 runs per site day; past that the rest of the day is one span marked “flapping” and *not known* (both proposed).
+- **Units only.** Rates, minimum hours, free hours and charges are commercial and not in the node.
+
+**What a request does is not settled here.** What it commands, booking ahead, restarts, and the closed lists of statuses and causes that a record reads belong to [after-hours-requests.md](after-hours-requests.md) (AIO-159). The node keeps no repeats (owner, 2026-12-21, AIO-159), so a weekly booking is separate requests, and each gets its own record, opened at its actual start.
+
+| Table | Kind | Key |
+| --- | --- | --- |
+| After-hours use | Ledger record: opened, ended, closed; written only by the node | `ah_…` |
+| Its spaces | Rows of the record | `ah_…/n` |
+| Tenant assignment | Append-only log: tenant, where it came from, the tenant change, who and why. The newest is the record’s tenant, and earlier ones stay | `ah_…` and ordinal |
+| Waiting correction | Append-only log: the tenant a tenant change gives, then its outcome as a further row: accepted, declined or replaced by a later one | `ah_…` and ordinal |
+| Run | Append-only log of spans per occupied point, with quality and the base schedule’s revision | Point and ordinal |
+
+All are in the node store and belong to `kelva-schedules`. The person-assigned tenant is therefore never written into the row the node writes.
+
+**Reading.** Reading needs the Read tenant records right, and assigning a tenant or confirming a correction needs Tenant work ([settings-and-rights.md](settings-and-rights.md)). A tenant app does not read these records; it reads the status of its own requests. A billing system reads them by period, place and tenant through one paged API read, as JSON or CSV. The read also answers “changed since this cursor”, so an assignment made after a month was read is not missed. The records are in the bundle, not in the site export.
+
+**How long.** They are kept for the node’s life (design lead), because a billing dispute can come later than the 13 months a request keeps its occupant’s reference. From v0.12 First release an administrator may prune records older than a chosen date after exporting them, as for the audit trail, and the pruning is an audit record. A record never holds the occupant’s reference. It links to the request, whose row stays when the reference on it is blanked ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”).
+
+**Tests the build owes.** A one-off that extends the evening gives its hours; A and B as above; the overlap mark holds nothing that names or counts the other tenant; a run with no ask; B’s zone stays dry while A’s air runs on the shared air handler; a request missed or cancelled while waiting; a point that flaps all night; an override across two tenants; a record across midnight, across the end of a tenancy and across both clock changes; a stale point, a lost device and a restart part way each give *not known*; an ask ended early keeps its asked end; a one-off by an Operator that names a tenant who does not hold the space is refused; a ticket number with a letter is refused; a tenant app and an agent are refused the read; an assignment after a cursor is returned by the next read.
 
 **The equipment timeline.** For any equipment, the workspace draws one timeline of the schedule, overrides, demand events and sequence activity, built from the schedule revision and the claim ledger. A person asking “why is the fan on at 05:30?” reads the answer off it. It is the “why” panel’s Timeline tab; the site timeline, every site schedule as a row, is the Schedules tab’s landing view (“In the workspace” below; [operator-workspace.md](operator-workspace.md), “Section tabs”).
 
@@ -561,5 +614,7 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
 | 18 | AIO-783 One window record and the Ending soon query across window kinds | Site services | v0.8 |
 | 19 | AIO-784 One job timer: next run from the evaluator, catch up once, recorded | Node platform | v0.8 |
+| 20 | AIO-925 Tenant records: tenancies, meter shares, names, corrections and import ([site-model.md](site-model.md), “Tenants”) | Site model | v0.8 |
+| 21 | AIO-926 After-hours use records: asks, runs, tenant assignment and the read by period; after AIO-925 and AIO-159 | Site services | v0.8 |
 
-Rows 17 to 19 were added on 2026-12-20. The same pass changes AIO-82 (full date forms, BACnet field names, state maps, follower fields), AIO-87 (pattern tests at month ends, job next-run), AIO-84 (decode every form, State_Text, UTC_Offset sign), AIO-94 (no state map means observed only), AIO-96 (followers take points from their parent), AIO-105 (reads of schedules by place with their source, and a preview across a parent and its followers), AIO-107 and AIO-522 (followers in the editor, Ending soon), AIO-86 (patterns and differently numbered Multi-state Values on the bench) and AIO-430 (personal quiet hours stored as a schedule).
+Rows 20 and 21 were added on 2026-12-21. Rows 17 to 19 were added on 2026-12-20. The same pass changes AIO-82 (full date forms, BACnet field names, state maps, follower fields), AIO-87 (pattern tests at month ends, job next-run), AIO-84 (decode every form, State_Text, UTC_Offset sign), AIO-94 (no state map means observed only), AIO-96 (followers take points from their parent), AIO-105 (reads of schedules by place with their source, and a preview across a parent and its followers), AIO-107 and AIO-522 (followers in the editor, Ending soon), AIO-86 (patterns and differently numbered Multi-state Values on the bench) and AIO-430 (personal quiet hours stored as a schedule).
