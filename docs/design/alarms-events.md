@@ -464,7 +464,7 @@ Each is brought as one decision card with the recommendation below, in this orde
 
 ## Follow-up implementation issues
 
-To be cut when this note is accepted. Milestones are proposals against the first release plan.
+Cut in Linear after acceptance. A row that names its issue carries the milestone Linear holds on 2026-12-21; the others are as first proposed. The owner moved the attention list and the chatter, flood and stale handling forward that day.
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
@@ -473,14 +473,17 @@ To be cut when this note is accepted. Milestones are proposals against the first
 | Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.5 Watch |
 | Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.3 Collect |
 | Classes, acknowledgement, notes, and the alarm API | Site services | v0.5 Watch |
-| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.5 Watch |
-| Shelving, out of service and suppression by design | Site services | v0.9 Notify |
+| Alarm list and detail in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.5 Watch |
+| Alarm rule editor in the workspace (AIO-488) | Web workspace | v0.9 Notify |
+| Shelving, out of service and suppression by design (AIO-97) | Site services | v0.7 Commission |
+| Shelve and out of service screens, with the three hidden views (AIO-939) | Web workspace | v0.7 Commission |
 | Routes, queues, email, webhook and heartbeat | Site services | v0.9 Notify |
 | Acknowledge on device as a device action through command authority | Points and commands | v0.7 Commission |
-| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.6 Command |
-| Attention list across alarms and fault cases | API and agents | v0.10 Sequences |
+| Alarm rules on equipment templates; orphaned rules in publish impact (AIO-117) | Site model | v0.10 Sequences |
+| Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.8 Operate |
 | Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
-| Chatter, flood and stale handling; the monthly report | Site services | v0.10 Sequences |
+| Chatter, flood and stale handling (AIO-102), before the notifications that depend on it | Site services | v0.9 Notify |
+| The monthly alarm report (AIO-923) | Site services | v0.10 Sequences |
 | Agent access: notes and proposals | API and agents | v0.11 Agents |
 
 ## Amendments after the cross-feature reviews

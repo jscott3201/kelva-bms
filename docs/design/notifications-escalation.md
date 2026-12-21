@@ -183,7 +183,7 @@ A notification is a pointer, not a key: whoever holds the message learns that an
 
 ### When nobody can reach the node from outside
 
-The node opens no inbound path to the internet, and the open product has no relay. Off site, a person reaches the workspace only if the site gives them a way in, such as its VPN. Where it does not, an on-call technician at home can be told but cannot acknowledge, so escalation would keep calling more people while the first one is already driving in.
+The node opens no inbound path to the internet, and the first release has no relay: the open relay a site can host itself comes with the site link after it ([site-link.md](site-link.md)). Until then, off site, a person reaches the workspace only if the site gives them a way in, such as its VPN. Where it does not, an on-call technician at home can be told but cannot acknowledge, so escalation would keep calling more people while the first one is already driving in.
 
 A possible answer, owner question 2, was a reply code that pauses escalation for 30 minutes, never acknowledges, and reaches the node only by outbound polling. It was deferred on 2026-12-19, and with SMS, voice and chat behind a webhook (question 3) the node has no channel to poll for replies. In the first release, a person off site with no way in is told and drives in; a paging service with its own acknowledgement may stop its own calls, but not Kelva’s escalation. When question 2 returns, alarm handling’s rule that acknowledgement is the one fact that stops escalation needs an amendment to admit a pause.
 

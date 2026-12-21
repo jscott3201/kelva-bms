@@ -20,7 +20,8 @@ decision, the note wins: tell the lead so this file is corrected.
   lists scoped to the place.
 - Now shows one "needs you" list ordered by urgency: the attention list's records plus every item
   due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
-  each with its one action; it reads those records and changes nothing twice (AIO-231).
+  each with its one action; it reads those records and changes nothing twice (AIO-231). Open fault
+  cases join the attention list at v0.8, in the node's order, a case and its alarm as one row (AIO-959).
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
   header; each has its own fixed section tabs, and the header's safety parts, the left rail's slot
   and the side panel are shared (AIO-773).

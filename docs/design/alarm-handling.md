@@ -392,7 +392,7 @@ Kelva adds measures the standards leave to each site, because a building’s ala
 
 ### Where people see them
 
-- **Monthly alarm report** (accepted, AIO-102) carries every measure above, with each row linked to its rule or unit.
+- **Monthly alarm report** (accepted, AIO-923) carries every measure above, with each row linked to its rule or unit.
 - **A tile on the site summary**: alarms per day this week against target, and acknowledged within response time.
 - **The handover sheet** carries the shift’s flood summaries and stale alarms.
 
@@ -554,7 +554,7 @@ Thirteen gaps are filled by this note, and nine conflicts are named; two of the 
 
 | Id | Gap in the accepted notes | Filled here by | Build issue it lands in |
 | --- | --- | --- | --- |
-| A1 | An occurrence ended by a rule edit, a suppression or a case snooze looked like a return to normal | End causes from a closed list; only true recoveries count as normal | AIO-81, AIO-102 |
+| A1 | An occurrence ended by a rule edit, a suppression or a case snooze looked like a return to normal | End causes from a closed list; only true recoveries count as normal | AIO-81, AIO-102, AIO-923 |
 | A2 | A flood had a start rule and no end rule | Ends after a 10-minute window with fewer than 5 new alarms; flood summary | AIO-102 |
 | A3 | Chattering had no end | Ends after 60 minutes with no new occurrence | AIO-102 |
 | A4 | An acknowledged alarm had no owner after the acknowledging person left | Owner on the occurrence; pass to and take over; flag after 12 hours | AIO-93, new handover issue |
@@ -564,7 +564,7 @@ Thirteen gaps are filled by this note, and nine conflicts are named; two of the 
 | A8 | Rules held no reason for their priority | Rationalisation fields; the site alarm philosophy page | AIO-81, AIO-93 |
 | A9 | Who acknowledged at the device is unknown | Later: read BACnet audit logs where devices keep them | No issue yet |
 | A10 | “The site picks one notifier per kind of event” had no shape | The notifier-per-kind table | AIO-92, AIO-93 |
-| A11 | The monthly report had six measures and no targets | Ten standard measures with targets, six Kelva measures, the counting rules | AIO-102 |
+| A11 | The monthly report had six measures and no targets | Ten standard measures with targets, six Kelva measures, the counting rules | AIO-923 |
 | A12 | Work items had a name and no record | The record, its statuses, inbound updates with an idempotency key | New issue |
 | A13 | A failed sensor taken out of use could silence a Critical rule unnoticed | “Critical alarm not watching” on the Now page daily | O1 maintenance issue |
 
@@ -631,7 +631,8 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | AIO-97 shelving and suppression | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
 | AIO-98 routes and delivery | Moves to the notifications note’s issues; keeps the class’s route id |
 | AIO-100 attention list across cases | Acknowledge on a case row acknowledges the alarm only; “Acknowledge and take” as two acts (A5, K8) |
-| AIO-102 chatter, flood, stale, report | End rules (A2, A3), the metric set and counting rules (A11) |
+| AIO-102 chatter, flood, stale (v0.9 Notify) | End rules (A2, A3) |
+| AIO-923 monthly alarm report (v0.10 Sequences) | The metric set and counting rules (A11) |
 | AIO-103 agent access | Bounds, proposal expiry, pace, the answer to owner question 2 (K3) |
 | AIO-117 rules on templates | Bulk edit plan, “changed from template” view |
 
