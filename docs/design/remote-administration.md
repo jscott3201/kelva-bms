@@ -223,7 +223,7 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It
    recorded.
 6. Routing-table edits on site routers, behind the device-action right.
 
-Engineering mode is entered per session (design lead, 2026-12-21, AIO-563). A person with the
+Engineering mode is entered per session (design lead, 2026-12-21, AIO-563), only with Engineering write; a device-action right alone does not enter it, and each device action inside it still needs its own right. A person with the
 Engineering write right ([settings-and-rights.md](settings-and-rights.md)) turns it on for their own session with a fresh sign-in; it ends when they turn it off, when
 the session ends, or at the session's idle limit, and it is never carried to another session or
 restored after a restart. Every act in it is still checked one by one against the person's rights

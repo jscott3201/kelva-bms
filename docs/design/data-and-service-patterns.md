@@ -165,7 +165,7 @@ Formats stay at revision 1 until 1.0, so the revision cannot tell one layout fro
 - An older bundle, audit export, site directory, canonical document or device profile is converted through the same chain when it is loaded (a restore, an import). Its signature, where it has one, is checked on the bytes as written, before conversion, with the envelope description of the layout it names; `kelva` carries those descriptions with the conversions.
 - The log store stays outside the set, as [logging.md](logging.md) says: logs age out and a foreign segment is read as hostile input.
 
-The running node still reads only its own layout, with the one exception of sealed history files above.
+The node store reads only its own layout; an older exchange file is converted when it is loaded, and a sealed file is read in its own revision.
 
 ### References across crates
 

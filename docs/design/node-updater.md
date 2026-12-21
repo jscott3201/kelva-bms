@@ -167,7 +167,7 @@ failed versions unless the request carries `retry_failed`. Unpacking:
 - Only regular files that the manifest lists as builds for the box's architecture, with the hash it gives. No links, devices, named pipes, set-user or
   set-group bits, absolute names or `..`. Modes become 0644, or 0755 where the manifest marks a file executable.
 - At most 2,000 entries, 256 MiB a file, 512 MiB in all, and 120 seconds.
-- Free space checked first: twice the unpacked size, plus the sizes of the node store and the history SQLite file for the copies the switch will make.
+- Free space checked first: twice the unpacked size, plus the sizes of the node store and the history SQLite file for the preflight's copies, which are removed before the switch makes its own of the same size.
 - Into `builds/.staging-<random>/`, synced, then renamed to `builds/<version>/`, so a half-unpacked build never has a
   version's name. The updater creates every file itself, as root, and never changes an owner.
 
@@ -291,7 +291,7 @@ or a window.
 The state record, `updater/state.json`, is written to a temporary file, synced, renamed and its directory synced
 before every step. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
 starting, window, committed, returning, return window, restoring, rolling back. Every step can run twice with the same result: a link
-rename leaves either link whole, and a store step looks at which of the live, converted and pre-update files exist
+rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
 before it moves one.
 
 `kelva-updater-recover.service` reads the record at boot, before the node starts, and only moves files:
@@ -302,7 +302,7 @@ before it moves one.
 | stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: remove `next/` in each directory, record the update abandoned; the node starts as before |
 | swapping, starting | Finish the swap in each directory and the links; the node starts as the new build and the window unit opens a full window |
 | window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
-| returning | Finish the links and the store swap of the return |
+| returning | Finish the links and the swap of the return in each directory |
 | return window, restoring, rolling back | Finish any file step; the window unit reopens the window |
 
 One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a

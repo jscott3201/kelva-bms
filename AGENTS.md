@@ -178,8 +178,9 @@ design note; where they disagree, the note wins and the rule is corrected.
     keeps the format revision it was sealed with, a new revision appears only at a minor version's
     first candidate, and every build reads every revision the node has written with a bounded
     hostile-input reader and refuses a newer one it does not know with a typed error. Until 1.0 every
-    build carries every conversion since the first site layout. A running node still reads only its
-    own layout, with that one exception (owner, 2026-12-19,
+    build carries every conversion since the first site layout. The node store reads only its own layout;
+    an older exchange file is converted when it is loaded, and a sealed file is read in its own
+    revision (owner, 2026-12-19,
     2026-12-20 and 2026-12-21; `docs/design/configuration-identity.md`, question 7;
     `docs/design/releases-and-channels.md`; `docs/design/data-and-service-patterns.md`).
 11. Pin every GitHub Action by full commit SHA with its tag in a trailing comment.
