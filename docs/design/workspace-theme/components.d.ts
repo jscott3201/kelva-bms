@@ -298,7 +298,7 @@ export declare function LiveAnnouncer(props: { message?: string }): React.ReactE
 export type WorkspaceKey = 'operations' | 'engineering' | 'administration' | 'summary';
 export type WorkspaceSection =
   | 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents'
-  | 'Readiness' | 'Import' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
+  | 'Readiness' | 'Drivers' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
   | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
   | 'Summary' | 'Energy';
 /** `landing` is the end state; a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order. */

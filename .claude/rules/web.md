@@ -28,8 +28,9 @@ decision, the note wins: tell the lead so this file is corrected.
   node page (`operator-workspace.md`, "The shell").
 - Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
-  and a detailed view per page, a personal preference, with the same records, acts and rights
-  (`operator-workspace.md`, "Drivers").
+  and a detailed view per page, a personal preference, with the same records, acts and rights.
+  Settings edits and enabling points are draft changes that publish; point writes go through
+  command authority; device acts through engineering mode (`operator-workspace.md`, "Drivers").
 - Equipment pages lead with the generated schematic and live values where the class has parts;
   other classes fall back to key values by role and a 24 hour trend (AIO-242).
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
