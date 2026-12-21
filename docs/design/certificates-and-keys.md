@@ -137,7 +137,7 @@ Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`,
 
 | Field | Holds |
 | --- | --- |
-| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, log destination (anchors and pins for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), a trust anchor and what it is trusted for |
+| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, log destination (anchors and pins for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), archive target (anchors and pins for the site's S3-compatible store, [histories.md](histories.md)), a trust anchor and what it is trusted for |
 | Algorithm and size | ECDSA P-256, ML-DSA-65, Ed25519 and so on |
 | Quantum status | Computed from the policy's algorithm table, never typed |
 | Subject, issuer, SHA-256 fingerprint, SPKI pin | As the certificate states, bounded and escaped like rusty-bacnet's diagnosis text |

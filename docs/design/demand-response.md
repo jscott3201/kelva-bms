@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: demand targets on virtual arrays) and on 2026-12-21 in its wording sweep (AIO-823).
 
 Every demand signal the node receives resolves to one demand state per demand group: a mode and a level from 0 to 3. Verified library sequences turn that state into setpoint shifts, written at the Demand command level with a lease. A new host crate, `kelva-demand`, owns the state, the OpenADR 3 client, the served BACnet Load Control objects, demand monitoring, the baseline and the event report. It contains no control logic and never writes to equipment.
 
@@ -243,7 +243,7 @@ This is the seam between the open core and a commercial optimizer. The optimizer
 
 Demand writes use the command authority design unchanged. This section says how a demand strategy uses it.
 
-- **The level.** A deployment whose program belongs to the demand family claims at the Demand level, which sits below Operator and above Agent, Sequence and Schedule (BACnet priority 10 in the shipped default table). A person assigns that level at promotion. A person’s override therefore always wins, and a shed wins over normal control.
+- **The level.** A deployment whose program belongs to the demand family claims at the Demand level, which sits below Operator and above Agent, Request, Sequence and Schedule (slot 10 in the shipped default table). A person assigns that level at promotion. A person’s override therefore always wins, and a shed wins over normal control.
 - **What is written, in order of preference.** A demand limit level or offset point in a controller that applies it itself. Then a zone setpoint. Then an equipment enable or stage limit. Never a valve, damper or speed, which the decided rule on direct outputs already restricts.
 - **Leases.** Each claim is a short lease the running deployment renews every frame, as for any sequence. The demand state’s own end is a second, longer limit: when the state returns to normal the strategy ramps to zero and stops renewing.
 - **Recovery.** A shed ends by stepping down one level at a time, with a dwell at each step, and groups recover at staggered offsets. The rate of change is a tuning input, as Title 24 asks. This is what prevents a rebound peak larger than the peak avoided.
@@ -264,7 +264,7 @@ A strategy that writes an adjusted setpoint to the point it also reads would add
 | The agent stop is tripped | Demand writes stay; agent claims on tuning inputs are released and each returns to the next claim or its default |
 | The strategy fails or is held | Its claims lapse and each point falls to its own policy, as decided for every sequence |
 | The meter goes stale | The limiter holds, its level lapses, limit mode ends, and an alarm is posted. Events continue |
-| The node stops hard | BACnet slots do not expire. The boot sweep of the command authority note finds and reports them. The worst case is a bounded setpoint shift left in place until restart. Where the controller offers one, a device-side fallback (a heartbeat point or the controller’s own timer) is set for demand targets, and every demand target without one is listed on the site’s risk page |
+| The node stops hard | BACnet slots do not expire, and a virtual-array point keeps the last value the node wrote. The boot sweep of the command authority note finds and reports them. The worst case is a bounded setpoint shift left in place until restart. Where the controller offers one, a device-side fallback (a heartbeat point or the controller’s own timer) is set for demand targets, and every demand target without one is listed on the site’s risk page |
 
 The design fails toward comfort: when the node cannot tell, it releases and alarms. The cost is a possible demand peak or a missed event. The last row is the one place this is not automatic, and it is the residual risk the command authority note already carries.
 
