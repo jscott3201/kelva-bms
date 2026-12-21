@@ -165,7 +165,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Change settings, one per group | That group's settings, toward the safer side or where no direction exists | As the groups table says | Never; an agent drafts |
 | Administer node | The Supervision and resources group's Change settings right (box settings); restart, park and unpark a part; restart the node (`node.restart`), which alone needs a fresh sign-in | Administrator | Never |
 | Connect own agent | Make one sponsored agent for oneself at Observe, 30 days at most, without the remote flag ([agent-experience.md](agent-experience.md), owner question 2) | Every starter role for which AI is on; the AI and agents group's self-serve setting turns it off for the site | Never |
-| Administer access | People, agents, roles, grants, paired readers (off-site copies and sample feeds, [site-link.md](site-link.md)), limits, the allow list, the level table; notification destinations, profiles and secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
+| Administer access | People, agents, roles, grants, paired readers (off-site copies and sample feeds, [site-link.md](site-link.md)), limits, the allow list, the level table; notification destinations, profiles and secrets; the archive target and its secrets (an authority change, [histories.md](histories.md)); reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
 | Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor | Read audit under a grant; Back up never |
 | Read logs | Read the node log without personal fields; `auth` records and personal fields also need Read audit and otherwise come back as ids ([logging.md](logging.md)) | Technician and up | Under a grant; an application principal may hold it to pull logs |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
@@ -294,11 +294,14 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
 | Settings operations (list, explain, change) with direction, bounds and cases 41 to 52 | `v0.4` |
+| The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |
 | Site ranges and locks, changed from default, posture rows | `v0.8` |
 | Workspace settings pages and personal preferences, generated from the register | `v0.8` |
 | Settings profiles | `v0.8` |
 | Site-defined roles | `v0.12` |
+
+The settings pages stay at `v0.8` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but no real site runs before `v0.12`, so until `v0.8` they are read and changed with `kelva settings`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.
 
 The supervision, node updater, remote administration and certificates notes take their settings groups from this note.

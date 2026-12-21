@@ -49,6 +49,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - `kelva mcp connect` bridges a stdio agent host to the node's `/mcp`: it holds the agent's renewal
   secret (from an environment variable or a file, never an argument), renews the access token, and
   holds no tools, caches nothing and answers nothing itself.
+- `kelva login` signs a person in through the browser with a device code, so the session is theirs and
+  carries their origin and, on a remote road, a fresh second factor (v0.4, AIO-814). `kelva settings list`,
+  `explain` and `change` (same issue) call the three settings operations and nothing else; bounds, direction and rights are the node's, and a refusal prints the node's reason code.
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
   at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic. `kelva-node` gains no
@@ -192,7 +195,8 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 - Field text never goes into a message: templates plus classed fields. Values that may carry a
   secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Destinations (OpenTelemetry over HTTPS, syslog) push, as the one scoped exception to pulling,
+- Destinations (OpenTelemetry over HTTPS, syslog) push, as one of the two scoped exceptions to pulling (the other is the copy of sealed
+  history files to the site's archive target, `histories.md`),
   reading the store by a cursor kept in the log store directory; they are bounded in time and
   response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
   exporter. Redaction works on field classes, never on matching text.
