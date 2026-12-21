@@ -60,7 +60,7 @@ device's points are on no equipment.
 
 ## Screens on the path
 
-The import pages (scan, review, enable) follow [operator-workspace.md](operator-workspace.md) and the
+The Drivers pages (each network's discover, review and enable, owner 2026-12-21) follow [operator-workspace.md](operator-workspace.md) and the
 rest follow [engineering-commissioning.md](engineering-commissioning.md). This note adds four rules
 to them:
 
@@ -73,13 +73,13 @@ to them:
    program, file and notification class objects by default. The enable summary shows the poll load
    against the network budget, the expected history growth per day and each point's recording
    policy, and says that history starts now.
-4. Until the networks page arrives in v0.7, Import shows the networks read-only with where each one is
-   set. A point with no accepted owner has no generated page: it shows on its device page and in an
-   Unplaced list under Import until it is described.
+4. Until network settings become editable in v0.7, each network's page under Drivers shows them
+   read-only with where each one is set. A point with no accepted owner has no generated page: it shows on its device page and in an
+   Unplaced list under Drivers until it is described.
 
 ### The guided flow
 
-Decided (owner, 2026-12-21, question 3): from v0.7 Commission, Import offers "Add a device", one page
+Decided (owner, 2026-12-21, question 3): from v0.7 Commission, Drivers offers "Add a device", one page
 that walks one device or one profile batch through stages 1 to 6 in order: scope, accept, enable,
 describe with the profile or template proposals, publish a small draft, and bind the rules that now
 apply. Every step writes the same records as the tab pages and the flow stores no state of its own,
