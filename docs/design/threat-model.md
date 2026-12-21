@@ -48,7 +48,7 @@ The scope is one Kelva site node and everything that talks to it: people, servic
 | Credentials and keys | Sessions, tokens, the data key, listener and BACnet/SC keys, the node CA and signing key, OIDC and OpenADR secrets | Impersonation of people, the node or the site |
 | The audit trail | Answers who did what to the equipment | An attacker erases their tracks, or a site cannot prove what happened |
 | Site configuration and bindings | A binding decides which physical object a point id reaches | A published binding change moves a qualified, allowed point to another object, so a write lands on equipment nobody tested (W10) |
-| Site data | Floor plans, the point list, history, occupancy counts, occupant request references | Reconnaissance for a physical or cyber attack; personal data exposure |
+| Site data | Floor plans, the point list, history, occupancy counts, occupant request references, tenant names with their dates and after-hours use | Reconnaissance for a physical or cyber attack; personal data exposure |
 | Availability of the node | Schedules, sequences, alarms and demand response depend on it | Loss of supervision. Field controllers keep running on their own logic |
 | Backups and the recovery key | One bundle holds the whole site, secrets included | A stolen bundle plus a stolen recovery sheet is the whole site |
 | The build and content supply chain | Releases, engine and library pins, npm and crates dependencies, imported content | Every node that updates runs the attacker’s code |
@@ -169,7 +169,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | G2 | An agent approves its own work, or a host’s confirmation prompt is taken as a person’s | A4 | No self-approval; approval only by a signed-in person in the workspace (AIO-18) | Test S1 |
 | G3 | A leaked agent token | A2, A6 | Token at most one hour (a first figure in the API note), record expiry, three off switches, sponsor cap (AIO-18) | The assistant process stores its renewal secret and model key: protect them like the node’s (F8) |
 | G4 | A standalone agent outlives the person who made it | A3 | Records the creating administrator, expiry, listed on the admin page (AIO-18) | Alarm 14 days before a standalone agent expires, and when its creator is disabled |
-| G5 | Site data carried off through the model provider or the agent host’s other tools | A4, A6 | Model runs outside; AI off removes the route; provider shown in the exposure statement (AIO-18, AIO-177) | Not controllable by the node. State it in the guide; per-role data classes (history, occupant references) never sent to roles that do not need them |
+| G5 | Site data carried off through the model provider or the agent host’s other tools | A4, A6 | Model runs outside; AI off removes the route; provider shown in the exposure statement (AIO-18, AIO-177) | Not controllable by the node. State it in the guide; per-role data classes (history, occupant references, tenant records) never sent to roles that do not need them |
 | G6 | DNS rebinding or a stray browser tab reaching `/mcp` | A2 | rmcp host and origin checks set explicitly and tested (AIO-18) | Test S5 |
 | G7 | An agent floods the node or the field | A4 | Request rate, device write budgets, diagnose share capped, surveys and captures need a person (AIO-18, toolbox); agent calls are in the first group shed under overload, and an agent cannot restart, park or tune a part ([`supervision-recovery.md`](supervision-recovery.md)) | Test S10 under load |
 

@@ -246,6 +246,7 @@ The publish step works out the class of each change from the rows it touches, no
 | Label | Name, description, site tag, floor plan position | At once. Draft and publish are one action | None |
 | Additive | A new network, device or point; enabling a point. Any grant, role or allow list entry is Authority, never Additive | Live. The network task picks it up on its next cycle | None |
 | Read behaviour | Poll class, unit conversion, range, stale-after | At the network task’s next cycle. The point’s history marks a configuration epoch | The plan names every binding that reads the point |
+| Tenancy | A tenancy or a meter share, for any day; retiring a tenant | At once for after-hours records opened from then on. Records already written keep their tenant until a person confirms ([site-model.md](site-model.md), “Tenants”) | A person publishes, never an agent; the plan lists the records it touches |
 | Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
 | Control | A new binding or program revision, a deployment’s mode | Through shadow and promotion (AIO-31). Never by editing a running instance | The promotion gate |
 | Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings | At once | Administrator right and a fresh sign-in |

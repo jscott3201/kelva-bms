@@ -76,7 +76,7 @@ Each fact is proposed or accepted, with a source, like every other site model fa
 | Serves | Building, space, equipment or equipment group (`meters` / `isMeteredBy`) | Attribution: what a meter’s energy belongs to. |
 | Direction | Import, export, or net with a sign convention (import positive) | Solar, storage and EV charging. |
 | Multiplier | CT or PT ratio, pulse weight | A change starts a new series epoch. |
-| Type approval, seal, last test date | Whether the meter may be used to charge a tenant: approval reference, seal number, date | Optional (owner, 2026-12-21). Shown as “not known” when empty. The node records them and never decides that a meter is legal for trade. |
+| Type approval, seal, last test date | What the site recorded about the meter being approved for sub-billing: approval reference, seal number, date | Optional (owner, 2026-12-21). Shown as “not known” when empty. Accepted under the Energy work right, like every meter fact ([settings-and-rights.md](settings-and-rights.md)). Nothing gates on them: the node never decides that a meter is legal for trade. |
 | Register modulus | The value a register wraps at, if any | Tells a rollover from a reset. |
 | Grid region | A factor set’s region code (an eGRID subregion, a country, a utility) | Location-based Scope 2. |
 | Virtual | Yes, with a formula over other meters (`isVirtualMeter`) | Sums and differences without new hardware. |

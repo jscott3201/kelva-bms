@@ -171,7 +171,7 @@ The node store reads only its own layout; an older exchange file is converted wh
 
 ### References across crates
 
-Ids are never deleted, so a reference can only dangle through a bug. The change pipeline’s validate step already checks every reference against an existing, unretired id (AIO-17). Proposed in addition: the daily quick check (AIO-177) also walks cross-crate references and raises a node health alarm on any it cannot resolve.
+Ids are never deleted, so a reference can only dangle through a bug. A record that reaches the end of its retention but is still cited, such as an occupant request behind an after-hours use record, leaves a tombstone: its id, type, times and status, with personal fields blanked. The change pipeline’s validate step already checks every reference against an existing, unretired id (AIO-17). Proposed in addition: the daily quick check (AIO-177) also walks cross-crate references and raises a node health alarm on any it cannot resolve. A reference to a tombstone resolves.
 
 ## Shared types and the journal envelope
 
