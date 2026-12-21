@@ -22,8 +22,17 @@ decision, the note wins: tell the lead so this file is corrected.
   due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
   each with its one action; it reads those records and changes nothing twice (AIO-231).
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
-  header; each has its own fixed section tabs, and the header's safety parts, the place rail and the
-  side panel are shared (AIO-773).
+  header; each has its own fixed section tabs, and the header's safety parts, the left rail's slot
+  and the side panel are shared (AIO-773).
+- One left rail, set by the section: the place tree in Operations and Site summary, the section's
+  own tree in Drivers, Model, Sequences and Settings (the settings groups). Never a second navigation
+  column beside it; where the rail holds another tree, place is a filter chip in the page head. The
+  rail collapses to a 56 pixel icon strip, kept per person and workspace. The side panel is one slot
+  and lies over the main area below 1280 pixels (AIO-612).
+- Site, node state, attention counter, stop switches and the status band never fold. Site time folds
+  below 1280 pixels, search to an icon below 1180, the name to initials below 1100. Tabs that do not
+  fit go into "More"; names are never cut short. A page head is one row (`operator-workspace.md`,
+  "The shell").
 - Landing pages: Operations on Now; Engineering on Drivers from v0.5, on the readiness board from
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
