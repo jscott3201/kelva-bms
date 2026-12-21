@@ -15,6 +15,11 @@ pub fn now() -> Moment {
 /// The time since boot. `Instant` will not do: on Linux it stops while the operating system is
 /// suspended, and a value read before the suspend would look fresh after it.
 #[cfg(target_os = "linux")]
+#[expect(
+    clippy::expect_used,
+    reason = "the kernel never gives a negative time since boot, and no time the node could take \
+              instead would be true: every age and deadline is measured on this clock"
+)]
 fn monotonic() -> MonotonicTime {
     use rustix::time::{ClockId, clock_gettime};
 
