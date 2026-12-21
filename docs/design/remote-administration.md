@@ -207,7 +207,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 ### Toolbox engineering mode (v0.7 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3 and 6 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time.
@@ -218,16 +218,17 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
    its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
    “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
    the file signed; the node takes it in, so it is kept with a digest instead.
-4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
-   Adding the node to a Notification Class's recipients is offered as its own guided act per device,
-   which finds the classes the device's alarming objects use, previews the change and reads it back;
-   at a site with a BMS it is refused unless enabled for that device (owner, 2026-12-21,
-   [device-onboarding.md](device-onboarding.md), question 2).
+4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration
+   (their other properties: writing a schedule's or calendar's entries is the field schedule write
+   device action). Adding the node to a Notification Class's recipients is offered as its own
+   guided act per device, which finds the classes the device's alarming objects use, previews the
+   change and reads it back; at a site with a BMS it is refused unless enabled for that device
+   (owner, 2026-12-21, [device-onboarding.md](device-onboarding.md), question 2).
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
    recorded.
 6. Routing-table edits on site routers, behind the device-action right.
 
-Engineering mode is entered per session (design lead, 2026-12-21, AIO-563). A person with the
+Engineering mode is entered per session (design lead, 2026-12-21, AIO-563), only with Engineering write; a device-action right alone does not enter it, and each device action inside it still needs its own right. A person with the
 Engineering write right ([settings-and-rights.md](settings-and-rights.md)) turns it on for their own session with a fresh sign-in; it ends when they turn it off, when
 the session ends, or at the session's idle limit, and it is never carried to another session or
 restored after a restart. Every act in it is still checked one by one against the person's rights
@@ -252,7 +253,7 @@ and the firewall profile keeps every other protocol apart.
   default. From the management network, only a source address outside every declared remote range
   may use the session; a request from inside one is refused, so a site VPN user never reaches the
   field through a routing session (the remote ceiling).
-- A person with the Engineer right opens a routing session. Routing is off by default, one session
+- A person with the Open routing session right (Engineer and up; [settings-and-rights.md](settings-and-rights.md)) opens a routing session. Routing is off by default, one session
   at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
   number, and the field networks it reaches.
 - Every forwarded request is recorded by source, device and service, and every refusal with it.
@@ -426,7 +427,7 @@ case 48 of settings-and-rights.md).
 | Local witness for disruptive device actions (widens remote reach) | Off | Off, or per action |
 | Local witness for remote test writes (widens remote reach) | Required | Required, or waived per point class for setpoints and modes |
 | Remote stop switch reset (widens remote reach) | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
-| Remote update apply (widens remote reach) | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only |
+| Remote update apply (widens remote reach) | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only, which also refuses remote changes to the release channel and automatic get and apply ([releases-and-channels.md](releases-and-channels.md)) |
 | Trusted identity providers (adding one widens remote reach) | One | Up to four, each marked owner or outside party |
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |

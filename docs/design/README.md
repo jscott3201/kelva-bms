@@ -155,7 +155,8 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
   marked open, and work that depends on it waits for the answer.
 - **Changes to other notes.** A change one note needs in another is listed in the note that needs
   it, then made by pull request to the other note. Until then the note that asks wins, and the
-  other points to it.
+  other points to it. Two notes accepted the same day are read in merge order: the later one wins
+  where they differ, until the earlier is amended.
 - **A new note** is named for its subject, never an issue number. It gets a row in its layer's
   table here, or under Start here when it holds for every crate, and that layer's path rule names
   it as a source. The hygiene gate refuses a note this index does not link and a link into the

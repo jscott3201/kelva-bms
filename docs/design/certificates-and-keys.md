@@ -33,7 +33,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 | One settings register; safety groups; fixed floors; one rights register ([settings-and-rights.md](settings-and-rights.md)) | Certificates and cryptography is a safety group; Manage certificates joins the rights register |
 | Remote ceiling: looser changes never from a remote session; console-only acts (owner answers of 2026-12-20 on AIO-560) | Applied below: every looser change in this group is marked in the register as widening remote reach, so `setting.remote_cannot_widen` refuses it remotely ([remote-administration.md](remote-administration.md), [settings-and-rights.md](settings-and-rights.md)) |
 | A fault stays inside the part that has it; supervision classes core, service and job ([supervision-recovery.md](supervision-recovery.md)) | A refused or ended BACnet/SC certificate is a link loss for that network only; the core and other networks run on |
-| Formats stay at revision 1 until 1.0 | The signing batch and the key register change in place |
+| Formats stay at revision 1 until 1.0 | The signing batch and the key register change in place until the pilot; from then the key register freezes with the node store |
 
 ## Where the libraries stand (2026-12-20)
 
@@ -227,7 +227,7 @@ One page under node administration, **Certificates and keys**, for Administrator
 
 ## Rights, settings and origin
 
-**Manage certificates** joins the rights register beside Manage secrets: held by Administrator, never granted by name, never held by an agent (owner question 8). It covers signing requests, installing certificates, trust anchors, the signing batch and the four console rotations. Agents may read and explain the register and draft nothing here. The Administrator starter role in [configuration-identity.md](configuration-identity.md) gains it.
+**Manage certificates** joins the rights register beside Manage secrets: held by Administrator, never granted by name, never held by an agent (owner question 8). What it covers is defined once, in the rights register of [settings-and-rights.md](settings-and-rights.md) (AIO-841). Agents may read and explain the register and draft nothing here. The Administrator starter role in [configuration-identity.md](configuration-identity.md) gains it.
 
 **Settings group "Certificates and cryptography"** is a safety group in [settings-and-rights.md](settings-and-rights.md): every change, either way, needs Change settings, Administer access, a fresh sign-in and a reason, and each choice declares its order.
 
