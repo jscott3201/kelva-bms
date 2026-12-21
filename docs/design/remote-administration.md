@@ -206,7 +206,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 ### Toolbox engineering mode (v0.7 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3 and 6 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time.
@@ -237,7 +237,7 @@ and the firewall profile keeps every other protocol apart.
   default. From the management network, only a source address outside every declared remote range
   may use the session; a request from inside one is refused, so a site VPN user never reaches the
   field through a routing session (the remote ceiling).
-- A person with the Engineer right opens a routing session. Routing is off by default, one session
+- A person with the Open routing session right (Engineer and up; [settings-and-rights.md](settings-and-rights.md)) opens a routing session. Routing is off by default, one session
   at a time, 8 hours by default. Kelva routes BACnet between the service network, as its own network
   number, and the field networks it reaches.
 - Every forwarded request is recorded by source, device and service, and every refusal with it.
@@ -402,7 +402,7 @@ case 48 of settings-and-rights.md).
 | Local witness for disruptive device actions (widens remote reach) | Off | Off, or per action |
 | Local witness for remote test writes (widens remote reach) | Required | Required, or waived per point class for setpoints and modes |
 | Remote stop switch reset (widens remote reach) | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
-| Remote update apply (widens remote reach) | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only |
+| Remote update apply (widens remote reach) | Owner Administrator, fresh second factor | Also outside Administrators in a window; or local only, which also refuses remote changes to the release channel and automatic get and apply ([releases-and-channels.md](releases-and-channels.md)) |
 | Trusted identity providers (adding one widens remote reach) | One | Up to four, each marked owner or outside party |
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |

@@ -44,7 +44,7 @@ Preflight, Apply, Watch**, on the web workspace, the `kelva` tool and the consol
 | Stage and apply are the Administrator's "Restore and update" right with a fresh sign-in; remote needs an owner Administrator with a fresh second factor; restore and rollback are local only; agents never hold "Restore and update" ([`settings-and-rights.md`](settings-and-rights.md)) | Unchanged on every surface. Turning automatic apply on from afar needs the same as a remote apply |
 | Terminal screens: no equipment writes, a plain twin for every screen ([`terminal-screens.md`](terminal-screens.md)) | Update acts stay off screens too, with one exception before any site data exists (rule 1 amended) |
 | Only the latest release is supported until 1.0 | Older versions are marked "not supported" wherever they are offered |
-| One forward store conversion per release from the first release at a real site ([`configuration-identity.md`](configuration-identity.md), question 7) | Conversions are keyed by store layout, which changes only at a minor version; until 1.0 each build keeps them all (question 4) |
+| One forward store conversion per new layout from the first release at a real site ([`configuration-identity.md`](configuration-identity.md), question 7) | Conversions are keyed by store layout, which changes only at a minor version; until 1.0 each build keeps them all (question 4) |
 
 ## The release workflow
 
@@ -126,7 +126,7 @@ unknown fields refused. The same manifest sits in each architecture's release fi
 | `channel` | `stable` or `candidate`; a `candidate` version has a pre-release suffix and a `stable` one never has |
 | `commit` | The source commit; must equal the certificate's source digest |
 | `min_updater` | The lowest updater version that may install it (decided) |
-| `store_layout`, `converts_from_layout` | Node only: the store layout this build writes, and the oldest layout it converts |
+| `store_layout`, `converts_from_layout` | Node only: integers, the layout number this build writes and the oldest it converts ([data-and-service-patterns.md](data-and-service-patterns.md), “The layout number”) |
 | `engine`, `library`, `bacnet` | Node only: the pinned engine commit and version, library commit and rusty-bacnet commit, so a person sees a requalification coming before preflight |
 | `security` | Advisory ids this release fixes; empty when none. Drives automatic apply |
 | `files[]` | Name, kind, architecture (`x86_64`, `arm64`, a laptop platform, or `any`), size, SHA-256, executable flag. Kinds: `build` (inside a release file's `build.tar`), `package` (a Debian package), `archive` (a plain or laptop tool archive) and `record` (bill of materials, provenance bundle, release notes). Only `build` entries are looked for inside a release file; the rest are checked by hash where they are used: a package or archive by `kelva release fetch` and `verify`, a record by a reviewer. Release files are not listed, since each carries the manifest, and the container image is not listed, since it is for the bench only |
@@ -337,8 +337,12 @@ checklist, read only. It is what a person at the box needs when the web workspac
 
 ### Policy settings
 
-Four settings in the Platform group of node settings ([`settings-and-rights.md`](settings-and-rights.md)),
-Administrator, every change audited:
+Five box settings in the Platform group of the settings register ([`settings-and-rights.md`](settings-and-rights.md)),
+Administrator, every change audited. They are per node, kept in the store, and never in the site directory, the
+site export or a settings profile, so a profile cannot carry `candidate` onto a stable site (AIO-842). Where the
+Remote update apply setting of [remote-administration.md](remote-administration.md) is "local only", a remote
+change to channel, get automatically or apply automatically is refused too, with
+`setting.remote_update_not_allowed`, since those decide what the node will apply:
 
 | Setting | Values | Default |
 | --- | --- | --- |
@@ -346,6 +350,7 @@ Administrator, every change audited:
 | Daily update check | off, on | off (decided) |
 | Get automatically | off; download and verify; download, verify and preflight | off |
 | Apply automatically in the update window | never; security patch releases of the running minor version | never |
+| Update window | A daily start time in the site time zone and a length of 30 minutes to 6 hours | 02:00, 2 hours |
 
 Decided 2026-12-20 (owner question 5): automatic apply goes no further than a release whose **verified manifest**
 lists a security advisory, is a patch of the running minor version, and has `channel` `stable`, or `candidate` on a

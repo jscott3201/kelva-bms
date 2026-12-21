@@ -148,11 +148,22 @@ The one exception is the history store’s sample row, where status, origin and 
 
 ### Layout check instead of version numbers
 
-Formats stay at revision 1 until 1.0, so a layout cannot be told apart by a number. The `faults_event` code showed the way: at open it compares the exact `CREATE` text SQLite keeps for its table and index with the text compiled into the crate, and refuses any difference before anything is written.
+Formats stay at revision 1 until 1.0, so the revision cannot tell one layout from another. The `faults_event` code showed the way: at open it compares the exact `CREATE` text SQLite keeps for its table and index with the text compiled into the crate, and refuses any difference before anything is written.
 
 - The shared opener in `kelva-base` takes each crate’s list of statements and does that check for every crate, so a crate cannot skip it. A refusal is a typed error (`OtherShape`); naming the crate and the table in it is a small follow-up in `kelva-base`.
 - Before the first real site the remedy is to recreate the store (bench and developers), as agreed there. Nothing is converted and nothing is deleted by the node.
-- From the first real site (owner question 7 of [configuration-identity.md](configuration-identity.md), decided 2026-12-19) the updater converts the store release by release. A digest of each crate’s statements names the layout it converts from and to; the running node still reads only its own layout.
+- From the first real site (owner question 7 of [configuration-identity.md](configuration-identity.md), decided 2026-12-19) the updater converts layout by layout, never release by release.
+
+**The layout number** (AIO-840). One integer names the frozen set: the node store, the history store, the sealed history files' schema and catalog, and the bundle and audit export envelopes. It is 1 for the pilot's layout and grows by one at each minor version whose first candidate changes anything in the set; patches and later candidates keep it. The build compiles in a digest of each crate's statements and of each envelope's description beside the number, and that digest is the check at open: a store whose digest is not the one compiled in for its number is refused (`OtherShape`). The manifest's `store_layout` and `converts_from_layout` are these numbers, and the node's self-description returns the same one.
+
+**What the freeze covers** (owner, 2026-12-21, AIO-840). From the pilot, every part of the set changes only with a new layout number, and each change ships one forward conversion from the number before, tested against that release's fixture site and carried by every build until 1.0:
+
+- The node store and the history store's SQLite file are converted on a copy inside the switch.
+- Sealed history files never change once sealed, so their conversion runs ahead, on copies, during preflight; the switch converts only files sealed since, and the old files stay until the update is kept, as the store's copy does.
+- An older bundle or audit export is converted through the same chain when it is loaded (a restore, an import). Its signature, where it has one, is checked on the bytes as written, before conversion, with the envelope description of the layout it names; `kelva` carries those descriptions with the conversions.
+- The log store stays outside the set, as [logging.md](logging.md) says: logs age out and a foreign segment is read as hostile input.
+
+The running node still reads only its own layout.
 
 ### References across crates
 

@@ -444,7 +444,7 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Read audit | Read the audit trail and sign-in history |
 | Read logs | Read the node log ([logging.md](logging.md)); held by Technician and up |
 | Manage secrets | Write a secret. No right reads one back |
-| Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, and the console rotations of the data key, recovery key, node authority and node signing key. Never granted by name, never held by an agent ([certificates-and-keys.md](certificates-and-keys.md)) |
+| Manage certificates | As the rights register defines it ([settings-and-rights.md](settings-and-rights.md)); never granted by name, never held by an agent |
 | Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
 | Administer node | The Supervision and resources group's Change settings right, for box settings; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
 
@@ -454,12 +454,14 @@ Every right, including those other notes name, is declared once in the rights re
 
 Six built-in roles are proposed, read from the eleven personas and the roles the accepted notes already name. They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
 
+The rights register's “Held by role” column is the authority; this table summarises it, and where they differ the register wins (AIO-841).
+
 | Role | For | Holds |
 | --- | --- | --- |
 | Viewer | Owner, energy manager, data specialist | Read |
-| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits |
-| Technician | Service technician | Operator, plus test writes, commissioning actions and Read logs. Usually granted for a visit |
-| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, and Change settings for the groups the settings note gives the Engineer |
+| Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Demand; schedule View and one-off changes |
+| Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
+| Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Engineer alarms, Set configured value, Take over, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
 | Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
 | Auditor | Security administrator, compliance reviewer | Read and Read audit. Nothing else |
 
@@ -577,7 +579,8 @@ The library package already exports its engine pin and its ontology pins as cons
 
 | Thing | Before 1.0 | At an update |
 | --- | --- | --- |
-| Exchange formats: site directory, canonical documents, bundle, audit export, device profile | Revision 1, changed in place. Each artefact names the node version that wrote it | An older artefact is converted by loading it through the store conversion below. A newer one is refused with a typed error |
+| Exchange formats: site directory, canonical documents, bundle, audit export, device profile | Revision 1, changed in place. Each artefact names the node version and the layout number that wrote it; from the pilot the bundle and audit export envelopes are frozen with the store ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”) | An older artefact is converted by loading it through the store conversion below. A newer one is refused with a typed error |
+| The history store and sealed history files | Changed in place while no site depends on them. From the pilot, frozen with the store under the same layout number (owner, 2026-12-21, AIO-840) | Converted with the store; sealed files converted ahead, on copies, during preflight |
 | The store | Changed in place while no site depends on it. Then a layout frozen per minor version, and one forward conversion per new layout ([releases-and-channels.md](releases-and-channels.md)) | Converted once, on a copy first, inside the update. The running node only ever reads its own layout: no dual-read path |
 | Engine snapshots | Accepted only by the engine version that wrote them | Dropped. Instances start fresh, as the runtime host note sets out |
 | Verification stamps and qualification | Hold for one engine version | Requalified (AIO-64). The update stops and lists failures; a person may continue (decided) |
@@ -589,7 +592,7 @@ The library package already exports its engine pin and its ontology pins as cons
 
 The repository’s standing rule says formats change in place with no importer. That is right while every store is a developer’s or the bench’s and can be rebuilt. It cannot hold once a building’s history and audit trail live in a store.
 
-The recommendation: conversions begin with the first build installed at a real site, which the release plan puts at the `v0.12` pilot. From then each release ships one forward conversion from the release before, tested against a stored copy of that release’s fixture site. *Amended 2026-12-20 (owner, [releases-and-channels.md](releases-and-channels.md)):* the store layout is frozen from a minor version's first candidate through its patches, so only a new minor version changes the layout and ships one forward conversion from the layout before, tested against the previous layout's fixture site; a security fix that needs a layout change ships as a minor version and never applies automatically. Until then nothing is converted and nothing is promised. The rule in the repository is reworded to say so. This is owner question 7.
+The recommendation: conversions begin with the first build installed at a real site, which the release plan puts at the `v0.12` pilot. From then each new layout ships one forward conversion from the layout before, tested against that release's fixture site. *Amended 2026-12-20 (owner, [releases-and-channels.md](releases-and-channels.md)):* the store layout is frozen from a minor version's first candidate through its patches, so only a new minor version changes the layout and ships one forward conversion from the layout before, tested against the previous layout's fixture site; a security fix that needs a layout change ships as a minor version and never applies automatically. Until then nothing is converted and nothing is promised. The rule in the repository is reworded to say so. This is owner question 7.
 
 A conversion is not a second reader. At the switch the new build converts a fresh copy of the stopped store, the node updater ([`node-updater.md`](node-updater.md)) swaps it in, and then the new binary starts; no running node accepts two layouts. Conversions are keyed by store layout, and a layout is frozen from a minor version's first candidate through its release and patches, so a release that keeps its layout converts nothing and the pilot's candidate store converts like any other. Until 1.0 every build carries every conversion since the first site layout and runs them in order, so one switch converts a store from any earlier release (owner, 2026-12-20, [releases-and-channels.md](releases-and-channels.md)); at 1.0 a floor is set and the index names stepping-stone releases. A build in check mode, at preflight and again at the switch, refuses a jump it has no conversion chain for and names the releases in between, and the updater does not switch on that result. The switch is refused when the published head revision has moved since the preflight, so nothing published after a requalification escapes it; the node runs the preflight again. There is no downgrade: going back is the updater's `rollback`, which activates the `previous` build with the pre-update store while both are kept (until the next update is staged); after that, it is a restore of a bundle with the running build. No older build is ever installed.
 
@@ -603,7 +606,7 @@ How the update itself is delivered, signed and rolled back on a failed health ch
 
 ### What the node shows about itself
 
-One read operation returns the node version, the engine version, the library commit, the vocabulary pack digest, the store layout number, the head site revision with its digests, and the revision each subsystem is running. Every support question starts there, and an agent reads it before it reasons about the site.
+One read operation returns the node version, the engine version, the library commit, the vocabulary pack digest, the layout number ([data-and-service-patterns.md](data-and-service-patterns.md), “The layout number”), the head site revision with its digests, and the revision each subsystem is running. Every support question starts there, and an agent reads it before it reasons about the site.
 
 ## With AI off and with AI on
 
@@ -678,7 +681,7 @@ Implementation issues are cut only after the owner’s answers. Expected, by mil
 - `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; the audit envelope; drift findings.
 - `v0.4` (Serve, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` and then `v0.3` before): first boot, local accounts, OpenID Connect sign-in and sessions (AIO-112); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The confirm window is AIO-470.
 - `v0.11`: agent principals, sponsors and tokens.
-- `v0.12`: the bundle, the recovery key, restore, the shared preflight, the first store conversion.
+- `v0.12`: the bundle, the recovery key, restore, the shared preflight, and the conversion machinery: the chain, the fixture site and layout number 1. The first real conversion comes with the first later minor version that changes the layout.
 
 Handoffs to other notes: which fields are operated (AIO-56 schedules, AIO-10 alarms, AIO-55 histories, AIO-16 fault rule settings); the configuration epoch mark on a point’s history (AIO-55); how an agent client obtains its token and the `/api/v0` path (AIO-18); drift findings as an alarm source (AIO-10); delivery and signing of updates and the handling of key material (the platform security and node lifecycle notes, which are not yet opened).
 

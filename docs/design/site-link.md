@@ -140,7 +140,7 @@ can chain the link key to the node's published keys. Rotating the link key is a 
 1. The relay's operator issues a one-time pairing code (`kelva-relay pair` on a self-hosted relay).
 2. An Administrator on site, at the console or in a site-network session, enters the relay name and
    the code. Pairing from a remote session is refused, like every other widening
-   ([settings-and-rights.md](settings-and-rights.md), case 48).
+   ([settings-and-rights.md](settings-and-rights.md), case 82).
 3. The node makes the site-link key, sends its public keys and the signed statement, and pins the
    key the relay returns.
 4. The relay's public certificate for its name must also validate, and its key must match the pin,

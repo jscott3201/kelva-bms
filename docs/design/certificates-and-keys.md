@@ -201,7 +201,7 @@ One page under node administration, **Certificates and keys**, for Administrator
 
 ## Rights, settings and origin
 
-**Manage certificates** joins the rights register beside Manage secrets: held by Administrator, never granted by name, never held by an agent (owner question 8). It covers signing requests, installing certificates, trust anchors, the signing batch and the four console rotations. Agents may read and explain the register and draft nothing here. The Administrator starter role in [configuration-identity.md](configuration-identity.md) gains it.
+**Manage certificates** joins the rights register beside Manage secrets: held by Administrator, never granted by name, never held by an agent (owner question 8). What it covers is defined once, in the rights register of [settings-and-rights.md](settings-and-rights.md) (AIO-841). Agents may read and explain the register and draft nothing here. The Administrator starter role in [configuration-identity.md](configuration-identity.md) gains it.
 
 **Settings group "Certificates and cryptography"** is a safety group in [settings-and-rights.md](settings-and-rights.md): every change, either way, needs Change settings, Administer access, a fresh sign-in and a reason, and each choice declares its order.
 

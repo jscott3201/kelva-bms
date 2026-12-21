@@ -277,7 +277,7 @@ Driver plugins (AIO-8) will be signed the same way when they arrive, with each p
 
 After the window, going back is the updater's `rollback`: it activates `previous` with the pre-update store, both kept until the next update is staged, as a planned shutdown with automation stopped at start. Once they are gone, going back is a restore of a bundle with the running build (decided in AIO-17). No older build is ever installed. A rollback runs `previous` on the store that build already qualified, and a restore runs the shared preflight, including requalification, which closes the review’s gap about rolling back to an older engine.
 
-Scheduled updates need a site update window. The node never starts an update during a demand response event, while a stop switch is tripped, or while a person holds an Emergency claim.
+Scheduled updates need the update window, a box setting in the Platform group ([releases-and-channels.md](releases-and-channels.md), “Policy settings”). The node never starts an update during a demand response event, while a stop switch is tripped, or while a person holds an Emergency claim.
 
 ### The node updater
 

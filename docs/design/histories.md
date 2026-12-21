@@ -150,7 +150,7 @@ A day closes 6 hours after its UTC midnight, which leaves room for late samples.
 | `real`, `int`, `bool`, `text` | One nullable column per value type | Only one is set per row |
 | `quality, flags`, `origin`, `time_source` | Small integers, run-length | Mostly constant, so close to free |
 
-Rows are sorted by series, then time. Row group statistics on `series` and `t` let a reader skip to the series and range it wants. Compression is Zstandard. File metadata carries the site id, the format revision (1, changed in place until 1.0 like every Kelva format), the node version that wrote it and the site model revisions spanned. A catalog file written beside each sealed file lists the series in it with name, unit, class and equipment at seal time, so a folder of files is useful to an analyst with nothing else.
+Rows are sorted by series, then time. Row group statistics on `series` and `t` let a reader skip to the series and range it wants. Compression is Zstandard. File metadata carries the site id, the format revision (1, changed in place until the pilot; from then frozen per minor version under the layout number, with a forward conversion, [data-and-service-patterns.md](data-and-service-patterns.md)), the node version that wrote it and the site model revisions spanned. A catalog file written beside each sealed file lists the series in it with name, unit, class and equipment at seal time, so a folder of files is useful to an analyst with nothing else.
 
 Each `segment` row holds the digest of the row before it, so the manifest is a hash chain. A sealed file is never edited. A late sample for a sealed day goes to a small late file for that day, and compaction later writes one merged file and marks the old ones superseded.
 
@@ -302,7 +302,7 @@ A site may add rules, each scoped by point class, equipment or series kind: keep
 
 ### Corrections
 
-Stored samples are never edited or deleted one by one. A person with the right may mark a span of a series invalid, with a reason. The annotation is kept beside the data, reads leave the span out by default, and the raw samples remain for anyone who asks for them. This is owner question 4. It fits the Part 11 direction, where a record is corrected by a signed addition and not by erasure.
+Stored samples are never edited or deleted one by one. A person with the Mark history invalid right ([settings-and-rights.md](settings-and-rights.md)) may mark a span of a series invalid, with a reason. The annotation is kept beside the data, reads leave the span out by default, and the raw samples remain for anyone who asks for them. This is owner question 4. It fits the Part 11 direction, where a record is corrected by a signed addition and not by erasure.
 
 ### When the disk fills
 

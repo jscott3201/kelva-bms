@@ -126,7 +126,7 @@ A node that is unreachable or stalls is left for the next round; the rest finish
 
 ## Rights and origin
 
-Manage certificates covers adding and removing an ACME server, changing a purpose's source, renew now, the account key's rotation and applying a profile's draft; Manage secrets covers the external account binding key. Agents read and explain the register, the profile drift and the doctor's result; they hold neither right.
+Manage certificates covers adding and removing an ACME server, changing a purpose's source, renew now and the account key's rotation, as the rights register defines it; applying a profile's draft is a settings publish, which needs Change settings for the Certificates group and Administer access; Manage secrets covers the external account binding key. Agents read and explain the register, the profile drift and the doctor's result; they hold neither right.
 
 | Act | Remote | Site network | Console |
 | --- | --- | --- | --- |

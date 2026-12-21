@@ -4,7 +4,7 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-438). This file
 
 Status: accepted by the owner on 2026-12-19 as the basis for alarm handling, with its first three owner questions answered (two as recommended; question 3 chose the node as notifier at every site). Two more followed the build lead’s review and were decided on 2026-12-20. Design only; nothing is built or measured.
 
-**Since acceptance.** The amendments this note asks of four accepted notes (alarms and events, engineering and commissioning, fault detection, operator workspace; listed at the end) are not yet made in those files. Until they are, this note is the later one and wins where they differ, and [alarms-events.md](alarms-events.md) points here. The build lead’s review of 20 December changed four things, two by owner decision that day: acknowledging an alarm does not claim its case (A5, K8; the accepted rule stands); an edit that would end an active Critical occurrence needs the Critical shelve right; only a complete event-information sweep ends a mirrored occurrence; and the end cause decides whether “cleared” is sent and escalation stops. It also added the cases the tests must cover, the rights for ownership acts and bounds on stored text.
+**Since acceptance.** The amendments this note asks of four accepted notes (alarms and events, engineering and commissioning, fault detection, operator workspace; listed at the end) are not yet made in those files. Until they are, this note is the later one and wins where they differ, and [alarms-events.md](alarms-events.md) points here. The build lead’s review of 20 December changed four things, two by owner decision that day: acknowledging an alarm does not claim its case (A5, K8; the accepted rule stands); an edit that would end an active Critical occurrence needs the Shelve Critical right; only a complete event-information sweep ends a mirrored occurrence; and the end cause decides whether “cleared” is sent and escalation stops. It also added the cases the tests must cover, the rights for ownership acts and bounds on stored text.
 
 ## Summary
 
@@ -81,7 +81,7 @@ An alarm whose class owes no acknowledgement on return, such as Low, goes straig
 | Any | Shelve, unshelve, shelf ends | Overlay on or off | A person; the clock for the end | `alarm.shelved`, `alarm.unshelved` |
 | Any | Suppression cause on or off | Overlay on or off | The cause’s owner | `alarm.suppressed`, `alarm.unsuppressed` |
 | Any | Out of service, return to service | Overlay on or off | A person with the right | `alarm.out_of_service`, `alarm.returned_to_service` |
-| Active, either | Rule edited so the condition no longer holds | Occurrence ends with cause “rule changed”. For an active Critical occurrence the edit, and any other act that would end it (below, “What an edit does to an active alarm”), needs the Critical shelve right, or it is refused with the reason (owner, 2026-12-20) | The editor’s act | `alarm.rule_changed`, `alarm.cleared` with the end cause |
+| Active, either | Rule edited so the condition no longer holds | Occurrence ends with cause “rule changed”. For an active Critical occurrence the edit, and any other act that would end it (below, “What an edit does to an active alarm”), needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20) | The editor’s act | `alarm.rule_changed`, `alarm.cleared` with the end cause |
 
 When an overlay ends and the condition is still active, the occurrence returns to the list unacknowledged and is notifiable again, as the accepted note says for shelving. This now applies to all three overlays.
 
@@ -116,11 +116,11 @@ Eight suppression causes can quiet an alarm, and the two overlays of their own (
 | Input not trustworthy (the unknown mark) | Sample quality | One rule | Yes | Holds the last state; no transition | First good sample |
 | Device or network down | The driver’s posted condition | The device’s points; a network’s devices | Yes, counted under the device row | Points go unknown | Device or network back |
 | Upstream condition (cascade) | The rule names one condition one `feeds` hop up | One rule | No | Continues; not shown or sent | Upstream condition clears |
-| In maintenance | An operator, with an end time (4 h default, 7 days at most) | One unit of equipment, its Medium and Low alarms; High stays live, as the accepted note implies | No, unless a person with the Critical shelve right names them (owner, 2026-12-19) | Continues | End time or a person |
+| In maintenance | An operator, with an end time (4 h default, 7 days at most) | One unit of equipment, its Medium and Low alarms; High stays live, as the accepted note implies | No, unless a person with the Shelve Critical right names them (owner, 2026-12-19) | Continues | End time or a person |
 | Taken out of use | An operator, with a review date (7 days default) | One point’s rules | Yes, with the warning below | Input judged invalid | A person; flagged past review |
 | In commissioning | An engineer, with an end date (30 days default, 90 at most) | One unit of equipment | Yes | Continues; sent only to the job’s team | Sign-off, a person or the date |
 | Folded under a case | A person attaching the alarm to a case | One alarm | No: Critical keeps notifying | Continues | The case closes, is dismissed or snoozed |
-| Shelved (an overlay of its own) | A person, with a reason and an end time (8 h default, 7 days at most) | One alarm | Only with the Critical shelve right | Continues | End time or a person |
+| Shelved (an overlay of its own) | A person, with a reason and an end time (8 h default, 7 days at most) | One alarm | Only with the Shelve Critical right | Continues | End time or a person |
 | Out of service (an overlay of its own) | A person with its own right, with a review date | One alarm | Yes | Continues | A person |
 
 Two rows need a word. **Taken out of use** suppresses a point’s alarms by owner decision O1. Where that point feeds a Critical rule, the dialog names the rule, and the Now page lists “Critical alarm not watching” for it every day until the point is back in use. **In commissioning** is written in the accepted note as “out of service, routed to the job’s team”, which contradicts out of service meaning “sends nothing”. This note makes it its own cause, “commissioning”, so out of service keeps one meaning (conflict K6). The accepted note’s sentence that Critical alarms are suppressed only by the first three causes is superseded by this table: taken out of use and out of service include Critical, and in commissioning routes Critical to the job’s team (conflict K9).
@@ -258,7 +258,7 @@ A bulk edit, an accepted template, or an edit to a class shows a plan before it 
 - **Algorithm or point** is a new rule: the old one’s occurrence ends as “rule removed” and the new one starts unknown.
 - **Revert** is an edit back to an earlier version, picked from the rule’s history, with a reason.
 
-Every act that would end an active Critical occurrence needs the Critical shelve right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, and a model publish that would orphan the rule. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right.
+Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, and a model publish that would orphan the rule. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right.
 
 ### Drift from the template
 
@@ -322,7 +322,7 @@ Handover becomes an act on the node: the outgoing person hands over a sheet the 
 
 ### Ownership
 
-Acknowledging an occurrence makes the person its owner; an occurrence acknowledged at the device has “owner unknown” from the start, and is flagged under that name. Ownership moves only by an act, journaled as `alarm.owner_changed`. Each act is an operation with its own right in the API’s rights register: `alarm.pass_to`, `alarm.take_over` and `alarm.hand_over`, held by the roles that hold the acknowledge right for the alarm’s class:
+Acknowledging an occurrence makes the person its owner; an occurrence acknowledged at the device has “owner unknown” from the start, and is flagged under that name. Ownership moves only by an act, journaled as `alarm.owner_changed`. Each act is its own operation in the API, `alarm.pass_to`, `alarm.take_over` and `alarm.hand_over`, all under the one right Acknowledge and ownership of the rights register ([settings-and-rights.md](settings-and-rights.md)), held by the roles that hold it for the alarm’s class:
 
 - **Pass to**: the owner hands one or more occurrences to a named person.
 - **Take over**: a person takes occurrences from their owner. At handover this takes everything the outgoing person owns, in one act with a group id; the incoming person can leave single rows behind.
@@ -538,7 +538,7 @@ Agreed on 2026-12-19 with the sibling note, [notifications and escalation](notif
 1. A class names a route by id. Routes, rotas and quiet hours are notification objects.
 2. The notification planner reads the journal by sequence number with a durable cursor, and writes its outbox rows and its cursor in one transaction. Nothing is lost across a restart, and fault cases, proposals, overrides and node conditions use the same machine.
 3. Only alarms escalate. Every other notice is a subscription without escalation.
-4. Escalation of an occurrence stops on any of: acknowledgement; the occurrence ending as “returned to normal” or “mirrored normal”, for High, Medium and Low, and only these two send “cleared”; any other end cause (rule changed, rule removed, suppressed, cleared by owner) stops escalation with the message “ended: cause, by X”, never “cleared”. A Critical that returns to normal keeps escalating until acknowledged; a Critical ended by any other cause stops with “ended: cause, by X”, since only a person holding the Critical shelve right can bring that about; shelved, suppressed (except in commissioning, which keeps the job’s team route) or out of service; folded under a case, unless Critical; superseded by a new occurrence. Each is a journal entry this note writes.
+4. Escalation of an occurrence stops on any of: acknowledgement; the occurrence ending as “returned to normal” or “mirrored normal”, for High, Medium and Low, and only these two send “cleared”; any other end cause (rule changed, rule removed, suppressed, cleared by owner) stops escalation with the message “ended: cause, by X”, never “cleared”. A Critical that returns to normal keeps escalating until acknowledged; a Critical ended by any other cause stops with “ended: cause, by X”, since only a person holding the Shelve Critical right can bring that about; shelved, suppressed (except in commissioning, which keeps the job’s team route) or out of service; folded under a case, unless Critical; superseded by a new occurrence. Each is a journal entry this note writes.
 5. Ownership changes never restart or pause escalation.
 6. Integration subscriptions belong to the API note; their events still leave through the one outbox.
 
@@ -572,7 +572,7 @@ Thirteen gaps are filled by this note, and nine conflicts are named; two of the 
 
 | Id | Between | Conflict | Resolution |
 | --- | --- | --- | --- |
-| K1 | Alarms note (AIO-10) and the operator’s day review (O1) | AIO-10: a unit under maintenance suppresses only Medium and Low, and Critical alarms are suppressed only by the enable condition, bad data or device down. O1: “its alarms go to the visible suppressed count” | Decided by the owner on 2026-12-19: Critical alarms stay live during maintenance unless a person with the Critical shelve right names them |
+| K1 | Alarms note (AIO-10) and the operator’s day review (O1) | AIO-10: a unit under maintenance suppresses only Medium and Low, and Critical alarms are suppressed only by the enable condition, bad data or device down. O1: “its alarms go to the visible suppressed count” | Decided by the owner on 2026-12-19: Critical alarms stay live during maintenance unless a person with the Shelve Critical right names them |
 | K2 | Alarms note and common practice | Chatter is three occurrences in 10 minutes here; process plants commonly use three in one minute | Keep 10 minutes for buildings; a site setting |
 | K3 | Fault note (agent triage of severity 3 and 4 cases) and alarms note (agents never acknowledge) | An agent’s case acknowledgement or snooze would act on a posted alarm | Owner question 2 |
 | K4 | Alarms note and the notifications seam | Notifications queued in the transition’s transaction vs a planner reading the journal | Agreed with the notifications note: planner with a durable cursor |
@@ -585,7 +585,7 @@ Thirteen gaps are filled by this note, and nine conflicts are named; two of the 
 ## Cases the tests must cover
 
 - A rule edit ends an occurrence as “rule changed”: not counted as a recovery, and no “cleared” is sent.
-- An edit that would end an active Critical occurrence without the Critical shelve right is refused with its reason; so are a delete, a revert, an algorithm change, a bulk or template edit and a publish that would orphan the rule.
+- An edit that would end an active Critical occurrence without the Shelve Critical right is refused with its reason; so are a delete, a revert, an algorithm change, a bulk or template edit and a publish that would orphan the rule.
 - A Critical ended by a rule edit by a person with the right stops escalating and sends “ended: rule changed, by X”; a Critical that returns to normal keeps escalating until acknowledged.
 - Maintenance on a unit leaves its High alarms and any Critical alarm it does not name live.
 - An alarm acknowledged at the device shows “owner unknown” at the 12-hour flag.
@@ -609,11 +609,11 @@ Three questions change what the product does, so each went to the owner as one c
 
 | # | Question | Recommendation | Status | Answer |
 | --- | --- | --- | --- | --- |
-| 1 | Should putting a unit in maintenance also silence its Critical alarms? | No by default. The dialog lists the unit’s Critical rules; a person with the Critical shelve right may include named ones, and each included one shows on the Now page until the mark ends | Decided | Decided 2026-12-19: no, unless named, as recommended |
+| 1 | Should putting a unit in maintenance also silence its Critical alarms? | No by default. The dialog lists the unit’s Critical rules; a person with the Shelve Critical right may include named ones, and each included one shows on the Now page until the mark ends | Decided | Decided 2026-12-19: no, unless named, as recommended |
 | 2 | Should agents triage alarms beyond proposals, as they may for cases of severity 3 and 4? | No. Keep the decision that agents never acknowledge or shelve; they propose bulk acts a person accepts in one step. An agent triages a case only while it holds no posted alarm | Decided | Decided 2026-12-19: proposals only, as recommended |
 | 3 | At a site with a BMS, which system notifies people about mirrored controller alarms? | The BMS by default: the node shows and counts them and sends nothing. The node notifies for its own rules, conditions and cases. A site setting per kind of alarm | Decided | Decided 2026-12-19, not as recommended: the node notifies for mirrored controller alarms too; a site setting per kind can hand them to the BMS |
 | 4 | Should acknowledging an alarm also claim its fault case? | No: keep the accepted rule; offer “Acknowledge and take” as two acts | Decided | Decided 2026-12-20, as recommended |
-| 5 | Should editing a limit that ends an active Critical alarm need the Critical shelve right? | Yes, the same right as shelving it | Decided | Decided 2026-12-20, as recommended |
+| 5 | Should editing a limit that ends an active Critical alarm need the Shelve Critical right? | Yes, the same right as shelving it | Decided | Decided 2026-12-20, as recommended |
 
 ## Follow-up issues and what was checked
 
@@ -624,11 +624,11 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | Issue | Gains |
 | --- | --- |
 | AIO-79 journal | The alarm and work item entry kinds above, with group id and clock-trust flag |
-| AIO-81 record and five algorithms | End causes (A1), proven normal (A6), rationalisation fields (A8), the Critical shelve right on an edit that ends an active Critical occurrence |
+| AIO-81 record and five algorithms | End causes (A1), proven normal (A6), rationalisation fields (A8), the Shelve Critical right on an edit that ends an active Critical occurrence |
 | AIO-92 mirrored BACnet | Only a complete sweep ends a mirrored occurrence; the property-by-property mapping, event enrollment subjects, life safety band rules, the notifier-per-kind setting (A10) |
 | AIO-93 classes, acknowledgement, operations | Owner, pass to and take over (A4); the full class fields; the site alarm philosophy page (A8) |
 | AIO-95 workspace alarm list | Owner column, flood grouped view and first-out (K5), end cause in the detail |
-| AIO-97 shelving and suppression | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Critical shelve right (owner, 2026-12-19) (K1) |
+| AIO-97 shelving and suppression | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
 | AIO-98 routes and delivery | Moves to the notifications note’s issues; keeps the class’s route id |
 | AIO-100 attention list across cases | Acknowledge on a case row acknowledges the alarm only; “Acknowledge and take” as two acts (A5, K8) |
 | AIO-102 chatter, flood, stale, report | End rules (A2, A3), the metric set and counting rules (A11) |
@@ -644,7 +644,7 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.6 Command |
 | Read who acknowledged at the device from BACnet audit logs (A9) | Kelva drivers | None (after the first release) |
 
-Accepted notes to amend by pull request after acceptance: alarms and events (lifecycle, suppression table and the Critical sentence of K9, routing sections pointing to the notifications note, and the rule-edit rights sentence, “operators may change limits, delays and deadbands”, which gains the Critical shelve right on an edit that ends an active Critical), engineering and commissioning (the commissioning cause), fault detection (agent triage while a case holds an alarm), operator workspace (owner column, handover on the Now page).
+Accepted notes to amend by pull request after acceptance: alarms and events (lifecycle, suppression table and the Critical sentence of K9, routing sections pointing to the notifications note, and the rule-edit rights sentence, “operators may change limits, delays and deadbands”, which gains the Shelve Critical right on an edit that ends an active Critical), engineering and commissioning (the commissioning cause), fault detection (agent triage while a case holds an alarm), operator workspace (owner column, handover on the Now page).
 
 ### What was checked and what was not
 
