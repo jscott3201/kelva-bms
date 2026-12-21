@@ -11,7 +11,7 @@ export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 
 // `landing` is the end state: a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order.
 export const WORKSPACES = {
   operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
-  engineering: { label: 'Engineering', sections: ['Readiness', 'Import', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
+  engineering: { label: 'Engineering', sections: ['Readiness', 'Drivers', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
   administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
   summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };

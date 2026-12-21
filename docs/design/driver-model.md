@@ -192,7 +192,7 @@ Every collection mode states how a device that stopped talking is told apart fro
 
 | Mode | Protocols | Silence rule |
 | --- | --- | --- |
-| Poll | BACnet ReadProperty(Multiple), Modbus, Haystack watch poll, OPC UA Read | Stale after three missed refreshes |
+| Poll | BACnet ReadProperty(Multiple), Modbus, Haystack watch poll, OPC UA Read, SNMP GET and GETBULK | Stale after three missed refreshes |
 | Subscribe with a lease | BACnet COV, Haystack watch lease, OPC UA monitored items | A check read on the slow cycle (BACnet), the subscription keep-alive (OPC UA), a failed lease renewal |
 | Unsolicited | MQTT, KNX group telegrams | A death message where the protocol has one (Sparkplug NDEATH and DDEATH, an MQTT last will); else a declared longest silence, then a read request where the protocol allows one (KNX GroupValue\_Read) |
 | Pushed by an outside system | API-fed networks | Declared expected period per point; heartbeat per network |
@@ -203,7 +203,7 @@ Every collection mode states how a device that stopped talking is told apart fro
 | --- | --- | --- | --- | --- |
 | Slotted | BACnet priority array, Haystack write levels | Write at the claim’s slot | Write null only if the slot still holds the node’s value | Read every slot |
 | Virtual array | Modbus registers and coils, BACnet properties with no priority array, OPC UA variables, KNX group objects that can be read, MQTT points with a state topic, Sparkplug metrics echoed after a command | Write the value the node’s virtual array resolved to, only if the device holds one of the node’s values, then read back | The same: the next slot or the relinquish default is the new resolved value | Read the value; command authority adds its virtual array |
-| None | API-fed points, KNX objects that cannot be read, MQTT command topics with no state topic | Not offered | Not offered | Not offered |
+| None | API-fed points, KNX objects that cannot be read, MQTT command topics with no state topic, every SNMP object | Not offered | Not offered | Not offered |
 
 Command authority already requires an on-site test write with a read back before automation or an agent commands a point (AIO-15). A point with write model “none” cannot pass it, and no one may command it. Single-value devices cannot tell the node’s value from another writer’s identical value; the check before a write is best effort and the inspect call says so. Every slotted and virtual array point is shown to the rest of the node as one sixteen-slot priority array with a relinquish default; a point with write model “none” has none (command authority, “One priority array for every point”; AIO-780, owner, 2026-12-20).
 
@@ -348,6 +348,7 @@ Stacks as read on crates.io on 2026-12-19; nothing was compiled or tried.
 | MQTT with plain topics | Broker connection / topic prefix / topic and a JSON path | Unsolicited; last will, else declared longest silence | Virtual array where a state topic is declared; else none | None; profile required | rumqttc | Same driver, profile-driven |
 | OPC UA | Endpoint session / server / node id | Monitored items with keep-alive; poll fallback | Virtual array | Browse | async-opcua 0.20.0, MPL-2.0 (file-level copyleft: needs a `cargo deny` decision) | After a licence decision |
 | KNX IP | Tunnel or router / individual address / group address and datapoint type | Unsolicited group telegrams; a read request where the object can be read | Virtual array if readable, else none | None on the bus; an ETS project export as the profile source | knxkit 0.1.3 is EPL-2.0 or GPL-3.0, so not usable; the frame codec is small enough to write | Own codec, later |
+| SNMP v2c and v3 | SNMP network / agent address / OID, or a table column at an index | Poll; three missed refreshes. Notifications only as a hint to poll now, through a listener that is off by default | None: never SET | A scoped probe of stated addresses, of the Survey class; profile required | async-snmp 0.19.1 (MIT OR Apache-2.0) | Compiled in, read only, after Modbus (owner, 2026-12-20; [snmp-driver.md](snmp-driver.md)) |
 | LonWorks | Through a gateway that serves BACnet, Modbus or OPC UA | As that protocol | As that protocol | As that protocol | No Rust stack searched for | Gateways only |
 | LoRaWAN, EnOcean, cloud IoT | Through the network server or gateway’s MQTT or HTTP output | API-fed or MQTT | None | Profile | None needed | API-fed network or the MQTT driver |
 
