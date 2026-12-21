@@ -14,6 +14,9 @@
 //! disabled, and takes one that comes then, or after the enabling although it was found before. So a
 //! point that is enabled again while its device is lost or replaced is down, with the driver's reason
 //! and time, however late the collector hands the mark over, unless the device answered after it.
+//! That holds while the driver watches the disabled point. A driver that is told to stop watching a
+//! point drops what it holds for it, a mark on its way included, and says nothing more of it until it
+//! watches the point again.
 //!
 //! A driver's stream holds at most one sample and one down mark for a point, the newest, so a
 //! collector that falls behind loses the samples in between and never the last state. The driver
@@ -83,7 +86,10 @@ impl Collector {
         }
     }
 
-    /// Takes one update. One that the table refuses is counted and changes nothing.
+    /// Takes one update, and counts what became of it. One that the table refuses changes nothing,
+    /// with one exception: a sample refused because its point is disabled or something newer is known
+    /// of it still says that the device answered, unless it is dated after now. It ends a down mark
+    /// that is not from after it, as [`NotTaken`] says.
     pub fn take(&self, update: Update) {
         let point = update.point();
         let (taken, is_sample) = match update {

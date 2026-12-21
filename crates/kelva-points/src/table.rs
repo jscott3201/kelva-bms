@@ -110,10 +110,12 @@
 //! A point that is enabled while its device is lost or replaced is down, with the driver's reason and
 //! time, and not never read, in whatever order the loss, the enabling and the mark came.
 //!
-//! An answer of the device ends a down mark from before it, whether the table takes the answer in or
-//! not. One that comes for a disabled point is refused, and so is one that arrived before the enabling,
-//! and either ends the mark all the same, and has a mark from before it refused afterwards: the device
-//! answered. No mark outlives an answer that the table was given.
+//! An answer of the device ends a down mark that is not from after it, whether the table takes the
+//! answer in or not. One that comes for a disabled point is refused, and so is one that arrived before
+//! the enabling, and either ends the mark all the same, and has a mark from before it refused
+//! afterwards: the device answered. The one exception is an answer dated after now. That time is a
+//! mistake of the caller and says nothing of the device, so the answer is refused and changes nothing,
+//! on a disabled point too. No mark outlives any other answer that the table was given.
 //!
 //! # One table for one start of the node
 //!
@@ -300,8 +302,9 @@ impl Intake {
     /// [`NotTaken`] when the table has no such point, when the point is disabled, when something
     /// newer is known of it, or when the observation is from after now. Its value is not taken in
     /// then, and no sequence number is used. Only one thing changes, and only when the point is
-    /// disabled or the observation is outdated: the device answered, so a down mark from before the
-    /// observation ends, and a down mark from before it is refused afterwards.
+    /// disabled or the observation is outdated: the device answered, so a down mark that is not from
+    /// after the observation ends, and a down mark from before it is refused afterwards. An observation
+    /// from after now changes nothing, also when it is refused because the point is disabled.
     pub fn take(&self, point: PointId, observation: Observation) -> Result<(), NotTaken> {
         let slot = self.0.slot(point)?;
         let mut sequence = self.0.writing();
@@ -356,8 +359,9 @@ impl Intake {
     /// Marks a point down because its device does not answer. `at` is when the driver found that, and
     /// `reason` is the driver's, and may hold the device's words.
     ///
-    /// The last good value stays beside it, marked. The next observation from after it ends it,
-    /// whether that is taken in or not. Another mark replaces this one, with its reason and its time.
+    /// The last good value stays beside it, marked. The next observation that is not from before it
+    /// ends it, whether that is taken in or not, unless the observation is dated after now. Another
+    /// mark replaces this one, with its reason and its time.
     /// To say more about the same silence, give the same time again.
     ///
     /// A disabled point takes the mark too, and keeps it. It reads disabled all the same, and down
@@ -504,8 +508,8 @@ impl Entry {
     }
 
     /// What follows this entry when the device answered at `received`, by an answer that is not taken
-    /// in: a down mark from before the answer ends, and the answer counts as heard. `None` when that
-    /// changes nothing.
+    /// in: a down mark that is not from after the answer ends, and the answer counts as heard. `None`
+    /// when that changes nothing.
     ///
     /// `received` is never after now: the caller keeps such a time out, since it says nothing of the
     /// device and would have everything after refused for its time.
@@ -686,8 +690,8 @@ pub enum PointState<'a> {
         /// The last good value, from before the bad sample. `None` when there was none.
         last: Option<LastValue<'a>>,
     },
-    /// The driver said that the device does not answer. Ends with the next answer from after it,
-    /// taken in or not, and never by itself.
+    /// The driver said that the device does not answer. Ends with the next answer that is not from
+    /// before it, taken in or not, and never by itself. An answer dated after now ends nothing.
     ///
     /// A point that is disabled and enabled again keeps it, so its time can be from before the
     /// enabling.
@@ -757,8 +761,10 @@ impl Error for UnknownPoint {}
 /// Why the intake did not take something in.
 ///
 /// Nothing changed, with one exception: an observation that is refused as [`Disabled`](Self::Disabled)
-/// or [`Outdated`](Self::Outdated) still says that the device answered. It ends a down mark from
-/// before it, and has one from before it refused afterwards.
+/// or [`Outdated`](Self::Outdated) still says that the device answered, unless it is dated after now.
+/// It ends a down mark that is not from after it, and has one from before it refused afterwards. An
+/// observation of a disabled point that is dated after now is refused as `Disabled`, and changes
+/// nothing, as one refused as [`AfterNow`](Self::AfterNow) does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotTaken {
     /// The table has no point with this id.
