@@ -12,6 +12,7 @@ Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AI
 [`notifications-escalation.md`](../../docs/design/notifications-escalation.md) (AIO-426),
 [`histories.md`](../../docs/design/histories.md) (AIO-55),
 [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
+[`after-hours-requests.md`](../../docs/design/after-hours-requests.md) (AIO-159),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
 [`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md),
 [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and the owner
@@ -101,6 +102,10 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 
 ## Schedules
 
+- The request service lives in `kelva-schedules`: it resolves a request type's list through the model,
+  checks the limits against the base schedule, starts bookings and reports status, for both kinds of
+  type. The request rows and the rule that a claim ends at the latest end are in `kelva-points`, so the
+  air ends on time with the service down.
 - A schedule is a state, evaluated by a pure function of revision, calendars, site zone and instant,
   giving value, layer and next change. No one-shot actions, no replay of missed transitions.
 - The model follows the BACnet Schedule object; calendars are dates only.

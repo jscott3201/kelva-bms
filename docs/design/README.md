@@ -71,6 +71,7 @@ Path rule: [`points.md`](../../.claude/rules/points.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Command authority](command-authority.md) | AIO-15 | Every write to equipment goes through one service that checks the right and the bounds and records the intent before a driver touches a device: levels, leases, release and the stop switches |
+| [After-hours requests](after-hours-requests.md) | AIO-159 | What a tenant app's request for air outside working hours commands (occupied, on the space and its air handler), the order and limit of a start, booking ahead, limits, who may end one, restarts, restores and lost links, the closed lists of statuses and causes, and what a request keeps after 13 months |
 
 Also read: [Driver binding](driver-binding.md) for how a driver carries out an approved write, and
 [running beside a BMS](bms-coexistence.md) for who owns each write while both systems run.

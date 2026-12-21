@@ -141,5 +141,10 @@ decision, the note wins: tell the lead so this file is corrected.
   stale or unchecked graph said in a header. One writer, temp file renamed into place. The last
   passing revision's file is kept until a newer one passes; if gone, 503, never a failed graph.
   No Oxigraph, no SPARQL.
+- Occupant requests: list types, submit (key required), read status, cancel, and end for staff. A submit
+  for now answers "accepted, starting". One key covers a call of up to 31 dates and returns the same
+  outcomes on a repeat. An unknown id made in the span a restore lost gets `request.lost_in_restore`.
+  The occupant reference goes only to its app and to people who may end requests, never to an agent, an
+  event or a webhook (`after-hours-requests.md`).
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.
