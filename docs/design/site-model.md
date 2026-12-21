@@ -87,40 +87,42 @@ Added on 2026-12-21 (AIO-925). From v0.8 Operate the model records which tenant 
 
 The owner decided four things that day: tenants are kept with dates from v0.8; the statement per tenant comes after the first release; a tenant’s share of a shared meter is in the open node; rates, lease rules and charges are not. The rest of this section is the design lead’s, and the calls a site would notice are marked.
 
+**Tenants are operated records, not part of a site revision** (design lead). They change with the people who rent, not with the building; nothing a program, a rule or a graph reads depends on them; and a revision is read, compared, exported and handed over by everyone who holds Read. So a change to a tenancy takes effect when it is saved, moves no site revision, and keeps every earlier version, like the other operated records ([data-and-service-patterns.md](data-and-service-patterns.md), “Record kinds”).
+
 | Table | One row per | Main columns | Kind and key |
 | --- | --- | --- | --- |
-| `tenant` | Organisation that holds space in the building | id, lifecycle state | Entity, `te_…`; changes through a site revision |
-| `tenant_space` | Tenancy of one space | tenant or *vacant*, space, first day, last day or none | Configured row in the model section; keyed by space and ordinal, because a vacant row has no tenant |
-| `tenant_meter` | A tenant’s use of one meter | tenant, meter, share, first day, last day or none | Configured row in the model section, keyed by tenant and ordinal |
-| `tenant_name` | A tenant’s name and external reference (what the site’s own accounting system calls it) | tenant, name, reference | Operated record, keyed by tenant; kept out of the revision so that it can be erased |
+| `tenant` | Organisation that holds space in the building | id, name, external reference (what the site’s own accounting system calls it), lifecycle state | Operated record, `te_…` |
+| `tenant_space` | Tenancy of one space | tenant or *vacant*, space, first day, last day or none | Operated record, keyed by space and ordinal, because a vacant row has no tenant |
+| `tenant_meter` | A tenant’s use of one meter | tenant, meter, share, first day, last day or none | Operated record, keyed by tenant and ordinal |
 
-All four are in the node store and belong to `kelva-model`.
+All three are in the node store and belong to `kelva-model`. Each save has a number of its own, the *tenant change*, which the audit trail and the after-hours records cite.
 
 - **Days are site days.** A tenancy runs from the start of its first day to the end of its last day in the site’s time zone, so the day clocks change has 23 or 25 hours. With no last day it is still running. A first day after the last day is refused.
-- **One tenant per space at a time** (design lead). Publish refuses two rows of one space that overlap, whether they name the same tenant, two tenants or *vacant*. A suite two tenants share is modelled as two spaces.
-- **A space inherits.** A space with no row for a day takes the row of the nearest space above it that has one, so a tenant of a whole floor needs one row. A vacant suite on a leased floor therefore needs its own *vacant* row, which stops the inheritance.
-- **Shares.** A share is a whole number of hundredths of a percent, from 1 to 10,000. The shares of one meter on one day add up to at most 100 % (design lead), and the rest is shown as unassigned; publish refuses more, and refuses two overlapping rows of one tenant on one meter. A tenant’s own meter is a share of 100 %. From v0.8 the node only stores the share. Splitting units by it comes with the statement per tenant, after the first release, and it splits units, never money.
+- **One tenant per space at a time** (design lead). A save refuses two rows of one space that overlap, whether they name the same tenant, two tenants or *vacant*. A suite two tenants share is modelled as two spaces.
+- **A space inherits.** A space with no row for a day takes the row of the nearest space above it that has one, so a tenant of a whole floor needs one row. A vacant suite on a leased floor therefore needs its own *vacant* row, which stops the inheritance. Ending a suite’s own tenancy hands it back to the floor’s tenant from the next day, and the preview says so and offers the *vacant* row.
+- **Shares.** A share is a whole number of hundredths of a percent, from 1 to 10,000. The shares of one meter on one day add up to at most 100 % (design lead), and the rest is shown as unassigned; a save refuses more, and refuses two overlapping rows of one tenant on one meter. A tenant’s own meter is a share of 100 %. From v0.8 the node only stores the share. Splitting units by it comes with the statement per tenant, after the first release, and it splits units, never money.
 - **No tenant is an answer.** A question about a day with no row returns “none recorded”, and a vacant day returns “vacant”; never the tenant before or after.
-- **Leaving.** A tenant that leaves is retired, not deleted. A publish that retires a tenant, a space or a meter while a row on it is still open is refused until the row has a last day. A publish that ends a tenancy also lists the grants whose scope covers its spaces, because a tenant app may still hold them.
-- **Host facts.** Tenants are not in the generated graph, the Haystack view or the Turtle export, for the reason site tags are left out of the last two. The binder never reads them. A grant’s scope names spaces, not tenants (design lead).
+- **Leaving.** A tenant that leaves is retired, not deleted. Retiring a tenant, or publishing a revision that retires a space or a meter, is refused while a row on it is still open; the refusal names the space or meter, not the tenant. The preview of an ended tenancy also lists the grants whose scope covers its spaces, because a tenant app may still hold them, and the after-hours requests there that start later, for staff to keep or end. Ending a tenancy ends no request by itself.
+- **Host facts.** Tenants are not in a site revision, the generated graph, the Haystack view or the Turtle export. The binder never reads them. A grant’s scope names spaces, not tenants (design lead).
 - **Bounds, proposed.** 2,000 tenants, 20,000 rows of tenancies and shares together, and 20,000 rows in one import, checked before the file is parsed further. Name and reference are untrusted text, cleaned as `FieldText` and at most 256 and 64 bytes.
 
-**Changes and corrections.** Tenancies and shares change in a draft and a publish, by hand or by file import, and the revision history keeps what was recorded before. They have a change class of their own, *Tenancy* ([configuration-identity.md](configuration-identity.md), “Change classes”). It is not a label change: it cannot be drafted and published in one action, and an agent never publishes it.
+**Changes and corrections.** A person changes tenancies by hand or loads them from a file; one file is one save, taken whole or refused whole. A save is previewed first:
 
-1. **Prepare.** The schedule service, asked in the pipeline’s prepare step whether it can take the revision, returns the after-hours records whose tenant the change would alter ([schedules-calendars.md](schedules-calendars.md), “After-hours use records”). The model never reads the schedule crate.
-2. **Plan.** The plan lists them, with their number and hours per tenant, before anyone publishes.
-3. **Publish.** The tenancy changes at once, and records opened from then on use it. A record already written keeps its tenant and is marked “correction waiting”, with the tenant the new revision gives.
-4. **Confirm.** A person with the Tenant work right accepts or declines each one (design lead), or all that one revision marked in a single act, which shows the number and refuses if the list has changed since it was shown. Loading months of past tenancies uses the same act. Until then every read shows the earlier tenant and the mark.
+1. **Preview.** The node checks the rows and lists the after-hours records whose tenant the change would alter, with their number and hours per tenant ([schedules-calendars.md](schedules-calendars.md), “After-hours use records”). The model declares the question as an interface and `kelva-node` wires the schedule service to answer it, so neither crate depends on the other.
+2. **Save.** The save carries the preview’s token and a reason, and is refused if anything it listed has changed. The tenancy changes at once, and records opened from then on use it. A record already written keeps its tenant and is marked “correction waiting”, with the tenant the change gives.
+3. **Confirm.** A person accepts or declines each waiting correction (design lead), or all that one tenant change made in a single act, which shows the number and refuses if the list has changed since it was shown. Loading months of past tenancies uses the same act. Until then every read shows the earlier tenant and the mark.
 
-A record whose tenant a person named or assigned is listed apart and is never part of the single act. A later revision that touches the same record replaces the waiting correction.
+A record whose tenant a person named or assigned is listed apart and is never part of the single act. A later change that touches the same record replaces the waiting correction. A correction may give a tenant that has since been retired, because that tenant did hold the space then.
 
-**Personal data.** A tenant is an organisation, and the record has no contact and no lease text. But an organisation’s name can be a person’s name, and beside dated evening use it is then personal data, so name and reference are classed personal everywhere. To erase a tenant’s name, an administrator blanks it and the reference with every earlier version of them; the id, the dates and the hours stay, and the audit record says that the name was erased, not what it was. A rename is journaled the same way, without the text. Two limits, shown to the person who asks: a bundle or export made earlier still holds the name until it is deleted, and restoring such a bundle brings it back, so the erasure is done again after a restore.
+**Personal data.** A tenant is an organisation, and the record has no contact and no lease text. But an organisation’s name can be a person’s name, and beside dated evening use it is then personal data, so name and reference are classed personal everywhere. To erase them, an administrator blanks both with every earlier version of them; the id, the dates and the hours stay. The audit record of an erasure or a rename says that the name changed, not what it was or became. Two limits, shown to the person who asks: a bundle or export made earlier still holds the name until it is deleted, and restoring such a bundle brings it back, so the erasure is done again after a restore.
 
-**Rights.** Tenant names, tenancies, shares and after-hours records are read under the Read tenant records right, not under Read. Without it a space shows whether it is let, not to whom. Editing and publishing them are the model’s own rights, Edit drafts and Publish. Confirming a correction and erasing a name are in the rights register ([settings-and-rights.md](settings-and-rights.md)).
+**Rights.** Two rights cover all of this, and [settings-and-rights.md](settings-and-rights.md) says who holds them. *Read tenant records* reads names, tenancies, shares and after-hours records. *Tenant work* creates, names, renames and retires a tenant, saves and imports tenancies and shares, assigns a tenant to an after-hours record and confirms corrections. Read alone shows whether a space is let, not to whom. An export of the site directory holds the tenant files only for a person who also holds Read tenant records; for anyone else it leaves them out and its manifest says so. A backup bundle holds them, encrypted like the rest.
 
-With AI on, an agent with Edit drafts may draft tenancies from a list a person supplies. A person publishes them.
+**Agents have no part in it.** An agent never holds either right, whatever its grant says. No agent tool returns a tenant’s name, a tenancy or an after-hours record, the model tools included, so none of it reaches a model provider through the node, and there is no proposal for a tenancy. A person can still have any assistant turn a list into an import file, and loads it themselves.
 
-**Tests the build owes.** A move on a clock change day; two rows that overlap by one day; a vacant suite on a leased floor; shares of 100.00 % and 100.01 %; a retired space with an open row; a correction to a past day before, during and after a restart; a single act on a list that changed; an erased name after a restore; a name with control characters, and an import one row over the limit.
+The reads and acts here are operations of the one API catalog like any other, marked not for agents.
+
+**Tests the build owes.** A move on a clock change day; two rows that overlap by one day; a vacant suite on a leased floor; shares of 100.00 % and 100.01 %; a retired space with an open row; a correction to a past day before, during and after a restart; a revision, its difference and its export hold no tenant; an export with and without the right; an agent whose sponsor holds both rights is refused; a single act on a list that changed; an erased name after a restore; a name with control characters, and an import one row over the limit.
 
 ### Derived points
 
@@ -271,7 +273,7 @@ Before a publish goes through, the node works out what it touches:
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
 - **Saved views, alarms and schedules** that name a retired entity.
-- **After-hours records** whose tenant a change of tenancy would alter, as the schedule service returns them in the prepare step (“Tenants” above).
+- **Open tenancies** on a space or meter the revision retires, which block it (“Tenants” above).
 
 The list is shown to the publisher. Nothing in it is fixed up automatically.
 

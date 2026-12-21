@@ -40,11 +40,12 @@ wins: tell the lead so this file is corrected.
   or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
   of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
   view or the Turtle export.
-- A tenant's name and reference are personal data (it may be a sole trader): kept in `tenant_name`, out of
-  the revision, so they can be erased; read only under Read tenant records; ids in a support bundle.
-- A tenancy or share is change class Tenancy: never published with its draft in one action, never by
-  an agent. A past-day change marks the after-hours records it touches; a person confirms them. The
-  schedule service lists them in the prepare step; the model never reads the schedules crate.
+- Tenants, tenancies and shares are operated records, never in a site revision, its difference or its
+  export without Read tenant records. A save is previewed, takes effect at once and marks the
+  after-hours records it touches; a person confirms them. The model asks through an interface that
+  `kelva-node` wires to the schedule service; the two crates never depend on each other.
+- A tenant's name and reference are personal data (it may be a sole trader) and can be erased in every
+  version. Changes need Tenant work. No agent holds either right, and no agent tool returns tenants.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
   Haystack clients from v0.8 Operate (AIO-531); it shows accepted facts only, never site tags.
   The Turtle export of a revision is on neither query path: written on first request after a

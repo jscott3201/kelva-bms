@@ -122,11 +122,12 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   expired; a window that ends a claim keeps command authority's boot clock), job (catches up once, marked late, writes only through command authority).
 - After-hours use records (v0.8, AIO-926): one per ask and tenant, or unassigned. What was asked belongs
   to the ask and is never overwritten; what ran belongs to the place and is measured against the
-  schedule without its one-off changes. An hour nobody asked for still gets a record; units only.
+  schedule without its one-off changes, at the zone’s own occupied point before the air handler’s. An
+  hour nobody asked for still gets a record; an ask that never began gets none; units only.
   Stale, bad or lost occupancy, node off and untrusted clock are *not known*, never a held value.
 - The overlap mark is a yes or no and never names the other tenant. The tenant is an append-only
-  assignment log, not a column a person edits. A tenant app never reads these records.
+  assignment log, not a column a person edits. No tenant app and no agent reads these records.
 - After-hours records are kept for the node's life (export, then prune, from v0.12), never with the
-  occupant's reference; a request removed at 13 months leaves a tombstone they still link to.
+  occupant's reference; the request's row stays and only its reference is blanked at 13 months.
 - An exception's 1 to 16 is its exception priority; the Schedule level's slot in the priority array is
   a different thing. Never call either one a bare "priority".
