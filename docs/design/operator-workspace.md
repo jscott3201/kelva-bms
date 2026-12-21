@@ -159,12 +159,12 @@ Other notes may add marks to the display through one slot after the badge, each 
 
 ### The “why is this value” panel
 
-Any point display opens the panel (click, tap, or the keyboard). It answers story S13 in three tabs, each from one existing node query, and joins nothing the node has not already recorded.
+Any point display opens the panel (click, tap, or the keyboard). It answers story S13 in three tabs, each from one existing node query, and joins nothing the node has not already recorded. A fourth tab, Lineage, arrives at v0.8: who reads and who writes the point, from records the node already keeps ([graph-views.md](graph-views.md), AIO-880).
 
 | Tab | Answers | From |
 | --- | --- | --- |
 | Control | Which claim is in control: level, writer, value, reason, since and until, and the audit record that placed it. Every weaker claim it shadows, in order. Outside values, each with its slot on a device array and the time first seen. For an agent claim: the agent, its sponsor, its lease and the proposal it came from | The “why does this output have its present value” query (AIO-15) and the last priority array read |
-| Logic | For a sequence claim: the deployment, its revision and evidence level; the last frame’s inputs with their qualification verdicts, and its outputs; a link to the read-only live logic view of the graph with current values | The frame receipt and the inspection calls (AIO-31) |
+| Logic | From v0.7, for each fault rule that reads the point: the rule, its last answer and a link to its live logic view (AIO-878). From v0.10, for a sequence claim: the deployment, its revision and evidence level; the last frame’s inputs with their qualification verdicts, and its outputs; a link to the live logic view of the graph with current values | The frame receipt and the inspection calls (AIO-31); the shared graph canvas ([graph-views.md](graph-views.md)) |
 | Timeline | The equipment’s schedule, overrides, demand events and sequence activity for today and tomorrow, with “now” marked | The equipment timeline (AIO-56) |
 
 For a point nobody commands, such as a sensor, the panel shows the source instead: the device and object it is read from, how often, the last sample’s time and quality, any binding or derivation it feeds, and its alarm rules.
@@ -384,7 +384,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 | Screen | AI off (complete) | AI on (adds) |
 | --- | --- | --- |
 | Now | “Since you were last here” from the journal | A labelled paragraph above it, citing rows (the morning brief, S14) |
-| “Why” panel | Control, logic and timeline tabs | A labelled explanation in the assistant panel, citing the same records |
+| “Why” panel | Control, logic, timeline and lineage tabs | A labelled explanation in the assistant panel, citing the same records |
 | Attention list | Order, counts, detail, response steps | Grouping by likely cause and a suggested next step, labelled; it may add a note and propose, never acknowledge or shelve |
 | Search | Names, ids, classes and the filter language | A question in words, answered with links to the pages and points it used |
 | Cases | Card diagnoses and playbook | A ranked diagnosis with evidence links, labelled |
@@ -443,7 +443,7 @@ Other Kelva notes and their issues:
 | Schedules (AIO-56) | The site timeline as the Schedules tab’s landing view, and the equipment timeline as the Timeline tab of the “why” panel, both as built in AIO-107 |
 | Fault detection (AIO-16) | Coverage and trial reports in the shared report document shape |
 | Histories (AIO-55) | Nothing new: the raw, aligned and rollup reads cover trends and the comfort tile |
-| Engineering and commissioning (AIO-176) | Builds on this shell, the point display, the “why” panel and the report view; owns the engineering sections and the handover report’s content, and the sequence graph component (on @xyflow/react with dagre layout), which the logic tab and live logic view reuse read-only with live values rather than drawing the graph a second time |
+| Engineering and commissioning (AIO-176) | Builds on this shell, the point display, the “why” panel and the report view; owns the engineering sections and the handover report’s content, and the sequence editor, which is edit mode of the shared graph canvas ([graph-views.md](graph-views.md), on @xyflow/react with dagre layout); the logic tab and live logic view use the same canvas in live mode rather than drawing the graph a second time |
 | Lifecycle and security (AIO-177) | The content security policy and cookie settings the node serves; sign-in when the identity provider is down, which the phone layout depends on; the stop switch reset page with the rest of administration |
 
 ## Screen inventory by milestone
@@ -454,9 +454,9 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | --- | --- | --- |
 | v0.3 Collect to v0.5 Watch | Shell, place rail and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
 | v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans; owner site summary | W10 to W13, N4, AIO-815 |
-| v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow | AIO-251, AIO-311, AIO-232 |
-| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523 |
-| v0.10 Sequences | Attention list with cases joined; logic tab and live logic view; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
+| v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879 |
+| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880 |
+| v0.10 Sequences | Attention list with cases joined; the logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
 
@@ -498,7 +498,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
 | N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
 | W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
-| W14 | Attention list with cases joined; the logic tab and live logic view; the operator’s deployment view | Web workspace | v0.10 Sequences |
+| W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
 | W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.11 Agents |

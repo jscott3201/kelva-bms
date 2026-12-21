@@ -116,17 +116,34 @@ export interface AppHeaderProps {
 export interface StageCellProps { state?: 'done' | 'active' | 'blocked' | 'waived' | 'todo'; detail?: string }
 export interface ReadinessBoardProps { rows: { name: string; cells: StageCellProps[] }[] }
 
-export interface Port { name: string; type: PortType; value?: number | boolean | string }
-export interface SequenceBlockProps {
-  name: string; cls: string; inputs?: Port[]; outputs?: Port[]; selected?: boolean;
-  /** Validator finding code and text, e.g. "E-TYPE-02 unconnected input u_s". */
+/** A connector. Boundary inputs carry the bound point's quality; internal outputs carry value and unit only, since the engine has no quality. */
+export interface Port { name: string; type: PortType; value?: number | boolean | string; unit?: string; quality?: string }
+/** The four modes of the shared graph canvas (graph-views.md). Only `edit` changes anything, and only a program draft. */
+export type GraphMode = 'edit' | 'live' | 'diff' | 'replay';
+/** Where a block's class comes from. Until the engine serves an origin field every block shows `cdl`. */
+export type BlockOrigin = 'cdl' | 'extension';
+export interface GraphBlockProps {
+  name: string; cls: string; origin?: BlockOrigin; inputs?: Port[]; outputs?: Port[]; selected?: boolean;
+  /** Validator finding code and text, e.g. "E-TYPE-02 unconnected input u_s". Edit mode. */
   finding?: string;
-  x?: number; y?: number; isStatic?: boolean;
+  /** The status line: held input, refused frame, warm-up or an engine warning; a word plus an icon. Live and replay. */
+  status?: { text: string; icon?: string; tone?: 'warn' | 'danger' };
+  /** Diff mode. A move is no change, since positions are not in a revision. */
+  diff?: 'added' | 'removed' | 'retuned';
+  /** On the path that drove a fault output true, in the case "Why" tab. */
+  onPath?: boolean;
+  /** Far shows name, origin and status only; near adds connectors and values. */
+  zoom?: 'far' | 'near';
+  live?: boolean; x?: number; y?: number; isStatic?: boolean;
 }
-export interface SequenceCanvasProps {
-  nodes: (SequenceBlockProps & { id: string; x: number; y: number })[];
-  edges: { from: string; fromPort: string; to: string; toPort: string; type: PortType; value?: boolean }[];
-  height?: number;
+/** A named frame from the layout record, with an optional note; folded draws it as one box, as a view only. */
+export interface GraphFrame { name: string; note?: string; folded?: boolean; x: number; y: number; w: number; h: number }
+export interface GraphCanvasProps {
+  mode?: GraphMode;
+  nodes: (GraphBlockProps & { id: string; x: number; y: number })[];
+  edges: { from: string; fromPort: string; to: string; toPort: string; type: PortType; value?: boolean; onPath?: boolean; substituted?: boolean }[];
+  frames?: GraphFrame[];
+  height?: number; caption?: string;
 }
 
 export declare function Icon(props: IconProps): React.ReactElement;
@@ -157,8 +174,9 @@ export declare function ProposalDiff(props: ProposalDiffProps): React.ReactEleme
 export declare function AppHeader(props: AppHeaderProps): React.ReactElement;
 export declare function StageCell(props: StageCellProps): React.ReactElement;
 export declare function ReadinessBoard(props: ReadinessBoardProps): React.ReactElement;
-export declare function SequenceBlock(props: SequenceBlockProps): React.ReactElement;
-export declare function SequenceCanvas(props: SequenceCanvasProps): React.ReactElement;
+export declare function GraphBlock(props: GraphBlockProps): React.ReactElement;
+export declare function GraphCanvas(props: GraphCanvasProps): React.ReactElement;
+export declare const ORIGINS: Record<BlockOrigin, string>;
 export declare function PortLegend(): React.ReactElement;
 
 // ---------- Charts and data ----------
@@ -281,7 +299,10 @@ export declare function CaseStateTag(props: { state?: 'open' | 'snoozed' | 'ackn
 export declare function Rollup(props: { count: number; kind: string; parts?: { n: number; word: string; tone?: string; icon?: string }[]; href?: string }): React.ReactElement;
 export declare function LiveEditBar(props: { state?: 'dirty' | 'saved'; record?: string; revision?: number; by?: string; at?: string; reason?: string; onSave?: () => void }): React.ReactElement;
 export declare const CHANGE_CLASSES: { key: 'label' | 'additive' | 'read' | 'binding' | 'control' | 'authority' | 'reachability'; name: string; note: string; who: string }[];
+/** One entry of the Lineage tab (v0.8, AIO-880): where the value comes from, who reads it, who writes it in slot order. Cached records only. */
+export interface LineageEntry { kind: string; name: string; detail?: string; inControl?: boolean; broken?: boolean }
 export declare function WhyPanel(props: { point: any; claims?: any[]; outside?: { priority: number; value: string; firstSeen: string }[]; logic?: any; timeline?: any;
+  lineage?: { source: LineageEntry[]; readers: LineageEntry[]; writers: LineageEntry[] };
   source?: { device: string; object: string; poll: string; last: string; bindings: string; rules: string } }): React.ReactElement;
 export declare const OVERRIDE_REASONS: string[];
 export declare function OverrideDialog(props: { pointName: string; point: any; unit?: string; value?: string; deviceUnit?: string; reason?: string; ends?: string[]; canUntilReleased?: boolean;
@@ -326,7 +347,7 @@ export declare function ImportPreview(props: { file: string; rows: { id: number;
 export declare function AgentCard(props: { name: string; sponsor?: string; issuedBy?: string; role?: string; levels?: { kind: string; level: 0 | 1 | 2 | 3 | 4 }[]; budgets?: { label: string; used: number; of: number }[]; dropped?: string; recordExpires?: string; claims?: { point: string; value: string; left: string }[]; refusals?: { code: string; text: string; at: string }[]; acts?: { text: string; at: string; undo?: boolean }[]; creatorDisabled?: boolean }): React.ReactElement;
 export declare function AlarmActionDialog(props: { kind?: 'acknowledge' | 'shelve' | 'out-of-service'; subject?: string; count?: number; noteRequired?: boolean; onConfirm?: () => void }): React.ReactElement;
 /* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStop, attention
-   ProposalDiff expiresIn, rejectReason, decidedBy · SequenceBlock live, port quality · CaseStateTag until, review states */
+   ProposalDiff expiresIn, rejectReason, decidedBy · GraphBlock live, port quality (boundary inputs only) · CaseStateTag until, review states */
 // ---- third pass and owner decisions of 19 December ----
 export declare const BREAKPOINTS: { narrow: number; wide: number };
 export declare function useNarrow(): boolean;

@@ -44,7 +44,10 @@ decision, the note wins: tell the lead so this file is corrected.
   the keyboard and screen reader path and a phone's first view. Connector types differ by shape as
   well as colour; canvases use the `--flow-*` tokens and stay quiet unless something is abnormal.
 - The block palette comes only from the engine catalog at the node's pin, with an origin badge per
-  block. Frames, notes and folds live in the layout record, outside the content id.
+  block. Frames, notes and folds live in the layout record, outside the program key and the
+  content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
+  alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
+  "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
 - Phones use the same responsive workspace, installable, with no offline data.
 - Units: a site default with a per-person override. English only, through message catalogues.
 - Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which

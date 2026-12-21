@@ -650,6 +650,15 @@ Made on 2026-12-20 in the text above, from the Open Control lead's follow-up not
 
 ## Sources, and what was not checked
 
+## Amended by graph-views.md (AIO-258, 2026-12-21)
+
+Two reads of internal connector values join the scan thread, both with `Engine::watch` and both after accept and any snapshot, never between verdict, execute and accept:
+
+- **Live logic.** While a canvas is subscribed to an instance, its scan thread reads the instance's output connectors at the frame rate or once a second, whichever is slower, and puts them on a bounded queue that keeps only the newest set. A node-wide cap limits the instances read live at once (proposed 32, a box setting); each subscription ends with its stream, a missed heartbeat or a lifetime limit. A scan thread over its budget stops live reads before it sheds any instance.
+- **The case snapshot.** In the frame where a fault rule's fault output goes from false to true, the scan thread reads every output connector of the instance and attaches the values to the answer it hands to the fault service, which keeps them in the case evidence (`fault-detection.md`).
+
+Replay runs on its own standalone engine on a worker thread, never on a scan thread.
+
 Read for this note, in `open-control-engine` at `a6f44d6f`: the host responsibilities, complete-frame contract, execution profile, state compatibility, architecture, benchmarks and roadmap documents, the facade’s public surface, and open issues #1190, #1239, #1241 and #1028. Also the accepted command authority and sequence deployment notes, the platform outline, and the boundary proposed by the driver binding thread.
 
 Not checked:

@@ -270,7 +270,7 @@ The text form stays the stored source of a program revision, as AIO-31 set, so a
 
 **What stays out.** No composite blocks or sub-sequences drawn as one block, since the engine’s sequence is flat. No notes, colours or free drawing stored in the program; named frames, notes and a view-only fold live in the layout record instead ([graph-views.md](graph-views.md)). Library programs open read-only until copied to the site.
 
-Saving changes nothing that runs. Admitting makes a program revision; binding, shadow and promotion follow AIO-31 exactly. Operator graphics stay the generated pages decided for the operator workspace; this canvas is for sequences only.
+Saving changes nothing that runs. Admitting makes a program revision; binding, shadow and promotion follow AIO-31 exactly. Operator graphics stay the generated pages decided for the operator workspace; edit mode is for sequences only, and every other graph on the shared canvas is read-only ([graph-views.md](graph-views.md)).
 
 ### Shadow and the promotion checklist
 

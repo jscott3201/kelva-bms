@@ -160,6 +160,9 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Overwrite another writer | Overwrite another writer’s slot or an outside value, audited; never a slot a field schedule holds ([command-authority.md](command-authority.md)) | Engineer and up | Never |
 | Shed demand | Start or end a shed by hand, at a level, for a time ([demand-response.md](demand-response.md)) | Operator and up | Never; an agent proposes |
 | Schedules: View; Edit one-off changes; Edit events and calendars; Edit weekly; Manage | As [schedules-calendars.md](schedules-calendars.md), “Rights”, defines each | View: Viewer and up. One-off changes: Operator and up. Events and calendars, Edit weekly: Engineer and up. Manage: Engineer and up | One-off changes under a grant, inside the schedule's limits; the rest never, an agent proposes |
+| Read logic | Live internal values of a program or fault rule, case snapshots and point lineage ([graph-views.md](graph-views.md)) | Viewer and up | Under a grant |
+| Run replay; Force in replay | Replay a program or draft over a window of history; force inputs inside that run, which reach nothing outside it ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, inside its budgets |
+| Edit layout | Save a program's positions, frames, notes and folds ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, as a label change |
 | Mark history invalid | Mark a span of a series invalid with a reason; samples are never edited ([histories.md](histories.md)) | Engineer and up | Never; an agent proposes |
 | Engineering write | Toolbox engineering mode: writes of any writable property, object create and delete, File object reads and writes ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
 | Open routing session | Open, extend or close a BACnet routing session ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |

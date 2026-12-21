@@ -33,7 +33,20 @@ function Timeline({ items = [], now = 0.2 }) {
 }
 
 // "Why is this value": the claim in control and what it shadows, the logic, the timeline; or the source for a sensor.
-export function WhyPanel({ point, claims = [], outside = [], logic, timeline, source, trace }) {
+// Lineage (v0.8): source on the left, readers on the right, writers above in slot order. Its table twin is this list.
+function Lineage({ source = [], readers = [], writers = [] }) {
+  const row = (e) => <li key={e.kind + e.name} className={e.broken ? 'kv-tone--danger' : undefined}>
+    <span className="kv-att__place">{e.kind}</span> <a className="kv-link" href="#">{e.name}</a>{e.detail ? <span className="kv-att__place"> · {e.detail}</span> : null}
+    {e.inControl ? <span className="kv-tag"><Icon name="crown" size={12} />in control</span> : null}{e.broken ? <span className="kv-tag"><Icon name="unlink" size={12} />broken link</span> : null}</li>;
+  return <>
+    <h4 className="overline kv-plan__h">Writers, in slot order</h4>{writers.length ? <ol className="kv-why__list">{writers.map(row)}</ol> : <p className="kv-since__none">none</p>}
+    <h4 className="overline kv-plan__h">Comes from</h4><ul className="kv-why__list">{source.map(row)}</ul>
+    <h4 className="overline kv-plan__h">Read by</h4>{readers.length ? <ul className="kv-why__list">{readers.map(row)}</ul> : <p className="kv-since__none">none</p>}
+    <Button variant="link">Open as a graph</Button>
+  </>;
+}
+
+export function WhyPanel({ point, claims = [], outside = [], logic, timeline, source, trace, lineage }) {
   const control = claims.find((c) => c.inControl);
   const shadowed = claims.filter((c) => !c.inControl);
   return (
@@ -47,7 +60,7 @@ export function WhyPanel({ point, claims = [], outside = [], logic, timeline, so
         </section>
       ) : (
         <Tabs defaultValue="control" idBase="why">
-          <TabsList label="Why is this value"><TabsTrigger value="control">Control</TabsTrigger><TabsTrigger value="logic">Logic</TabsTrigger><TabsTrigger value="timeline">Timeline</TabsTrigger>{trace ? <TabsTrigger value="collection">Collection</TabsTrigger> : null}</TabsList>
+          <TabsList label="Why is this value"><TabsTrigger value="control">Control</TabsTrigger><TabsTrigger value="logic">Logic</TabsTrigger><TabsTrigger value="timeline">Timeline</TabsTrigger>{lineage ? <TabsTrigger value="lineage">Lineage</TabsTrigger> : null}{trace ? <TabsTrigger value="collection">Collection</TabsTrigger> : null}</TabsList>
           <TabsContent value="control">
             {control ? <div className="kv-why__claim">
               <div className="kv-why__claimhead"><ControlBadge level={control.level} until={control.until} kind={control.kind} priority={control.priority} managed={control.managed} following={control.following} value={control.leftAt} />{control.agent ? <AgentChip {...control.agent} /> : null}</div>
@@ -68,9 +81,10 @@ export function WhyPanel({ point, claims = [], outside = [], logic, timeline, so
               <table className="kv-table kv-why__io"><thead><tr><th>Input</th><th className="kv-num-col">Value</th><th>Verdict</th></tr></thead>
                 <tbody>{logic.inputs.map((i) => <tr key={i.name}><td>{i.name}</td><td className="kv-num kv-num-col">{i.value}</td><td>{i.verdict}</td></tr>)}</tbody></table>
               <Button variant="link">Open the live logic view</Button>
-            </> : <p className="kv-since__none">No sequence writes this point.</p>}
+            </> : <p className="kv-since__none">No program writes this point.</p>}
           </TabsContent>
           <TabsContent value="timeline">{timeline ? <Timeline {...timeline} /> : <p className="kv-since__none">none</p>}</TabsContent>
+          {lineage ? <TabsContent value="lineage"><Lineage {...lineage} /></TabsContent> : null}
           {trace ? <TabsContent value="collection"><StaleTrace {...trace} /></TabsContent> : null}
         </Tabs>
       )}
