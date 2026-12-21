@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all six decisions answered; build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue AIO-176.
 
+**Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Commission; the editor stays at v0.10. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the v0.10 editor.
+
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The local witness must be local by the same definition: console or site network, never a remote road. Device actions may be used remotely by whoever holds the right; a local witness per action is a site setting, off by default.
 
 ## Summary and recommendation
@@ -266,9 +268,9 @@ The text form stays the stored source of a program revision, as AIO-31 set, so a
 
 **Size and access.** The largest library routine sets the size the canvas must handle; whether React Flow needs to skip drawing what is off screen for it is measured when built. Every canvas action has a keyboard path, and the text tab is the full alternative for a screen reader. On a phone the canvas is read-only.
 
-**What stays out.** No composite blocks or sub-sequences drawn as one block, since the engine’s sequence is flat. No notes, colours or free drawing stored in the program. Library programs open read-only until copied to the site.
+**What stays out.** No composite blocks or sub-sequences drawn as one block, since the engine’s sequence is flat. No notes, colours or free drawing stored in the program; named frames, notes and a view-only fold live in the layout record instead ([graph-views.md](graph-views.md)). Library programs open read-only until copied to the site.
 
-Saving changes nothing that runs. Admitting makes a program revision; binding, shadow and promotion follow AIO-31 exactly. Operator graphics stay the generated pages decided for the operator workspace; this canvas is for sequences only.
+Saving changes nothing that runs. Admitting makes a program revision; binding, shadow and promotion follow AIO-31 exactly. Operator graphics stay the generated pages decided for the operator workspace; edit mode is for sequences only, and every other graph on the shared canvas is read-only ([graph-views.md](graph-views.md)).
 
 ### Shadow and the promotion checklist
 
@@ -378,7 +380,8 @@ The release plan needs fault rules live in v0.5, so the model and binding screen
 | --- | --- | --- |
 | v0.7 Commission | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
 | v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
-| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
+| v0.7 Commission | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
+| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
 | v0.12 First release | Handover report and acceptance; integrator template authoring and file packs; the `kelva` tool complete | Package builder; the HTML report; `kelva preflight` |
 

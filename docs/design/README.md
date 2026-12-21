@@ -131,6 +131,7 @@ Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands f
 | [Operator workspace](operator-workspace.md) | AIO-175 | One web application served by the node that shows the building by place and puts what needs a person first, built from six shared parts |
 | [Workspace theme](workspace-theme.md) | AIO-175 | The workspace's look (colours, type, spacing and the parts every page is built from) and how `web/` builds it; the theme's files are in [`workspace-theme/`](workspace-theme/) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | Commissioning as one job per site that ends in a handover the owner accepts: point checkout, functional tests, a readiness board and the handover package |
+| [Graph views across the workspace](graph-views.md) | AIO-258 | One graph component with edit, live, diff and replay modes; only a program is edited on it, every other graph is generated and read-only, and no canvas writes to equipment; the fault case "Why" tab and the point lineage tab |
 
 Also read: [Alarm handling](alarm-handling.md) for the alarm pages,
 [notifications and escalation](notifications-escalation.md) for web push, and the

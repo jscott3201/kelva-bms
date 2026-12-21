@@ -265,6 +265,7 @@ When a case opens, the service freezes what a person or a later audit needs to r
 - The binding revision by its bn\_ id, the site revision number with the model section’s digest, and the gate, with its installation facts.
 - The input samples from before the onset, long enough to cover the rule’s warm-up span, through to the first fault answer, with their quality.
 - The answers and reasons over the same span, and every declared output of the rule.
+- From AIO-878 (v0.7), a snapshot of every output connector of the rule instance, read on its scan thread after accept in the frame where the fault output went from false to true, for the case page's “Why” tab. One per episode, at most 64 KiB, at most 16 per case (the opening episode's and the 15 most recent); a case opened before then has none ([graph-views.md](graph-views.md), amended 2026-12-21).
 
 Because the engine is deterministic and the inputs are stored, the node can replay that span and get the same outputs bit for bit. The evidence is a reproducible run, not a screenshot. Evidence for later episodes is added to the same case, bounded in size per case.
 

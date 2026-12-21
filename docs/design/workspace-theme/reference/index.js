@@ -2,7 +2,7 @@ export { Icon, Button, Badge, Label, Input, Card, CardHeader, CardTitle, CardDes
 export { PriorityTag, QualityTag, ControlBadge, StatusBand, StopSwitch, OutcomeTag, AgentChip, BandStack, AlarmStateTag, CaseStateTag, CASE_STATES } from './status.jsx';
 export { PointDisplay, FloorPlanMarker } from './point.jsx';
 export { AttentionList, AssistantNote, ProposalDiff, AppHeader, StageCell, ReadinessBoard } from './ops.jsx';
-export { SequenceBlock, SequenceCanvas, PortLegend, BLOCK } from './flow.jsx';
+export { GraphBlock, GraphCanvas, PortLegend, BLOCK, ORIGINS } from './flow.jsx';
 export { TrendChart, Sparkline, StatTile, Heatmap, ReportView, TimeRangePicker, QueryBar, RANGE_PRESETS } from './charts.jsx';
 export { Select, Switch, Checkbox, FieldRow, DropdownMenu, CommandMenu, DraftBar, LiveEditBar, PlanReview, CHANGE_CLASSES, ConfigDiff, SettingsLayout, SettingsSection } from './config.jsx';
 export { AppShell, PlaceRail, Rollup, SinceSummary, SchematicStrip, AlarmDetail, SECTIONS, SINCE_SECTIONS } from './shell.jsx';
