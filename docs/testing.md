@@ -51,14 +51,17 @@ hide: timing, ordering or a shared resource is wrong.
 ## CI
 
 The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts as parallel jobs.
-`CI OK` is the one required status and reports on every pull request.
+`CI OK` is the one required status. It reports on every pull request and on every push to
+`development` and `main`, so the merge commit of a release has a `CI OK` of its own.
 
 - **Lanes.** [`scripts/ci-lanes.sh`](../scripts/ci-lanes.sh) reads which paths a change touches
   and turns the Rust lane, the web lane or both on. The web lane also covers the user guide in
   `guide/`. The guide page on the configuration file runs the Rust lane too, because a test of
   `kelva-node` checks the sample on it. A change confined to `docs/`, `changelog.d/`,
   `.claude/`, the licences and root Markdown runs hygiene only. The script fails closed: a path
-  no rule names runs every lane. `CI OK` accepts a skipped job only when its lane was off
+  no rule names runs every lane, and so does a push of anything but one squash commit: several
+  commits, a new branch, or a merge commit such as a release merged into `main`. `CI OK`
+  accepts a skipped job only when its lane was off
   ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
   part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
   web module that reads a file outside its own directory, which would let a prose-only change skip
@@ -83,10 +86,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   builds and test builds do not share artefacts, so one cache would hold both and evict sooner.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
-  save caches (each merge, in its own run, and the gate's daily run). A pull request restores
-  `development`'s cache and saves nothing, so new branches start warm and pull requests cannot evict
-  `development`'s entries from the repository's 10 GB, seven-day cache. The web job caches npm's
-  download cache.
+  save caches (each merge, in its own run, and the gate's daily run). A pull request or a push to
+  `main` restores `development`'s cache and saves nothing, so new branches start warm and neither
+  can evict `development`'s entries from the repository's 10 GB, seven-day cache. The web job
+  caches npm's download cache.
 - **Tools.** nextest and cargo-deny are installed as pinned prebuilt binaries, not compiled.
 - **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):
   smaller target directories, smaller caches and faster links. The workspace's own crates keep it.
