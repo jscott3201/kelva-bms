@@ -378,7 +378,7 @@ Neither changes a schedule. Both read it and act at their own level.
 
 **Occupant after-hours requests** are bounded claims under command authority’s Invoke right, not schedule edits. The schedule service contributes two things: the answer to “which schedule governs this zone”, and the comparison of scheduled and effective occupancy, which is the after-hours usage record the open core keeps for billing systems.
 
-**One timeline.** For any equipment, the workspace draws one timeline of the schedule, overrides, demand events and sequence activity, built from the schedule revision and the claim ledger. A person asking “why is the fan on at 05:30?” reads the answer off it.
+**The equipment timeline.** For any equipment, the workspace draws one timeline of the schedule, overrides, demand events and sequence activity, built from the schedule revision and the claim ledger. A person asking “why is the fan on at 05:30?” reads the answer off it. It is the “why” panel’s Timeline tab; the site timeline, every site schedule as a row, is the Schedules tab’s landing view (“In the workspace” below; [operator-workspace.md](operator-workspace.md), “Section tabs”).
 
 ## Other services that read schedules
 
@@ -553,7 +553,7 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 9 | Property write entry and right in the command ledger | Points and commands | v0.6 |
 | 10 | Managed field schedules: push, read-back, copies of a node schedule, calendar copies, removal of expired one-off changes | Site services | v0.8 |
 | 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.8 |
-| 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.8 |
+| 12 | Workspace: site timeline, schedule editor, 14 day preview, equipment timeline | Web workspace | v0.8 |
 | 13 | iCalendar import into a calendar | Site services | v0.8 |
 | 14 | Refusal of programs with calendar-origin classes at admission (AIO-89, with the time-origin confirmation; moved 2026-12-21 because fault rules are admitted from v0.5) | Runtime and sequences | v0.5 |
 | 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.11 |

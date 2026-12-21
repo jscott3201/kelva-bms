@@ -11,7 +11,7 @@ export const useView = () => React.useContext(ViewContext);
 export const isDetailed = (v) => v === 'detailed';
 
 // Levels that mean "automation is running as designed": not shown in Simple view.
-export const NORMAL_LEVELS = ['schedule', 'sequence', 'device', 'configured'];
+export const NORMAL_LEVELS = ['schedule', 'sequence', 'field-schedule', 'default'];
 
 // Breakpoints, in step with the bp-narrow and bp-wide tokens. One hook, so a phone gets the narrow forms by itself.
 export const BREAKPOINTS = { narrow: 640, wide: 1024 };
