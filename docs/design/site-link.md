@@ -18,7 +18,7 @@ rules.
 
 - **No new surface.** The link carries the API, the event stream, `/mcp` and the workspace, and
   nothing else listens behind it.
-- **Data out is a pull by cursor.** Anything off site reads the journal, the stream and sealed
+- **Data out is a pull by cursor,** with two scoped push exceptions: log destinations with the journal copy, and sealed history files to the site's own archive target (amendments above). Anything else off site reads the journal, the stream and sealed
   history files through the link and resumes from its own cursor. The node keeps every record
   durably, so an outage only grows the reader's lag.
 - **Control in stays inside command authority.** Writes through the link are a site setting, off by

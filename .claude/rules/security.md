@@ -103,7 +103,7 @@ corrected.
   refused, password or not (F5).
 - Outbound requests resolve and check the address at every connect, pin it for the request and
   refuse redirects; strip line breaks from every email header field. One egress guard serves the
-  outbox, the OpenADR client, the update check and log destinations (F6); a log destination's
+  outbox, the OpenADR client, the update check, log destinations and the archive client (F6); a log destination's
   client is bounded in connect, handshake and request time and in response size (`logging.md`).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
