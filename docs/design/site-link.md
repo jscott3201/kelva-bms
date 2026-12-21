@@ -184,7 +184,7 @@ and never relies on a library default.
 ## Data out
 
 Anything off site that holds a copy of a node's data is a reader with a cursor, not a destination
-the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The two exceptions are log destinations and the journal copy ([logging.md](logging.md)) and the copy of sealed history files to the site's own archive target ([histories.md](histories.md)), which push.
+the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The two exceptions are log destinations and the journal copy ([logging.md](logging.md)) and the copy of sealed history files and scheduled bundles to the site's own archive target ([histories.md](histories.md)), which push.
 
 | Data | Read through the link as | Resumes by |
 | --- | --- | --- |
@@ -201,7 +201,7 @@ still applies: a reader whose cursor falls past it starts again from a snapshot 
 still on the node, and the gap is recorded. Store-and-forward needs nothing more, since journal,
 history and audit are already durable on the node.
 
-**Deliveries are not copies.** A webhook, an alarm email or web push, a work item, an OpenADR report, the heartbeat and the morning brief each carry one event, act or report to a receiver that an Administrator registered (an OpenADR program is enrolled in the published demand policy). None of them is a copy of node data, so none is a push exception; a receiver that wants a complete copy reads by cursor (AIO-828).
+**Deliveries are not copies.** A webhook, an alarm email or web push, a work item, an OpenADR report, the heartbeat and the morning brief each carry one event, act or report to a registered receiver: an Administrator registers webhooks, the OpenADR server and shared addresses, and each person registers their own address and browser subscriptions (an OpenADR program is enrolled in the published demand policy). None of them is a copy of node data, so none is a push exception; a receiver that wants a complete copy reads by cursor (AIO-828).
 
 A **paired off-site reader** is a service principal or an agent that an Administrator registers as
 an off-site copy of the node's data. The registration names it, the data it copies and its grant;

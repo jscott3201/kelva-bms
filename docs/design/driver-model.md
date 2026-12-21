@@ -274,7 +274,7 @@ Webhooks, alarm email and web push, and OpenADR reports: events and acts. Sample
 Two copies off the node push without the outbox, each from a cursor of its own, because what they carry is a stream of records or of immutable files rather than events: a gap there is not "the oldest entries marked", and their budgets differ.
 
 - **Log destinations and the journal copy** read the log store and the journal by cursors kept in the log store directory, never in the node store, with their own budget, retry and gap rules ([logging.md](logging.md), "Delivery").
-- **The archive copy** copies sealed history files and scheduled bundles to the site's own archive target, each verified by digest after the copy. The history manifest records which sealed files are archived; the bundle directory records which bundles are, and a bundle leaves the box only after its copy is verified, within the bundle schedule's retention. A failed copy is retried, never marked as a gap ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)).
+- **The archive copy** copies sealed history files and scheduled bundles to the site's own archive target, each verified by digest after the copy. The history manifest records which sealed files are archived, and `bundles/index.json` which bundles are. A bundle is removed from the box after its copy is verified, or earlier only when the bundle retention cap forces it, with a node alarm ([configuration-identity.md](configuration-identity.md), "Where bundles go"). A failed copy is retried, never marked as a gap ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)).
 
 Both go through the egress guard and are rows of the exposure statement. Nothing else pushes off the node.
 

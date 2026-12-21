@@ -111,7 +111,9 @@ corrected.
   refuse redirects; strip line breaks from every email header field. One egress guard serves every
   outbound client the node makes on the management side, each registered with it by kind; an
   unregistered kind cannot connect, and the exposure statement's outbound rows and the firewall
-  profile are generated from that registry (F6, AIO-825); a log destination's
+  profile are generated from that registry (F6, AIO-825). The guard is built at v0.4 Serve, where S6 starts
+  (AIO-868); each entry may allow exact private addresses, never loopback, link-local, the node's own
+  or a field subnet; a log destination's
   client is bounded in connect, handshake and request time and in response size (`logging.md`).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin

@@ -361,7 +361,9 @@ A bundle written by a newer node is refused with a typed error. The first releas
 
 ### Where bundles go
 
-To a directory on the box, and by download through the API with the backup right. When the site sets an archive target, scheduled bundles are also copied there, under the same scoped push exception and exposure row as sealed history files ([histories.md](histories.md), AIO-135; decided by the owner on 2026-12-21, AIO-827). There is no other way out: no second push target, and the node copies bundles nowhere else. Hosted off-site retention falls under the commercial line already drawn for history.
+To a directory on the box, and by download through the API with the backup right. When the site sets an archive target, scheduled bundles are also copied there, under the same scoped push exception and exposure row as sealed history files ([histories.md](histories.md), AIO-135; decided by the owner on 2026-12-21, AIO-827). There is no other way out: no second push target, and the node copies bundles nowhere else.
+
+**Bundle retention** is a box setting of the Platform group beside the backup schedule: at most a number of bundles (default 14) and at most a size on disk (default 10 GiB), whichever comes first. `bundles/index.json` records each bundle's digest and when its archive copy was verified. When a cap is reached, the node removes first the oldest bundle whose archive copy is verified; if none is, it removes the oldest unverified one, never the newest, and raises a Medium node alarm "bundle removed before its archive copy". A scheduled bundle is not written while the data disk is below the node's free-space floor, which raises its own node alarm. With no archive target the caps alone apply. Hosted off-site retention falls under the commercial line already drawn for history.
 
 ## People, agents and services
 

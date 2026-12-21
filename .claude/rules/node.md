@@ -143,6 +143,8 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 
 Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537).
 
+- The log writer is never parked or stopped by a person (`part.not_stoppable`); after three abandoned
+  threads it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 - Every running part is a child of the one supervisor in `kelva-node`, declared with its class
   (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
   The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
@@ -214,7 +216,7 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 ## What leaves the node
 
 - Deliveries of one event, act or report (webhooks, alarm email and web push, and OpenADR reports,
-  as `driver-model.md` groups them; the heartbeat and the morning brief travel as email) go through
+  as `driver-model.md` groups them; the heartbeat travels as email or a signed webhook, the morning brief as email) go through
   the one outbox to a registered receiver: an Administrator registers webhooks, the OpenADR server
   and shared addresses, and each person registers their own address and browser subscriptions.
   A delivery is not a copy of node data; a receiver that wants a complete copy reads by cursor
