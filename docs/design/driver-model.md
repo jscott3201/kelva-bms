@@ -79,7 +79,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Alarm routes | Email, webhook, work item | Push, own outbox per destination | v0.6 | Designed (AIO-98) |
 | History export and archive | CSV and Parquet files; sealed files to a path or an S3 bucket | Pull; push to the archive | v0.5; archive v0.12 | Designed (AIO-122, AIO-135) |
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
-| Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key | v0.12 | Designed (AIO-261, AIO-275) |
+| Packages and bundles | Handover package, support bundle, audit export, backup bundle | Files, signed by the node key (the audit export, from v0.8, is unsigned and marked so until v0.12) | v0.12 | Designed (AIO-261, AIO-275) |
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
 | Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.8 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |

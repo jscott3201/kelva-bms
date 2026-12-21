@@ -555,7 +555,7 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.8 |
 | 12 | Workspace: schedule editor, 14 day preview, equipment timeline | Web workspace | v0.8 |
 | 13 | iCalendar import into a calendar | Site services | v0.8 |
-| 14 | Refusal of programs with calendar-origin classes at admission (AIO-198) | Runtime and sequences | v0.10 |
+| 14 | Refusal of programs with calendar-origin classes at admission (AIO-89, with the time-origin confirmation; moved 2026-12-21 because fault rules are admitted from v0.5) | Runtime and sequences | v0.5 |
 | 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.11 |
 | 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.8 |
 | 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
