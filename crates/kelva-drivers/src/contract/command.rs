@@ -55,9 +55,10 @@ use super::updates::DownReason;
 ///   is down or not read since its collection began, or while anything newer is known of the device. No
 ///   down mark of the device that it tells afterwards is dated before a sample it handed on, also when
 ///   what the mark tells was found out before. Nothing of this changes the [`Report`]. A driver that
-///   reads the flags in a request of its own adds that request to the write. A [`release`](Self::release) reads back for its report alone, hands nothing
-///   on and sends no more than it did without it, so lowering authority keeps its pace: the value it leaves
-///   comes to the points with the next regular read.
+///   reads the flags in a request of its own adds that request to the write. A
+///   [`release`](Self::release) reads back for its report alone, hands nothing on and sends no more than
+///   it did without it, so lowering authority keeps its pace: the value it leaves comes to the points with
+///   the next regular read.
 ///
 /// A device may know no levels, such as one whose registers hold one value each. Orders then have no
 /// level, and the value that the point has is the one that counts.
