@@ -131,8 +131,10 @@ pub enum Via {
     Notification,
     /// A regular read of a polled point.
     Poll,
-    /// A read beside the regular ones: the slow check of a subscribed point, or
-    /// [`read_now`](super::ReadHalf::read_now).
+    /// A read beside the regular ones: the slow check of a subscribed point,
+    /// [`read_now`](super::ReadHalf::read_now), or the read back after a write
+    /// ([`WriteHalf`](super::WriteHalf), "What was read back"). A release's value comes with the next
+    /// regular read.
     CheckRead,
 }
 

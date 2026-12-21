@@ -2773,7 +2773,7 @@
                   "ends": {
                     "after_ms": 7200000,
                     "at": "2027-01-15T10:00:02.050000Z",
-                    "left_ms": 7199800
+                    "left_ms": 7199700
                   },
                   "id": "cl_01mcc5rm00040g2081040g2081",
                   "is_recorded": true,
@@ -2960,7 +2960,7 @@
                     }
                   },
                   "ending": {
-                    "at": "2027-01-15T08:00:02.250000Z",
+                    "at": "2027-01-15T08:00:02.350000Z",
                     "by": {
                       "kind": "person_as_named",
                       "name": {
@@ -2983,7 +2983,7 @@
                   "outcome": {
                     "is": "applied"
                   },
-                  "over_at": "2027-01-15T08:00:02.650000Z",
+                  "over_at": "2027-01-15T08:00:02.750000Z",
                   "point": "pt_0000000000040g2081040g2081",
                   "priority": 8,
                   "read_back": {
@@ -3813,7 +3813,7 @@
                   "ends": {
                     "after_ms": 7200000,
                     "at": "2027-01-15T10:00:02.050000Z",
-                    "left_ms": 7199800
+                    "left_ms": 7199700
                   },
                   "id": "cl_01mcc5rm00040g2081040g2081",
                   "is_recorded": true,
@@ -3951,7 +3951,7 @@
                         "id": "cl_01mcc5rm00081040g2081040g2",
                         "is_recorded": true,
                         "level": "operator",
-                        "made_at": "2027-01-15T08:00:02.650000Z",
+                        "made_at": "2027-01-15T08:00:02.750000Z",
                         "outcome": {
                           "detail": "45 is not between 10 and 30.",
                           "is": "refused",
@@ -4077,13 +4077,13 @@
                         "ending": null,
                         "ends": {
                           "after_ms": 14400000,
-                          "at": "2027-01-15T12:00:02.650000Z",
+                          "at": "2027-01-15T12:00:02.750000Z",
                           "left_ms": 14393400
                         },
                         "id": "cl_01mcc5rm000c1g60r30c1g60r3",
                         "is_recorded": true,
                         "level": "operator",
-                        "made_at": "2027-01-15T08:00:02.650000Z",
+                        "made_at": "2027-01-15T08:00:02.750000Z",
                         "outcome": {
                           "is": "unknown"
                         },
