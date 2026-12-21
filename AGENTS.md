@@ -154,8 +154,10 @@ design note; where they disagree, the note wins and the rule is corrected.
    scenario, not the function under test.
 2. **Hostile input is the default** for anything that parses or listens: bound memory and time,
    refuse with a typed error, never panic.
-3. No `unsafe`, no `todo!`, no `unwrap` outside tests. `missing_docs` is deny: every public item
-   says what it is, its units, its invariants and when it fails.
+3. No `unsafe`, no `todo!`, and no `unwrap`, `expect`, `panic!` or `unreachable!` outside tests;
+   tests may use them, and the root `clippy.toml` says how. A production site that must keep one
+   says why at the site with `#[expect(clippy::<lint>, reason = "...")]`. `missing_docs` is deny:
+   every public item says what it is, its units, its invariants and when it fails.
 4. **The node works with AI off.** No behaviour may depend on an agent or a model being present.
    Agents reach the node only through the API, with the same permission checks as people.
 5. **Nothing writes to equipment except through the command path in `kelva-points`.** A driver
