@@ -22,10 +22,14 @@ decision, the note wins: tell the lead so this file is corrected.
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
   header; each has its own fixed section tabs, and the header's safety parts, the place rail and the
   side panel are shared (AIO-773).
-- Landing pages: Operations on Now; Engineering on Import from v0.5, on the readiness board from
+- Landing pages: Operations on Now; Engineering on Drivers from v0.5, on the readiness board from
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
+- Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
+  pages built from each driver's manifest; discover, review and enable inside each network; a simple
+  and a detailed view per page, a personal preference, with the same records, acts and rights
+  (`operator-workspace.md`, "Drivers").
 - Equipment pages lead with the generated schematic and live values where the class has parts;
   other classes fall back to key values by role and a 24 hour trend (AIO-242).
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
