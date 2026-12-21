@@ -178,9 +178,10 @@ session (`setting.remote_cannot_widen`):
    the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
    handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
-6. From v0.12, marking an identity provider as the owner's. The other changes to the owner's
-   provider follow [configuration-identity.md](configuration-identity.md), "Outside parties and
-   handover".
+6. From v0.12, setting up, marking, changing or removing the owner's identity provider, as
+   [configuration-identity.md](configuration-identity.md), "Outside parties and handover", says, and
+   never from a remote session. Before the site is owner-held, that section lets an outside party
+   set it up.
 
 Before the site is owner-held nobody can turn standing access on.
 
@@ -189,13 +190,13 @@ more. A remote BACnet tunnel still needs an open window. So does every act the r
 setting covers when an outside Administrator does it: staging and applying an update, changing the
 release channel, and turning on automatic get or apply.
 
-**Applications and agents.** The service of an outside party is an application with its own token. It
-is marked when it is made ([configuration-identity.md](configuration-identity.md)), and its grant
-takes the flag under the same rules as a person's. An agent sponsored by an outside party, or a
+**Applications and agents.** An outside party's application or service is marked when it is made
+([configuration-identity.md](configuration-identity.md)), and its grant takes the flag under the same
+rules as a person's. An agent sponsored by an outside party, or a
 standalone agent marked as one, takes the flag only from an owner administrator, in a local session
 with a second factor in the last 5 minutes. A sponsored agent's flag works only while its sponsor's
-grant carries one that has not ended. The flag goes on the grant of one named person, application or
-agent, never on a group taken from an identity provider.
+grant carries one that has not ended. The flag goes on the grant of one named person, application,
+service or agent, never on a group taken from an identity provider.
 
 **Turning it off.** Any Administrator may, with a fresh sign-in and a reason, as for every change in
 this group. From a remote session it also needs a second factor in the last 5 minutes. Over the site
