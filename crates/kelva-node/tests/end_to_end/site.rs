@@ -17,6 +17,8 @@ use kelva_bench_device::{DeviceOptions, Point, SimulatedDevice};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value as Json, json};
 
+use crate::node_user::{self, Identity};
+
 /// How long anything may take that these tests wait for. The node reads its device each five seconds.
 pub const LONG: Duration = Duration::from_secs(30);
 
@@ -48,6 +50,8 @@ fn free_udp_port() -> u16 {
 /// What is there without the node: its folder, the device, and the ports that are free for it.
 pub struct Site {
     pub folder: PathBuf,
+    /// Which folder this made at `folder`.
+    pub made: Identity,
     pub device: SimulatedDevice,
     pub api: SocketAddr,
     own_port: u16,
@@ -67,7 +71,7 @@ impl Site {
         let folder = std::env::temp_dir().join(name);
         // One that a killed test of an earlier process with this number left behind.
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir(&folder).unwrap();
+        let made = node_user::make_folder(&folder);
         let options = DeviceOptions {
             instance: DEVICE,
             clock: None,
@@ -75,6 +79,7 @@ impl Site {
         let device = SimulatedDevice::start_on_loopback_udp(options).await;
         Self {
             folder,
+            made,
             device: device.unwrap(),
             api: (Ipv4Addr::LOCALHOST, free_tcp_port()).into(),
             own_port: free_udp_port(),
@@ -187,7 +192,22 @@ address = "{api}"
     /// Starts a node from a file with this text.
     pub fn launch_from(&self, text: &str) -> Node {
         fs::write(self.path_of_the_file(), text).unwrap();
-        Node::spawn(&mut self.command(), self.api)
+        self.spawn(&mut self.command())
+    }
+
+    /// Starts `command` as a node of this site, as the node's user: the folder and what the test put there are given
+    /// to that user first ([`node_user`]).
+    pub fn spawn(&self, command: &mut Command) -> Node {
+        if let Err(refused) = node_user::hand_over(&self.folder, self.made) {
+            panic!("{:?} is not handed over: {refused}", self.folder);
+        }
+        Node::spawn(node_user::as_the_node_user(command), self.api)
+    }
+
+    /// Starts `command` as it is, as the user of this test, and so as root when the test is root. Only the test of the
+    /// refusal of root wants that; every other test starts its node by [`Site::spawn`].
+    pub fn spawn_as_the_test_user(&self, command: &mut Command) -> Node {
+        Node::spawn(command, self.api)
     }
 
     fn path_of_the_file(&self) -> PathBuf {
@@ -220,7 +240,7 @@ address = "{api}"
     /// The same with this command.
     pub fn start_by(&self, mut command: Command) -> Node {
         fs::write(self.path_of_the_file(), self.file()).unwrap();
-        let mut node = Node::spawn(&mut command, self.api);
+        let mut node = self.spawn(&mut command);
         node.until_line("the node runs");
         let end = Instant::now() + LONG;
         loop {
@@ -265,7 +285,9 @@ impl Drop for Node {
 }
 
 impl Node {
-    pub fn spawn(command: &mut Command, api: SocketAddr) -> Self {
+    /// Starts `command` as it is. Tests go through [`Site::spawn`] or, for the refusal of root only,
+    /// [`Site::spawn_as_the_test_user`].
+    fn spawn(command: &mut Command, api: SocketAddr) -> Self {
         let command = command.stdin(Stdio::null()).stdout(Stdio::null());
         let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
         let stderr = BufReader::new(process.stderr.take().unwrap());
