@@ -10,7 +10,7 @@ Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner ques
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs.
 
-**Amended by the sample feed design (AIO-320, 2026-12-21).** Gap 7 closes as a reader, not a push. A sample feed to a broker or data platform, the site's own included, is a separate process, `kelva feed`, a command of the `kelva` tool: it reads the event stream by cursor under a service principal and publishes to the broker. The node adds no push path for samples and never holds a broker's address or credentials. The copy of sealed history files to the site's own archive target stays the node's push ([histories.md](histories.md)). See “Sample feeds after the first release”.
+**Amended by the sample feed design (AIO-320, owner, 2026-12-21).** Gap 7 closes as a reader, not a push: the owner chose the reader over a third push exception. A sample feed to a broker or data platform, the site's own included, is a separate process, `kelva feed`, a command of the `kelva` tool: it reads the event stream by cursor under a service principal and publishes to the broker. The node adds no push path for samples and never holds a broker's address or credentials. The copy of sealed history files to the site's own archive target stays the node's push ([histories.md](histories.md)). See “Sample feeds after the first release”.
 
 The recommendation, in nine points:
 
