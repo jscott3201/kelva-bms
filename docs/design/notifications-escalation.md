@@ -6,6 +6,8 @@ Accepted by the owner on 2026-12-19. Four of the six owner questions are answere
 
 **Since acceptance.** Personal quiet hours are stored as the person's own Boolean schedule with no targets, evaluated by the schedule service and edited in its week editor (owner decision, 2026-12-20; [schedules-calendars.md](schedules-calendars.md), “Time across the node”). Question 2 (reply codes) stays open and is to be asked again before v0.10 Sequences, when rotas are built. Milestones were renamed on 2026-12-20: the rest of notification lands in v0.9 Notify, and rotas, web push and the morning brief in v0.10 Sequences; “v0.4” in the owner answers below is the old name. Amended after the build lead’s review on 2026-12-20: a delivery id is unique per recipient, step, repeat and channel and cannot be guessed; only returned to normal and mirrored normal send “cleared”; in commissioning keeps notifying the job’s team; notification is a module of `kelva-alarms`; timers wait on the monotonic clock; the outbox has a cap and drops lowest priority first; every route ends in a role of last resort; each build issue carries its own test rows. [alarms-events.md](alarms-events.md) still describes routes and delivery as first written; where it differs from this note, this note is the later one and wins.
 
+**Amended on 2026-12-21 (owner, AIO-948).** From v0.10 Sequences a person may subscribe to the monthly site summary by email (“The monthly site summary”).
+
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
 
 ## Summary
@@ -243,6 +245,7 @@ Only alarms escalate. Every other notice is something a person subscribes to, to
 | A demand event announced or changed | The Operator role, and whoever is responsible for metering at the site, at once |
 | A comfort call follow-up due | Its owner, in the daily digest |
 | A place or equipment I follow changes condition | Nobody by default; any person can follow any place |
+| The monthly site summary | Nobody by default; any person who may read the site summary can turn it on for themselves |
 | An update waiting, a backup made or failed | Administrators, in the daily digest (a failed backup is also a Node alarm) |
 
 A site may change these defaults per role. A person may change their own, to any channel, or to off.
@@ -258,6 +261,16 @@ The morning brief is the Now page of the operator workspace note (its “needs y
 - **Data leaving the site.** The AI paragraph sends the brief’s rows to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
 
 The brief is sent outside the workspace from v0.10 Sequences, by email or push as each person chooses (owner question 5, decided 2026-12-19).
+
+### The monthly site summary
+
+The one scheduled report of the first release (owner decision of 2026-12-21, AIO-948). Every other scheduled report stays with FS-16. It exists for people who will not sign in each month, first of all the owner.
+
+- **What is sent.** The closed month's site summary, the stored report of [operator-workspace.md](operator-workspace.md), “Site summary for the owner”, for the places that person may read. A person with a narrower scope gets a summary built for that scope.
+- **When.** On the first day of the month at the person's chosen time, 07:00 site time by default. If the node was off then, it goes once after the next start and says it is late. Each person gets one message per month, whatever restarts happen.
+- **Form.** Email only, as plain text that is complete on its own: the status sentence, each figure with its basis, faults fixed and verified, times per company, and what is still open. It carries at most 50 rows a section, then a count of the rest. The link opens the stored report after sign-in. There is no attachment.
+- **What it never holds.** A person's name or contact details, and any text written by a model. It is the same with AI on or off.
+- **Limits.** Only a verified address of a person whose access still stands when it is sent. It is not an alarm: it never escalates, and personal quiet hours move it to their end.
 
 ## Delivery, receipts and what happens when things fail
 
@@ -440,6 +453,11 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B8 | Rota handoff across a daylight saving change | The handoff moves with the site’s clock |
 | B12 | Assistant paragraph containing a URL or markup | Stripped; the only link is the node’s own |
 | B12 | Assistant does not answer in 60 seconds | The brief goes without the paragraph and says so |
+| B13 | Node off from the 31st to the 2nd | The monthly summary goes once after the start and says it is late |
+| B13 | Node restarts while the monthly summary is being sent | One message per person for that month |
+| B13 | A subscriber's access ended on the 30th | Not sent; journaled “skipped, no access” |
+| B13 | A subscriber who may read one building of three | Figures for that building only |
+| B13 | Equipment name with a line break and a mail header in it, listed as fixed | Header unchanged; the name appears in the body only |
 | All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
 
 ## Owner questions
@@ -488,6 +506,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B10 | Web push: VAPID keys, device subscriptions, service worker (AIO-435) | Site services and Web workspace | v0.10 Sequences |
 | B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
 | B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.10 Sequences |
+| B13 | Monthly site summary by email (AIO-948) | Site services | v0.10 Sequences |
 
 The bench scenarios that were B13 now sit with the issue each tests, in the table above.
 

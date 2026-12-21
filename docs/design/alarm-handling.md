@@ -441,6 +441,7 @@ A work item is a light record that says who will fix something and where that st
 | Title and description | Prefilled from the alarm or case, editable |
 | Subjects | One or more links: an alarm occurrence, a case, a unit, a point, a comfort call |
 | Assignee | A person, a role, or an outside system destination |
+| Company | Who does the work: the site's own staff or a named company from the site's list. Prefilled from the assignee's party or the destination, and editable; not set is allowed and counted as such in the site summary (owner decision of 2026-12-21, AIO-947) |
 | Due | Optional; prefilled from the priority’s response time where raised from an alarm |
 | Outside reference | The maintenance system’s own id, set when it answers |
 | Status | Draft, Open, Sent, In progress, Done, Cancelled |

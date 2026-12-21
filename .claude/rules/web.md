@@ -29,6 +29,9 @@ decision, the note wins: tell the lead so this file is corrected.
   column beside it; where the rail holds another tree, place is a filter chip in the page head. The
   rail collapses to a 56 pixel icon strip, kept per person and workspace, and starts collapsed below
   1100 pixels (AIO-612).
+- Site summary reads top to bottom: a status sentence from fixed text (never "normally" when a figure
+  behind it is not live), at most five "needs you" rows with who is on each and how late it is, the
+  tiles, fixed and verified, then times per company. It holds no act and no second list (AIO-240).
 - The side panel is one slot. From 1280 pixels it sits beside the main area; below that it lies over
   part of it and may cover page content and the page's own controls. It never covers the header, the
   status band, the section tabs, an open command or confirmation dialog, or the attention list, which

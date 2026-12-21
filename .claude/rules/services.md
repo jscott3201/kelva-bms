@@ -67,6 +67,9 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - The workspace is the truth; every other channel is a copy. A message never carries a credential
   and never changes an alarm on its own. Acknowledging needs a signed-in session.
 - Only alarms escalate. Everything else is a subscription told once or folded into a digest.
+- The monthly site summary is the one scheduled report (v0.10, AIO-948): opt-in, email only, plain
+  text complete on its own, one per person and month, no person's name and no model's text. A closed
+  month is one stored report that never changes (AIO-946).
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
   step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go

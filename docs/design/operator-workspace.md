@@ -10,6 +10,8 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended on 2026-12-21 (owner, AIO-612).** The frame has one left rail, and the section sets what it holds: the place tree in Operations and Site summary, the section's own tree in Drivers, Model, Sequences and Settings. “The shell” also states what the side panel may cover, and what the header, the tabs and the page head do as the window narrows.
 
+**Amended on 2026-12-21 (owner; AIO-240, AIO-946, AIO-947, AIO-948).** The site summary also serves the facility manager. It opens with a plain status sentence and a short “needs you” list, lists the faults fixed and verified, and from v0.10 the times per company; a closed month is stored as one report and can be sent by email ([notifications-escalation.md](notifications-escalation.md), “The monthly site summary”). The summary arrives at v0.8 Operate, not v0.6 Command.
+
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
 ## Summary
@@ -87,9 +89,9 @@ The rail collapses to a strip of icons with tooltips, 56 CSS pixels wide, by a b
 | Operations | Now, Attention, Cases, Overrides, Schedules, Trends, Reports; Proposals and Agents on a site with AI on | Now, Attention, Cases, Trends and Reports v0.5 Watch; Overrides v0.6 Command; Schedules v0.8 Operate; Proposals and Agents v0.11 Agents |
 | Engineering | Readiness, Drivers, Model, Drafts, Diagnostics, Sequences, Tests, Handover | Drivers, Drafts and Model (classification review and naming rules) v0.5 Watch; Readiness and Diagnostics v0.7 Commission, when Model fills out; Sequences and Tests (functional tests) v0.10 Sequences; Handover v0.12 First release |
 | Administration | People and roles, Settings, Node, Sessions and access windows, Audit, Updates and backups, Certificates, Stop switches | Stop switches v0.6 Command; People and roles, Settings, Node, Sessions and access windows and Audit v0.8 Operate; Updates and backups and Certificates v0.12 First release |
-| Site summary | Summary, Energy | Summary v0.6 Command; Energy v0.12 First release, with the meter and energy views of [metering-energy-emissions.md](metering-energy-emissions.md). Reports stays Operations’ tab; the summary links to it |
+| Site summary | Summary, Energy | Summary v0.8 Operate; Energy v0.12 First release, with the meter and energy views of [metering-energy-emissions.md](metering-energy-emissions.md). Reports stays Operations’ tab; the summary links to it |
 
-Diagnostics holds the exchange log across every network, captures and the Logs viewer ([troubleshooting-toolbox.md](troubleshooting-toolbox.md), “The workspace”; [logging.md](logging.md), “Screens”); the device, network and equipment pages keep their own diagnostics and Logs tabs. The audit reader’s trail is the Audit tab of Administration and nowhere else: an Auditor sees Operations as a Viewer and, in Administration, the Audit tab alone until Certificates arrives at v0.12, which it then reads too ([certificates-and-keys.md](certificates-and-keys.md)); it lands on Audit; the owner reaches it there with Read audit. The site summary’s tiles open the Operations lists they count, so Site summary holds no second attention or case list. The Schedules tab opens on the site timeline, every site schedule as a row on one day or week axis, and a row opens the week editor ([schedules-calendars.md](schedules-calendars.md), “In the workspace”). The two timelines are named apart everywhere: the **site timeline** is the Schedules tab’s landing view, and the **equipment timeline** is the Timeline tab of the “why” panel, and the equipment page’s timeline tab shows the same equipment timeline.
+Diagnostics holds the exchange log across every network, captures and the Logs viewer ([troubleshooting-toolbox.md](troubleshooting-toolbox.md), “The workspace”; [logging.md](logging.md), “Screens”); the device, network and equipment pages keep their own diagnostics and Logs tabs. The audit reader’s trail is the Audit tab of Administration and nowhere else: an Auditor sees Operations as a Viewer and, in Administration, the Audit tab alone until Certificates arrives at v0.12, which it then reads too ([certificates-and-keys.md](certificates-and-keys.md)); it lands on Audit; the owner reaches it there with Read audit. The site summary’s tiles open the Operations lists they count, so Site summary holds no second attention or case list; its “needs you” list is a short extract of the Now list and links to it. The Schedules tab opens on the site timeline, every site schedule as a row on one day or week axis, and a row opens the week editor ([schedules-calendars.md](schedules-calendars.md), “In the workspace”). The two timelines are named apart everywhere: the **site timeline** is the Schedules tab’s landing view, and the **equipment timeline** is the Timeline tab of the “why” panel, and the equipment page’s timeline tab shows the same equipment timeline.
 
 **Drivers** (owner decision of 2026-12-21; AIO-232, AIO-311, AIO-869). Engineering's Drivers tab replaces the Import tab and is the one home of field communication, laid out the way integrators already work in a building management system's engineering tool: driver, then network, then device, then points. A tree in the left rail (“One left rail” above) lists each compiled-in driver as its own section, its networks under it and its devices under each network; a driver that is not compiled in is not listed. The pages of a section come from that driver's manifest ([driver-model.md](driver-model.md), "The driver manifest"): its settings form from the settings schema, its tools from the diagnostic tools it declares, its device tabs (alarms, schedules, trend logs) from its capabilities, so a new protocol gains a section without new screens.
 
@@ -270,7 +272,11 @@ Each row links to its subject. A person sees only rows they may read. “Mark as
 
 ### Site summary for the owner
 
-Story S17’s single-site scorecard is one page for the Viewer role and up, built as a report so it can be exported. Every figure states its period and its basis.
+Story S17’s single-site scorecard is one page for the Viewer role and up, built as a report so it can be exported. Every figure states its period and its basis. It serves two people: the owner, who opens it about once a month, and the facility manager, who answers for the budget, the contractors and the complaints and opens it most days, often on a phone (owner decision of 2026-12-21, AIO-4). It reads top to bottom, stacked on a phone in the same order: the status sentence, the “needs you” list, the tiles, fixed and verified, then times per company.
+
+- **Status sentence.** One sentence in plain words, such as “Running normally. 4 issues are open; none is late.” The node picks it from fixed text by the figures below it, never with a model. When a figure behind it is not live or not known, the sentence says so and does not say “normally”.
+- **“Needs you”.** At most five rows from the Now page's list, late items first, then items nobody has taken. Each row says what it is and where in plain words, who is on it (the owner of the alarm or case, or the work item's assignee and company from v0.9), and when it is due or how late it is. A row opens the item in Operations, and a link opens the full list. Nothing is acknowledged or changed here.
+- **Landing.** A role that lands on Site summary opens here. Anyone else who may read it can choose it as their own landing page in personal preferences (AIO-557), which is how a facility manager with the Operator role lands here.
 
 | Tile | Figure | Basis |
 | --- | --- | --- |
@@ -281,6 +287,12 @@ Story S17’s single-site scorecard is one page for the Viewer role and up, buil
 | Comfort | Occupied hours each zone spent outside its setpoint band, by building, with coverage | History rollups over zones that have both a temperature and a setpoint; a zone without both is counted as not measured, never as comfortable |
 | Energy | This week against last week, only where meters are bound | History; no baseline and no normalisation in the first release |
 | Node | Last backup, update state, disk headroom, uptime | Node health |
+
+**Fixed and verified.** Each fault case closed with a passing re-test in the period: the equipment, the rule in words, its hours in fault and the re-test date. Cases closed without a passing re-test are counted apart and never listed as fixed. Avoided energy and cost join each row at v0.11, when the fault service computes them (AIO-344); a row with no estimate shows its hours only.
+
+**Times per company** (v0.10 Sequences, AIO-947). From work items: for each company, the items opened, done and still open; the time to respond (Open or Sent to In progress); the time to fix (Open or Sent to Done, and to the re-test where the item came from a case); and the faults that came back inside the recurrence window. It gives the median with its count, or the items themselves where there are fewer than three. An item that never reported In progress reads “not reported”, never as a fast response. The site's own staff are one row, and items with no company are counted apart. It ranks and scores nobody, and a person from an outside party sees only their own company's row.
+
+**The month as a record** (AIO-946). The page shows the current state and any closed calendar month, in site time. The node builds a closed month once, stores it with an id and a digest, and never changes it; a case that reopens later shows in the month it reopened. This stored report is what the monthly email carries, and what a script or an agent reads through the same operation.
 
 ### Audit reader
 
@@ -431,6 +443,8 @@ A screen that misleads an operator is a hazard as real as a wrong write. Each ca
 | A value typed in °F into a °C point | Converted before the plan; the plan shows both units |
 | The assistant process stops mid-answer | The panel says unavailable and links the manual tool; nothing else on the page changes |
 | AI is off for the site | No assistant, Proposals, Agents or agent summary rows anywhere |
+| A figure behind the site summary's status sentence is not live | The sentence names what is not known; it never says “running normally” |
+| A contractor opens the site summary | Only their own company's row under times per company |
 | “Since you were last here” over a range with no entries | Every section shows “none”; the bookmark does not move until marked seen |
 | A rename of equipment while a saved trend view uses it | The view still opens, showing the new name |
 
@@ -466,14 +480,14 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | Milestone | Screens | Issues |
 | --- | --- | --- |
 | v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
-| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans; owner site summary | W10 to W13, N4, AIO-815 |
+| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans | W10 to W12, N4, AIO-815 |
 | v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879 |
-| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880 |
+| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab; the site summary with its report | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880, W13, AIO-946 |
 | v0.10 Sequences | Attention list with cases joined; the logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
 
-After the first release (FS-15, Next): drawn graphics editor, zone regions on floor plans, lobby displays, time-lapse replay of a past period, dashboard builder, translations, PDF and scheduled reports (FS-16). Owner question 6 confirms the three that the gaps review proposed to move.
+After the first release (FS-15, Next): drawn graphics editor, zone regions on floor plans, lobby displays, time-lapse replay of a past period, dashboard builder, translations, PDF and scheduled reports (FS-16), except the monthly site summary by email, which comes at v0.10 (owner decision of 2026-12-21, AIO-948). Owner question 6 confirms the three that the gaps review proposed to move.
 
 ## Owner decisions needed
 
@@ -510,7 +524,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
 | W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
 | N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
-| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
+| W13 | Site summary for the owner and the facility manager; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.8 Operate |
 | W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
