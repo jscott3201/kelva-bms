@@ -194,6 +194,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | B17 | An enrolled hub peer is treated as a principal | A1 | It is no principal kind; refused for every operation ([sc-integration-hub.md](sc-integration-hub.md)) | Test S1 |
 | B18 | Forged SNMP answers, or a community string read off the field network (after the Modbus driver) | A1 | v3 with authentication and privacy by default; v2c only per network and shown as weak; range and type checks at the intake; values only from polls ([snmp-driver.md](snmp-driver.md)) | Test S8 with a forging simulator |
 | B19 | An SNMP SET sent through the node | A1, A4 | No write half, write model "none", the SET methods disallowed in every node crate, no SET tool ([snmp-driver.md](snmp-driver.md)) | Test S8 and the manifest test |
+| B20 | Forged or flooding SNMP traps and informs on the notification listener | A1 | Off by default; field interfaces only; only configured devices, v3 notifications authenticated as the device, v2c only where the network allows it; a notification only triggers a poll and never sets a value; one poll-now per device a second, 64 notifications a second, datagrams over 8 KiB dropped ([snmp-driver.md](snmp-driver.md)) | Test S8 with a forging simulator |
 
 ### 6. The site link (after the first release)
 

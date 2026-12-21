@@ -1,7 +1,7 @@
 # Design note: a read-only SNMP driver
 
-Status: proposed 2026-12-21 for AIO-812. One owner question is open: whether the driver opens a
-notification listener (question 1). Design only: nothing here is built, and every count and timing is
+Status: proposed 2026-12-21 for AIO-812. Owner question 1 is answered: the driver opens a
+notification listener, off by default and only a hint to poll now (owner, 2026-12-21). Design only: nothing here is built, and every count and timing is
 a starting value for the bench to confirm. It changes nothing before v0.12 First release: SNMP comes
 after the Modbus driver (AIO-317), which comes after the first release (owner, 2026-12-20).
 
@@ -14,7 +14,7 @@ or not at all. The SNMP driver reads them, as the common driver model's next pro
   and nothing in the node can send an SNMP SET (below). Command authority therefore never offers a
   command on an SNMP point.
 - **Polling is the source of every value.** Values come from GET and GETBULK on the poll classes.
-  A notification, if the owner allows the listener at all, is only a reason to poll a device now; it
+  A notification, through the listener a site may turn on, is only a reason to poll a device now; it
   never sets a value.
 - **No MIB parser on the node.** An OID map is a device profile: schema-checked text, as a Modbus
   register map is ([driver-binding.md](driver-binding.md), "Device profiles").
@@ -140,12 +140,12 @@ quick to bring in; until it exists, an integrator writes the profile by hand or 
   ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)); no SET tool. Requests carry their cause
   and principal and count against the network's diagnose share.
 
-## Notifications (owner question 1)
+## Notifications (owner question 1, answered)
 
 A trap or inform from a UPS ("on battery") arrives sooner than the next poll. Receiving them needs a
-listener on UDP 162, which the node does not open today
-([node-lifecycle-security.md](node-lifecycle-security.md), "What listens"). The design if the owner
-allows it:
+listener on UDP 162, which the node does not open unless a site turns it on
+([node-lifecycle-security.md](node-lifecycle-security.md), "What listens"). The owner allowed it
+(2026-12-21) on these terms:
 
 - **Off by default,** a site setting; field interfaces only; bound the way the HTTPS listener binds
   its privileged port. While on, it is a row of the exposure statement and the firewall profile.
@@ -171,7 +171,7 @@ The parent states the outcome; these children are cut when it gets a milestone (
    device in `bench/crates/` that the conformance kit runs against.
 2. **Shipped profiles** for UPS-MIB and ENTITY-SENSOR-MIB, with tables and `sysObjectID` selection.
 3. **Discovery probe and diagnose tools.**
-4. **Notification listener,** only if question 1 is answered yes.
+4. **Notification listener** (owner question 1, answered yes): off by default, as above.
 5. **Offline profile generator** from MIB files in the `kelva` tool.
 6. **`alarms.mirror`** from the UPS-MIB alarm table, later and only if alarm rules on polled points
    prove too coarse.
@@ -180,4 +180,4 @@ The parent states the outcome; these children are cut when it gets a milestone (
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | Should the SNMP driver open a listener for traps and informs? | Yes, as the fourth child: off by default, field interfaces only, configured devices only, a hint to poll now and never a value | Open |
+| 1 | Should the SNMP driver open a listener for traps and informs? | Yes, as the fourth child: off by default, field interfaces only, configured devices only, a hint to poll now and never a value | Answered as recommended (owner, 2026-12-21) |

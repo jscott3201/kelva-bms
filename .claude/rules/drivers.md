@@ -49,6 +49,8 @@ wins: tell the lead so this file is corrected.
   write model "none", and `async_snmp::Client::set` and `set_many` are disallowed methods. Values come
   only from polls; OID maps are device profiles, never MIB files parsed on the node. Only the
   `crypto-rustcrypto` feature of `async-snmp` in a node crate.
+  The notification listener (UDP 162) is off by default, field interfaces only, configured devices
+  only, and a notification only triggers a poll; it never sets a value (owner, 2026-12-21).
 - Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network.
