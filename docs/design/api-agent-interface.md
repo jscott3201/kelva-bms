@@ -261,7 +261,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 
 ## The agent interface
 
-The agent interface is an MCP server inside the node, served at `/mcp` on the same listener and behind the same sign-in and decision function as the HTTP routes. Its tools are generated from the catalog entries marked for agents. With AI off for the site the route is not mounted at all.
+The agent interface is an MCP server inside the node, served at `/mcp` on the management listener (the assistant reaches the node over its agent socket instead, [assistant-process.md](assistant-process.md)) and behind the same sign-in and decision function as the HTTP routes. Its tools are generated from the catalog entries marked for agents. With AI off for the site the route is not mounted at all.
 
 ### What the Rust SDK gives us
 
@@ -435,7 +435,7 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
 | v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). |
-| v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions. |
+| v0.6 Command | Plan and commit, the audit view, `points.control`, request actions. |
 | v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
 | v0.10 Sequences | Deployment operations, model drafts through the API. |
 | v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |

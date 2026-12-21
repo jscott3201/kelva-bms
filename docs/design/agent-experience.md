@@ -51,7 +51,7 @@ same through every door.
 
 | Door | Who uses it | Transport and sign-in | From |
 | --- | --- | --- | --- |
-| HTTP and JSON, the stream, webhooks | The workspace, scripts, tenant apps, maintenance systems, commercial products | `/api/v0`; a person's session or a service token | v0.1 to v0.6 |
+| HTTP and JSON, the stream (webhooks follow at v0.9 Notify) | The workspace, scripts, tenant apps, maintenance systems, commercial products | `/api/v0`; a person's session or a service token | v0.1 to v0.6 |
 | MCP at `/mcp` | Agent principals only: the assistant's roles and outside agent hosts | Streamable HTTP, stateless; an agent credential as bearer | v0.11 |
 | The `kelva` tool | People in a terminal, and agent hosts that drive a terminal | An HTTP client of the API; `kelva mcp connect` bridges stdio to `/mcp` | v0.1; bridge v0.11 |
 | The workspace assistant | People in the workspace | The person asks through the API; the assistant answers through MCP as their sponsored agent | v0.11 |

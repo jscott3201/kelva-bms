@@ -30,7 +30,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 
 - `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
   type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244), the
-  node journal (AIO-79) and the field-text character classes that `FieldText` and the screens share. The port will also report lost time: wall time that went forward without the
+  node journal (AIO-79), the field-text character classes that `FieldText` and the screens share,
+  how a crate opens the node store (feature `store`), and the log record, the log event register
+  and the log segment reader, so `kelva logs` reads the store offline (`logging.md`). The port will also report lost time: wall time that went forward without the
   boot clock (AIO-405).
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
@@ -195,13 +197,19 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 - Field text never goes into a message: templates plus classed fields. Values that may carry a
   secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Deliveries of one event, act or report (webhooks, alarm email and web push, work items, OpenADR
-  reports, the heartbeat, the morning brief) go to a receiver an Administrator registered and are
-  not copies of node data; a receiver that wants a complete copy reads by cursor (site-link.md).
 - Destinations (OpenTelemetry over HTTPS, syslog) push, as one of the two scoped exceptions to pulling (the other is the copy of sealed
-  history files to the site's archive target, `histories.md`),
+  history files and scheduled bundles to the site's archive target, `histories.md`),
   reading the store by a cursor kept in the log store directory; they are bounded in time and
   response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
   exporter. Redaction works on field classes, never on matching text.
 - Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
   extend it. `auth` records and personal fields need Read audit as well as Read logs.
+
+## What leaves the node
+
+- Deliveries of one event, act or report (webhooks, alarm email and web push, and OpenADR reports,
+  as `driver-model.md` groups them; the heartbeat and the morning brief travel as email) go through
+  the one outbox to a registered receiver: an Administrator registers webhooks, the OpenADR server
+  and shared addresses, and each person registers their own address and browser subscriptions.
+  A delivery is not a copy of node data; a receiver that wants a complete copy reads by cursor
+  (site-link.md).

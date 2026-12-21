@@ -6,7 +6,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 ## Summary and recommendation
 
-Kelva can take on new protocols and new outside systems without changing its core if every value comes in through one intake, every change to equipment goes out through command authority, and everything else that leaves goes through one outbox. The driver contract in the accepted driver binding note (AIO-8) already has the right shape. This note widens it into a model a fourth, fifth and tenth protocol can follow, maps every path data takes in and out of the node, and lists the twelve gaps the map shows.
+Kelva can take on new protocols and new outside systems without changing its core if every value comes in through one intake, every change to equipment goes out through command authority, and every delivery the node pushes goes through one outbox; everything else that leaves is a served read or one of the two cursor exporters ("Data out: one egress model"). The driver contract in the accepted driver binding note (AIO-8) already has the right shape. This note widens it into a model a fourth, fifth and tenth protocol can follow, maps every path data takes in and out of the node, and lists the twelve gaps the map shows.
 
 Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner questions decided as recommended. Design only; nothing here is built, compiled or measured.
 
@@ -49,7 +49,7 @@ In scope: the paths data takes in and out of the node, the common driver contrac
 
 The node has 12 ways in and 13 ways out once the accepted notes are built. Every way in that carries a value already lands in the point table, and every way out that changes equipment already passes command authority. Two paths are missing: outside data that has no device, and pushing samples to another system. The diagram below shows the layers; the two tables list each path.
 
-*Diagram: One intake in, command authority to equipment, one outbox out (data paths through the node · the two new parts highlighted)*
+*Diagram: One intake in, command authority to equipment, one outbox for deliveries out (data paths through the node · the two new parts highlighted)*
 
 Values from devices and outside systems enter through one intake; services read the latest values; every change to equipment passes command authority; every change is journaled, and the journal feeds the outbox. The highlighted boxes are what this note adds.
 
@@ -274,7 +274,7 @@ Webhooks, alarm email and web push, and OpenADR reports: events and acts. Sample
 Two copies off the node push without the outbox, each from a cursor of its own, because what they carry is a stream of records or of immutable files rather than events: a gap there is not "the oldest entries marked", and their budgets differ.
 
 - **Log destinations and the journal copy** read the log store and the journal by cursors kept in the log store directory, never in the node store, with their own budget, retry and gap rules ([logging.md](logging.md), "Delivery").
-- **The archive copy** copies sealed history files to the site's own archive target, each verified by digest after the copy; the manifest records what is archived, and a failed copy is retried, never marked as a gap ([histories.md](histories.md)).
+- **The archive copy** copies sealed history files and scheduled bundles to the site's own archive target, each verified by digest after the copy. The history manifest records which sealed files are archived; the bundle directory records which bundles are, and a bundle leaves the box only after its copy is verified, within the bundle schedule's retention. A failed copy is retried, never marked as a gap ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)).
 
 Both go through the egress guard and are rows of the exposure statement. Nothing else pushes off the node.
 

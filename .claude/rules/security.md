@@ -157,8 +157,8 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   means refuse, never fall back to the certificate.
 - Off-site copies pull by cursor; the node adds no push outbox for them, except log destinations and
   the journal copy, which push from the node's own cursor through the egress guard (`logging.md`),
-  and the copy of sealed history files to the site's own archive target, also through the egress
-  guard (`histories.md`). A reader past retention
+  and the copy of sealed history files and scheduled bundles to the site's own archive target, each
+  verified by digest after the copy and also through the egress guard (`histories.md`). A reader past retention
   restarts from a snapshot. A sample feed to a broker or data platform is `kelva feed`, a reader outside
   the node; the node holds no broker address or credentials (`driver-model.md`). 0-RTT stays off on both layers. Remote tunnels never ride the link.
 
