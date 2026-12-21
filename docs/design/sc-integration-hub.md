@@ -144,8 +144,9 @@ server and client use. Two paths:
   failover, the node's signing request on path A or the issuing CA on path B, and fingerprints to
   compare. Public material only, never a key. [certificate-tooling.md](certificate-tooling.md) defines it, with the
   `sc hub peer` purpose and the crypto profile row for a hosted hub.
-- **Peer pins in the key register.** A digest of a peer's leaf is neither a key (`ky_`) nor a
-  certificate (`ce_`), so pins are their own row kind: the enrolment (`pe_`), of the purpose
+- **Peer digests in the key register.** A digest of a peer's leaf is neither a key (`ky_`) nor a
+  certificate (`ce_`), so enrolments are their own row kind: the enrolment (`pe_`), whose leaf digests
+  are trusted key digests ([certificates-and-keys.md](certificates-and-keys.md), “Two words, two senses”), of the purpose
   `sc hub peer` that the key register gains in v0.4 Serve ([certificate-tooling.md](certificate-tooling.md)).
   Source: entered by a person, or read from a certificate the person uploads. Life: until removed.
   Rotation: add the successor digest, then remove the old one after the switch. No renewal loop: the

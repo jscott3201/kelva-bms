@@ -4,6 +4,8 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner): ACME with `tls-alpn-01` for the listener at v0.12, only against a server on the site network (the DNS challenge stays after the first release); a hand-renewed site issues one-year BACnet/SC leaves; `kelva authority enrol` compares each signing key's whole fingerprint, as a word list or QR code; a renewal round signs one site's batches after one review of the list, with keys unlocked only offline; each purpose names a certificate source; `Standard` is the default crypto profile (post-quantum key exchange, classical certificates). Where the two differ on these points, that note wins.
 
+**Amended after the cross-note pass (design lead, 2026-12-21; AIO-837, AIO-838, AIO-839).** The purpose list and the lifecycle table are the one list of each and gain the missing rows (data key, recovery key, ACME account, `sc hub peer`, web push, log client, hosted hub certificate, site link key). The log client certificate comes from the listener issuing CA with client-authentication use only. The site statement is signed by the site root, so neither issuing CA can steer the Certificates group. A pin narrows trust and a trusted key digest adds it; log destinations use `kd_` rows. One table lists what the node signing pair signs; device backups are kept with a digest and never signed.
+
 ## Summary
 
 Kelva is post-quantum ready for confidentiality in the first release and prepared for post-quantum authentication without switching it on. A large quantum computer would break the elliptic-curve and RSA mathematics behind key exchange and signatures, not AES or the hashes. Two risks follow. **Record now, decrypt later** applies today to anything encrypted with a classical key exchange that must stay secret for years. **Forge later** applies only once such a computer exists, to signatures still trusted then. NIST IR 8547 (final, 2026-10-27) deprecates the classical algorithms after 2030 and disallows them after 2035, inside the life of a building controller.
@@ -86,7 +88,9 @@ Three trust domains, kept apart:
 
 A site whose BMS already runs the SC hub and its authority signs the node's request there and needs none of the site authority. A site with none uses `kelva authority`, which then also enrols the hub and the field devices (owner question 7).
 
-After the first release the node may also host an integration hub that a BMS joins (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). By default the BMS's own SC authority signs the node's hub request; the hub admits only peers enrolled by Device UUID, VMACs and leaf digests, never every certificate an issuer signed, and the pins are key register rows of their own purpose, `sc hub peer`. Each enrolment is a row of a new prefix, `pe_`, in the `kelva-base` register beside `ky_` and `ce_`, and it names its pin rows.
+After the first release the node may also host an integration hub that a BMS joins (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). By default the BMS's own SC authority signs the node's hub request; the hub admits only peers enrolled by Device UUID, VMACs and leaf digests, never every certificate an issuer signed. Each enrolment is one `pe_` row of purpose `sc hub peer`, holding the Device UUID, the VMACs and up to two leaf digests, a prefix in the `kelva-base` register beside `ky_` and `ce_`. On the site authority's path the order is fixed: a person enrols the Device UUID first (a `pe_` row with no digest, which admits nothing), `kelva authority sign` then signs the BMS's request because that UUID is listed, and the person adds the issued leaf's digest locally; the peer is admitted only once a digest is present (AIO-838).
+
+**Two words, two senses** (AIO-838). A **pin** narrows trust: it is an extra requirement on top of a chain, such as a BACnet/SC hub key pin, so more pins is the safer direction. A **trusted key digest** adds trust: a digest that is accepted in place of an anchor, such as a log destination server's key (`kd_`, [logging.md](logging.md)) or an enrolled peer's leaf digest on a `pe_` row, so adding one is a looser change and local only (settings case 66).
 
 ## Lifecycle
 
@@ -101,6 +105,11 @@ Every renewal makes a new key. Lives are first figures, each a setting within th
 | Site root | ECDSA P-384; ML-DSA-87 on an opt-in hierarchy | 15 years | `kelva authority init` | None | A new root is a re-key done by rollover of the issuing CAs |
 | Listener and BACnet/SC issuing CAs | ECDSA P-384 or P-256; ML-DSA-65 | 5 years | The root | Successor at 4 years | BACnet/SC: new CA into the free slot, reissue leaves, remove the old CA |
 | Trust anchors | As issued | Theirs | Outside | Alarm 30 days before one ends | Removal any time; addition is a looser change |
+| Log client certificate | ECDSA P-256 | 1 year, 398 days | Listener issuing CA, by signing batch, with client-authentication use only ([logging.md](logging.md)) | Request ready at the register's lead time; alarms at 30 and 7 | New key each time |
+| Hosted hub certificate (after the first release) | ECDSA P-256 | 90 days, 398 | The BMS's SC authority from the node's request, or the BACnet/SC issuing CA ([sc-integration-hub.md](sc-integration-hub.md)) | As the BACnet/SC operational certificate | Enrolled peers reconnect once |
+| ACME account key | ECDSA P-256 | Until the server is removed | The node | None | ACME key change by an Administrator; dropped with the server ([certificate-tooling.md](certificate-tooling.md)) |
+| Site link key pair | As [site-link.md](site-link.md) | Until re-paired | The node at pairing | None | Rotating it is a re-pair, bound by a statement of the signing pair |
+| Web push (VAPID) key pair | ECDSA P-256 | Until rotated | The node when web push is first turned on | None | An Administrator with Manage certificates rotates it; every browser subscription registers again |
 | Node signing key pair | Ed25519 and ML-DSA-65 | The node's life | The node | None | Console only: the new pair is announced in a statement signed by both old keys |
 | Site recovery key | age hybrid | Until rotated | The node at first setup | None | Console only: a new sheet; older bundles stay on the old key and the posture view lists them |
 | Data key | AES-256 | Until rotated | The node | None | `kelva keys rotate`, console (decided) |
@@ -125,6 +134,21 @@ The verifier is configured to match: whole chain, unknown status allowed only wh
 
 The node signing key becomes a pair, Ed25519 and ML-DSA-65 (owner question 4). The handover package, audit exports and their chain head, the decommission record and the support bundle manifest carry both signatures, and `kelva` checks both: a document passes only when both verify. Both public keys are on the recovery sheet and in the node's self-description. The pair still signs nothing the node takes in and never a release.
 
+**What the node signing pair signs** (AIO-839). This table is the one list; every other note points at it.
+
+| Signed | Why | From |
+| --- | --- | --- |
+| The commissioning handover package | A person hands it to the owner | v0.12 |
+| Audit exports and their chain head | Evidence that leaves the box; unsigned and marked so before v0.12 | v0.12 |
+| The decommission record | Proof of what the old box did at its end | v0.12 |
+| The support bundle's manifest | A person sends it to someone who must trust its contents | v0.12 |
+| The signing batch | The site authority signs only batches that carry both signatures | v0.12 |
+| The listener key statement ([site-link.md](site-link.md)) | Lets clients through a relay check the listener key | With the site link |
+| The site-link key binding statement | Binds the link key to the node | With the site link |
+| The rotation statement | Announces a new pair, signed by both old keys | v0.12 |
+
+Not signed: backup bundles (encrypted to the recovery recipient; the manifest carries the chain head and digests), device backup files read from a BACnet device (something the node takes in: kept with a digest and recorded, never signed), and releases.
+
 A second pair, the **site-link key**, is made for the site link when it arrives (agreed with the site link design, 2026-12-20). It authenticates live connections, so it is kept apart from the signing pair, which binds it with a signed statement.
 
 ## Backup bundles
@@ -137,7 +161,7 @@ Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`,
 
 | Field | Holds |
 | --- | --- |
-| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, log destination (anchors and pins for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), a trust anchor and what it is trusted for |
+| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, data key, site recovery key, log destination (anchors and trusted key digests for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), `acme account` ([certificate-tooling.md](certificate-tooling.md)), `sc hub peer` (enrolments on a hosted SC network, [sc-integration-hub.md](sc-integration-hub.md)), web push (the node's VAPID key pair, [notifications-escalation.md](notifications-escalation.md)), a trust anchor and what it is trusted for. This list is the one list of purposes: a note that needs a new purpose adds its row here and to the lifecycle table (AIO-837) |
 | Algorithm and size | ECDSA P-256, ML-DSA-65, Ed25519 and so on |
 | Quantum status | Computed from the policy's algorithm table, never typed |
 | Subject, issuer, SHA-256 fingerprint, SPKI pin | As the certificate states, bounded and escaped like rusty-bacnet's diagnosis text |
@@ -170,7 +194,7 @@ TPM-held keys and the post-quantum algorithms of TPM library version 185 wait fo
 | Command | Does |
 | --- | --- |
 | `init` | Root and the two issuing CAs, fingerprints printed; the authority directory encrypted with a passphrase (age's scrypt recipient) and a second copy to the site recovery key |
-| `enrol <self-description>` | Records a node's id, names, addresses, BACnet/SC networks and two public signing keys. Before it records them, the person compares the signing key fingerprints with those the node's console prints and the recovery sheet carries. The authority then signs only batches that node signed with both keys: listener certificates only for names and addresses the node owns, and SC certificates only for the node itself or for Device UUIDs the batch lists under one of the node's enrolled networks, each shown to the person for approval |
+| `enrol <self-description>` | Records a node's id, names, addresses, BACnet/SC networks and two public signing keys. Before it records them, the person compares the signing key fingerprints with those the node's console prints and the recovery sheet carries. The authority then signs only batches that node signed with both keys: listener certificates only for names and addresses the node owns, a log client certificate only for the node itself, and SC certificates only for the node itself or for Device UUIDs the batch lists under one of the node's enrolled networks, each shown to the person for approval |
 | `sign <batch>` | Shows each request (subject, names, algorithm, fingerprint, purpose), asks the person to approve each, issues, and writes the reply with issuer certificates and fresh revocation lists |
 | `cari import`, `export` | The standard's CA interchange archive, for field devices and BMS tools |
 | `revoke <fingerprint>` | Adds to the next revocation list |
@@ -286,7 +310,7 @@ Nothing is asked of the engine, library or ontology.
 | v0.12 First release | New: the offline authority | `kelva authority`, split out of AIO-277 |
 | v0.12 First release | AIO-277 BACnet/SC node | Settings per network, session report as a device fact |
 | v0.12 First release | New: the certificates and keys page | Page, signing batch sheet, alarms, the bill of materials, with AIO-278's posture rows |
-| After the first release | Not cut | Certificates pushed to field devices over BACnet, an ML-DSA listener certificate, ACME, a TPM-held listener key |
+| After the first release | Not cut | Certificates pushed to field devices over BACnet, an ML-DSA listener certificate, ACME with a DNS challenge (ACME on the site network is v0.12, [certificate-tooling.md](certificate-tooling.md)), a TPM-held listener key |
 
 ## Sources
 

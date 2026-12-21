@@ -34,7 +34,8 @@ code that outlives it. One small helper outside the node process does those acts
 runs as root, and it is built so that it trusts nothing the node writes.
 
 - `kelva-updater` is a package-owned binary with its own oneshot unit. It opens no listener, reaches no network, has
-  no accounts, and holds no TLS key and not the data key.
+  no accounts, and holds no key: no TLS key, not the data key, not the node signing pair, not the ACME account key
+  and not the site-link key.
 - It never reads or writes the node's data. Every step that touches the store runs as the `kelva` user, in a
   transient unit the updater starts and waits on.
 - The node asks through one small request file with a fixed grammar that names no path. The updater keeps its own

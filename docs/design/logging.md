@@ -335,17 +335,17 @@ security feed (threat model H8).
 - A destination may allow exact private addresses of its own: never loopback, link-local, the node's own
   addresses or a field subnet. On a box with one interface in the both role, the field subnets are taken
   from the configured networks and refused the same way.
-- Two key register purposes join the certificates note: **log destination**, the trust anchors and pins
+- Two key register purposes join the certificates note: **log destination**, the trust anchors and trusted key digests
   for destination servers, and **log client**, the client key for mutual TLS. A server chain must reach an
-  anchor trusted for log destination, or match a pin: a pin is a key register row of purpose log
-  destination holding the server key's SHA-256 digest, as the hub's `pe_` rows hold a peer's. Adding an
-  anchor or a pin is local only (settings case 66), so a remote Administrator can add a destination only
+  anchor trusted for log destination, or match a trusted key digest: a `kd_` row of purpose log
+  destination holding the server key's SHA-256 digest ([certificates-and-keys.md](certificates-and-keys.md),
+  “Two words, two senses”). Adding an anchor or a digest is local only (settings case 66), so a remote Administrator can add a destination only
   against trust already on the box. The operating system's public roots count as trusted for log
   destination by default only for a destination at a public address, which is how hosted collectors are
   reached; a site may turn that off, and turning it on again is local only. A private address always
   needs a site anchor or a pin.
-- The log client certificate has one source: the site authority issues it, with client-authentication
-  usage, a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
+- The log client certificate has one source: the site authority's listener issuing CA issues it by signing
+  batch, with client-authentication usage only (never server use, so it cannot serve as a listener), a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
   and no imported reply serves this purpose.
 - Destinations offer `prefer-hybrid`. X25519MLKEM768 is TLS 1.3 only, so a receiver on TLS 1.2 gets
   classical key exchange, and such receivers are listed on the security posture view. RFC 9662 updated RFC 5425's mandatory suite; the node's floor is stricter than both. A receiver that

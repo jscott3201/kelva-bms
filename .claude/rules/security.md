@@ -15,7 +15,8 @@ paths:
 
 Source: [`docs/design/threat-model.md`](../../docs/design/threat-model.md) (AIO-409), with
 [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177) and
-[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576). If a rule
+[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576) and
+[`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) (AIO-786). If a rule
 here disagrees with a note or a later decision, the note wins: tell the lead so this file is
 corrected.
 
@@ -101,6 +102,10 @@ corrected.
 - The minimal BACnet device of the node refuses every write. An enabled Load Control object takes
   writes as `demand-response.md` says. DeviceCommunicationControl and ReinitializeDevice are always
   refused, password or not (F5).
+- A hosted BACnet/SC integration hub (after v0.12) admits only peers enrolled by Device UUID, VMACs and
+  leaf digest; each peer reaches only the node, never another peer; an enrolment change restarts the
+  hub; the hosted port refuses writes, DeviceCommunicationControl and ReinitializeDevice as F5 does; an
+  enrolled peer is no principal (B12 to B17, `sc-integration-hub.md`).
 - Outbound requests resolve and check the address at every connect, pin it for the request and
   refuse redirects; strip line breaks from every email header field. One egress guard serves the
   outbox, the OpenADR client, the update check and log destinations (F6); a log destination's
