@@ -9,10 +9,6 @@ use tokio::time::{Instant, sleep_until};
 use crate::device::{DeviceError, SimulatedDevice};
 use crate::point::{ACTIVE, Point};
 
-/// How long the fan must be commanded on without proving before the library's rule for supply fan
-/// proof of operation (AHU-0039) reports that it failed to start.
-pub const START_PROOF_TIME: Duration = Duration::from_secs(15);
-
 /// When [`supply_fan_fails_to_start`] commands the fan on, from the start of the scenario.
 pub const FAN_COMMANDED_AT: Duration = Duration::from_secs(8);
 
@@ -26,11 +22,9 @@ pub const END: Duration = Duration::from_secs(50);
 /// as the controller's own schedule. It leaves the slots that the node writes free.
 pub const FAN_COMMAND_PRIORITY: u8 = 16;
 
-/// The supply fan is commanded on and does not prove for 25 s. Then it proves and keeps running.
-///
-/// That is longer than [`START_PROOF_TIME`], so AHU-0039 trips, and it clears when the status
-/// arrives. The steps fall between the 5 s steps that the rule is verified at, never on one, so a
-/// reader at that period sees each step whole. Start it with the fan off.
+/// The supply fan is commanded on at [`FAN_COMMANDED_AT`], and its status is held off until
+/// [`FAN_PROVES_AT`], 25 s later, so it does not prove. Then its status follows the command again
+/// and the fan proves. The scenario ends at [`END`] with the fan running. Start it with the fan off.
 ///
 /// # Errors
 ///
