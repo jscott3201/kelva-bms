@@ -321,7 +321,7 @@ The alternative at the last step is to delete the oldest files to keep recording
 
 ### Archive targets and hosted retention
 
-Sealed files and the manifest are the whole interface. Anything that holds history off the node does two things: list the manifest after a cursor, and fetch a file by its digest. Both are ordinary read calls on the node’s API, under a read grant, and work over the site link.
+Sealed files and the manifest are the whole interface. Apart from the site's own archive target, which the node pushes to (below), anything that holds history off the node does two things: list the manifest after a cursor, and fetch a file by its digest. Both are ordinary read calls on the node’s API, under a read grant, and work over the site link.
 
 - **Open, on site.** The node can copy sealed files to an archive target the site owns: a mounted path or an S3-compatible bucket. The copy is verified against the digest. A site rule may then drop the local copy after N years, and the catalog keeps listing the archived span and where it went.
 - **Commercial, hosted.** A hosted retention service pulls through the same two calls. It gets no private hook and no format of its own. What is paid for is the storage, the long horizon and whatever is built on many sites’ data.

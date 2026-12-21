@@ -154,7 +154,9 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   key signs at each new certificate key, fetched from `/.well-known/kelva/keys`; missing or stale
   means refuse, never fall back to the certificate.
 - Off-site copies pull by cursor; the node adds no push outbox for them, except log destinations and
-  the journal copy, which push from the node's own cursor through the egress guard (`logging.md`). A reader past retention
+  the journal copy, which push from the node's own cursor through the egress guard (`logging.md`),
+  and the copy of sealed history files to the site's own archive target, also through the egress
+  guard (`histories.md`). A reader past retention
   restarts from a snapshot. 0-RTT stays off on both layers. Remote tunnels never ride the link.
 
 ## Tests

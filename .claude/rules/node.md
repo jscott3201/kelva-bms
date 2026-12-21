@@ -192,7 +192,8 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 - Field text never goes into a message: templates plus classed fields. Values that may carry a
   secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Destinations (OpenTelemetry over HTTPS, syslog) push, as the one scoped exception to pulling,
+- Destinations (OpenTelemetry over HTTPS, syslog) push, as one of the two scoped exceptions to pulling (the other is the copy of sealed
+  history files to the site's archive target, `histories.md`),
   reading the store by a cursor kept in the log store directory; they are bounded in time and
   response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
   exporter. Redaction works on field classes, never on matching text.

@@ -2,7 +2,7 @@
 
 Status: all seven owner questions answered on 2026-12-20, each as recommended; the owner accepted the note on 2026-12-20. Question 8, raised in the build lead's review, was decided the same day.
 
-**Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Question 1's pull rule has one scoped exception: log destinations and the journal copy may push, over OpenTelemetry or syslog, from the log store or the journal by the node's own cursor, through the egress guard. Every other copy off site still pulls. The owner confirmed the exception as the industry's practice for logs.
+**Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Question 1's pull rule has one scoped exception: log destinations and the journal copy may push, over OpenTelemetry or syslog, from the log store or the journal by the node's own cursor, through the egress guard. Every other copy off site still pulls (a second exception follows, below). The owner confirmed the exception as the industry's practice for logs.
 
 **Amended by the alignment review (AIO-135, owner, 2026-12-20).** A second scoped exception: the node copies sealed history files to the site's own archive target (a mounted path or an S3-compatible bucket, [histories.md](histories.md), "Archive targets and hosted retention"), verified by digest and through the egress guard. Every other copy off site still pulls, and a hosted retention service still reads by cursor.
 

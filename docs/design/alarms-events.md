@@ -476,7 +476,7 @@ To be cut when this note is accepted. Milestones are proposals against the first
 | Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.5 Watch |
 | Shelving, out of service and suppression by design | Site services | v0.9 Notify |
 | Routes, queues, email, webhook and heartbeat | Site services | v0.9 Notify |
-| Acknowledge on device as a device action through command authority | Points and commands | v0.6 Command |
+| Acknowledge on device as a device action through command authority | Points and commands | v0.7 Commission |
 | Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.6 Command |
 | Attention list across alarms and fault cases | API and agents | v0.10 Sequences |
 | Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
