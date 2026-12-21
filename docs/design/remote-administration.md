@@ -165,7 +165,9 @@ every session is.
 
 Road `site-link`: the Remote column applies only while the site setting "Writes through the site
 link" is on. While it is off, that road reads what the grant allows, acknowledges, shelves, adds
-notes and trips a stop switch, nothing else (`site-link.md`, owner decision of 2026-12-19). The
+notes and trips a stop switch, nothing else (`site-link.md`, owner decision of 2026-12-19), with one
+exception: occupant requests from a tenant app have their own setting, "Occupant requests through the
+site link", which opens no other write (owner, 2026-12-21, AIO-51). The
 fixed floors hold either way, and no tunnel rides the site link.
 
 ## Identity across sites
@@ -447,6 +449,7 @@ case 48 of settings-and-rights.md).
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
 | Writes through the site link, after the first release (widens remote reach) | Off | On or off |
+| Occupant requests through the site link, after the first release (widens remote reach) | Off | On or off; the site's occupant request types only |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
 | Remote BACnet tunnel port, after the first release (any change widens remote reach) | 47809 | A UDP port other than every field port, on remote interfaces only |
 | Service network number, and a tunnel's (any change widens remote reach) | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
@@ -466,7 +469,8 @@ something, so no setting undoes them.
 - No IP routing and no VPN server in the node. BACnet routing and the BACnet tunnel are
   application-layer, read-only, off by default and fenced. No TCP relay to a device.
 - No screen recording or keystroke capture: the audit trail of typed operations is the record.
-- No remote access for occupants; they act only through an application (decided).
+- No remote access for occupants; they act only through an application (decided), which may itself be
+  off site under the occupant request setting above.
 - No hosted service in this repository. The self-hosted relay is open, as decided for AIO-51.
 
 ## Phasing

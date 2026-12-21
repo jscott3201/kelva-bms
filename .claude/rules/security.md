@@ -160,7 +160,8 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   local only; unpairing may be remote with a fresh second factor.
 - An inspection authority is trusted for the outer tunnel only, never for an inner session.
 - Writes through the link are a site setting (Remote access), off by default; off means read,
-  acknowledge, shelve, note and trip a stop switch only. Emergency, restore, node settings and
+  acknowledge, shelve, note and trip a stop switch only. Occupant request types have their own
+  setting, also off by default, that opens no other write. Emergency, restore, node settings and
   recovery are never reached through the link.
 - Pairing and unpairing need Administer access and a fresh sign-in; never an agent.
 - Our own clients pin the node's listener key through the listener key statement the node signing

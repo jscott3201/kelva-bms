@@ -212,6 +212,8 @@ An edit is planned before it is applied. The plan lists every held claim that wo
 
 Request level, decided by the owner on 2026-12-19 (AIO-159): one Request claim per point, held by the request service. The latest accepted request replaces the earlier one and restarts its duration. Its bound is measured from the value beneath (the sequence or schedule value), so requests never stack. An opposite request cancels the one in place and the point returns to the value beneath. The rate limits per space and per occupant reference stop a point from being pushed back and forth.
 
+After-hours requests combine differently (owner, 2026-12-21, AIO-159). There is still one Request claim per point, but the request service keeps every accepted after-hours request behind it, and the claim ends at the latest of their ends. A later request with an earlier end leaves the claim’s end where it is. Cancelling one request moves the end to the latest one left, and cancelling the last releases the claim. The rule holds for after-hours requests only ([api-agent-interface.md](api-agent-interface.md), “Two kinds of request type”).
+
 ### How levels reach a BACnet device
 
 Decided by the owner on 2026-12-19: **mirror.** Each active level on a point is written to its own slot in the device’s priority array, on change. The device then arbitrates exactly as BACnet intends, between the node’s levels and against anyone else’s writes. When an operator override ends, one release is enough and the sequence value beneath it takes over at once, with no gap.
@@ -645,7 +647,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 14. The hard-stop risk is managed with device-side fallbacks for occupancy and demand targets and a site risk page (G13).
 15. An approved agent proposal performs the act the person chose, as that person (G8; AIO-158). Limits are stored in the point’s unit (DF11).
 
-Stop automation also releases Request claims already in place and refuses new ones, like the other node automation; a point whose behaviour on loss is Hold keeps its value (owner decision 2026-12-19, AIO-159). Two requests on one point: the latest wins and restarts its duration, the bound is measured from the value beneath so requests never stack, and an opposite request cancels (owner decision 2026-12-19, AIO-159).
+Stop automation also releases Request claims already in place and refuses new ones, like the other node automation; a point whose behaviour on loss is Hold keeps its value (owner decision 2026-12-19, AIO-159). Two requests on one point: the latest wins and restarts its duration, the bound is measured from the value beneath so requests never stack, and an opposite request cancels (owner decision 2026-12-19, AIO-159). For after-hours requests, all are kept and the claim ends at the latest end (owner decision 2026-12-21, AIO-159).
 
 ### Amendment for one priority array (AIO-780)
 
