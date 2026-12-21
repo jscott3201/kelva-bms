@@ -1,7 +1,7 @@
 # Design note: after-hours requests
 
-Status: the owner answered the first three owner questions on 2026-12-21, each as recommended; the
-fourth is open. Design only: nothing here is built or measured, and every number is a starting value. Issue AIO-159,
+Status: the owner answered all four owner questions on 2026-12-21, each as recommended. Design only:
+nothing here is built or measured, and every number is a starting value. Issue AIO-159,
 milestone v0.8 Operate. It settles the points that [api-agent-interface.md](api-agent-interface.md),
 "Two kinds of request type", listed as open. What is not marked as the owner's is the design lead's
 call.
@@ -192,7 +192,8 @@ the end of the grant it is sent under.
 - The last cancel on a point releases the claim by the checked release: only if the slot still holds
   the node's value, then read back.
 
-**When the app loses its access,** the air it already booked keeps its times. The air was promised to
+**When the app loses its access,** the air it already booked keeps its times, and staff get a list
+(owner, 2026-12-21). The air was promised to
 the tenant, the claim belongs to the request service, and cutting access never changes equipment by
 itself ([command-authority.md](command-authority.md), "By failure").
 
@@ -366,7 +367,7 @@ copied into the audit trail, which is kept for the node's life (owner, 2026-12-2
 | 1 | May a tenant book ahead, and does the node keep repeats? | Up to 30 days ahead; one request per date | Yes, as recommended (owner, 2026-12-21) |
 | 2 | How long may after-hours air be kept on? | 12 hours per request, 24 hours unbroken per space, both site settings | Yes, as recommended (owner, 2026-12-21) |
 | 3 | Is the occupant reference kept out of the permanent audit trail? | Yes, on the request only | Yes, as recommended (owner, 2026-12-21) |
-| 4 | Does booked air keep running when its app's access is cut? | Yes, listed for staff to end | Open; written here as recommended |
+| 4 | Does booked air keep running when its app's access is cut? | Yes, listed for staff to end | Yes, as recommended (owner, 2026-12-21) |
 
 ## Tests
 
