@@ -160,6 +160,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | U5 | A poisoned npm package in the workspace build | A6 | Locked dependencies, size budget (AIO-175) | F9: npm advisories and install scripts in the gate; S7 |
 | U6 | The workspace hides an action, but the node allows it | A3 | Every check on the node; test client that shows a hidden action (AIO-175) | Test S1 covers it |
 | U7 | Device text reaching a terminal (the console screen, diagnostics watch, the system journal) carries escape sequences | A1 | Field text cleaned at intake; the terminal screens clean again with the same rule set ([terminal-screens.md](terminal-screens.md)) | Tests in the screen harness (AIO-389) |
+| U8 | A lost or shared phone shows, or sends as someone else, input a person typed and had not sent | A3 | Only four kinds are stored, never a building value or a token; items belong to one person and send only in that person's session; sign out deletes them; the typed time is a claim and never orders the audit trail ([operator-workspace.md](operator-workspace.md), AIO-935) | Browser tests of AIO-935 |
 
 ### 4. Agents and MCP
 

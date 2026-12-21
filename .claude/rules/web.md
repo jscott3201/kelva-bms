@@ -72,7 +72,10 @@ decision, the note wins: tell the lead so this file is corrected.
   content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
   alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
   "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
-- Phones use the same responsive workspace, installable, with no offline data.
+- Phones use the same responsive workspace, installable, with no offline building data. A phone keeps
+  only the person's own unsent observations, instrument readings, notes and photos, sent once with
+  the time typed and the time received. No command, acknowledgement, approval or configuration
+  change ever waits on it (AIO-935).
 - Units: a site default with a per-person override. English only, through message catalogues.
 - Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which
   each person may override. Times show in site time with zone offsets taken from the node, never

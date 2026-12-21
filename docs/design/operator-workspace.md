@@ -12,6 +12,8 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
+**Amended on 2026-12-21 (owner, AIO-935).** A phone keeps what a person typed and has not yet sent, and nothing else, so a dropped signal does not lose it. Building data is still never stored on a phone, and no command ever waits there (“Unsent input on a phone”).
+
 ## Summary
 
 The operator workspace is one web application, served by the node, that shows the building by place and puts what needs a person first. It is built from six shared parts that every screen reuses (the shell, the point display, the “why” panel, the attention list, the trend view and the report view), so a value, an alarm or a report looks and behaves the same everywhere. The engineering workspace (AIO-176) builds on the same shell and parts.
@@ -22,7 +24,7 @@ The operator workspace is one web application, served by the node, that shows th
 - **One point display.** Value, unit, quality, age and who is in control, the same at every size. A value is never shown as live unless the stream has confirmed it.
 - **One “why is this value” panel.** It joins the claim in control and those it shadows (AIO-15), the sequence’s frame and logic (AIO-31) and the equipment timeline (AIO-56).
 - **One report view.** Every report is a document the node builds, shown as tables with units, exported as JSON or CSV. The alarm, coverage, trial, divergence and handover reports all use it.
-- **Phone is the same workspace.** Responsive pages for the technician at the unit, installable to a home screen, with no offline data.
+- **Phone is the same workspace.** Responsive pages for the technician at the unit, installable to a home screen, with no offline building data.
 - **Safe by construction in the browser.** Writes always show the node’s plan first and never update optimistically. Device text is plain text. Both stop switches are on every page.
 
 The workspace is an API client with no private route (AIO-18). Every page reads through the generated TypeScript client and the event stream, so anything a person sees, a script or an agent can read the same way.
@@ -329,8 +331,26 @@ Story S07: open an equipment page on a phone at the unit and see live values, tr
 - **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, and both stop switches.
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the left rail becomes a drawer; the side panel becomes a full-screen sheet below the header and the status band; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
-- **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current.
+- **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
 - **Reaching the node.** On site the phone reaches the node over the site network, which keeps working when the internet is down (S09). Sign-in when the identity provider is unreachable is AIO-177’s to state; its draft keeps open sessions and recommends opt-in linked local credentials per person. Its listener certificate proposal lets a phone trust the node once from a QR code, so the phone sees no browser warning.
+
+### Unsent input on a phone
+
+Decided (owner, 2026-12-21, AIO-935): the phone keeps a person's own unsent input when the signal drops, and sends it later with both times. Plant rooms often have poor signal, and typing an observation twice is how observations stop being recorded. The rule against offline data was about building values, which can look current when they are not; a person's own words cannot. It arrives at v0.7 Commission with point checkout, the first page where a person types at the equipment.
+
+**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. Photos join when their storage on the node is designed.
+
+**What never waits.** Commands, test writes, releases, acknowledgements, approvals, sign-offs, the stop switches and every change to configuration. Each needs the node's answer at that moment, so with no connection its control is disabled and says why. A write that left a phone late could move equipment nobody is watching.
+
+**What is stored.** In the browser's storage for the node's own address: the person, the subject's id and the name shown for it, the kind, the text or image, the unit, the time typed and an idempotency key made at that moment. No value, trend, alarm or API answer is stored, and no token.
+
+**How it is sent.** Items send by themselves once the page is live and the same person is signed in. The record on the node holds the item's key, so a repeat after a lost answer makes no second record, however late it comes. An “Unsent” count in the header opens the list, where each item can be sent, edited or discarded. An item leaves the list only when the node confirms it.
+
+**Two times.** The node stores the time it received the item and, beside it, the time typed as the phone claimed it. Audit order always uses the first. The page shows both when they differ by more than a minute. The page also sends how far the phone's clock stood from the node's at the last contact before the item was typed and at sending. The node corrects the typed time by that, and marks it uncertain when the two differ by more than 5 seconds.
+
+**On arrival** the node checks rights and the subject as for any call. A refused item stays on the phone with the reason, and its text can be copied. A late item never changes what was already decided on its subject; it is a record that arrived late.
+
+**Limits.** 100 items and 100 MB per person and node (guesses). At a limit the page says so before the person types more. Input belongs to the person who typed it: anyone else who signs in on that phone sees only that another person has unsent input, never the text. A session that ends keeps the items. Signing out asks first, and signing out anyway deletes them. A browser may clear its storage by its own rules, and WebKit's browsers do so for a site left unused, so the page asks the browser to keep it and never calls an unsent item saved ([WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)). A lost phone can expose what its owner had not yet sent, and no more than that.
 
 ### Units
 
@@ -386,7 +406,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 4. **Text is text.** Device, site and proposer text is rendered as text; raw HTML insertion is banned by lint. Untrusted fields keep their marking from the API.
 5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from.
 6. **Nothing in the browser decides authority.** The workspace hides what a role cannot do, as AIO-17 says, but every check happens on the node; the tests include a client that shows a hidden action and is refused.
-7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage.
+7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage. It keeps no building data there either, and a person's own unsent input is the only content it does keep (“Unsent input on a phone”).
 
 ## With AI off and with AI on
 
@@ -483,7 +503,7 @@ Each goes to the owner as one decision card with the recommendation below, in th
 | --- | --- | --- | --- | --- |
 | 1 | How is the workspace organised? | By place (site, building, space, equipment, point) with a Now page as home; alarms, cases, overrides, schedules and trends are lists that follow the place | Operators and technicians think in places; a device or component tree is the engineer’s view and lives in AIO-176 | Decided 2026-12-19: by place, with a Now home page |
 | 2 | How are floor plans and shared trend views edited? | Live, as presentation edits: journaled, kept as numbered revisions, Engineer right for floor plans and Operator right to share a view; not through the site model’s draft and publish | They change what people see, never what the node does; the alarm rule decision set the same pattern | Decided 2026-12-19: live, journaled, with revisions |
-| 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data |
+| 3 | What does the technician use on a phone? | The same web workspace, responsive and installable to the home screen, with no offline building data | One codebase and one set of tests; a native app doubles the work and an offline copy can show stale values as current | Decided 2026-12-19: same workspace, installable, no offline data. Narrowed 2026-12-21 (AIO-935): the phone also keeps the person's own unsent input, never building data or a command |
 | 4 | Which units and languages does the first release show? | Units from the site setting, overridable per person; English only, with every string in a catalogue so a translation is a file | Mixed crews and remote engineers need their own units; translations wait for a site that needs one | Decided 2026-12-19: site units + personal override, English with catalogues |
 | 5 | What accessibility target does the first release meet? | WCAG 2.2 level AA on every screen, checked automatically in the gate and by hand at v0.12 | Public buildings and schools often require it in procurement, and it is far cheaper built in than retrofitted | Decided 2026-12-19: AA on every screen, checked |
 | 6 | Do lobby displays, time-lapse replay and the dashboard builder move after the first release? | Yes, to Next with the drawn editor | Generated pages and the Now page cover the operator’s daily need; these three add surface without a v1 story behind them | Decided 2026-12-19: all three to Next |
@@ -503,6 +523,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W7 | Now page and “since you were last here”, with mark as seen and the shift note | Web workspace | v0.5 Watch |
 | W8 | Drivers pages: each network's scan, review and enable, as AIO-8 decided | Web workspace | v0.5 Watch |
 | W9 | Phone layout pass: drawer, sheets, touch targets, web manifest, application-only service worker | Web workspace | v0.5 Watch |
+| W19 | Unsent input on a phone: four kinds, sent once, both times kept (AIO-935, added 2026-12-21) | Web workspace | v0.7 Commission |
 | N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.5 Watch |
 | N2 | One report document shape and the report operations that use it | API and agents | v0.5 Watch |
 | N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
