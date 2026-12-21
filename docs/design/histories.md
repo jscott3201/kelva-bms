@@ -152,9 +152,9 @@ A day closes 6 hours after its UTC midnight, which leaves room for late samples.
 | `real`, `int`, `bool`, `text` | One nullable column per value type | Only one is set per row |
 | `quality, flags`, `origin`, `time_source` | Small integers, run-length | Mostly constant, so close to free |
 
-Rows are sorted by series, then time. Row group statistics on `series` and `t` let a reader skip to the series and range it wants. Compression is Zstandard. File metadata carries the site id, the format revision (1, changed in place until 1.0 like every Kelva format), the node version that wrote it and the site model revisions spanned. A catalog file written beside each sealed file lists the series in it with name, unit, class and equipment at seal time, so a folder of files is useful to an analyst with nothing else.
+Rows are sorted by series, then time. Row group statistics on `series` and `t` let a reader skip to the series and range it wants. Compression is Zstandard. File metadata carries the site id, the format revision (1, changed in place until the pilot; from then a sealed, late or catalog file keeps the revision it was written with for good and is never converted, and every build reads every revision the node has written, owner, 2026-12-21, [data-and-service-patterns.md](data-and-service-patterns.md)), the node version that wrote it and the site model revisions spanned. A catalog file written beside each sealed file lists the series in it with name, unit, class and equipment at seal time, so a folder of files is useful to an analyst with nothing else.
 
-Each `segment` row holds the digest of the row before it, so the manifest is a hash chain. A sealed file is never edited. A late sample for a sealed day goes to a small late file for that day, and compaction later writes one merged file and marks the old ones superseded.
+Each `segment` row holds the digest of the row before it, so the manifest is a hash chain. A sealed file's name carries the node version that sealed it. A sealed file is never edited and never converted, so the chain and every copy off the box stay valid by digest; the manifest's SQLite file converts with the layout number and keeps its digests. A late sample for a sealed day goes to a small late file for that day, and compaction later writes one merged file and marks the old ones superseded.
 
 ### Rollup files
 
@@ -296,7 +296,7 @@ The node keeps every sample until a person writes a rule that says otherwise. No
 
 ### Compaction
 
-Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file with a new digest, and the daily files are marked superseded and removed once the new file has been verified by reading it back. Fewer, larger files compress better and open faster.
+Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file in the current format revision with a new digest, and the daily files are marked superseded and removed once the new file has been verified by reading it back. Fewer, larger files compress better and open faster.
 
 ### Retention rules
 
@@ -304,7 +304,7 @@ A site may add rules, each scoped by point class, equipment or series kind: keep
 
 ### Corrections
 
-Stored samples are never edited or deleted one by one. A person with the right may mark a span of a series invalid, with a reason. The annotation is kept beside the data, reads leave the span out by default, and the raw samples remain for anyone who asks for them. This is owner question 4. It fits the Part 11 direction, where a record is corrected by a signed addition and not by erasure.
+Stored samples are never edited or deleted one by one. A person with the Mark history invalid right ([settings-and-rights.md](settings-and-rights.md)) may mark a span of a series invalid, with a reason. The annotation is kept beside the data, reads leave the span out by default, and the raw samples remain for anyone who asks for them. This is owner question 4. It fits the Part 11 direction, where a record is corrected by a signed addition and not by erasure.
 
 ### When the disk fills
 

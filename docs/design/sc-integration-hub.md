@@ -156,7 +156,7 @@ server and client use. Two paths:
 - **A peer leaf that expires mid-session.** Once Ask 5 gives the end date, the node restarts the hub
   at that time so the expired peer is refused, until Ask 6 lets it close one session.
 - Under a profile that requires hybrid key exchange, a hosted hub goes `hybrid-required` only once
-  every enrolled peer's session shows a hybrid group (settings case 64).
+  every enrolled peer's session shows a hybrid group (settings case 83).
 
 ## Rights, settings and origin
 
@@ -184,8 +184,9 @@ server and client use. Two paths:
   frames dropped by the peer-to-node rule, broadcasts dropped. Per enrolment: session state, key
   exchange group, leaf end date.
 - Alarms at Medium: an enrolled peer absent past a setting (default 10 minutes); a burst of refused
-  handshakes; a route offered for a network its enrolment does not list; an enrolled leaf 30 and 7
-  days from its end.
+  handshakes; a route offered for a network its enrolment does not list. An enrolled leaf near its end
+  raises "certificate near expiry" as the certificates note sets it: Low at 30 days, Medium at 7, on
+  the same thresholds setting.
 
 ## Threats
 

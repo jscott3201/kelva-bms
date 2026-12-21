@@ -134,7 +134,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   14 days, and only says what exists: channel and automatic apply read the verified manifest, never the index. The
   Sigstore TUF snapshot is walked by the TUF client rules (root N+1, threshold of old and new keys; targets version
   floor; trusted root replaced only from a higher targets version); expiry is ignored, the floors are not. Until 1.0
-  every build carries every store conversion since the first site layout; a layout changes only at a minor version.
+  every build carries every conversion since the first layout at a site (the layout number's set:
+  node store, history SQLite file, bundle and audit export envelopes, site directory, canonical
+  documents and device profiles); a layout changes only at a
+  minor version, and sealed history files are never converted.
   Automatic apply goes no further than security patch releases of the running minor version on the node's channel,
   in the update window. Terminal screens never start a switch, except the setup Version step, which asks before it
   contacts anything, while no configuration is published.

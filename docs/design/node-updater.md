@@ -69,6 +69,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/updater-out/trust/` | root, 0755; files 0644 | A copy of the Sigstore trust material the updater last checked (TUF root and its version, targets version, trusted root), read by the node with a size bound; the updater never reads it back | The updater only |
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
+| `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
 | `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
@@ -99,7 +100,7 @@ the links in `/usr/bin`; builds are never the package manager's.
   health window is watched by a unit of its own. It runs as root with an **empty capability bounding set**: root's user id owns the build tree and is
   allowed by the service manager to stop and start units and to start transient units as `kelva`, and it needs no
   capability for either. `NoNewPrivileges`, `ProtectSystem=strict` with write access only to the builds, `updater`
-  and `updater-out` directories and the node unit's drop-in directory, `InaccessiblePaths` for the store, history and keys, `ReadOnlyPaths` for the bundles (to check a bundle's plain
+  and `updater-out` directories and the node unit's drop-in directory, `InaccessiblePaths` for the store, history and keys (every step on the node store and the history SQLite file runs in a transient unit as `kelva`, never in the updater's own), `ReadOnlyPaths` for the bundles (to check a bundle's plain
   header), `PrivateNetwork`,
   address families limited to Unix sockets, the system-service call filter, and the supplementary groups `kelva`
   (to read the inbox) and `kelva-admin` (to reach the console socket).
@@ -166,12 +167,12 @@ failed versions unless the request carries `retry_failed`. Unpacking:
 - Only regular files that the manifest lists as builds for the box's architecture, with the hash it gives. No links, devices, named pipes, set-user or
   set-group bits, absolute names or `..`. Modes become 0644, or 0755 where the manifest marks a file executable.
 - At most 2,000 entries, 256 MiB a file, 512 MiB in all, and 120 seconds.
-- Free space checked first: twice the unpacked size, plus the store's size for the copy the switch will make.
+- Free space checked first: twice the unpacked size, plus the sizes of the node store and the history SQLite file for the preflight's copies, which are removed before the switch makes its own of the same size.
 - Into `builds/.staging-<random>/`, synced, then renamed to `builds/<version>/`, so a half-unpacked build never has a
   version's name. The updater creates every file itself, as root, and never changes an owner.
 
 **Preflight.** The updater starts the new build in check mode, as `kelva`, in a transient unit with the node's
-sandbox, on a copy of the store the check makes for itself. It captures the check's output into its own directory
+sandbox, on copies of the store and of the history SQLite file the check makes for itself, so a broken conversion of either shows before the node stops. It captures the check's output into its own directory
 and keeps a preflight record binding the release digest, the running build, the store's published head revision as
 the check reported it, and the output's digest. The node shows that output to a person. A `switch` is accepted only
 against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
@@ -205,12 +206,12 @@ drain, and cannot make a switch repeat.
    that the header names this site, the old build and a digest that matches its
    encrypted part. The agent drain the node does before asking is a courtesy to agents: an agent claim it skipped is
    kept and checked at start-up like any other.
-3. **Convert.** A transient unit runs the new build as `kelva` to convert a fresh copy of the stopped store. The copy
+3. **Convert.** A transient unit runs the new build as `kelva` to convert a fresh copy of the stopped store and of the history SQLite file. The copy
    made at preflight was only the check: converting after the stop loses no record written while the node ran
    through the bundle and the drain. The new build refuses a jump it has no conversion chain for, and the switch
    stops there.
-4. **Swap.** A transient unit as `kelva`, inside `store/`, renames the live store to `pre-update/` and `next/` into
-   place, then syncs the directory. The updater moves `previous` and `current` by renaming new links over them.
+4. **Swap.** A transient unit as `kelva`, inside `store/` and then inside `history/db/`, renames each live file set to
+   `pre-update/` and `next/` into place, then syncs each directory; a failure between the two puts the first back. The updater moves `previous` and `current` by renaming new links over them.
 5. **Start** the node unit and start the window unit.
 
 The updater itself never opens the store: every step on node data runs as `kelva`.
@@ -237,7 +238,7 @@ kept until the next update is staged, for a rollback.
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
   releases, paced, every claim it placed since this start (its start counter), keeps the others, and exits.
-- If it crashed or does not stop in time, it cannot release. Its store is kept, read only, as `store/failed-<version>/`
+- If it crashed or does not stop in time, it cannot release. Its store and history SQLite file are kept, read only, as `failed-<version>/` in each directory
   until the next committed update. The previous build's boot sweep finds the slots that hold a value at the node's
   levels with no claim in its ledger and lists them as orphans, as command authority does, with a High node alarm
   that names the failed build; orphans are never released by themselves.
@@ -261,8 +262,12 @@ update; a failure in it returns to the displaced store and the build that ran it
 
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
-the pre-update store, which is already in that build's layout. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
-planned shutdown that releases claims, it keeps the displaced store as `store/displaced/`, the node starts with
+the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
+switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
+A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
+never overwrites or deletes a file its manifest does not list. Hot samples of the failed window stay in the
+displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
+planned shutdown that releases claims, it keeps the displaced store and history SQLite file as `displaced/` in each directory, the node starts with
 automation stopped, and it opens a window that returns to the displaced store on failure. The rolled-back version
 joins the updater's list of failed versions, so an unattended update window never installs it again; a person may,
 with `retry_failed`. Audit and journal records written since the update are exported from the displaced store by a
@@ -286,7 +291,7 @@ or a window.
 The state record, `updater/state.json`, is written to a temporary file, synced, renamed and its directory synced
 before every step. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
 starting, window, committed, returning, return window, restoring, rolling back. Every step can run twice with the same result: a link
-rename leaves either link whole, and a store step looks at which of the live, converted and pre-update files exist
+rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
 before it moves one.
 
 `kelva-updater-recover.service` reads the record at boot, before the node starts, and only moves files:
@@ -294,10 +299,10 @@ before it moves one.
 | Record says | Recovery does |
 | --- | --- |
 | idle, staged, preflighted, committed | Nothing |
-| stopping, bundling, converting | The old build and its store are untouched: remove `next/`, record the update abandoned; the node starts as before |
-| swapping, starting | Finish the swap and the links; the node starts as the new build and the window unit opens a full window |
+| stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: remove `next/` in each directory, record the update abandoned; the node starts as before |
+| swapping, starting | Finish the swap in each directory and the links; the node starts as the new build and the window unit opens a full window |
 | window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
-| returning | Finish the links and the store swap of the return |
+| returning | Finish the links and the swap of the return in each directory |
 | return window, restoring, rolling back | Finish any file step; the window unit reopens the window |
 
 One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a
