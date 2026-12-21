@@ -53,7 +53,7 @@ operation exists by then, and with its operation otherwise.
 | `kelva_run_diagnostic` | List a device's or network's tools with class and cost, or run a passive tool or a probe by name | 1 passive, 3 probe | Toolbox |
 | `kelva_schedules` | Schedules, calendars, the preview, the timeline and drift | 1 | Schedules |
 | `kelva_energy` | The energy ledger and emissions; the demand state, events and event reports | 1 | Metering, demand response |
-| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness. Each through its one filtered read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month | 1 | Workspace, alarm handling |
+| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness, issued findings reports and the preview of one. Each through its one filtered read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month | 1 | Workspace, alarm handling |
 | `kelva_model` | A draft and its plan, revisions and their difference, drift from files, the applicability table; a bounded SPARQL query where the graph path is on | 1 | Site model, configuration |
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |

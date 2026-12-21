@@ -158,6 +158,15 @@ later decision, the note wins: tell the lead so this file is corrected.
 - Grouping only by relations the library declares. Impact figures only from measurements, else
   the card's range, labelled.
 - Rule logic, thresholds and vectors are library content: Kelva never edits them.
+- A set started in trial in one step names its preview, makes no rule live, and records no gate or
+  waiver; each pair has its own deployment and result (AIO-949).
+- A findings report is issued by a person from a preview whose digest still matches, is stored by
+  digest and never changes (AIO-924). A figure the node did not compute reads "no estimate" or "not
+  known", never 0; an unverified close is never shown as fixed; it counts the cases not chosen; the
+  issuer's words are labelled and apart. A reader whose grant does not cover its whole place is
+  refused, never shown a part.
+- A file pack's fault rule choices start nothing and record no gate. A value tuned on another content
+  id is marked so. Names, bindings, facts, waivers, labels and cases never travel (AIO-951).
 
 ## Graph views (graph-views.md)
 
