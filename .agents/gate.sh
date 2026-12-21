@@ -13,8 +13,10 @@
 #                                   `kelva` tool each built alone in the release profile with
 #                                   warnings denied
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
-#   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
-#                                   guide's check and build (a broken internal link fails it)
+#   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
+#                                   workspace, and the user guide's check and build (a broken
+#                                   internal link fails it). It names the running Node when that is
+#                                   not the one .node-version pins, and carries on.
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
@@ -70,10 +72,23 @@ rust_test() {
   cargo test --workspace --doc --locked
 }
 
+# CI installs the Node release in .node-version. A local run on another release is told so, and
+# goes on: both workspaces' engines floors and engine-strict decide what installs.
+node_notice() {
+  local pinned running
+  pinned=$(tr -d '[:space:]' < .node-version)
+  running=$(node --version)
+  running=${running#v}
+  if [ "$running" != "$pinned" ]; then
+    echo "gate: notice: Node $running is running; .node-version pins $pinned, which CI uses."
+  fi
+}
+
 web() (
   cd web
   npm ci --no-audit --no-fund
   npm run typecheck
+  npm run lint
   npm run build
   npm test
 )
@@ -86,12 +101,12 @@ guide() (
 )
 
 case "$mode:$#" in
-  all:0 | all:1) hygiene; rust_lint; rust_test; web; guide ;;
+  all:0 | all:1) hygiene; rust_lint; rust_test; node_notice; web; guide ;;
   hygiene:1) hygiene ;;
   rust:1) rust_lint; rust_test ;;
   lint:1) rust_lint ;;
   test:1) rust_test ;;
-  web:1) web; guide ;;
+  web:1) node_notice; web; guide ;;
   *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).

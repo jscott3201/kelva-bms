@@ -12,7 +12,7 @@ Install these:
 | Tool | Version | Used for |
 | --- | --- | --- |
 | [rustup](https://rustup.rs) | Any; it installs the toolchain pinned in `rust-toolchain.toml` | The node |
-| [Node.js](https://nodejs.org) | 22.23.4 or later in the 22 line | The web workspace and this guide |
+| [Node.js](https://nodejs.org) | 22.24.0, pinned in `.node-version`; a later release also works | The web workspace and this guide |
 | Python | 3.11 or later | Repository checks |
 | [cargo-nextest](https://nexte.st) | Current | Rust tests |
 | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | Current | Licence and advisory checks |
