@@ -12,7 +12,7 @@ Kelva’s data design is already decided, but it is spread across 21 accepted no
 
 It decides nothing an accepted note decided. Where it proposes, it says so. Status: design only, nothing built or measured.
 
-1. **Five homes of data, each with one job.** The node settings file, the node store, the history store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
+1. **Six homes of data, each with one job.** The node settings file, the node store, the history store, the log store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
 2. **Eight record kinds.** Every table is one of: entity, content revision, operated record, ledger record, append-only log, queue, derived, runtime. The kind fixes its identity, whether it may change, whether it may be deleted, how it is journaled and where it is exported. A new table picks its kind first.
 3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Thirteen records in the notes have no rule yet; the note proposes nine prefixes and keys the rest by parent or digest.
 4. **Node store conventions** that every crate follows: one SQLite file, a connection per crate, table names prefixed by crate, strict tables, ids as text, units in column names, enumerations as one word shared with the API, immediate transactions, full durability, short write transactions, and a shape check that refuses a store of another layout. The first table (AIO-70) already does most of this; the note makes it the rule and moves the opener to `kelva-base`.
@@ -25,13 +25,14 @@ The one owner question, the namespace for Kelva’s own terms (AIO-281), is deci
 
 ## Where data lives
 
-The node keeps its data in five homes. Each has one job, one writer pattern and one place in the backup, and every table names its home and its owning crate. All five rows below are settled in accepted notes; this note only lists them side by side.
+The node keeps its data in six homes. Each has one job, one writer pattern and one place in the backup, and every table names its home and its owning crate. All six rows below are settled in accepted notes; this note only lists them side by side.
 
 | Home | Holds | Written by | Survives | In the site export | In the bundle | Settled in |
 | --- | --- | --- | --- | --- | --- | --- |
 | Node settings file | One small TOML file per box: data directory, listeners, interfaces, certificate paths, log level. In v0.1 it also names the points and bindings, until the site model takes them | The box’s administrator, checked by `kelva-node check` | Everything; read at start | No | Reference copy | AIO-17 |
 | Node store | One SQLite file: every crate’s configured and operated tables, the claim ledger, the journal, the secrets table, flash-tier snapshots | Each crate through its own connection, its own tables only | Power cut, from the last committed transaction | Configured and operated rows, as canonical JSON | Yes, by SQLite online backup; snapshots left out | AIO-17, AIO-79, loose ends (AIO-180), the build lead’s answers (D1) |
 | History store | A second SQLite file (hot samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
+| Log store | Compressed segments of the node log with their indexes under `/var/lib/kelva/logs/`, bounded by age, size and a daily write share | The log writer, one thread | Power cut, from the last flushed segment | No | No; the support bundle carries 7 days, cleaned | [logging.md](logging.md), AIO-796 |
 | Memory | Latest values, instance state, sample stream, alarm evaluation state, open streams | The one owner of each (the intake for latest values, the scan thread for an instance) | Nothing; rebuilt from the stores and fresh samples | No | No | AIO-8, AIO-7 |
 | Files written out | Site directory exports, bundles, audit exports, support bundles, snapshot memory tier under `/run/kelva` | The `kelva` tool and the node, on request or on schedule | Depends: `/run` dies with the machine | They are the export | The bundle is one | AIO-17, AIO-177, AIO-393 |
 

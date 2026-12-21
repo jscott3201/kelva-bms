@@ -51,7 +51,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network; one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds once, then parks (AIO-195) | Network: down, points down, alarm. Instance: parked |
-| Service | Alarms, history, schedules, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
+| Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part.not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
@@ -76,7 +76,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | --- | --- | --- |
 | Class | Core, service or job | |
 | Restart rule | Always, only after an unasked end, or never | Always |
-| Restart limit | Restarts inside a window before the child is parked | 3 in 10 minutes |
+| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the log writer alone) | 3 in 10 minutes |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s, or three of its own periods if that is shorter |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
@@ -91,8 +91,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   reported as such.
 - **Stopping a stalled child.** A task is cancelled, then aborted at its stop limit. An abort acts only at an await,
   so a task that never yields keeps its worker: the supervisor counts it as an abandoned worker and parks the service
-  at once. A thread cannot be killed either: the supervisor abandons it, starts a new one with a fresh store connection
-  and counts the abandoned thread. A second abandoned thread of the same child parks it. Each abandoned worker or
+  at once (the log writer, which is never parked, is restarted instead, up to its wedged state). A thread cannot be killed either: the supervisor abandons it, starts a new one with a fresh store connection
+  and counts the abandoned thread. A second abandoned thread of the same child parks it; the log writer is never parked and is wedged after its third instead. Each abandoned worker or
   thread is a health point, and when the service runtime has lost every worker it is wedged: the console socket, on
   the core runtime, is then the only route for people. A stalled core thread is never abandoned; the process restarts.
 - **Fencing an abandoned writer.** An abandoned writer thread that wakes later must not commit with its old
@@ -119,7 +119,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   core write that cannot finish inside the
   store's busy timeout while no service holds the lock counts as a core stall. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time still delays core writes for up to the busy timeout; the
-  guard then faults that service, and a second trip of the guard parks it.
+  guard then faults that service, and a second trip of the guard parks it (the log writer: restarted, then wedged
+  after its third abandoned thread).
 - **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
   contained fault would become a restart of the node. A service panic is caught at its child boundary. Shared state is
   changed only in steps that cannot panic halfway, and a lock is never held across an await.
@@ -310,8 +311,8 @@ or stopped by a person.
 | Running | Panics, ends unasked, or goes silent past its stall limit | Stalled, then stopping, then backing off |
 | Backing off | Its wait ends | Starting |
 | Backing off | The restart limit is reached | Parked by the supervisor, with a High node alarm |
-| Any but stopped | A person parks it | Parked by a person: it stays down across a restart of the node |
-| Running | A person stops it | Stopped by a person: down until a person starts it or the node restarts |
+| Any but stopped | A person parks it (never the log writer) | Parked by a person: it stays down across a restart of the node |
+| Running | A person stops it (never the log writer) | Stopped by a person: down until a person starts it or the node restarts |
 | Parked (either) | A person unparks it | Starting, with its restart window and back-off reset |
 
 Parked by a person and stopped by a person differ in one thing: a park outlives a restart of the node and a stop does

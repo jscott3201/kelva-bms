@@ -4,7 +4,7 @@ Status: all seven owner questions answered on 2026-12-20, each as recommended; t
 
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** Question 1's pull rule has one scoped exception: log destinations and the journal copy may push, over OpenTelemetry or syslog, from the log store or the journal by the node's own cursor, through the egress guard. Every other copy off site still pulls (a second exception follows, below). The owner confirmed the exception as the industry's practice for logs.
 
-**Amended by the alignment review (AIO-135, owner, 2026-12-20).** A second scoped exception: the node copies sealed history files to the site's own archive target (a mounted path or an S3-compatible bucket, [histories.md](histories.md), "Archive targets and hosted retention"), verified by digest and through the egress guard. Every other copy off site still pulls, and a hosted retention service still reads by cursor.
+**Amended by the alignment review (AIO-135, owner, 2026-12-20).** A second scoped exception: the node copies sealed history files, and scheduled bundles (added 2026-12-21, owner, AIO-827), to the site's own archive target (a mounted path or an S3-compatible bucket, [histories.md](histories.md), "Archive targets and hosted retention"), verified by digest and through the egress guard. Every other copy off site still pulls, and a hosted retention service still reads by cursor.
 
 Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
@@ -18,7 +18,7 @@ rules.
 
 - **No new surface.** The link carries the API, the event stream, `/mcp` and the workspace, and
   nothing else listens behind it.
-- **Data out is a pull by cursor,** with two scoped push exceptions: log destinations with the journal copy, and sealed history files to the site's own archive target (amendments above). Anything else off site reads the journal, the stream and sealed
+- **Data out is a pull by cursor,** with two scoped push exceptions: log destinations with the journal copy, and sealed history files and scheduled bundles to the site's own archive target (amendments above). Anything else off site reads the journal, the stream and sealed
   history files through the link and resumes from its own cursor. The node keeps every record
   durably, so an outage only grows the reader's lag.
 - **Control in stays inside command authority.** Writes through the link are a site setting, off by
@@ -57,7 +57,7 @@ rules.
    client hello.
 3. **The relay opens a stream** on the node's tunnel for each client connection and copies bytes
    both ways. It never holds a session key.
-4. **The node terminates** the client's TLS on its site-link listener, the third listener of
+4. **The node terminates** the client's TLS on its site-link listener, which sits beside the two listeners of
    [node-lifecycle-security.md](node-lifecycle-security.md), with origin remote and road
    `site-link`. Sign-in, the second factor, the remote flag, access windows and every Cedar check
    apply as for any remote session.
@@ -184,7 +184,7 @@ and never relies on a library default.
 ## Data out
 
 Anything off site that holds a copy of a node's data is a reader with a cursor, not a destination
-the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The two exceptions are log destinations and the journal copy ([logging.md](logging.md)) and the copy of sealed history files to the site's own archive target ([histories.md](histories.md)), which push.
+the node pushes to (decided 2026-12-20, owner question 1). One API, one set of rights, and no further outbox. The two exceptions are log destinations and the journal copy ([logging.md](logging.md)) and the copy of sealed history files and scheduled bundles to the site's own archive target ([histories.md](histories.md)), which push.
 
 | Data | Read through the link as | Resumes by |
 | --- | --- | --- |
@@ -192,6 +192,7 @@ the node pushes to (decided 2026-12-20, owner question 1). One API, one set of r
 | Alarms, cases, claims, deployments, audit | The event stream from the journal | Last sequence number seen |
 | History | The sealed-file manifest after a cursor; each file by digest | Manifest cursor; a half-fetched file restarts by byte range |
 | Site model, settings, reports | Ordinary read operations | Revision numbers |
+| Node log | `logs.read` by cursor and `logs.tail` on the event stream ([logging.md](logging.md)) | The log store's cursor |
 
 A reader states its cursor on each read. The node keeps three health points for the link (AIO-382):
 link state, path (QUIC or TCP), and, per paired off-site reader, how far its copy lags. A Node alarm
@@ -199,6 +200,8 @@ warns when a lag nears the retention of the hot store, the journal or the audit 
 still applies: a reader whose cursor falls past it starts again from a snapshot and the sealed files
 still on the node, and the gap is recorded. Store-and-forward needs nothing more, since journal,
 history and audit are already durable on the node.
+
+**Deliveries are not copies.** A webhook, an alarm email or web push, a work item, an OpenADR report, the heartbeat and the morning brief each carry one event, act or report to a registered receiver: an Administrator registers webhooks, the OpenADR server and shared addresses, and each person registers their own address and browser subscriptions (an OpenADR program is enrolled in the published demand policy). None of them is a copy of node data, so none is a push exception; a receiver that wants a complete copy reads by cursor (AIO-828).
 
 A **paired off-site reader** is a service principal or an agent that an Administrator registers as
 an off-site copy of the node's data. The registration names it, the data it copies and its grant;

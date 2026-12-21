@@ -305,7 +305,7 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 | Node down or hung | Nothing is sent. systemd restarts a hung node. The optional heartbeat stops, so an outside monitor the site chooses raises the alarm | Their monitor’s message, not Kelva’s |
 | Node clock not trusted | Quiet hours do not apply; escalation runs early rather than late | More messages, never fewer |
 
-The heartbeat (alarm note) is the open answer to a dead node. It goes to an address the site chooses, such as its own monitoring system or any uptime service that alarms on silence. A site with no outside monitor cannot learn of a dead node from the node, and the setup screen says so in those words.
+The heartbeat (alarm note) is the open answer to a dead node, and carries the newest audit chain head (threat model F10). It goes to an address the site chooses, such as its own monitoring system or any uptime service that alarms on silence. A site with no outside monitor cannot learn of a dead node from the node, and the setup screen says so in those words.
 
 Gap N2: a local annunciator, a horn or beacon in the plant room driven by a binary output when Critical alarms go unacknowledged with no outbound path, would close the “site internet down at night” hole. It is a write to equipment, which the alarm note rules out for alarms, so it needs its own decision and the command path. Not in the first release.
 
