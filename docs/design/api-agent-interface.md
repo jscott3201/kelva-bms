@@ -369,21 +369,21 @@ For after-hours requests this means:
 - Each request keeps its own start, end, status and occupant reference, so its use can be recorded on its own.
 - Cancelling one request ends only that request. The air stops when none is left (design lead, 2026-12-21).
 - The two kinds never share a point: a type that could command a point the other kind commands is refused when it is saved (design lead, 2026-12-21).
-- When the claim ends early, for example at Stop automation, every request behind it ends with its own status, and none comes back at a reset or a restart (design lead, 2026-12-21).
+- When the claim ends early, for example at Stop automation, every request behind it ends with its own status and cause, and none comes back at a reset, a restart or a restore (design lead, 2026-12-21).
 
 What an after-hours request commands, booking ahead, limits, cancelling, restarts, a lost link and the list of statuses are in [after-hours-requests.md](after-hours-requests.md).
 
 ### Operations and callers
 
-The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
+The API offers five operations: list the request types offered for a space, submit a request, read its status, cancel it, and, for staff, end one request or all on a point. A submit returns accepted or refused with a code and an end time. Accepted for now means starting: the status says when the air is on.
 
-The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant. The node keeps it on the request only, as untrusted text, blanks it after 13 months and never copies it into the audit trail, which names the app and the request (owner, 2026-12-21, AIO-270). The node keeps no occupant accounts in the first release. A rate applies per space and per occupant reference, so one person cannot starve a floor.
+The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant. The node keeps it on the request only, as untrusted text, blanks it after 13 months and never copies it into the audit trail, which names the app and the request (owner, 2026-12-21, AIO-270). The node keeps no occupant accounts in the first release. A rate applies per space, and that is the one the node relies on, since the reference is text the app chooses. An adjustment type may add a rate per occupant reference, so one person cannot starve a floor while the app tells people apart honestly.
 
 Before the site link ships, a tenant app reaches the node over the site’s own network or a VPN road. A VPN road is remote, so the app’s grant needs the remote flag there, under the rules for its party ([remote-administration.md](remote-administration.md), “Remote as a permission”). Afterwards an off-site tenant app may also use the link, under a setting that covers occupant requests and no other write, off by default ([site-link.md](site-link.md), “Control in”; owner, 2026-12-21, AIO-51).
 
 Submitting, cancelling or ending an occupant request, of either kind, is never an agent operation (design lead, 2026-12-21). The node refuses it to an agent, and to any token marked as an agent’s, even when the grant names the request type, and offers no proposal for it. Otherwise an agent could place a Request claim that Stop agents does not release. A tenant app stays an application whatever software it runs inside: its requests keep their bounds, and Stop automation ends them.
 
-With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s occupant requests page (AIO-962; not designed yet). With AI on, a conversational intake belongs to the tenant app and ends in the same four operations.
+With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s occupant requests page (AIO-962; not designed yet). With AI on, a conversational intake belongs to the tenant app and ends in the same operations.
 
 ## The extension model
 
