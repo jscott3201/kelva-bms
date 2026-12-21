@@ -23,8 +23,9 @@ pub const END: Duration = Duration::from_secs(50);
 pub const FAN_COMMAND_PRIORITY: u8 = 16;
 
 /// The supply fan is commanded on at [`FAN_COMMANDED_AT`], and its status is held off until
-/// [`FAN_PROVES_AT`], 25 s later, so it does not prove. Then its status follows the command again
-/// and the fan proves. The scenario ends at [`END`] with the fan running. Start it with the fan off.
+/// [`FAN_PROVES_AT`], so the fan does not prove for the time between the two. Then its status
+/// follows the command again and the fan proves. The scenario ends at [`END`] with the fan running.
+/// Start it with the fan off.
 ///
 /// # Errors
 ///
