@@ -18,18 +18,21 @@ crates.
 
 | Agent | Owns | Linear project (Area labels) | Reads upstream | Open issues |
 | --- | --- | --- | --- | --- |
-| `kelva-field` | `crates/kelva-drivers`, the simulated devices in `bench/crates/` | Kelva drivers, bench issues labelled `drivers` | rusty-bacnet, rusty-haystack, rusty-modbus | about 30 |
-| `kelva-command` | `crates/kelva-points` | Points and commands (`command`) | rusty-bacnet `bacnet-ops` write calls | about 31 |
-| `kelva-control` | `crates/kelva-runtime`, `crates/kelva-faults`, `ENGINE_PIN` | Runtime and sequences, `fdd` issues, bench plant issues | engine, library, ontology | about 32 |
-| `kelva-model` | `crates/kelva-model` | Site model (`model`) | ontology, engine `oce-bind`, library point dictionaries | about 19 |
-| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | about 51 |
-| `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | about 27 |
-| `kelva-web` | `web/` | Web workspace (`ui`) | none | about 38 |
-| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | about 35 |
+| `kelva-field` | `crates/kelva-drivers`, the simulated devices in `bench/crates/` | Kelva drivers, bench issues labelled `drivers` | rusty-bacnet, rusty-haystack, rusty-modbus | 80 |
+| `kelva-command` | `crates/kelva-points` | Points and commands (`command`) | rusty-bacnet `bacnet-ops` write calls | 44 |
+| `kelva-control` | `crates/kelva-runtime`, `crates/kelva-faults`, `ENGINE_PIN` | Runtime and sequences, `fdd` issues, bench plant issues | engine, library, ontology | 35 |
+| `kelva-model` | `crates/kelva-model` | Site model (`model`) | ontology, engine `oce-bind`, library point dictionaries | 30 |
+| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | 111 |
+| `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | 67 |
+| `kelva-web` | `web/` | Web workspace (`ui`) | none | 105 |
+| `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | 168 |
 | `kelva-reviewer` | nothing: reads only | none | none | none |
 
-Issue counts are the open build issues on 2026-12-19, sorted by project and label. They show where
-the weight is (site services and the web workspace), not a commitment.
+Issue counts are the open build issues on 2026-12-21 that a slot builds, by project and Area label.
+A parent whose children are the pieces is not counted; its children are. They show where the weight
+is (the platform, site services and the web workspace), not a commitment. 33 issues of the
+Simulation bench project carry no lane's Area label yet and are not counted; the lead places each
+when it is made Ready, plant models with `kelva-control` and simulated devices with `kelva-field`.
 
 ## What a kit is made of
 
@@ -49,24 +52,37 @@ was learned in and stays out of the repository.
 
 ## Which specialists run when
 
-Three slots, filled by milestone from the open issue counts. The milestones are the twelve the
+Up to three slots, filled by milestone from the open issue counts. The milestones are the twelve the
 owner set when the releases were re-cut on 2026-12-20 (v0.1 Thin slice, v0.2 Core, v0.3 Collect, v0.4
 Serve, v0.5 Watch, v0.6 Command, v0.7 Commission, v0.8 Operate, v0.9 Notify, v0.10 Sequences, v0.11
-Agents, v0.12 First release). The lead re-plans this table for them with the v0.2 alignment; until
-then each row below names the new milestones it covers. A slot switches specialist when its lane
-runs dry; the lead keeps the queue.
+Agents, v0.12 First release), with v0.1.1 Corrections, the v0.1 review findings, between the first two.
+A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
+several crates carries most of a milestone, two slots hold the same specialist on issues in different
+crates.
 
 | Milestone | Slot 1 | Slot 2 | Slot 3 | Where the weight is |
 | --- | --- | --- | --- | --- |
-| v0.1 Thin slice | `kelva-field`: AIO-74, then AIO-68 | `kelva-platform` AIO-109, then `kelva-command` AIO-67, AIO-71 | `kelva-control`: AIO-75, AIO-69, AIO-70 | ends with `kelva-api` AIO-72 and `kelva-platform` AIO-450, AIO-451 and AIO-73, in that order |
-| v0.2 Core to v0.5 Watch | `kelva-field`, then `kelva-control` | `kelva-services` | `kelva-api`, then `kelva-web` | services 16, platform 15, web 14, field 13, control 11, API 10 |
-| v0.6 Command to v0.9 Notify | `kelva-command` | `kelva-services` | `kelva-web` | command 17, services 16, web 13, model 7 |
-| v0.10 Sequences | `kelva-control` | `kelva-model` | `kelva-web` | control 13, web 7, model 6, services 5 |
-| v0.11 Agents | `kelva-api` | `kelva-command` | `kelva-web` | API 6, command 3, web 2 |
-| v0.12 First release | `kelva-platform` | `kelva-services` | `kelva-field` | platform 9, services 6, field 3 |
+| v0.1 Thin slice | `kelva-field` | `kelva-platform`, then `kelva-command` | `kelva-control` | done on 2026-12-20; it ended with `kelva-api` and `kelva-platform` |
+| v0.1.1 Corrections | `kelva-platform`, one issue at a time | `kelva-command`, then `kelva-control`, `kelva-api` | `kelva-field`, then `kelva-web` | platform 11, command 3, control 2, field 1, API 1, web 1 |
+| v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
+| v0.3 Collect | `kelva-field` | `kelva-command` | `kelva-model`, then `kelva-platform` | field 31, command 10, model 9, platform 5 |
+| v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 25 |
+| v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2, then `kelva-field`, `kelva-control` | web 42, services 41, field 5, control 5, model 2, platform 1 |
+| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 10, web 7, field 5, API 1 |
+| v0.7 Commission | `kelva-field` | `kelva-platform` | `kelva-web`, then `kelva-model` | field 13, platform 12, web 12, model 8, services 4, command 3, control 1, API 1 |
+| v0.8 Operate | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 19, web 14, platform 7, API 7, field 2, command 2, model 2 |
+| v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 10, web 5, platform 3, API 2, command 1 |
+| v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 13, services 11, web 10, model 7, platform 4, command 4, API 2, field 1 |
+| v0.11 Agents | `kelva-api` | `kelva-services` | `kelva-command`, then `kelva-platform` | API 12, services 4, platform 3, command 3, model 2, web 2 |
+| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-field`, then `kelva-api`, `kelva-services` | platform 40, field 8, API 7, services 6, web 3, control 1 |
 
-`kelva-platform` issues are spread through every milestone. They go to whichever slot frees first,
-because platform work touches the files every other slot shares.
+Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a
+time, in any milestone. A second `kelva-platform` slot takes an issue in `kelva-base`, `kelva-node` or
+`kelva-cli` that the first does not touch. Fewer than three slots run when the machine check says so
+(rule 5 below).
+
+`kelva-platform` issues are spread through every milestone, and 22 have no milestone yet. They go to
+whichever slot frees first, because platform work touches the files every other slot shares.
 
 ## From brief to merge
 
