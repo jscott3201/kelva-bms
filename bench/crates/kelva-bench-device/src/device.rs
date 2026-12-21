@@ -97,29 +97,14 @@ impl SimulatedDevice {
         Self::start(options, device).await
     }
 
-    /// Starts the device on UDP at 127.0.0.1, on a free port that [`Self::udp_address`] gives.
-    /// Use this one in real time only.
-    ///
-    /// On a port it picks the stack binds the wildcard address, which takes unicast to 127.0.0.1
-    /// alone but also hears a limited broadcast (255.255.255.255) from another machine on the
-    /// same network. Whatever it answers goes to this machine alone. A program that must hear this
-    /// machine only takes [`Self::start_on_loopback_udp_port`].
-    ///
-    /// # Errors
-    ///
-    /// [`DeviceError::Bacnet`] when the stack refuses `options` or the socket does not bind.
-    pub async fn start_on_loopback_udp(options: DeviceOptions) -> Result<Self, DeviceError> {
-        // Its own address as the broadcast address: a broadcast comes back to the device alone.
-        let loopback = Ipv4Addr::LOCALHOST;
-        Self::start(options, BipTransport::new(loopback, 0, loopback)).await
-    }
-
-    /// Starts the device on UDP at 127.0.0.1 and `port`. Use this one in real time only.
+    /// Starts the device on UDP at 127.0.0.1 and `port`. Use this one in real time only, and
+    /// [`Self::start_on_free_loopback_udp_port`] where any free port will do.
     ///
     /// The device's socket binds 127.0.0.1 itself, so a unicast reaches it from this machine
     /// alone. Beside it the stack binds a listener for broadcasts, which drops a broadcast that
-    /// arrived on another network interface before reading it. The device broadcasts to 127.0.0.1
-    /// alone, and holds the port on 127.0.0.1 while it runs.
+    /// arrived on another network interface before reading it, and a datagram that was not sent
+    /// to the broadcast address. The device broadcasts to 127.0.0.1 alone, and holds the port on
+    /// 127.0.0.1 while it runs.
     ///
     /// # Errors
     ///
@@ -129,6 +114,7 @@ impl SimulatedDevice {
         options: DeviceOptions,
         port: NonZeroU16,
     ) -> Result<Self, DeviceError> {
+        // Its own address as the broadcast address: a broadcast comes back to the device alone.
         let loopback = Ipv4Addr::LOCALHOST;
         let mut transport = BipTransport::new(loopback, port.get(), loopback);
         transport.set_share_port_by_address(true);
@@ -453,6 +439,9 @@ pub enum DeviceError {
     Bacnet(Error),
     /// The fan status cannot be set: it follows the fan command, or is held off.
     FollowsCommand,
+    /// The device did not start on a free port of 127.0.0.1: another program took each port that
+    /// it tried, [`SimulatedDevice::FREE_PORT_TRIES`] in all, before the device bound it.
+    NoFreePort,
     /// The device no longer runs.
     Stopped,
 }
@@ -464,6 +453,12 @@ impl fmt::Display for DeviceError {
             Self::FollowsCommand => {
                 f.write_str("the fan status follows the fan command; hold it off instead")
             }
+            Self::NoFreePort => write!(
+                f,
+                "the simulated device found no free UDP port on 127.0.0.1: another program took \
+                 each of the {} it tried",
+                SimulatedDevice::FREE_PORT_TRIES
+            ),
             Self::Stopped => f.write_str("the simulated device no longer runs"),
         }
     }
@@ -473,7 +468,7 @@ impl StdError for DeviceError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Bacnet(error) => Some(error),
-            Self::FollowsCommand | Self::Stopped => None,
+            Self::FollowsCommand | Self::NoFreePort | Self::Stopped => None,
         }
     }
 }
