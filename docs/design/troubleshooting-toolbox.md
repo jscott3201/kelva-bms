@@ -292,7 +292,7 @@ The catalog gains a `diagnostics` family. For compiled-in drivers each tool is d
 
 The toolbox is a part of the engineering workspace (AIO-176), with one piece in every operator page:
 
-- **Networks page.** A health card per network and a network map drawn only from evidence: the node’s interface, its foreign-device registration, BBMDs, routers, network numbers and devices. A link the node has no evidence for is drawn as unknown, never as healthy. It reuses the graph component the sequence editor uses (React Flow with dagre layout).
+- **Networks page.** A health card per network and a network map drawn only from evidence: the node’s interface, its foreign-device registration, BBMDs, routers, network numbers and devices. A link the node has no evidence for is drawn as unknown, never as healthy. It reuses the shared read-only graph canvas ([graph-views.md](graph-views.md), AIO-877), the component the sequence editor is built on (React Flow with dagre layout).
 - **Device page, diagnostics tab.** Health, the timeline, the exchange log, the node’s subscriptions, the node log filtered to the device (`logs.read`, with the Read logs right; [logging.md](logging.md)), and the tools panel.
 - **Point “why” panel, collection tab.** The point trace, for operators as much as integrators (AIO-175).
 - **Tools panel.** A form built from the tool’s input schema, its expected cost shown before it runs, and its result drawn by a small set of generic renderers (table, tree, log), with hand-made views only where a generic one fails: the priority array, the BBMD consistency matrix and the capture viewer.

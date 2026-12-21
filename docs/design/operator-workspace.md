@@ -41,7 +41,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 | Alarm list order, always-visible counts for shelved, suppressed and out of service (AIO-10) | Folded in below as the design AIO-95 asked for |
 | Saved trend views, chart styling and comparison layouts belong to FS-15 (AIO-55) | Designed below; history guarantees the raw, aligned and rollup reads |
 | Schedule editor, 14 day preview, a site timeline and an equipment timeline (AIO-56, issue AIO-107) | Reused as built in AIO-107: the site timeline is the Schedules section’s landing view, and the equipment timeline is one tab of the “why” panel |
-| Read-only live logic view and output trace (AIO-31) | The logic tab of the “why” panel |
+| Read-only live logic view and output trace (AIO-31) | The logic tab of the “why” panel, drawn by the shared graph canvas in live mode ([graph-views.md](graph-views.md)); the panel also gains a Lineage tab at v0.8 (who reads and who writes the point, AIO-880) |
 | Six built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
 | Site setting “units of display” and one IANA time zone per site (AIO-17, AIO-56) | The default for every person on the site |
 | AI is off by default; every AI feature has a manual path; AI output is labelled; proposals look like diffs; no dead ends (AI-optional note, AIO-6) | The assistant panel, the proposals inbox and the Now page follow these rules |
@@ -183,7 +183,7 @@ The attention list is the operator’s working list. At v0.5 it holds alarms; fr
 
 ### Fault cases
 
-Cases have the two orders the fault note set: the operator’s by severity and age, the engineer’s by impact and recurrence. A case page shows the card’s description and ranked diagnoses, the frozen evidence with a trend of the evidence span, the playbook steps mapped to the case states, the work item, every case event with name, time and note, and the re-test receipt. Each figure of impact carries its basis in words. From a case, the equipment, the evidence trend, the playbook and the work item are one step each. The coverage report and the trial reports sit beside the case lists and use the report view.
+Cases have the two orders the fault note set: the operator’s by severity and age, the engineer’s by impact and recurrence. A case page shows the card’s description and ranked diagnoses, the frozen evidence with a trend of the evidence span, the playbook steps mapped to the case states, the work item, every case event with name, time and note, and the re-test receipt. Each figure of impact carries its basis in words. From a case, the equipment, the evidence trend, the playbook and the work item are one step each. From v0.7 a “Why” tab draws the fault rule from the values recorded on the frame that opened the case, with the path that made it true marked ([graph-views.md](graph-views.md), AIO-879). The coverage report and the trial reports sit beside the case lists and use the report view.
 
 ### Overrides and the register
 
