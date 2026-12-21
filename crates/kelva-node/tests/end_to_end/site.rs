@@ -76,7 +76,7 @@ impl Site {
             instance: DEVICE,
             clock: None,
         };
-        let device = SimulatedDevice::start_on_loopback_udp(options).await;
+        let device = SimulatedDevice::start_on_free_loopback_udp_port(options).await;
         Self {
             folder,
             made,
