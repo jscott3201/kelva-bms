@@ -232,7 +232,7 @@ fn a_point_that_was_never_read_can_be_down_and_has_no_value_then() {
 }
 
 #[test]
-fn a_disabled_point_holds_no_sample_and_takes_nothing_in() {
+fn a_disabled_point_holds_no_sample_and_shows_no_down_mark() {
     let table = Table::with_temperature();
     table.take_number(13.0);
     table.take_number(f64::NAN);
@@ -240,10 +240,11 @@ fn a_disabled_point_holds_no_sample_and_takes_nothing_in() {
 
     let refused = Err(NotTaken::Disabled(id(1)));
     assert_eq!(table.intake.take(id(1), table.number(14.0)), refused);
+    // It is kept for when the point is enabled again, and the point is disabled meanwhile.
     let down = table
         .intake
         .mark_down(id(1), FieldText::new("no answer"), table.now());
-    assert_eq!(down, refused);
+    assert_eq!(down, Ok(()));
 
     let reading = table.read();
     assert_eq!(reading.state(), PointState::Disabled);
