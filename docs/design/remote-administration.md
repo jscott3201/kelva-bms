@@ -44,7 +44,7 @@ needs no screen recording to be fully auditable.
 | Emergency needs a signed-in person on site or at the console; never the site link, a relay or an agent | [command-authority.md](command-authority.md), owner question 8 |
 | Restore of a bundle is refused remotely | configuration-identity.md, case 35 |
 | A remote engineer may make test writes while a named person in a local session watches | [engineering-commissioning.md](engineering-commissioning.md), owner question 1 |
-| A second factor is required by default for Administrator and Engineer, and on every remote sign-in whatever the role's setting (a fixed floor) | [threat-model.md](threat-model.md), owner question 1 and L4; settings-and-rights.md |
+| A second factor is required by default for Administrator, Engineer, Security administrator and Owner, and on every remote sign-in whatever the role's setting (a fixed floor) | [threat-model.md](threat-model.md), owner question 1 and L4; settings-and-rights.md |
 | An outside party's grant needs an end date, 90 days by default; no hidden administrator | configuration-identity.md, owner question 8 |
 | A reachability change reverts unless a new session through the changed path confirms it within 10 minutes | configuration-identity.md, The confirm window |
 | Host firewall profile on by default; SSH on management only | threat-model.md, owner question 3 |
@@ -133,7 +133,7 @@ every session is.
   remote session with origin remote and its road.
 - The administration page lists open sessions with origin and road, and open windows with their
   end time. Anyone with End access ends a session or a window there, or
-  ends the grant; an owner with End outside access does so for outside parties
+  ends the grant; an Owner, who holds End outside access, does so for outside parties
   ([settings-and-rights.md](settings-and-rights.md), “Ending access”).
 - The idle limit and the window's end time close a forgotten remote session.
 - A site may turn on, as settings: a banner in every local session naming who is in remotely and
@@ -156,6 +156,7 @@ every session is.
 | Trip a stop switch | Yes | Yes |
 | Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
+| End access, End outside access | With the right, fresh sign-in and a reason | The same, with a second factor in the last 5 minutes |
 | Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
 | Stage and apply an update | Administrator, fresh sign-in | Owner Administrator with a fresh second factor; the health window protects it |
 | Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
@@ -167,7 +168,9 @@ every session is.
 
 Road `site-link`: the Remote column applies only while the site setting "Writes through the site
 link" is on. While it is off, that road reads what the grant allows, acknowledges, shelves, adds
-notes and trips a stop switch, nothing else (`site-link.md`, owner decision of 2026-12-19). The
+notes, trips a stop switch and ends access, nothing else (`site-link.md`, owner decision of
+2026-12-19; ending access is a design-lead reading of 2026-12-21: it only lowers authority, as
+tripping a stop switch does). The
 fixed floors hold either way, and no tunnel rides the site link.
 
 ## Identity across sites
@@ -362,7 +365,7 @@ in the device's name, the route controls refused, the checked network number, th
 device's refusals, its own request budget, the bounded audit records and the stop switches. These
 rules are added:
 
-- **Who and when.** A person with the Engineer right opens a tunnel over HTTPS on a remote road, and
+- **Who and when.** A person with Open routing session opens a tunnel over HTTPS on a remote road, and
   only inside an open access window that names them. They give the IPv4 address of their tool as
   the remote interface sees it; the stack's foreign-device policy matches addresses, not UDP ports.
   One routing session exists at a time, local or tunnel. A tunnel ends at the first of: the

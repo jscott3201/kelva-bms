@@ -258,7 +258,7 @@ A bulk edit, an accepted template, or an edit to a class shows a plan before it 
 - **Algorithm or point** is a new rule: the old one’s occurrence ends as “rule removed” and the new one starts unknown.
 - **Revert** is an edit back to an earlier version, picked from the rule’s history, with a reason.
 
-Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, and a model publish that would orphan the rule. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right.
+Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, a model publish that would orphan the rule, and a dismissal, snooze or hand close of the case that posted it. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right.
 
 ### Drift from the template
 
@@ -449,13 +449,13 @@ A work item is a light record that says who will fix something and where that st
 | Status | Set by |
 | --- | --- |
 | Draft | An agent, or a person saving without sending |
-| Open | A person; or the class policy when an occurrence is raised |
+| Open | A person with Work items; or the class policy when an occurrence is raised |
 | Sent | The node, when the outside system confirmed receipt |
-| In progress, Done, Cancelled | A person, or the outside system through the API under its grant |
+| In progress, Done, Cancelled | A person with Work items, or the outside system through the API under its grant |
 
 ### Where work items come from
 
-- **An alarm row**: any person with Acknowledge and ownership. At most one open work item per alarm; later occurrences link to it.
+- **An alarm row**: any person with Work items ([settings-and-rights.md](settings-and-rights.md)). At most one open work item per alarm; later occurrences link to it.
 - **The class policy**: none, offered on the row, or opened automatically for priorities at or above a set level. The shipped classes offer and never open automatically.
 - **A case**: its In work state, as accepted.
 - **Any page**, from the operator’s day review (R5), a failed commissioning check, or a comfort call (O3).

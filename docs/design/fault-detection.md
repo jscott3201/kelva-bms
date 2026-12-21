@@ -221,7 +221,7 @@ The report states what happened and does not claim an accuracy.
 
 ### Going live
 
-A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may run trials, read reports, label nothing, and propose a set to go live; it may not make one live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
+A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose a trial or a set to go live. It starts no trial, labels nothing and makes nothing live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
 
 A rule that is live keeps its trial report, and the same figures keep accumulating as running statistics, so the question “is this rule still worth its noise” has a standing answer.
 
@@ -248,7 +248,7 @@ The first episode of a live rule on a piece of equipment opens a case. For a rul
 | Acknowledged | A person owns the next step | The owner of the case |
 | Diagnosed | A cause from the card’s list, or a written one, is recorded | A person with Case triage |
 | In work | A work item exists or a webhook went to the maintenance system | Whoever raised it |
-| Fix claimed | Someone states the repair is done, with a note | Technician, or the maintenance system through the API |
+| Fix claimed | Someone states the repair is done, with a note | A person with Work items, or the maintenance system through the API |
 | Re-test | The rule must now show clear under conditions that exercise it | The service, by itself |
 | Closed, verified | The re-test passed; a receipt is attached | The service |
 | Closed, unverified | A person closed it without a passing re-test, with a reason; “rule replaced” is one (see the amendment after library #209) | A person with Case triage |
@@ -359,7 +359,7 @@ The boundary below is agreed with the alarms and events note (AIO-10), which own
 - A rule’s output never becomes an alarm directly. The fault service makes a case, and one case is one row.
 - The operator sees one attention list over alarms and open cases, built in the API. They stay two kinds of record. Card severity 1 to 4 maps to alarm priority Critical, High, Medium, Low as the starting value.
 - Where a case needs someone within a day, the fault service posts a condition to the alarm service, keyed by the case, to get routing, escalation, notification and acknowledgement. Which cases post is a site setting, by default severity 1 and 2.
-- Acknowledging that alarm means seen. It does not assign or close the case. The alarm clears when the case closes, is dismissed or is snoozed, and is posted again if the case reopens. A case whose rule has stopped evaluating keeps its alarm.
+- Acknowledging that alarm means seen. It does not assign or close the case. The alarm clears when the case closes, is dismissed or is snoozed, and is posted again if the case reopens. While that alarm is an active Critical, a person who closes, dismisses or snoozes the case also needs Shelve Critical, as for every act that ends one ([alarm-handling.md](alarm-handling.md)); a close by a passed re-test does not. A case whose rule has stopped evaluating keeps its alarm.
 - A person may attach an active alarm to a case as evidence. Attached alarms fold under the case and stop notifying while it is open, unless Critical. The service attaches nothing by inference.
 - `kelva-faults` and `kelva-alarms` do not depend on each other. The fault service declares the small interface it needs to post a condition, and `kelva-node` wires it. Case events are appended to the node’s one journal, which lives in the bottom crate, in the same transaction as the case change (AIO-79).
 
@@ -379,8 +379,8 @@ An agent uses the same API under its own grant. The owner decided the limits on 
 | --- | --- |
 | Read everything above | Make a rule live, pause or retire one |
 | Add notes, attach analysis, and propose a diagnosis with its reasoning | Record a gate, an installation fact or a waiver |
-| Draft a work item for a person to send, and propose rules to enable, a retune, or a dismissal or snooze of a severity 1 or 2 case | Close a case, or acknowledge, snooze or dismiss one of severity 1 or 2 |
-| Under a grant, acknowledge, snooze and dismiss cases of severity 3 and 4, with a reason and, for a snooze, an end date | Label an episode as a real fault or a false alarm in the field evidence |
+| Draft a work item for a person to send, and propose rules to enable, a retune, or a dismissal or snooze of a case of severity 1 or 2 or one that holds a posted alarm | Close a case, or acknowledge, snooze or dismiss one of severity 1 or 2 or one that holds a posted alarm |
+| Under a grant, acknowledge, snooze and dismiss cases of severity 3 and 4 that hold no posted alarm, with a reason and, for a snooze, an end date | Label an episode as a real fault or a false alarm in the field evidence |
 | Run a history replay and read its report | Change severity |
 
 Each proposal is a record a person accepts or rejects in one step, and the acceptance is the person’s act in the audit trail. Triage by an agent is recorded as the agent’s act. An agent’s dismissal as a false alarm is counted apart from people’s labels in a rule’s statistics and is left out of exported field evidence, so a rule’s record on real buildings rests on what people confirmed. A person can reopen any case an agent set aside, and the agent stop switch ends agent triage with everything else agents do. With AI off, nothing in this table is missing from the product; only the proposals are.

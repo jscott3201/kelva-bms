@@ -46,7 +46,7 @@ only after its checkout at stage 8. Stages overlap in time on a real job, and ev
 | 8. Check out | Test write with read-back and physical effect, from a phone | Checkout record | Technician and up; never agents | v0.7 | [engineering-commissioning.md](engineering-commissioning.md) |
 | 9. Programs | Sequences in shadow, promoted by a named person | Program and binding revisions | Engineer | v0.10 | [sequence-deployment.md](sequence-deployment.md) |
 | 10. Test | Functional test scripts per unit | Test runs | Technician and up | v0.10 | [engineering-commissioning.md](engineering-commissioning.md) |
-| 11. Hand over | Package; the owner's administrator accepts | Package with digest | Owner's administrator | v0.12 | [engineering-commissioning.md](engineering-commissioning.md) |
+| 11. Hand over | Package; the site's Administrator or Owner accepts | Package with digest | A person with Accept handover, never an outside party | v0.12 | [engineering-commissioning.md](engineering-commissioning.md) |
 | 12. Run and change | Rescan differences, replaced devices, device actions (the node's alarm recipient entry among them), the toolbox | Differences, confirmations, audited acts | Engineer; each device action needs its own right | v0.7 toolbox and device actions | [driver-binding.md](driver-binding.md), [troubleshooting-toolbox.md](troubleshooting-toolbox.md) |
 
 ## The onboarding strip

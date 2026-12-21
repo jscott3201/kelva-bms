@@ -8,7 +8,7 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Amended by [certificate-tooling.md](certificate-tooling.md) (AIO-785), [sc-integration-hub.md](sc-integration-hub.md) (AIO-786) and [releases-and-channels.md](releases-and-channels.md) (AIO-273), owner, 2026-12-20.** Their settings join the groups table where its rows name them: certificate sources, ACME servers and the crypto profile in Certificates and cryptography; a hosted hub's caps and network number in Collection and its enrolments in Certificates and cryptography; the release channel and update choices in Platform as box settings (AIO-842). Cases 71 to 77 cover their remote rules (71 and 72 tooling, 73 and 74 releases, 75 to 77 the hub).
 
-**Amended after the persona reviews (owner, 2026-12-21; AIO-551, AIO-720, AIO-908).** Three starter roles join. Security administrator reads everything, ends access and can stop agents, and never commands equipment. Owner reads everything and the audit trail, ends outside access, exports site data and accepts the handover, and never engineers or commands. Analyst is for commissioning and analytics providers and energy managers: fault rules, cases and energy records, with no equipment writes. The register gains End access, End outside access, Accept handover and Export site configuration, and the stop switch right is split in two so that stopping agents can be held without stopping automation. It also gains the rights other notes used without declaring them: Case triage, Snooze a case until released, Fault work, Energy work, Opt out of demand response, Edit floor plans and Share a view. The History and energy settings group is split in two, so that recording policy stays with the Engineer. Auditor is unchanged. Cases 85 to 111 join. An outside party's access that was ended is turned back on only by an owner administrator, once the site has one. Design-lead calls the owner may change: Security administrator and Owner do not connect their own agent, snoozing a case until released stays with the Engineer, End access needs no second person, and an outside party never accepts a handover.
+**Amended after the persona reviews (owner, 2026-12-21; AIO-551, AIO-720, AIO-908).** Three starter roles join. Security administrator reads the site, the audit trail and the node log, ends access and can stop agents, and never commands equipment. Owner reads the site and the audit trail but not the node log, ends outside access, exports site data and accepts the handover, and never engineers or commands. Analyst is for commissioning and analytics providers and energy managers: fault rules, cases and energy records, with no equipment writes. The register gains End access, End outside access, Accept handover and Export site configuration, and the stop switch right is split in two so that stopping agents can be held without stopping automation. It also gains the rights other notes used without declaring them: Case triage, Snooze a case until released, Fault work, Energy work, Commissioning records, Work items, Opt out of demand response, Edit floor plans and Share a view. The History and energy settings group is split in two, so that recording policy stays with the Engineer. Auditor is unchanged. Cases 85 to 111 and 127 to 143 join; 112 to 126 are kept for standing remote access of outside parties (AIO-854). An outside party's access that was ended is turned back on only by an owner administrator, once the site has one. Design-lead calls the owner may change: Security administrator and Owner do not connect their own agent and need a second factor by default; snoozing a case until released stays with the Engineer; End access needs no second person, works on every remote road and is open while writes through the site link are off; an outside party never accepts a handover; which roles hold Case triage, Fault work, Energy work, Commissioning records, Work items, Opt out of demand response and Share a view; an agent may export site configuration under a grant, without the `access` section; and the Analyst changes the Energy settings group.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** Five settings join the register: assistant memory high and memory max (box, Supervision and resources, written into the assistant unit by the updater's `limits` act), run record space and age (box, Supervision and resources, changed with Administer node, handed to the assistant in each heartbeat answer), and "Allow plain HTTP to model endpoints on the site network" (site, AI and agents, off by default). Defaults and bounds are in that note.
 
@@ -130,8 +130,8 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | Alarm operations | Shelve, maintenance, out of use and commissioning lengths and ceilings | Engineer |
 | Notifications | Routes and steps, repeats, rate limits, detail form per channel, quiet hours, role default subscriptions | Engineer. Destinations and profiles are not settings: Administer access with a fresh sign-in, and writing a secret for one also needs Manage secrets ([notifications-escalation.md](notifications-escalation.md)) |
 | Faults | Trial length, severity overrides, which cases post alarms | Engineer |
-| History | Recording policy, retention rules, interval tolerance | Engineer |
-| Energy | Degree-day bases, month close, blended rates, emissions basis | Engineer and Analyst |
+| History | Recording policy, retention rules, interval edge tolerance, the rate sampling bound | Engineer |
+| Energy | Degree-day bases, month close delay, remainder and bill tolerance, blended rates, emissions basis. Choosing a factor set is an act of Energy work, not a setting ([metering-energy-emissions.md](metering-energy-emissions.md)) | Engineer and Analyst |
 | Commissioning | Test values, strokes at once, feedback judgement | Engineer |
 | Diagnostics | Capture bounds, counters promoted to health points; log levels per category and scope, timed raises, flight-recorder triggers ([logging.md](logging.md)). Trace on any category, anything above info on `auth`, `api` or a category with personal fields (as a level, a raise or a trigger), a raise scoped to a person's requests and a raise over 24 hours are looser changes. The log store's limits are box settings in Supervision and resources. Log destinations are site configuration, not settings: Administrator, as an authority change | Engineer |
 | Command and safety | Override defaults and ceilings, review dates, agent refusal threshold, behaviour on loss, safe values, node-held ranges, Emergency priority, commands per minute | Administrator |
@@ -144,7 +144,7 @@ Each group has one Cedar action and one Change settings right. Owner question 4 
 | AI and agents | AI on or off per site, role and capability; self-serve sponsored agents (on or off); the Front desk level (2 by default, at most 2) ([agent-experience.md](agent-experience.md)) | Administrator |
 | Integration | Allowed browser origins, the read-only Haystack and Brick view (one setting for both, off by default; turning it on is a looser change and widens remote reach, AIO-531), demand response programs and reports, the Load Control object | Administrator |
 
-A looser change in any group needs Administer access as well as the group's right, so an Engineer tunes collection, alarms, faults, history and commissioning daily toward the safer side without holding Administrator, and the owner's Administrator keeps everything that loosens safety, access or the node.
+A looser change in any group needs Administer access as well as the group's right, so an Engineer tunes collection, alarms, faults, history, energy and commissioning daily toward the safer side without holding Administrator, and the owner's Administrator keeps everything that loosens safety, access or the node.
 
 ## The rights register
 
@@ -153,7 +153,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Right | Allows | Held by role | Agent may hold |
 | --- | --- | --- | --- |
 | Read | Read points, model, alarms, history, settings and their explanation; export history and reports the person may read ([histories.md](histories.md)) | Every starter role | Under a grant |
-| Export site configuration | Export the site directory as text: references to secrets, never a secret. A backup bundle is Back up, not this | Engineer and up; Owner | Under a grant |
+| Export site configuration | Export the site directory as text: references to secrets, never a secret. A backup bundle is Back up, not this | Engineer and up; Owner | Under a grant, without the `access` section: who holds which right never leaves through an agent ([threat-model.md](threat-model.md), G5) |
 | Write, with a level ceiling | Claim a point | Operator and up, ceiling per role | Under a grant, at its autonomy level and bounds ([command-authority.md](command-authority.md)) |
 | Invoke | Operator actions | Operator and up | Under a grant |
 | Trip Stop agents | Trip the Stop agents switch | Operator and up; Security administrator ([command-authority.md](command-authority.md)) | Never |
@@ -168,9 +168,11 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Read logic | Live internal values of a program or fault rule, case snapshots and point lineage ([graph-views.md](graph-views.md)) | Viewer and up | Under a grant |
 | Run replay; Force in replay | Replay a program, fault rule or draft over a window of history; force inputs inside that run, which reach nothing outside it ([graph-views.md](graph-views.md)) | Engineer and up; Run replay also Analyst | Under a grant, inside its budgets |
 | Edit layout | Save a program's positions, frames, notes and folds ([graph-views.md](graph-views.md)) | Engineer and up | Under a grant, as a label change |
-| Case triage | Acknowledge, snooze to a date, dismiss and close fault cases, each with its reason ([fault-detection.md](fault-detection.md)) | Operator and up; Analyst | Under a grant, to acknowledge, snooze and dismiss cases of severity 3 and 4; it never closes one |
+| Case triage | Acknowledge, snooze to a date, dismiss and close fault cases, each with its reason ([fault-detection.md](fault-detection.md)). An act that would end an active Critical alarm the case posted also needs Shelve Critical | Operator and up; Analyst | Under a grant, to acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. The severity is the one in force, after any site override or escalation. It never closes a case |
 | Snooze a case until released | Snooze a case with a review date in place of an end date ([fault-detection.md](fault-detection.md), owner question 5) | Engineer and up | Never |
 | Fault work | Bind a fault rule's inputs, record a gate, an installation fact or a waiver, start and stop a trial, tune a rule inside its bounds, label an episode, make a fault rule live, pause or retire one. It publishes only fault rule deployments and their bindings, and a fault rule never commands equipment ([fault-detection.md](fault-detection.md)) | Engineer and up; Analyst | Never; an agent replays under Run replay and proposes the rest |
+| Commissioning records | Create and change a commissioning job, record a stage waiver, sign a piece of equipment off, and mark equipment “in commissioning” or end that mark ([engineering-commissioning.md](engineering-commissioning.md)) | Engineer and up | Never |
+| Work items | Raise, send, assign and move a work item, and claim the fix of a case ([alarm-handling.md](alarm-handling.md), [fault-detection.md](fault-detection.md)) | Operator and up; Analyst. A maintenance system's application, under its grant | A draft under a grant; the rest never |
 | Energy work | Accept a meter fact, choose a factor set, seal a month or revise it as a new revision with a reason, import interval or bill data ([metering-energy-emissions.md](metering-energy-emissions.md)) | Engineer and up; Analyst | Never; an agent proposes meter facts |
 | Opt out of demand response | Opt an event, a group or the site out, with a reason and an end time, and end an opt out early ([demand-response.md](demand-response.md)) | Operator and up | Never |
 | Edit floor plans | Upload a floor plan and place its markers ([operator-workspace.md](operator-workspace.md)) | Engineer and up | Never |
@@ -191,10 +193,10 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Administer node | The Supervision and resources group's Change settings right (box settings); restart, park and unpark a part (the log writer may be restarted, never parked or stopped); restart the node (`node.restart`), which alone needs a fresh sign-in | Administrator | Never |
 | Connect own agent | Make one sponsored agent for oneself at Observe, 30 days at most, without the remote flag ([agent-experience.md](agent-experience.md), owner question 2) | Viewer, Analyst, Operator, Technician, Engineer and Administrator, while AI is on for the site; never Auditor, which stays read-only (owner, 2026-12-21, AIO-841), nor Security administrator or Owner, which read the audit trail too (design-lead call). The AI and agents group's self-serve setting turns it off for the whole site | Never |
 | Administer access | People, agents, roles, grants, paired readers (off-site copies and sample feeds, [site-link.md](site-link.md)), limits, the allow list, the level table; notification destinations and profiles, log destinations, and the archive target (an authority change, [histories.md](histories.md)); writing a secret for any of them also needs Manage secrets; reset a stop switch; site ranges and locks; the second right on every looser setting change. Each with a fresh sign-in | Administrator | Never ([api-agent-interface.md](api-agent-interface.md): people only) |
-| End access | Cut access and never give it: disable a person, an agent or an application, end a session or an access window, revoke a token, bring a grant's end forward to now, take the remote flag off a grant. “Ending access” below has its limits | Administrator; Security administrator | Never |
-| End outside access | The same acts, on an outside party's people, sessions, windows and grants only | Everyone who holds End access; Owner | Never |
+| End access | Cut access and never give it: disable a person, an agent, an application or a service, end a session or an access window, revoke a token, bring a grant's end forward to now, take the remote flag off a grant. “Ending access” below has its limits | Administrator; Security administrator | Never |
+| End outside access | The same acts, on an outside party's people, agents, applications, services, sessions, windows and grants only | Administrator; Security administrator; Owner | Never |
 | Accept handover | Accept the handover package for the owner ([engineering-commissioning.md](engineering-commissioning.md)). Refused to an outside party, whatever their role | Administrator; Owner | Never |
-| Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor, Security administrator and Owner | Read audit under a grant; Back up never |
+| Back up; Read audit | As the configuration note defines | Administrator; Read audit also Auditor, Security administrator and Owner | Read audit under a grant, and never through a Front desk agent, whoever asks; Back up never |
 | Read logs | Read the node log without personal fields; `auth` records and personal fields also need Read audit and otherwise come back as ids ([logging.md](logging.md)) | Technician and up; Security administrator | Under a grant; an application principal may hold it to pull logs |
 | Restore and update; Manage secrets | As the configuration note defines | Administrator | Never |
 | Manage certificates | Signing requests, installing certificates, trust anchors, the signing batch, ACME servers (add, remove, renew now, account key rotation) and each purpose's source, trusted key digests (`kd_`), the web push key rotation, and the console rotations of the data key, recovery key, node authority and node signing key ([certificates-and-keys.md](certificates-and-keys.md)). Adding a trust anchor or a trusted key digest is a looser change, refused from a remote session | Administrator | Never |
@@ -207,14 +209,15 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 **Ending access** (owner, 2026-12-21, AIO-551). Whoever watches over access must be able to cut it at once without being able to give it, or to command equipment. So End access only reduces:
 
 - It takes effect on the next request, like every disable: sessions end, and the agents a disabled person sponsors are suspended.
-- Turning a person, agent, application or grant back on needs Administer access. So does opening a window or making a token. Turning one back on never restores a remote flag.
+- Turning a person, agent, application, service or grant back on needs Administer access. So does opening a window or making a token. Turning one back on never restores a remote flag.
 - Where the site has an owner administrator who can sign in, only an owner administrator turns an outside party's access back on, so an outside Administrator cannot undo what the owner ended (`access.needs_owner_administrator`).
-- It never disables the last local Administrator who can sign in, or ends that person's last grant.
-- Each use needs a fresh sign-in and a reason, and is an audit record. It works from a remote session whose grant carries the remote flag, since lowering access is never blocked by the road. It needs no second person.
+- **The last Administrator stays.** After the act, at least one person with a local sign-in that works must still hold a live Administrator grant over the whole site; otherwise it is refused (`access.last_administrator`). The test looks at what would be left, not at which grant is ended, so a Viewer grant beside the Administrator grant changes nothing. The check and the act are one store transaction. It holds for every road to the same result: a disable, an ended grant, End outside access, a change of role and a publish of the `access` section. A grant that runs out on its own date is not an act and is not refused; the node warns from 14 days before (proposed) when that would leave no Administrator.
+- Each use needs a fresh sign-in and a reason, and is an audit record. It works from every remote session, the site link with its writes off included, since lowering access is never blocked by the road; a remote use needs a second factor in the last 5 minutes ([remote-administration.md](remote-administration.md), “The remote ceiling”). It needs no second person.
 - Bringing a grant's end forward, or taking its remote flag off, publishes a revision of the `access` section that holds that one change. The right publishes nothing else.
-- It writes nothing to equipment. Claims held by a session, person or agent it ends follow the rules those endings already have ([command-authority.md](command-authority.md)).
+- It writes nothing to equipment. Claims of a principal it ends follow [command-authority.md](command-authority.md), “By failure”: overrides run to their end and are listed for review, leases lapse.
+- From v0.9 each use is a security notice to the people who hold End access or Administer access, a run of them as one notice with a count, so cutting many people off is seen at the time and not only in the audit trail (AIO-971).
 
-**End outside access** is the same act where the subject is an outside party: a person marked so, a person from an outside identity provider, an agent such a person sponsors, or an application or standalone agent marked so ([configuration-identity.md](configuration-identity.md), “Outside parties and handover”, which also says who an owner administrator is).
+**End outside access** is the same act where the subject is an outside party: a person marked so, a person from an outside identity provider, an agent such a person sponsors, or an application, service or standalone agent marked so ([configuration-identity.md](configuration-identity.md), “Outside parties and handover”, which also says who an owner administrator is).
 
 ## Site-defined roles
 
@@ -291,7 +294,7 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 84 | Owner Administrator | Change the release channel to candidate, or turn on get or apply automatically | Remote session, fresh second factor; Remote update apply is local only | Refuse: `setting.remote_update_not_allowed` ([releases-and-channels.md](releases-and-channels.md), AIO-842) |
 | 85 | Security administrator | Disable an integrator's person who has a session open | Fresh sign-in, reason given | Allow; the next request on that session is refused and the agents they sponsor are suspended |
 | 86 | Security administrator | Enable the person they disabled | Fresh sign-in | Refuse: right |
-| 87 | Security administrator | Disable the last local Administrator who can sign in | Fresh sign-in, reason given | Refuse: last administrator |
+| 87 | Security administrator | Disable the last local Administrator who can sign in | Fresh sign-in, reason given | Refuse: `access.last_administrator` |
 | 88 | Security administrator | End a session | Signed in 40 minutes ago | Refuse: fresh sign-in required |
 | 89 | Security administrator | Write a point, or trip Stop automation | Any | Refuse: right |
 | 90 | Security administrator | Trip Stop agents, then reset it | Fresh sign-in | Allow the trip; refuse the reset: right |
@@ -308,7 +311,7 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 101 | Analyst | Revise a sealed month | Reason given | Allow, as a new revision |
 | 102 | Analyst | Change the recording policy of a series | Any | Refuse: right |
 | 103 | Operator | Make a fault rule live | Any | Refuse: right |
-| 104 | Agent | Dismiss a case of severity 4 | Case triage under a grant, reason given | Allow |
+| 104 | Agent | Dismiss a case of severity 4 that holds no posted alarm | Case triage under a grant, reason given | Allow |
 | 105 | Agent | Dismiss a case of severity 2, or close any case | Case triage under a grant | Refuse: agent |
 | 106 | Agent | Make a fault rule live | Sponsor holds Fault work | Refuse: agent |
 | 107 | Owner | Take the remote flag off an outside party's grant | Fresh sign-in, reason given | Allow; that person's remote session is refused at its next request |
@@ -316,6 +319,23 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 109 | Owner Administrator | Turn on again an outside person whose grant carried the remote flag | Fresh sign-in, reason given | Allow; the grant comes back without the flag |
 | 110 | Administrator, outside party | Make an account marked as the site's own | The site has an owner administrator who can sign in | Refuse: `access.needs_owner_administrator` |
 | 111 | Administrator, outside party | Make the owner's first administrator account | No owner administrator exists | Allow, with an audit record |
+| 127 | Agent | Dismiss or snooze a case of severity 3 that holds a posted alarm | Case triage under a grant, reason given | Refuse: agent; it may propose the act |
+| 128 | Agent | Dismiss a case whose card says severity 3 | The site override makes it severity 2 | Refuse: agent |
+| 129 | Security administrator | End the Administrator grant of the last local Administrator, who also holds a Viewer grant | Fresh sign-in, reason given | Refuse: `access.last_administrator` |
+| 130 | Two Security administrators | Each end one of the last two local Administrators at the same moment | Fresh sign-in, reason given | Allow one; refuse the other: `access.last_administrator` |
+| 131 | Owner | End the access of an outside party who is the last local Administrator | Fresh sign-in, reason given | Refuse: `access.last_administrator` |
+| 132 | Administrator | Publish a draft of the `access` section that leaves no local Administrator | Fresh sign-in, reason given | Refuse at publish: `access.last_administrator` |
+| 133 | Security administrator | End a session | Road `site-link`, writes through the link off, second factor 2 minutes ago, reason given | Allow |
+| 134 | Security administrator | End a session | Any remote road, second factor 20 minutes ago | Refuse: fresh second factor required |
+| 135 | Operator or Analyst | Dismiss, snooze or close a case whose posted Critical alarm is active | Reason given, no Shelve Critical | Refuse: right |
+| 136 | Administrator, outside party | Change their own mark to the site's own | Any | Refuse: nobody changes their own mark |
+| 137 | Administrator, outside party | Change a colleague's mark to the site's own | No owner administrator exists | Refuse: `access.needs_owner_administrator` |
+| 138 | Owner | End an outside party's service or application | Fresh sign-in, reason given | Allow; its next request is refused |
+| 139 | Agent | Export the site directory | Export site configuration under a grant | Allow, without the `access` section, and the export says it was left out |
+| 140 | Analyst | Sign a piece of equipment off, or mark it “in commissioning” | Any | Refuse: right |
+| 141 | Analyst | Claim the fix of a case, with a note | Any | Allow; the re-test decides |
+| 142 | Agent | Claim the fix of a case, or send a work item | Any grant | Refuse: agent |
+| 143 | Auditor, Security administrator or Owner | Connect their own agent | AI is on for the site | Refuse: right |
 
 ## Agents
 
@@ -366,7 +386,7 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | --- | --- |
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
-| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 106) land with their features | `v0.4` |
+| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 143) land with their features | `v0.4` |
 | The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |

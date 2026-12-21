@@ -8,13 +8,16 @@ import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 // ---------- Shell: header, band, left rail (one tree, set by the section), main with fixed sections, one side panel ----------
 export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports'];
 // Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
-// `landing` is the end state: a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order.
+// Landing: the first tab of `landingByRole` for the role, then `landing`, then the first tab in order; each only once it has arrived and the role can use it.
 export const WORKSPACES = {
-  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
+  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now', landingByRole: { Analyst: ['Cases'] } },
   engineering: { label: 'Engineering', sections: ['Readiness', 'Drivers', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
-  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Security', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles' },
+  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Security', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles',
+    landingByRole: { 'Security administrator': ['Security', 'Sessions and access windows'], Auditor: ['Audit'] } },
   summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };
+// The workspace a role signs in to once it has arrived; every other role signs in to Operations.
+export const SIGN_IN_WORKSPACE = { 'Security administrator': 'administration', Auditor: 'administration', Owner: 'summary' };
 export const AI_SECTIONS = ['Proposals', 'Agents'];
 
 export function PlaceRail({ items = [], current, view = 'places' }) {

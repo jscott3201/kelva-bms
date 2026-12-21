@@ -322,8 +322,11 @@ export type WorkspaceSection =
   | 'Readiness' | 'Drivers' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
   | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Security' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
   | 'Summary' | 'Energy';
-/** `landing` is the end state; a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order. */
-export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection }>;
+export type StarterRole = 'Viewer' | 'Analyst' | 'Owner' | 'Operator' | 'Technician' | 'Engineer' | 'Administrator' | 'Auditor' | 'Security administrator';
+/** Where a person lands: the first tab of `landingByRole` for their role, then `landing`, then the first tab in order; each only once it has arrived and the role can use it. */
+export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection; landingByRole?: Partial<Record<StarterRole, WorkspaceSection[]>> }>;
+/** The workspace a role signs in to once it has arrived; every other role signs in to Operations. */
+export declare const SIGN_IN_WORKSPACE: Partial<Record<StarterRole, WorkspaceKey>>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;
 export declare function CoverageTag(props: { state?: 'does-not-apply' | 'cannot-bind' | 'bound-no-gate' | 'ready' | 'in-trial' | 'live' | 'paused'; detail?: string }): React.ReactElement;
@@ -346,7 +349,7 @@ export declare function TestRun(props: { name: string; steps: { kind: 'set' | 'r
 export declare function ImportPreview(props: { file: string; rows: { id: number; point: string; change: string; meaning?: string | null; decision?: 'accept' | 'reject' }[] }): React.ReactElement;
 export declare function AgentCard(props: { name: string; sponsor?: string; issuedBy?: string; role?: string; levels?: { kind: string; level: 0 | 1 | 2 | 3 | 4 }[]; budgets?: { label: string; used: number; of: number }[]; dropped?: string; recordExpires?: string; claims?: { point: string; value: string; left: string }[]; refusals?: { code: string; text: string; at: string }[]; acts?: { text: string; at: string; undo?: boolean }[]; creatorDisabled?: boolean }): React.ReactElement;
 export declare function AlarmActionDialog(props: { kind?: 'acknowledge' | 'shelve' | 'out-of-service'; subject?: string; count?: number; noteRequired?: boolean; onConfirm?: () => void }): React.ReactElement;
-/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStop, attention
+/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStopAgents, canStopAutomation, attention
    ProposalDiff expiresIn, rejectReason, decidedBy · GraphBlock live, port quality (boundary inputs only) · CaseStateTag until, review states */
 // ---- third pass and owner decisions of 19 December ----
 export declare const BREAKPOINTS: { narrow: number; compact: number; search: number; wide: number };

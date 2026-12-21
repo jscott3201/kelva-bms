@@ -61,9 +61,9 @@ Only what the node cannot compute. Everything else is read from the records othe
 
 | Record | Holds | Written by |
 | --- | --- | --- |
-| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | Engineer |
-| Waiver | One stage of one piece of equipment that will not be met, with the reason, the person and a review date | Engineer |
-| Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | Engineer |
+| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | A person with Commissioning records |
+| Waiver | One stage of one piece of equipment that will not be met, with the reason, the person and a review date | A person with Commissioning records |
+| Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | A person with Commissioning records |
 | Package | The handover archive, its digest and the owner’s acceptance | Node builds; the owner accepts, with Accept handover |
 
 All four live in the node store and are configuration of the site in a new commissioning section of the site revision stream (AIO-17), except the package acceptance, which is an audited act.
@@ -100,7 +100,7 @@ Beside the board, a **worklist** sorts the next actions by what they unlock, in 
 
 Equipment under commissioning misbehaves on purpose: dampers are stroked, fans start and stop, values go out of range. Without a marker its alarms and fault cases reach operators who cannot act on them.
 
-Decided (owner, 2026-12-19, question 2): an Engineer may mark equipment “in commissioning” with an end date (default 30 days, at most 90). While marked:
+Decided (owner, 2026-12-19, question 2): an Engineer (the right Commissioning records) may mark equipment “in commissioning” with an end date (default 30 days, at most 90). While marked:
 
 - its point alarms are set out of service with the end date as the review date (AIO-10). They are still evaluated and recorded, and are routed only to the job’s team;
 - its fault rules stay in trial and open no case;
@@ -315,7 +315,7 @@ Decided (owner, 2026-12-19, question 5): the package also carries the report as 
 
 ### Acceptance
 
-The owner’s administrator reads the report in the node and records one of: accepted, or accepted with exceptions (listed). The act names the person, the time and the package digest, and goes in the audit trail. After it:
+A person who holds Accept handover (the site's Administrator or Owner, never an outside party) reads the report in the node and records one of: accepted, or accepted with exceptions (listed). The act names the person, the time and the package digest, and goes in the audit trail. After it:
 
 - every piece of equipment in scope leaves “in commissioning”;
 - the site revision in the package becomes the as-commissioned baseline;

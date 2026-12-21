@@ -40,7 +40,7 @@ protocols. The journal stays the record of truth and is never tuned down.
 | When | Timed raises that end by themselves; a flight recorder in memory written only when a trigger fires (question 2) |
 | Where | OpenTelemetry over HTTPS and syslog over TLS, pushed through the egress guard from the store by cursor, a scoped exception to the site link's pull rule, beside the archive copy; pull through the API and the site link (question 3) |
 | Journal copy | Chosen journal kinds with stubs for the rest, chain heads and fork markers (question 4) |
-| Who | Read logs for Technician and up, without personal fields, which need Read audit. Engineer tunes; Administrator sends data off site (question 5) |
+| Who | Read logs for Technician and up and for Security administrator, without personal fields, which need Read audit. Engineer tunes; Administrator sends data off site (question 5) |
 
 ## Decisions this note respects
 
@@ -370,11 +370,11 @@ Decided (owner, 2026-12-20, question 5), with the lead's ruling C2.
 
 | Act | Who by default |
 | --- | --- |
-| Read the node log | New right Read logs: Technician, Engineer, Administrator. It covers records without personal fields; `auth` records and personal fields need Read audit as well, and otherwise come back as ids, as under the Standard profile. "Show related" shows only what the reader's rights allow |
+| Read the node log | New right Read logs: Technician, Engineer, Administrator, Security administrator. It covers records without personal fields; `auth` records and personal fields need Read audit as well, and otherwise come back as ids, as under the Standard profile. "Show related" shows only what the reader's rights allow |
 | Set levels, start a timed raise, edit triggers | Engineer, Diagnostics group, within the order above |
 | A looser level, raise or trigger | Administrator: a fresh sign-in and a reason |
 | Add, change or remove a destination; its profile or journal copy | Administrator: an authority change, so an agent's additive publish can never add one |
-| Pause a debug-and-info destination | Engineer |
+| Pause a debug-and-info destination | Engineer: the Diagnostics group's Change settings right |
 | Pause a security destination | Administrator, as a looser change |
 | Agents | May hold Read logs under a grant, records as untrusted text; never change logging |
 | Applications | May hold Read logs under a grant, for a collector that pulls; never Read audit by default |
@@ -448,7 +448,7 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 | 2 | How fine is tuning? | Levels per category and scope as settings, timed raises, flight-recorder triggers | Decided 2026-12-20, as recommended |
 | 3 | How do logs reach outside services? | Push destinations (OTLP over HTTPS, syslog over TLS) through the egress guard, reading the store by cursor, plus pull | Decided 2026-12-20, as recommended; the scoped exception to site link question 1 confirmed by the owner the same day (C1) |
 | 4 | May a destination carry a copy of the journal's security entries? | Yes, chosen kinds, by cursor, with sequence and chain hash | Decided 2026-12-20, as recommended |
-| 5 | Who reads and tunes logs? | Read logs for Technician and up; Engineer tunes; Administrator for destinations and personal-data raises; agents read only | Decided 2026-12-20, as recommended; personal fields need Read audit (C2) |
+| 5 | Who reads and tunes logs? | Read logs for Technician and up; Engineer tunes; Administrator for destinations and personal-data raises; agents read only | Decided 2026-12-20, as recommended; personal fields need Read audit (C2). Security administrator joins the readers (owner, 2026-12-21) |
 | 6 | When is it built? | Spread across the milestones | Decided 2026-12-20, as recommended |
 
 ## Build issues

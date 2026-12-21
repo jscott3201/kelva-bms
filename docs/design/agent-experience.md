@@ -212,7 +212,7 @@ provider, prompt digest, tool calls, tokens), and each audit record carries its 
   off for a role, or AI off for the site, does.
 - **Acting for a person.** When a person adds a turn, the node makes or renews that person's Front
   desk agent, sponsored by the person, capped by their rights at each call and by the Front desk
-  level. When the assistant reads the queue, the node makes an access token for that turn, bound to
+  level. It never holds Read audit, whoever asks. When the assistant reads the queue, the node makes an access token for that turn, bound to
   that conversation and lasting at most an hour (and no longer than the turn, at most 5 minutes, by
   [assistant-process.md](assistant-process.md)), and hands it over once, in that response; a later
   turn gets a new one. A turn read again gets no token; the store keeps only its hash, and it is never written to the turn, the
@@ -235,7 +235,7 @@ own agent principal with its own grant, level and budget, and knows nothing else
 | --- | --- | --- | --- | --- |
 | Front desk | Sponsored by the signed-in person | A person asks | The person's rights, level 2 by default | v0.11 |
 | Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.12 |
-| Fault analyst | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
+| Fault analyst (an agent, not the Analyst role a person holds) | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
 | Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.12 |
 | Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; additive publish if granted | After the first release |
 | Program author | Sponsored | A person's ask, requalification | 4; never promotes | After the first release |
