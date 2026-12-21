@@ -252,7 +252,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | Autonomy | A level from 0 to 4 per kind of action, set by an administrator. See the table below. |
 | Budgets | A request rate, and the device write budgets command authority enforces. `describe.me` shows what is left. |
 | Credential | An access token that lasts at most an hour (15 minutes on a remote road), renewed with a secret held by the agent’s host through the OAuth client credentials grant ([agent-experience.md](agent-experience.md)). The agent record itself expires and its sponsor renews it, or an administrator for a standalone agent. Candidate ceiling: 90 days. Both figures are guesses. |
-| Off switches | Three: the sponsor (if there is one) or an administrator disables the one agent; anyone with the operator right trips Stop agents for the site; an administrator turns AI off for the site. |
+| Off switches | Three: the sponsor (if there is one) or anyone with End access disables the one agent; anyone with Trip Stop agents trips it for the site; an administrator turns AI off for the site. |
 | Misbehaviour | Repeated refusals in a short window suspend the agent to observe only. A person restores it. |
 | Never | Create an agent, a grant or a token. Raise its own level. Approve its own proposal. Use the Emergency level. Be treated as on site. |
 | Audit | Every record names the agent, its sponsor or the administrator who created it, the interface it came through, and a digest of what it was shown. |
