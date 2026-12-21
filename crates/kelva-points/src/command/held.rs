@@ -287,9 +287,12 @@ impl Held {
     }
 
     /// Counts it too, but only if it was last counted `every` or longer ago, or in another run of the boot clock,
-    /// whose reading says nothing about this one. Gives whether it did, so that the ledger stores it.
+    /// whose reading says nothing about this one. An end that is [marked](ClaimState::Ending) is not counted for
+    /// itself: the mark stays, so the count no longer decides anything. Gives whether it counted, so that the
+    /// ledger stores it.
     pub(super) fn count_after(&mut self, every: Duration, now: MonotonicTime) -> bool {
-        let Some(under_way) = &self.claim.under_way else {
+        let is_marked = self.claim.state == ClaimState::Ending { is_abandoned: true };
+        let Some(under_way) = self.claim.under_way.as_ref().filter(|_| !is_marked) else {
             return false;
         };
         let since = now.checked_duration_since(under_way.seen);

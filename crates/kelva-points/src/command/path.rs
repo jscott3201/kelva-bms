@@ -48,8 +48,9 @@ const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long an end that is not tried goes before the node stores how long it has been under way, for that alone.
 /// Each try stores it as well, and comes sooner while the device can be asked. So a start in another run of the
-/// boot clock loses this much of it at most, beside the time that the machine was off, and the count adds no
-/// change of the ledger to the tries.
+/// boot clock loses about this much of it, beside the time that the machine was off: this and one step of the
+/// path, which may sit in a call to a device, and more while the disk fails, since nothing is stored then. The
+/// count adds no change of the ledger to the tries, and none to an end that is marked already.
 const COUNT_EVERY: Duration = LONGEST_WAIT_WHILE_LOST.saturating_mul(2);
 
 /// The most writes that wait, and the most releases. Each have a line of their own, so that no write takes the

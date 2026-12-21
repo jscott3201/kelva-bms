@@ -325,8 +325,9 @@ pub struct Ending {
 ///   after `seen` is lost, and never added.
 ///
 /// So it is never longer than the time that went by since the end began. The node stores it with every try to
-/// bring the end about, and every 10 minutes while nothing tries, so another run loses at most that much beside
-/// the time that the machine was off.
+/// bring the end about, and about every 10 minutes while nothing tries, so another run loses about that much
+/// beside the time that the machine was off. Nothing is stored while the disk fails, so a failure adds its
+/// length to what may be lost. Lost time only makes the mark late, never early.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnderWay {
     /// How long it had been under way at `seen`.

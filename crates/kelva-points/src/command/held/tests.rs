@@ -369,6 +369,20 @@ fn an_end_that_nothing_counted_for_a_while_is_counted_for_itself() {
         );
         assert_eq!(counted.boot, under_way.boot);
     }
+
+    // Once the end is marked, nothing counts it for itself any more, from this run or another. A try still does.
+    assert!(held.abandon(MINUTE, at(51 * MINUTE)));
+    for boot in [under_way.boot.clone(), zeroth] {
+        let marked = held.claim.under_way.clone().unwrap();
+        held.claim.under_way = Some(UnderWay {
+            boot,
+            ..marked.clone()
+        });
+        assert!(!held.count_after(every, at(1000 * MINUTE)));
+        held.claim.under_way = Some(marked);
+    }
+    assert!(held.count(at(1000 * MINUTE)));
+    assert_eq!(held.claim.state, ClaimState::Ending { is_abandoned: true });
 }
 
 #[test]
