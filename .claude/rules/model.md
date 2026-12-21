@@ -33,19 +33,35 @@ wins: tell the lead so this file is corrected.
   class needs an accepted owner to publish; a point with neither never blocks. A device's place is the model relation `device_place`.
 - Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
   and never touches a running instance. A binding that a publish undercuts is marked as needing
-  rebinding.
+  rebinding. The impact names the alarm rules a publish would orphan (AIO-986), through an interface
+  this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
+  refused. Bulk edit refuses alarm rule fields.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
+- A tenant is a record with dated spaces and dated meter shares (v0.8, AIO-925), not a site tag: one tenant
+  or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
+  of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
+  view or the Turtle export.
+- Tenants, tenancies and shares are operated records, never in a site revision, its difference or its
+  export without Read tenant records. A save is previewed, takes effect at once and marks the
+  after-hours records it touches; a person confirms them. The model asks through an interface that
+  `kelva-node` wires to the schedule service, and refuses the save if no answer comes; `kelva-model`
+  never depends on `kelva-schedules`.
+- A tenant's name and reference are personal data (it may be a sole trader) and can be erased in every
+  version. Changes need Tenant work. No agent holds either right, and no agent tool returns tenants.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
   Haystack clients from v0.8 Operate (AIO-531); it shows accepted facts only, never site tags.
   The Turtle export of a revision is on neither query path: written on first request after a
   publish into the cache directory, never backed up, removed at the next publish or node update;
   the last revision that passed its check keeps its file until a newer one passes.
 - Generated output is deterministic: the same revision gives the same bytes and digest.
-- Attached files (photos, documents, floor plan images, controller backup files) are files named by
+- Attached files (photos, documents, floor plan images, controller files) are files named by
   SHA-256 under the files directory plus an attachment row (`at_`) that names its record; the record
-  never names the file. The bytes are on disk before the row commits. An image is decoded and
-  written again in the limited child process and only that image is kept; a PDF is never parsed.
+  never names the file, except that a floor plan revision names its image's digest. The bytes are on
+  disk before the row commits. An image is decoded and written again in the limited child process and
+  only that image is kept; a PDF is never parsed.
   A full file store refuses the file, never the record, and deletes nothing to make room. A removal
-  takes a reason, deletes the bytes when no other attachment names them, and keeps the row.
+  takes a reason, commits the row, then deletes the bytes when no other present or replaced attachment
+  names them. After a sign-off only an owner administrator removes a file. No agent adds, removes or
+  reads a file's bytes. The driver never writes the store: the device action that asked does.

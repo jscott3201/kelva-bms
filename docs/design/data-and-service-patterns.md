@@ -14,7 +14,7 @@ It decides nothing an accepted note decided. Where it proposes, it says so. Stat
 
 1. **Seven homes of data, each with one job.** The node settings file, the node store, the history store, the log store, the file store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
 2. **Eight record kinds.** Every table is one of: entity, content revision, operated record, ledger record, append-only log, queue, derived, runtime. The kind fixes its identity, whether it may change, whether it may be deleted, how it is journaled and where it is exported. A new table picks its kind first.
-3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Thirteen records in the notes have no rule yet; the note proposes nine prefixes and keys the rest by parent or digest.
+3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Nineteen records in the notes have no rule yet; the note proposes fifteen prefixes and keys the rest by parent or digest.
 4. **Node store conventions** that every crate follows: one SQLite file, a connection per crate, table names prefixed by crate, strict tables, ids as text, units in column names, enumerations as one word shared with the API, immediate transactions, full durability, short write transactions, and a shape check that refuses a store of another layout. The first table (AIO-70) already does most of this; the note makes it the rule and moves the opener to `kelva-base`.
 5. **One journal envelope.** AIO-79’s entry and AIO-17’s audit envelope differ today. One merged envelope, appended through the caller’s own transaction.
 6. **Fifteen service patterns,** most already visible in the merged code: ports given at construction, a synchronous core that takes time as an argument, one-way handles, one owner per fact, bounded queues that drop and count, typed refusals, a common prepare and apply contract for configuration, and every service a supervised child.
@@ -25,7 +25,7 @@ The one owner question, the namespace for Kelva’s own terms (AIO-281), is deci
 
 ## Where data lives
 
-The node keeps its data in seven homes. Each has one job, one writer pattern and one place in the backup, and every table names its home and its owning crate. All seven rows below are settled in accepted notes; this note only lists them side by side.
+The node keeps its data in seven homes. Each has one job, one writer pattern and one place in the backup, and every table names its home and its owning crate. The last column names the note that settles each; this note only lists them side by side.
 
 | Home | Holds | Written by | Survives | In the site export | In the bundle | Settled in |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ The node keeps its data in seven homes. Each has one job, one writer pattern and
 | Node store | One SQLite file: every crate’s configured and operated tables, the claim ledger, the journal, the secrets table, flash-tier snapshots | Each crate through its own connection, its own tables only | Power cut, from the last committed transaction | Configured and operated rows, as canonical JSON | Yes, by SQLite online backup; snapshots left out | AIO-17, AIO-79, loose ends (AIO-180), the build lead’s answers (D1) |
 | History store | A second SQLite file (hot samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
 | Log store | Compressed segments of the node log with their indexes under `/var/lib/kelva/logs/`, bounded by age, size and a daily write share | The log writer, one thread | Power cut, from the last flushed segment | No | No; the support bundle carries 7 days, cleaned | [logging.md](logging.md), AIO-796 |
-| File store | Photos, documents, floor plan images and controller backup files under `/var/lib/kelva/files/`, each named by its SHA-256. What a file is and which record it belongs to is an attachment row in the node store | `kelva-model`, from one place | Power cut: a file is on disk before the row that names it | Floor plan images only | Full bundle; the configuration bundle carries the rows and the floor plan images | [file-store.md](file-store.md), AIO-979 |
+| File store | Photos, documents, floor plan images and controller files under `/var/lib/kelva/files/`, each named by its SHA-256. What a file is and which record it belongs to is an attachment row in the node store | `kelva-model`, from one place | Power cut: a file is on disk before the row that names it | Floor plan images only | Full bundle, new files by digest between whole ones; the configuration bundle carries the rows and the floor plan images | [file-store.md](file-store.md), AIO-979 |
 | Memory | Latest values, instance state, sample stream, alarm evaluation state, open streams | The one owner of each (the intake for latest values, the scan thread for an instance) | Nothing; rebuilt from the stores and fresh samples | No | No | AIO-8, AIO-7 |
 | Files written out | Site directory exports, bundles, audit exports, support bundles, snapshot memory tier under `/run/kelva` | The `kelva` tool and the node, on request or on schedule | Depends: `/run` dies with the machine | They are the export | The bundle is one | AIO-17, AIO-177, AIO-393 |
 
@@ -60,7 +60,7 @@ Every table in the node is one of eight kinds, and the kind decides most of its 
 Three rules hold across kinds:
 
 1. **Configured, operated and runtime are never mixed in one row.** A deployment’s mode is configured, its instance state is runtime, and its promotions are a log: three tables, not three columns of one (decided in the data flow review; AIO-31 text loses to it).
-2. **Nothing of the first five kinds is ever deleted by the node.** A row ends, retires or is superseded with a cause. This is what lets the journal and the history store cite any id forever, and it is the shape the regulated-site audit asks for. The one thing a person can take away is the bytes of an attached file: its row, its digest and the journal stay ([file-store.md](file-store.md), “Removing a file”).
+2. **Nothing of the first five kinds is ever deleted by the node.** A row ends, retires or is superseded with a cause. This is what lets the journal and the history store cite any id forever, and it is the shape the regulated-site audit asks for. Four exceptions, each a person’s act or a stated retention rule, and each an audit record: a tenant’s name and reference are blanked in every version when they are erased; the occupant reference on a request is blanked after 13 months; after-hours use records may be pruned after an export, as the audit trail may; and the bytes of an attached file may be removed, while its row and digest stay ([file-store.md](file-store.md), “Removing a file”).
 3. **A derived table can be dropped and rebuilt at start without loss.** If rebuilding needs something not in the store, the table is not derived and must be stored as one of the other kinds.
 
 A new table’s issue names its kind. A reviewer then checks the eight columns above instead of reading the design afresh.
@@ -82,6 +82,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | --- | --- | --- | --- |
 | Alarm occurrence | AIO-10, alarm handling | Ack, notes, owner, notifications, journal | Mint `ao_` |
 | Commissioning job | AIO-176 | Checkout records, test plan, route override, package | Mint `cj_` |
+| Job (long work: a survey, capture, replay, trial or export) | [agent-tools.md](agent-tools.md) (AIO-932) | API, event stream, journal, the proposal or case that cites it | Mint `jb_`. A ledger record in the node store, in `kelva-base` beside the journal; its progress stays in memory |
 | Point checkout record (a test write) | AIO-176, AIO-185 | Readiness board, qualification gate, package | Mint `ck_` |
 | Sensor check | AIO-929 | Readiness board, package, visit report; never the qualification gate | Mint `sk_` |
 | Functional test run | AIO-176 | Package, readiness board, API | Mint `tr_` |
@@ -91,12 +92,15 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Floor plan | AIO-175, AIO-227 | Pages, markers, export | Mint `fp_` |
 | Attachment (a photo or a document on a record) | AIO-979 | Pages, package, journal | Mint `at_` |
 | Saved view | AIO-175, AIO-224 | URLs, sharing | Mint `vw_` |
+| Tenant | Site model (AIO-925) | After-hours records, API, export | Mint `te_` |
+| After-hours use record | Schedules and calendars (AIO-926) | API, export, journal | Mint `ah_` |
+| Occupant request | [after-hours-requests.md](after-hours-requests.md) (AIO-159) | API, event stream, journal, after-hours use records | Mint `oq_` |
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
-| Waiver, sign-off | AIO-176 | Only through the job | `cj_…/n` |
+| Waiver, sign-off | AIO-176 | Only through its commissioning job | `cj_…/n` |
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
 | Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest | SHA-256 |
 
-Check before minting: `ao`, `cj`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`, `at` and `vw` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `jb`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`, `at`, `vw`, `te`, `ah` and `oq` collide with no registered prefix today.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
 
@@ -166,13 +170,14 @@ Formats stay at revision 1 until 1.0, so the revision cannot tell one layout fro
 - Sealed, late and catalog files are outside the layout number and are never converted (owner, 2026-12-21, AIO-840). Each keeps the format revision it was written with, for good. A new revision appears only at a minor version's first candidate, as a layout does; it adds a reader and never changes an old file. The set of readers is permanent after the pilot: no reader is ever dropped, 1.0 included. Every build reads every revision the node has written, as a bounded hostile-input parser, and refuses a newer revision it does not know with a typed error. Copies at the archive target or with a hosted reader therefore stay valid by digest.
 - Rollups are rebuilt from the sealed and hot data after a layout change, never converted.
 - An older bundle, audit export, site directory, canonical document or device profile is converted through the same chain when it is loaded (a restore, an import). Its signature, where it has one, is checked on the bytes as written, before conversion, with the envelope description of the layout it names; `kelva` carries those descriptions with the conversions.
+- The file store's directory layout, the bundle's file part and the floor plan images in the site directory change only with the number too ([file-store.md](file-store.md), “The two parts”; design lead, AIO-979). A conversion may move an attached file and never rewrites one, so its digest holds.
 - The log store stays outside the set, as [logging.md](logging.md) says: logs age out and a foreign segment is read as hostile input.
 
 The node store reads only its own layout; an older exchange file is converted when it is loaded, and a sealed file is read in its own revision.
 
 ### References across crates
 
-Ids are never deleted, so a reference can only dangle through a bug. The change pipeline’s validate step already checks every reference against an existing, unretired id (AIO-17). Proposed in addition: the daily quick check (AIO-177) also walks cross-crate references and raises a node health alarm on any it cannot resolve.
+Ids are never deleted, so a reference can only dangle through a bug. A record past its retention that is still cited, such as an occupant request behind an after-hours use record, keeps its row and loses only its personal fields. The change pipeline’s validate step already checks every reference against an existing, unretired id (AIO-17). Proposed in addition: the daily quick check (AIO-177) also walks cross-crate references and raises a node health alarm on any it cannot resolve.
 
 ## Shared types and the journal envelope
 
@@ -328,7 +333,7 @@ Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is
 | D3 | AIO-70’s `session` counts its own starts | One start counter for the node, shared by the journal, history stamps and the API; `faults_event.session` stays a count of the starts of the recorder for one rule and equipment (the instance’s run is `run_number`), and monotonic deadlines stay beside the boot id | AIO-457 | v0.2 |
 | D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.6 |
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
-| D6 | Nine records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-224 (`vw_`), AIO-227 (`fp_`), the commissioning issues (`cj_`, `ck_`, `tr_`), the notification issues (`ds_`, `ro_`) | As each is built |
+| D6 | Fifteen records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-159 (`oq_`), AIO-224 (`vw_`), AIO-227 (`fp_`), AIO-985 (`jb_`), the commissioning issues (`cj_`, `ck_`, `sk_`, `tr_`), the notification issues (`ds_`, `ro_`), AIO-925 (`te_`), AIO-926 (`ah_`), AIO-979 (`at_`) | As each is built |
 | D7 | Wording: “node-local id” for program and deployment; journal table called `event` | `pg_`, `dp_`; `base_journal` | Docs sweep | Any time |
 | D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.7 (AIO-286), v0.11 (AIO-205) |
 | D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.7, beside AIO-285 and AIO-286 | v0.7 |

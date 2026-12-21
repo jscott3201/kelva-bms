@@ -7,6 +7,7 @@ paths:
 
 Source: [`docs/design/api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
+[`agent-tools.md`](../../docs/design/agent-tools.md) (AIO-932),
 [`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
 [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
 [`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
@@ -26,6 +27,10 @@ decision, the note wins: tell the lead so this file is corrected.
   as the record that holds it: a command's key for good in its claim row, others 7 days; none on a
   release, whose repeat changes nothing), `If-Match` on drafts, RFC 9457 errors with stable
   codes, refused, failed and unknown kept apart, device text in an untrusted envelope.
+- A change is JSON of at most 64 KiB. The file store's upload routes are the one exception: a raw
+  `application/octet-stream` body with a Content-Length, a size limit of their own, never a form or
+  multipart, everything refusable checked before the body is read, and the same Host, Origin and
+  Sec-Fetch-Site checks ([`file-store.md`](../../docs/design/file-store.md), AIO-979).
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).
@@ -40,13 +45,18 @@ decision, the note wins: tell the lead so this file is corrected.
 - `rmcp`: exact pin aged two weeks, `default-features = false`, server role, Streamable HTTP,
   `legacy_session_mode` off (stateless for every revision), Host and Origin checks set, body capped.
   It appears only in `kelva-api` and, for the stdio bridge, `kelva-cli`.
+- Until v0.11 an agent reads over HTTP with an application token marked "for an agent" (owner,
+  2026-12-21): administrator-issued, 30 days at most, never on a remote road, read effect class only
+  (`agent_token_read_only` otherwise: no probe, replay or job cancel), judged as an agent at level 1, read
+  class only, so every "never" of the agent column binds it, no Read audit, the mark in every audit
+  record, refused while Stop agents is tripped or AI is off for the site. No new ones once agent records exist.
 - `/mcp` accepts agent principals only, by a bearer access token of at most an hour (15 minutes on a
   remote road), got with the client credentials grant from a renewal secret the host holds; it serves
   OAuth protected resource metadata and answers 401 with `WWW-Authenticate`. A token the node did not
   issue is never accepted, and a node token is never passed on.
-- A person holding Connect own agent (every starter role but Auditor, owner 2026-12-21) may make one
-  sponsored agent at Observe; anything higher, and
-  the remote flag, needs an administrator. The remote flag on an agent grant is set only with a
+- A person holding Connect own agent (every starter role but Auditor, Security administrator and
+  Owner) may make one sponsored agent at Observe; anything higher, and the remote flag, needs an
+  administrator. The remote flag on an agent grant is set only with a
   second factor in the last 5 minutes; an agent never counts as a fresh second factor and is never
   local.
 - No tool trips or resets a stop switch (`kelva_stop_agents` is gone). `/mcp` sheds with the last
@@ -54,8 +64,40 @@ decision, the note wins: tell the lead so this file is corrected.
 - Tool lists in catalog order with cache hints; strict input schemas; a `cost` block and page caps on
   every result; a call that needs a person returns the proposal it made, never an `input_required`
   round trip. Tool names and descriptions come from the catalog's authors, never from site data.
-  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points and a
-  30-second wait, counted against the open-stream cap.
+  Watching is `kelva_watch` with a signed cursor bound to the principal, at most 500 points, 200
+  changes and a 30-second wait, counted against the open-stream cap. It also covers alarms, cases,
+  deployments, device health and the agent's own claims, proposals and jobs; a journal gap answers
+  `reset`; a person's reason comes back as untrusted text with the role, never the name.
+- The tool list with its schemas stays under 64 kB (a gate check, a first guess). Suspension counts only
+  a refused right, scope, level, forbid or bound, and a write budget breach.
+- Every change operation in the catalog names its agent road: `commit`, `propose`, `direct` or `none`;
+  one without it does not build. `direct` (no plan) is the closed list of agent-tools.md, held by the
+  gate. `kelva_plan`, `kelva_propose` and `kelva_commit` carry every other kind; never add a tool per
+  kind of change. The four effect classes mean what agent-tools.md says.
+- A named action states its road on its own definition, never on `actions.commit`; the default is
+  `none`. `commit` only if every effect is an Agent-level claim with a lease or a release of the
+  agent's own; `propose` at most if it touches another writer's claim. An action with no effect on a
+  claim takes its act's road in agent-tools.md, "The roads" (acknowledge, shelve and out of service:
+  `propose`), `none` if not listed. Occupant requests of every type are `none` for agents and marked tokens, with no proposal.
+- An agent publishes at level 4 only, a draft in which it wrote every change, label and additive classes
+  only, with the site's agent publishing setting on. Additive is whole: with the right it may add a
+  device and enable a point (owner, 2026-12-21). No agent drafts an allow-list limit, a level table row
+  or, through `kelva_draft_model`, a schedule edit (that is a proposal: a draft revision of the
+  schedule).
+- `commands.renew` (`kelva_renew`): 1 to 50 of the caller's own live claims, no value, the same checks
+  as a write, no write budget, no idempotency key; a refusal leaves the claim to its present lease. One
+  journal entry per call covers its claims and commits with the new ends before the answer; no storage,
+  no renewal.
+- Proposals: 10 open per agent (setting), 200 per node with 50 kept for people, one per agent, act and
+  target (`replaces` swaps the caller's own), 24 hours for an act and 7 days for an edit at most, no
+  repeat of the same act, target and value for 24 hours after a rejection. "Before the trip" compares
+  journal sequence, never wall time. Nobody approves their own. Stop agents withdraws every open one an
+  agent made, in the same act as the claims (owner, 2026-12-21); a later approval is refused with
+  `proposal_withdrawn`, and people's proposals stay.
+- An agent's note: 2,000 characters, one an hour for each occurrence or case unless a person asks for
+  more, one paragraph from each agent on a handover sheet; beyond that `note_limit`.
+- Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept
+  24 hours; at most 2 open per agent; a restart fails it with `node_restarted`, never restarts it.
 - Point tagging tools (device-onboarding.md): `kelva_vocabulary`, `kelva_check_proposal`,
   `kelva_try_rule`, `kelva_fit_template` are level 1 reads; `kelva_draft_model` (level 4) also drafts
   naming rules and profiles. Rule trial and template fit return field names in the untrusted envelope.
@@ -103,5 +145,10 @@ decision, the note wins: tell the lead so this file is corrected.
   stale or unchecked graph said in a header. One writer, temp file renamed into place. The last
   passing revision's file is kept until a newer one passes; if gone, 503, never a failed graph.
   No Oxigraph, no SPARQL.
+- Occupant requests: list types, submit (key required), read status, cancel, and end for staff. A submit
+  for now answers "accepted, starting". One key covers a call of up to 31 dates and returns the same
+  outcomes on a repeat. An unknown id made in the span a restore lost gets `request.lost_in_restore`.
+  The occupant reference goes only to its app and to people who may end requests, never to an agent, an
+  event or a webhook (`after-hours-requests.md`).
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.
