@@ -8,6 +8,8 @@ Status: accepted by the owner on 2026-12-19 with all three questions answered. D
 
 **Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Commission: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
 
+**Amended by [operator-workspace.md](operator-workspace.md), "Drivers" (owner, 2026-12-21).** The networks page (health card and evidence map) and the network and device tools open from Engineering's Drivers tab, on each network's and device's page; Diagnostics keeps the cross-network exchange log, captures and the Logs viewer.
+
 ## Summary and recommendation
 
 Build the troubleshooting toolbox into the node, on the drivers it already runs, rather than asking integrators to run a second BACnet tool beside it. The node owns the BACnet port on its field interface, so a second stack on the same box either fails to bind or loses replies, and it would bypass the request limits that keep the node polite beside an existing building management system (BMS). rusty-bacnet already has almost every tool an integrator needs (scoped discovery, router and BBMD surveys, inventory, the watch hub’s per-point “why”, priority arrays, a frame tap with a decoder, pcap export, an SC connection doctor). The node exposes them through the common driver model’s diagnose half, charged to the same request budget as collection.
