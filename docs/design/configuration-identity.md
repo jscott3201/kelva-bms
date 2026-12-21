@@ -423,7 +423,9 @@ An agent’s effective rights are the overlap of its own grants and its sponsor�
 
 An integrator and an owner both use the same node, and the integrator usually arrives first. Three rules keep that from becoming lock-in.
 
-- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8.
+- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. The mark sits on the person, not on a grant. An agent takes its sponsor's mark. An application or a standalone agent is marked when it is made.
+- An **owner administrator**, wherever a note says so, is a person who holds the Administrator role and is marked as the site's own. It is not the Owner role, which holds no Administer access.
+- Anything an outside party makes (a person, an application, a standalone agent) is marked as an outside party. Once the site has an owner administrator who can sign in, only an owner administrator marks a person, application or standalone agent as the site's own. Until then an outside Administrator may, because the integrator arrives first and has to make the owner's first account; the node shows it on the handover checklist and in the audit trail.
 - Support access is an ordinary, visible grant with an end time. There is no hidden administrator.
 - Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
 
