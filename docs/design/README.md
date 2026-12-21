@@ -111,6 +111,7 @@ schedule crates; the demand and energy crates join it when they exist.
 | [Schedules and calendars](schedules-calendars.md) | AIO-56 | The schedule model and its time rules, BACnet's date and schedule types at full fidelity, following schedules (site, building, zone), the three time shapes across the node (state schedule, window, job), what a schedule produces, after-hours use records, assignment by site model query, and BACnet Schedule and Calendar objects |
 | [Demand response and the demand state](demand-response.md) | AIO-58 | One demand state per demand group from every demand signal, turned into setpoint shifts by verified library sequences; the `kelva-demand` crate, OpenADR 3 and the event report |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | Energy as a ledger: trusted meter intervals, energy by meter, building and use, and emissions from published factor sets stamped with their edition |
+| [Energy baselines and savings](energy-baselines.md) | AIO-930 | What a change to the building saved: one published regression on outdoor temperature, a range on every result, a locked baseline, adjustments a person records, and the import of utility files and bills; built first after v0.12 |
 
 ## API and agents: `kelva-api`
 

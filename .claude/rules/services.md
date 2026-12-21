@@ -16,6 +16,7 @@ Source: [`docs/design/alarms-events.md`](../../docs/design/alarms-events.md) (AI
 [`after-hours-requests.md`](../../docs/design/after-hours-requests.md) (AIO-159),
 [`demand-response.md`](../../docs/design/demand-response.md) (AIO-58),
 [`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md),
+[`energy-baselines.md`](../../docs/design/energy-baselines.md) (AIO-930),
 [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and the owner
 decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
@@ -167,3 +168,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - Every energy answer carries its coverage and basis; a total over meters the reader may not read
   gives no number. Setting a limit and revising a month are
   people's acts (`metering-energy-emissions.md`, "High-use check" and "The energy pages").
+- Savings (after v0.12): never a saving without its range, from a baseline that failed a limit, or for
+  a day outside the temperatures the baseline saw. A locked baseline is refitted only as a new
+  revision with a reason. The node asks about other changes and a person adjusts
+  (`energy-baselines.md`).

@@ -206,6 +206,7 @@ token marked as an agent's.
 | Update, backup, restore, the support bundle, restarting or parking a part | Say so in a note |
 | Read a tenant, a tenancy, a meter share or an after-hours use record, or change one | None, and no proposal. `kelva_model`, `kelva_schedules` and `kelva_reports` leave them out ([site-model.md](site-model.md), "Tenants") |
 | Seal or revise an energy month, choose a factor set | Propose meter facts in a draft |
+| Create, lock, adjust, revise or end a savings study, or import a utility file or bill (after v0.12) | Read a study; propose a study or an adjustment ([energy-baselines.md](energy-baselines.md)) |
 
 ## Watching
 
