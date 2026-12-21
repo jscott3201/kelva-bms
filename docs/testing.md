@@ -33,9 +33,10 @@ hide: timing, ordering or a shared resource is wrong.
   panics in the field instead of wrapping into a wrong value. It unwinds on a panic, which the
   supervisor needs to contain a fault, and it leaves debug assertions off: the engine and the
   other dependencies chose what each of their debug-only checks does in a release build.
-- **The gate's lint part builds the node and the `kelva` tool in the release profile**, so a
-  compile error or warning that only the release profile shows is seen in the pull request, not
-  at packaging. No test runs in release codegen.
+- **The gate's lint part builds the node and the `kelva` tool in the release profile** with
+  warnings denied, so a compile error or warning that only the release profile shows fails the
+  pull request, not the packaging. A dependency's warning cannot fail it: cargo caps the lints of
+  every dependency outside the workspace. No test runs in release codegen.
 
 ## Keeping tests fast and independent
 
