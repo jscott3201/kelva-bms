@@ -35,6 +35,17 @@ Install these:
 
    It prints its version and exits.
 
+## Run the checks as root
+
+The checks pass as root too, for example in a container. The node itself never runs as root, so
+its tests start it as user 65534 (nobody) instead.
+
+- One more test runs as root: it checks that the node refuses to start as root.
+- A line before `Gate OK` says whether the node's refusal of root was tested. It is tested only
+  when the checks run as root.
+- User 65534 must be able to reach the build and the temporary folder. If it cannot, the node's
+  tests fail with one line that says so. Run the checks as a user that is not root.
+
 ## Work on this guide
 
 1. Install the guide's packages and start the preview:

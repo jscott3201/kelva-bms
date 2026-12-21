@@ -63,8 +63,9 @@ corrected.
   only inside an access window, or with the setting "Standing remote access for outside parties" on
   (off by default) and a flag on their grant that has not reached its own end. The node reads the
   party mark, the setting, the flag and any window on every request, so turning the setting off
-  refuses the next one; it also takes the flag off every outside grant. A remote session ends at the
-  remote idle limit.
+  refuses the next one; it also takes the flag off every outside grant. Marking someone an outside
+  party, or disabling them, takes their flag off, and a restore leaves the setting off. A remote
+  session ends at the remote idle limit.
 - Turning that setting on, setting the flag on an outside grant, and renewing or widening a flagged
   grant are kept for an owner administrator (`access.needs_owner_administrator`) in a local session
   (`setting.remote_cannot_widen` otherwise); the note lists the other kept acts. A publish that flags
@@ -170,8 +171,9 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   local only; unpairing may be remote with a fresh second factor.
 - An inspection authority is trusted for the outer tunnel only, never for an inner session.
 - Writes through the link are a site setting (Remote access), off by default; off means read,
-  acknowledge, shelve, note and trip a stop switch only. Emergency, restore, node settings and
-  recovery are never reached through the link.
+  acknowledge, shelve, note and trip a stop switch only, apart from occupant requests, which have
+  their own setting, also off by default, that opens no other write. Emergency, restore, node
+  settings and recovery are never reached through the link.
 - Pairing and unpairing need Administer access and a fresh sign-in; never an agent.
 - Our own clients pin the node's listener key through the listener key statement the node signing
   key signs at each new certificate key, fetched from `/.well-known/kelva/keys`; missing or stale

@@ -6,6 +6,8 @@ Status: all seven owner questions answered on 2026-12-20, each as recommended; t
 
 **Amended by the alignment review (AIO-135, owner, 2026-12-20).** A second scoped exception: the node copies sealed history files, and scheduled bundles (added 2026-12-21, owner, AIO-827), to the site's own archive target (a mounted path or an S3-compatible bucket, [histories.md](histories.md), "Archive targets and hosted retention"), verified by digest and through the egress guard. Every other copy off site still pulls, and a hosted retention service still reads by cursor.
 
+**Amended by the building occupants review (AIO-51, owner, 2026-12-21).** Occupant requests may cross the link under a setting of their own, off by default, while every other write stays off ("Control in").
+
 Design only: nothing here is built or
 measured, and every timing and count is a starting value for the bench to confirm.
 
@@ -22,7 +24,8 @@ rules.
   history files through the link and resumes from its own cursor. The node keeps every record
   durably, so an outage only grows the reader's lag.
 - **Control in stays inside command authority.** Writes through the link are a site setting, off by
-  default. When on, they pass every check a remote write passes.
+  default. When on, they pass every check a remote write passes. Occupant requests have a narrower
+  setting of their own, also off by default.
 - **Post-quantum key exchange from the first build**, and a link key of its own, made at pairing on
   site.
 
@@ -213,13 +216,34 @@ A write through the link is a write from origin remote, road `site-link`.
 
 - **What "writes" covers.** The site setting "Writes through the site link" (settings group Remote
   access, off by default; it widens remote reach, so turning it on from any remote session, the link
-  itself included, is refused) covers every act that changes equipment or the site: point claims and
+  itself included, is refused) covers every act that changes equipment or the site, occupant
+  requests apart (next item): point claims and
   overrides, device actions, test writes, drafts, publish and promotion, settings and authority
   changes, updates. With it off, road `site-link` reads what the grant allows, acknowledges, shelves
   and notes, and trips a stop switch, since lowering authority is never blocked. Unpairing, which
   narrows reach, also stays allowed. With it on, the
   remote ceiling of [remote-administration.md](remote-administration.md) applies to the road exactly as to the VPN roads, and
   that note's table has a `site-link` line saying so.
+- **Occupant requests have their own setting.** "Occupant requests through the site link" (settings
+  group Remote access, off by default; it widens remote reach, so it too is refused from any remote
+  session) lets a tenant app off site submit and cancel the occupant request types the site has
+  defined ([api-agent-interface.md](api-agent-interface.md), "Occupant request actions"), and opens
+  no other write (owner, 2026-12-21, AIO-51). The rest of this item is the design lead's call
+  (2026-12-21).
+  - The app is a service whose grant holds Invoke on those types over named spaces and carries the
+    remote flag. The request keeps its bound, its rate limits and the Request level, and Stop
+    automation refuses it like any other.
+  - The setting does not give the flag. An app run by a tenant or another firm is a service of an
+    outside party, so it holds the flag only as
+    [remote-administration.md](remote-administration.md), "Remote as a permission", allows an outside
+    party. Without it the request is refused, whatever this setting says.
+  - Neither setting implies the other: with writes on and this one off, an occupant request through
+    the link is refused.
+  - A request the node never received is not a request: neither the relay nor the node queues one. A
+    request in place keeps its end when the link drops.
+  - Cases to test: this setting off while writes are on, refused; this setting turned on from a remote
+    session, refused; a grant without the remote flag, refused; app B cancelling app A's request,
+    refused for scope; any other write with only this setting on, refused.
 - The floors of [remote-administration.md](remote-administration.md) stay whatever the setting: no Emergency, no restore, no
   rollback of an update; node settings, recovery and decommission at the console.
 - Every check of [command-authority.md](command-authority.md) applies: right, level, bounds, write

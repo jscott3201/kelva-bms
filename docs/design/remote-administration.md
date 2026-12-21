@@ -9,6 +9,8 @@ note carries a line that points here.
 
 **Amended 2026-12-21 (owner, AIO-854).** A site may turn on standing remote access for outside parties, off by default ("Standing remote access for outside parties"). It changes question 2, which gave outside parties access windows only. The limits around it (the flag's own end, the acts kept for an owner administrator, the check on every request) are design-lead calls.
 
+**Amended by the building occupants review (AIO-51, owner, 2026-12-21).** Occupant requests may cross the site link under a site setting of their own, off by default, that opens no other write. The remote ceiling has a row for them.
+
 ## Summary
 
 Remote administration is one origin, **remote**, with one set of rules, whatever road a person
@@ -153,8 +155,8 @@ other way does nothing while the setting is off, and:
 - a publish that puts the flag on an outside grant while the setting is off is refused
   (`access.standing_remote_off`), whether the draft came from a person, a site directory or a profile;
 - a restored bundle comes back with the setting off and no flag on any outside grant;
-- marking a person, application or standalone agent as an outside party takes the flag off its grants
-  in the same change.
+- marking a person, application or standalone agent as an outside party, or disabling one, takes the
+  flag off its grants in the same change, so turning it back on never brings remote access back.
 
 **Acts kept for an owner administrator.** Each needs a fresh sign-in and a reason. Anyone else is
 refused, an outside Administrator included (`access.needs_owner_administrator`,
@@ -165,14 +167,18 @@ session (`setting.remote_cannot_widen`):
 1. Turning the setting on, or raising the longest flag length.
 2. Setting the flag on an outside party's grant, or moving the flag's end later.
 3. Renewing or widening a grant that carries the flag: a later end, another right or a wider scope,
-   also through an edit to a site-defined role it holds. Someone else may do this once the flag is
-   taken off, which anyone with End access can do.
-4. Resetting the password or second factor of a person whose outside grant carries the flag, or of an
-   owner administrator, since whoever resets a sign-in can then use it.
+   also through an edit to a site-defined role it holds. Another Administrator may do this once the
+   flag is off, unless the owner's side ended that party's access
+   ([settings-and-rights.md](settings-and-rights.md), "Ending access"). Taking the flag off is an act
+   of End access, and of End outside access, which the Owner role holds.
+4. Resetting the password or second factor of a person whose outside grant carries the flag, since
+   whoever resets a sign-in can then use it. The same rule for an owner administrator and others on
+   the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
+   handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
 6. From v0.12, marking an identity provider as the owner's.
 
-A site with no owner administrator therefore cannot turn standing access on.
+Only an owner administrator can turn standing access on, whether or not the site is owner-held yet.
 
 **What still needs a window.** The flag replaces the window for the rights of the grant and nothing
 more. A remote BACnet tunnel still needs an open window. So does every act the remote update apply
@@ -187,12 +193,12 @@ with a second factor in the last 5 minutes. A sponsored agent's flag works only 
 grant carries one that has not ended. The flag goes on the grant of one named person, application or
 agent, never on a group taken from an identity provider.
 
-**Turning it off.** Any Administrator may, from any road, with a fresh sign-in. The confirmation
-first lists every person, application and agent that will lose remote access, so an application that
-carries occupant requests is not cut off unseen. From the next request each is refused, unless a
-window is open for it. Their remote sessions end, and their claims follow the rules for an ended
-session. The same act publishes a revision that takes the flag off every outside grant, so turning
-the setting on again restores none.
+**Turning it off.** Any Administrator may, from any road, with a fresh sign-in and a reason, as for
+every change in this group. The confirmation first lists every person, application and agent that
+will lose remote access, so an application that carries occupant requests is not cut off unseen.
+From the next request each is refused, unless a window is open for it. Their remote sessions end,
+and their claims follow the rules for an ended session. The same act publishes a revision that takes
+the flag off every outside grant, so turning the setting on again restores none.
 
 **Seeing it.** From v0.8 the Sessions and access windows tab says whether the setting is on and lists
 each outside grant that carries the flag, with the flag's end and who set it. The posture view lists
@@ -223,6 +229,7 @@ every session is.
 | Read what the grant allows; toolbox diagnostics | Yes | Yes |
 | Operator-level writes, overrides, acknowledging, shelving | Yes | Yes |
 | The Emergency level | With the right | Never (fixed) |
+| Submit or cancel an occupant request, as a tenant app or for an occupant | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
 | Test writes and checkout runs | Yes | With a local witness |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
 | Device time sync | With the right | With the right |
@@ -230,8 +237,8 @@ every session is.
 | Trip a stop switch | Yes | Yes |
 | Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
-| Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
 | The acts kept for an owner administrator ("Standing remote access for outside parties") | Owner administrator, fresh sign-in | Never |
+| Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
 | Stage and apply an update | Administrator, fresh sign-in | Owner Administrator with a fresh second factor; the health window protects it |
 | Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
 | Restore a bundle, roll back an update | With the right | Never (fixed) |
@@ -242,7 +249,9 @@ every session is.
 
 Road `site-link`: the Remote column applies only while the site setting "Writes through the site
 link" is on. While it is off, that road reads what the grant allows, acknowledges, shelves, adds
-notes and trips a stop switch, nothing else (`site-link.md`, owner decision of 2026-12-19). The
+notes and trips a stop switch, nothing else (`site-link.md`, owner decision of 2026-12-19), with one
+exception: occupant requests from a tenant app have their own setting, "Occupant requests through the
+site link", which opens no other write (owner, 2026-12-21, AIO-51). The
 fixed floors hold either way, and no tunnel rides the site link.
 
 ## Identity across sites
@@ -525,6 +534,7 @@ case 48 of settings-and-rights.md).
 | BACnet routing sessions (widens remote reach) | Off | Off; service role only; service role and management network |
 | Routing session length (widens remote reach) | 8 hours | 1 to 24 hours |
 | Writes through the site link, after the first release (widens remote reach) | Off | On or off |
+| Occupant requests through the site link, after the first release (widens remote reach) | Off | On or off; the site's occupant request types only |
 | Remote BACnet tunnel, after the first release (widens remote reach) | Off | On or off; read-only like a routing session |
 | Remote BACnet tunnel port, after the first release (any change widens remote reach) | 47809 | A UDP port other than every field port, on remote interfaces only |
 | Service network number, and a tunnel's (any change widens remote reach) | None: a session does not open until it is set | 1 to 65534, apart from every network configured or learned on the field side |
@@ -544,7 +554,8 @@ something, so no setting undoes them.
 - No IP routing and no VPN server in the node. BACnet routing and the BACnet tunnel are
   application-layer, read-only, off by default and fenced. No TCP relay to a device.
 - No screen recording or keystroke capture: the audit trail of typed operations is the record.
-- No remote access for occupants; they act only through an application (decided).
+- No remote access for occupants; they act only through an application (decided), which may itself be
+  off site under the occupant request setting above.
 - No hosted service in this repository. The self-hosted relay is open, as decided for AIO-51.
 
 ## Phasing

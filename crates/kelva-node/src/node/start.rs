@@ -34,7 +34,8 @@ use crate::configuration::Configuration;
 const LONGEST_STEP: Duration = Duration::from_secs(20);
 
 /// How many frames of the rule wait for the recorder. It can be held up for five seconds and more by a busy disk, and
-/// then a frame that finds no room is lost. This is more than five minutes of the rule.
+/// then a frame that finds no room is lost. At the 5 s period of AHU-0039 that is more than five minutes of the rule;
+/// a rule with a shorter period gets less time, and at 1 s, the shortest, it is about a minute.
 const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 /// How many connections wait at the port until the API takes them.

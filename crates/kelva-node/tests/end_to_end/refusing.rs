@@ -25,7 +25,7 @@ async fn a_file_that_fails_the_check_starts_nothing() {
     assert_eq!(node.end_within(LONG), Some(1), "{:#?}", node.log);
     let file = site.folder.join("node.toml");
     let mut check = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
-    let mut check = Node::spawn(check.arg("--check").arg(file), site.api);
+    let mut check = site.spawn(check.arg("--check").arg(file));
     assert_eq!(check.end_within(LONG), Some(1));
     assert_eq!(node.log, check.log);
     assert!(node.log[0].contains("is refused"), "{:#?}", node.log);
@@ -86,7 +86,7 @@ async fn a_full_disk_at_the_start_is_said_and_nothing_starts() {
     let site = Site::new().await;
     fs::write(site.folder.join("node.toml"), site.file()).unwrap();
     let mut command = site.command_in_a_shell("trap '' XFSZ; ulimit -f 0");
-    let mut node = Node::spawn(&mut command, site.api);
+    let mut node = site.spawn(&mut command);
     let refused = refusal(&mut node);
     assert!(refused.contains("the store cannot be opened"), "{refused}");
     assert!(node.lines_with("started part=driver").is_empty());
