@@ -65,3 +65,6 @@ wins: tell the lead so this file is corrected.
   takes a reason, commits the row, then deletes the bytes when no other present or replaced attachment
   names them. After a sign-off only an owner administrator removes a file. No agent adds, removes or
   reads a file's bytes. The driver never writes the store: the device action that asked does.
+- Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
+  it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
+  "Companies"). A company is not a tenant.

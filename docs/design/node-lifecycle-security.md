@@ -166,6 +166,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | BACnet/IP to field devices and routers | UDP 47808 | As above |
 | In | SNMP traps and informs from configured devices | UDP 162 | The SNMP notification listener is on, field side |
 | Out | SNMP polls to configured devices | UDP 161 | An SNMP network is configured, field side |
+| Out | Modbus TCP reads to configured gateways and devices | TCP 502 or as configured | A Modbus network is configured, field side (v0.12) |
 | Out | BACnet/SC hub, primary and failover | TCP, the hub’s port, usually 443 | An SC network is configured |
 | Out | Identity provider | TCP 443 | OpenID Connect is configured |
 | Out | Hosts of agent client metadata documents | TCP 443 | Browser sign-in for sponsored agents is on (v0.12; [agent-experience.md](agent-experience.md)) |
@@ -182,7 +183,7 @@ An IT administrator approves a box by what it accepts and what it reaches. The n
 | Out | Site link: the paired relay name (UDP and TCP 443), the ACME certificate authority and the Certificate Transparency monitor it uses, and the site's web proxy where one is named | As [site-link.md](site-link.md), “Exposure and the threat model” | A link is paired |
 | Out | DNS | UDP and TCP 53 | Any named destination above |
 
-Every outbound row but the field-transport rows (BACnet, and later Modbus and SNMP), the time servers, DNS and the model provider is served by the egress guard (threat-model.md, F6); the model provider is called by the assistant process, not the node, with the bounds of [assistant-process.md](assistant-process.md): a client registers with it by kind, and these rows are generated from that registry, so a client cannot go out without a row (AIO-825). The identity provider client (AIO-469) and the Haystack client stay in the guard, and like a log destination and the archive target each entry may allow exact private addresses of its own, because an on-site identity provider or BMS is at a private address: never loopback, link-local, the node's own addresses or a field subnet. The guard and its registry are built at v0.4 Serve (AIO-868), where S6 starts against a test kind.
+Every outbound row but the field-transport rows (BACnet and Modbus, and later SNMP), the time servers, DNS and the model provider is served by the egress guard (threat-model.md, F6); the model provider is called by the assistant process, not the node, with the bounds of [assistant-process.md](assistant-process.md): a client registers with it by kind, and these rows are generated from that registry, so a client cannot go out without a row (AIO-825). The identity provider client (AIO-469) and the Haystack client stay in the guard, and like a log destination and the archive target each entry may allow exact private addresses of its own, because an on-site identity provider or BMS is at a private address: never loopback, link-local, the node's own addresses or a field subnet. The guard and its registry are built at v0.4 Serve (AIO-868), where S6 starts against a test kind.
 
 There is no inbound path from the internet, no phone-home and no licence check.
 
