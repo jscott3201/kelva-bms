@@ -126,22 +126,49 @@ fn a_writer_that_stops_in_the_middle_of_its_turn_holds_up_no_reader() {
     reader.join().unwrap();
 }
 
+impl Intake {
+    fn mark_down_now(&self) {
+        let now = self.0.clock.now();
+        self.mark_down(id(), FieldText::new("no answer"), now)
+            .unwrap();
+    }
+
+    /// Marks the switch down, and disables it.
+    fn lose_and_disable(&self) {
+        self.mark_down_now();
+        self.set_enabled(id(), false).unwrap();
+    }
+}
+
 #[test]
 fn no_writer_changes_a_point_while_another_has_the_turn() {
     type Write = fn(&Intake);
-    let writes: [(&str, Write); 3] = [
-        ("take", |intake| intake.take_now(ON).unwrap()),
-        ("mark_down", |intake| {
-            let now = intake.0.clock.now();
-            let reason = FieldText::new("no answer");
-            intake.mark_down(id(), reason, now).unwrap();
-        }),
-        ("set_enabled", |intake| {
+    let as_made: Write = |_| {};
+    let writes: [(&str, Write, Write); 5] = [
+        ("take", as_made, |intake| intake.take_now(ON).unwrap()),
+        ("mark_down", as_made, Intake::mark_down_now),
+        ("set_enabled", as_made, |intake| {
             intake.set_enabled(id(), false).unwrap();
         }),
+        // A disabled point keeps the mark.
+        (
+            "mark_down on a disabled point",
+            Intake::lose_and_disable,
+            Intake::mark_down_now,
+        ),
+        // An answer that is refused ends the mark all the same.
+        (
+            "take on a disabled point",
+            Intake::lose_and_disable,
+            |intake| {
+                let refused = intake.take_now(ON);
+                assert_eq!(refused, Err(NotTaken::Disabled(id())));
+            },
+        ),
     ];
-    for (name, write) in writes {
+    for (name, prepare, write) in writes {
         let (_clock, intake) = table();
+        prepare(&intake);
         let before = intake.slot().latest();
         let changed = || !Arc::ptr_eq(&before, &intake.slot().latest());
 

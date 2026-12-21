@@ -397,17 +397,45 @@ fn what_the_table_refuses_is_counted_by_reason_and_changes_nothing() {
 
     table.intake.set_enabled(id(1), false).unwrap();
     table.take(table.sample(contract::Value::Number(3.0)));
-    table.down(DownReason::NoRoute, table.now());
     assert_eq!(table.quality(), Quality::Disabled);
     let expected = Counts {
         samples: 1,
         outdated: 2,
         after_now: 1,
         unknown: 1,
-        disabled: 2,
+        disabled: 1,
         ..Counts::default()
     };
     assert_eq!(table.collector.counts(), expected);
+}
+
+#[test]
+fn a_down_mark_of_a_disabled_point_is_taken_and_shows_with_its_reason_once_it_is_enabled() {
+    let table = Table::of(PLAIN_NUMBER);
+    table.take(table.sample(contract::Value::Number(1.0)));
+    table.intake.set_enabled(id(1), false).unwrap();
+    table.clock.advance(SECOND);
+    let silent = table.now();
+    table.down(DownReason::NoAnswer { missed: 3 }, silent);
+    // Another device answers in its place while the point is disabled.
+    table.clock.advance(SECOND);
+    let replaced = table.now();
+    table.down(DownReason::Replaced, replaced);
+    assert_eq!(table.quality(), Quality::Disabled);
+    let counts = table.collector.counts();
+    assert_eq!((counts.downs, counts.disabled), (2, 0));
+
+    table.clock.advance(SECOND);
+    table.intake.set_enabled(id(1), true).unwrap();
+    let reading = table.latest.read(id(1)).unwrap();
+    let PointState::Down { reason, at, last } = reading.state() else {
+        panic!("{reading:?}");
+    };
+    assert!(reason.as_str().contains("another device"), "{reason:?}");
+    assert_eq!((at, last), (replaced, None));
+    // The driver does not tell it again, and the next answer of the device ends it.
+    table.take(table.sample(contract::Value::Number(2.0)));
+    assert_eq!(table.value(), Some(Value::Number(2.0)));
 }
 
 #[test]

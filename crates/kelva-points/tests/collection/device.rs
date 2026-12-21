@@ -72,6 +72,7 @@ fn announced(instance: u32) -> Bytes {
 struct Node {
     clock: SimulatedClock,
     link: InMemoryLink,
+    intake: Intake,
     latest: LatestValues,
     collector: Arc<Collector>,
     driver: Driver,
@@ -112,7 +113,7 @@ impl Node {
         });
         let intake = Intake::new(points, clock.clock(), 1).unwrap();
         let latest = intake.latest_values();
-        let collector = Arc::new(Collector::new(intake));
+        let collector = Arc::new(Collector::new(intake.clone()));
 
         let device = DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap();
         let settings = NetworkSettings {
@@ -138,6 +139,7 @@ impl Node {
         Self {
             clock,
             link,
+            intake,
             latest,
             collector,
             driver,
@@ -299,6 +301,77 @@ async fn no_point_looks_fresh_while_the_link_is_gone_or_another_device_answers()
     // The old device may have been asked for the last time before or after the other one started.
     assert!(seen.len() <= 2, "{seen:?}");
     assert_eq!(seen.last(), Some(&[Quality::Down; 3]));
+    assert!(node.down_reason().contains("another device"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_point_disabled_while_its_device_stops_answering_reads_down_once_enabled_until_it_answers()
+ {
+    let node = Node::start();
+    let device = node.start_device(DeviceOptions::default()).await;
+    node.pass(SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+
+    // The driver goes on reading the point, and the table takes nothing of it.
+    node.intake.set_enabled(id(1), false).unwrap();
+    node.pass(10 * SECOND).await;
+    device.stop_answering();
+    node.pass(60 * SECOND).await;
+    let lost = [Quality::Disabled, Quality::Down, Quality::Down];
+    assert_eq!(node.qualities(), lost);
+
+    // The driver told the loss once, and does not tell it again for a point that is enabled.
+    let downs = node.collector.counts().downs;
+    assert_eq!(downs, 3);
+    node.intake.set_enabled(id(1), true).unwrap();
+    let enabled = node.now();
+    node.pass(60 * SECOND).await;
+    assert_eq!(node.collector.counts().downs, downs);
+    assert_eq!(node.qualities(), [Quality::Down; 3]);
+    assert_eq!(
+        node.down_reason(),
+        "the device did not answer 3 requests in a row"
+    );
+    let found = |number| match node.latest.read(id(number)).unwrap().state() {
+        PointState::Down { at, last, .. } => (at, last.is_some()),
+        other => panic!("{other:?}"),
+    };
+    // Found with the others, and with no value from before the disabling beside it.
+    assert_eq!(found(1), (found(2).0, false));
+    assert!(found(1).0.monotonic() < enabled);
+
+    device.resume_answering();
+    node.watch_for(120 * SECOND, |node| {
+        let reading = node.latest.read(id(1)).unwrap();
+        if let Some(arrival) = reading.arrival() {
+            assert!(arrival.received > enabled, "{reading:?}");
+        }
+    })
+    .await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_point_disabled_while_another_device_answers_in_its_place_reads_down_for_that_once_enabled()
+ {
+    let node = Node::start();
+    let _device = node.start_device(DeviceOptions::default()).await;
+    node.pass(7 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+
+    node.intake.set_enabled(id(1), false).unwrap();
+    let other = DeviceOptions {
+        instance: DeviceOptions::default().instance + 1,
+        ..DeviceOptions::default()
+    };
+    let _other = node.start_device(other).await;
+    node.pass(120 * SECOND).await;
+    let replaced = [Quality::Disabled, Quality::Down, Quality::Down];
+    assert_eq!(node.qualities(), replaced);
+
+    node.intake.set_enabled(id(1), true).unwrap();
+    node.pass(60 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Down; 3]);
     assert!(node.down_reason().contains("another device"));
 }
 

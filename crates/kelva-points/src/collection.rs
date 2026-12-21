@@ -10,9 +10,10 @@
 //! up anew, or because the driver does not ask for it. A point that declares no unit takes the number as
 //! it is.
 //!
-//! A down mark is told once, when the driver finds the loss. A point that is disabled and enabled
-//! again while its device is lost therefore shows as never read, and not as down, until the device
-//! answers or the reason of the loss changes.
+//! A down mark is told once, when the driver finds the loss. The table keeps it while the point is
+//! disabled, and takes one that comes then, so a point that is enabled again while its device is lost
+//! or replaced is down, with the driver's reason and time. A mark that the driver dated before the
+//! enabling and that the collector hands over only after it is refused, as the table's time rule says.
 //!
 //! A driver's stream holds at most one sample and one down mark for a point, the newest, so a
 //! collector that falls behind loses the samples in between and never the last state. The driver
@@ -41,11 +42,12 @@ pub struct Collector {
 pub struct Counts {
     /// Samples that the table took, those without a usable value among them.
     pub samples: u64,
-    /// Down marks that the table took.
+    /// Down marks that the table took, those of disabled points among them: it keeps them for when the
+    /// point is enabled again.
     pub downs: u64,
     /// Updates from before what the table already knew of the point. A few are normal.
     pub outdated: u64,
-    /// Updates of a point that is disabled. They are normal until its collection ends.
+    /// Samples of a point that is disabled. They are normal until its collection ends.
     pub disabled: u64,
     /// Updates of a point that the table does not have. Any is a mistake of whoever watches points.
     pub unknown: u64,
