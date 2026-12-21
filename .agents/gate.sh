@@ -80,4 +80,8 @@ case "$mode:$#" in
   web:1) web; guide ;;
   *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
 esac
+# The node refuses to run as root, so its process tests run differently as root (docs/testing.md).
+if [ "$(id -u)" -eq 0 ]; then
+  echo "This gate ran as root: the node's process tests start the node as user 65534, and one test checks its refusal of root."
+fi
 echo "Gate OK ($mode)."
