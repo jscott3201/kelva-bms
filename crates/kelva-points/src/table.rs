@@ -92,9 +92,30 @@
 //! A value ages from the [`Moment`] at which its answer arrived, and not from when it was taken in.
 //! One that waited in a queue for an hour is an hour old, and may be stale from the start.
 //!
-//! What is known of a point never goes back in time. An observation or a down mark from before the
-//! sample, the down mark or the enabling that is there is refused. So the receive time of a point
-//! never goes back for a reader either.
+//! What is known of a point never goes back in time. An observation from before the sample, the
+//! down mark or the enabling that is there is refused. A down mark from before the newest word of the
+//! device is refused: an answer that was handed over for the point, taken in or not, or another mark.
+//! Nothing from before the table was made is taken in. So the receive time of a point, and the time of
+//! its down mark, never go back for a reader either.
+//!
+//! The enabling bounds the value and not the down mark. A value read before the enabling is not one
+//! read since, but a loss found before it is still the newest that is known of the device.
+//!
+//! # A point that is disabled and enabled again
+//!
+//! A disabled point holds no sample, and one that is enabled again has no value until an answer comes
+//! that arrived since. What it keeps is its down mark. A driver tells the loss of a device once, and
+//! not again when a point of it is enabled, so the table keeps the newest down mark of a point while
+//! it is disabled, and takes a new one then too, and after the enabling one that was found before it.
+//! A point that is enabled while its device is lost or replaced is down, with the driver's reason and
+//! time, and not never read, in whatever order the loss, the enabling and the mark came.
+//!
+//! An answer of the device ends a down mark that is not from after it, whether the table takes the
+//! answer in or not. One that comes for a disabled point is refused, and so is one that arrived before
+//! the enabling, and either ends the mark all the same, and has a mark from before it refused
+//! afterwards: the device answered. The one exception is an answer dated after now. That time is a
+//! mistake of the caller and says nothing of the device, so the answer is refused and changes nothing,
+//! on a disabled point too. No mark outlives any other answer that the table was given.
 //!
 //! # One table for one start of the node
 //!
@@ -181,19 +202,28 @@ impl Slot {
 }
 
 /// All that the table knows of one point. It is replaced whole and never changed.
+///
+/// `heard` is never after `as_of`. A down mark is the newest word of the device, so its time is
+/// `heard`, and `last` is never after `heard`. An entry never follows one with a later `heard` or
+/// `as_of`. A disabled point has no `last`.
 #[derive(Debug)]
 struct Entry {
     point: Arc<Point>,
-    /// The time of the newest thing known: the sample, the down mark or the enabling. Nothing from
-    /// before it is taken in.
+    /// The bound of a sample: the later of `heard` and the enabling. No value from before it is taken
+    /// in.
     as_of: MonotonicTime,
-    /// What the driver said last, when that was that the device does not answer.
+    /// The bound of a down mark: when the newest word of the device was found, an answer handed over
+    /// for the point, taken in or not, or a down mark. The making of the table counts as one, and the
+    /// enabling does not. No down mark from before it is taken in.
+    heard: MonotonicTime,
+    /// What the driver said last, when that was that the device does not answer and no answer came
+    /// since. It is kept while the point is disabled, and shows once the point is enabled again.
     down: Option<DownMark>,
     /// The last sample taken in since the point was enabled.
     last: Option<Sample>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct DownMark {
     reason: FieldText,
     at: Moment,
@@ -270,12 +300,31 @@ impl Intake {
     /// # Errors
     ///
     /// [`NotTaken`] when the table has no such point, when the point is disabled, when something
-    /// newer is known of it, or when the observation is from after now. Nothing changes then, and no
-    /// sequence number is used.
+    /// newer is known of it, or when the observation is from after now. Its value is not taken in
+    /// then, and no sequence number is used. Only one thing changes, and only when the point is
+    /// disabled or the observation is outdated: the device answered, so a down mark that is not from
+    /// after the observation ends, and a down mark from before it is refused afterwards. An observation
+    /// from after now changes nothing, also when it is refused because the point is disabled.
     pub fn take(&self, point: PointId, observation: Observation) -> Result<(), NotTaken> {
         let slot = self.0.slot(point)?;
         let mut sequence = self.0.writing();
-        let entry = self.0.entry_for(slot, point, observation.arrived)?;
+        let entry = slot.latest();
+        let received = observation.arrived.monotonic();
+        let in_time = self.0.in_time(entry.as_of, point, received);
+        let refused = if entry.point.enabled {
+            in_time.err()
+        } else {
+            Some(NotTaken::Disabled(point))
+        };
+        if let Some(refused) = refused {
+            // A time that has not come yet is a mistake of the caller, and says nothing of the device.
+            if in_time != Err(NotTaken::AfterNow(point))
+                && let Some(answered) = entry.answered(received)
+            {
+                slot.replace(answered);
+            }
+            return Err(refused);
+        }
         let value = observation
             .value
             .map_err(BadCause::Unreadable)
@@ -287,7 +336,6 @@ impl Intake {
                     .map(|(value, received)| (value.clone(), received)),
             });
         *sequence += 1;
-        let received = observation.arrived.monotonic();
         let arrival = Arrival {
             stamp: ReceiveStamp {
                 time: observation.arrived.civil(),
@@ -301,6 +349,7 @@ impl Intake {
         slot.replace(Entry {
             point: Arc::clone(&entry.point),
             as_of: received,
+            heard: received,
             down: None,
             last: Some(Sample { value, arrival }),
         });
@@ -310,30 +359,41 @@ impl Intake {
     /// Marks a point down because its device does not answer. `at` is when the driver found that, and
     /// `reason` is the driver's, and may hold the device's words.
     ///
-    /// The last good value stays beside it, marked. The next observation that is taken in ends it.
-    /// Another mark replaces this one, with its reason and its time. To say more about the same
-    /// silence, give the same time again.
+    /// The last good value stays beside it, marked. The next observation that is not from before it
+    /// ends it, whether that is taken in or not, unless the observation is dated after now. Another
+    /// mark replaces this one, with its reason and its time.
+    /// To say more about the same silence, give the same time again.
+    ///
+    /// A disabled point takes the mark too, and keeps it. It reads disabled all the same, and down
+    /// once it is enabled, unless the device has answered since. A mark that was found before the
+    /// point was enabled, and comes after, is taken like any other.
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when the table has no such point, when the point is disabled, when something
-    /// newer is known of it, or when `at` is after now. Nothing changes then.
+    /// [`NotTaken`] when the table has no such point, when the device was heard from after `at`, by
+    /// an answer or another mark, or when `at` is after now. Nothing changes then.
     pub fn mark_down(&self, point: PointId, reason: FieldText, at: Moment) -> Result<(), NotTaken> {
         let slot = self.0.slot(point)?;
         let _writing = self.0.writing();
-        let entry = self.0.entry_for(slot, point, at)?;
+        let entry = slot.latest();
+        let found = at.monotonic();
+        self.0.in_time(entry.heard, point, found)?;
         slot.replace(Entry {
             point: Arc::clone(&entry.point),
-            as_of: at.monotonic(),
+            // A mark from before the enabling leaves the bound of a sample where it is.
+            as_of: entry.as_of.max(found),
+            heard: found,
             down: Some(DownMark { reason, at }),
             last: entry.last.clone(),
         });
         Ok(())
     }
 
-    /// Enables or disables a point. A point that changes loses all that was known of it: an enabled
-    /// one is never read until an answer comes that arrived since, however fresh the value was when
-    /// it was disabled. A point that is as asked already stays as it is.
+    /// Enables or disables a point. A point that changes loses its sample: an enabled one has no
+    /// value until an answer comes that arrived since, however fresh the value was when it was
+    /// disabled. It keeps its down mark, so that one enabled while its device is lost reads down, with
+    /// the driver's reason and time, and not never read. A point that is as asked already stays as it
+    /// is.
     ///
     /// # Errors
     ///
@@ -347,9 +407,20 @@ impl Intake {
                 enabled,
                 ..Point::clone(&entry.point)
             };
-            // Everything taken in so far is from before this reading of the clock.
-            let now = self.0.clock.now().monotonic();
-            slot.replace(Entry::without_sample(point, now));
+            let as_of = if enabled {
+                // Everything taken in so far is from before this reading of the clock.
+                self.0.clock.now().monotonic().max(entry.as_of)
+            } else {
+                entry.as_of
+            };
+            slot.replace(Entry {
+                point: Arc::new(point),
+                as_of,
+                // Neither the enabling nor the disabling is news of the device.
+                heard: entry.heard,
+                down: entry.down.clone(),
+                last: None,
+            });
         }
         Ok(())
     }
@@ -405,31 +476,62 @@ impl Table {
         self.sequence.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The entry that something found at `at` may replace. Only a writer whose turn it is calls this,
-    /// and it keeps the turn until it has replaced the entry.
-    fn entry_for(&self, slot: &Slot, point: PointId, at: Moment) -> Result<Arc<Entry>, NotTaken> {
-        let entry = slot.latest();
-        if !entry.point.enabled {
-            return Err(NotTaken::Disabled(point));
-        }
-        if at.monotonic() > self.clock.now().monotonic() {
+    /// Whether something found at `at` may follow an entry whose bound for it is `bound`: the entry's
+    /// `as_of` for a sample, its `heard` for a down mark. Only a writer whose turn it is calls this,
+    /// with the entry that is there, and it keeps the turn until it has replaced it.
+    fn in_time(
+        &self,
+        bound: MonotonicTime,
+        point: PointId,
+        at: MonotonicTime,
+    ) -> Result<(), NotTaken> {
+        if at > self.clock.now().monotonic() {
             return Err(NotTaken::AfterNow(point));
         }
-        if at.monotonic() < entry.as_of {
+        if at < bound {
             return Err(NotTaken::Outdated(point));
         }
-        Ok(entry)
+        Ok(())
     }
 }
 
 impl Entry {
+    /// A point of which nothing is known from before `as_of`.
     fn without_sample(point: Point, as_of: MonotonicTime) -> Self {
         Self {
             point: Arc::new(point),
             as_of,
+            heard: as_of,
             down: None,
             last: None,
         }
+    }
+
+    /// What follows this entry when the device answered at `received`, by an answer that is not taken
+    /// in: a down mark that is not from after the answer ends, and the answer counts as heard. `None`
+    /// when that changes nothing.
+    ///
+    /// `received` is never after now: the caller keeps such a time out, since it says nothing of the
+    /// device and would have everything after refused for its time.
+    fn answered(&self, received: MonotonicTime) -> Option<Self> {
+        let down = self
+            .down
+            .as_ref()
+            .filter(|mark| mark.at.monotonic() > received);
+        let heard = self.heard.max(received);
+        // Only a disabled point can be given an answer from after its bound for a sample.
+        let as_of = self.as_of.max(heard);
+        let same = (down.is_some(), heard, as_of) == (self.down.is_some(), self.heard, self.as_of);
+        if same {
+            return None;
+        }
+        Some(Self {
+            point: Arc::clone(&self.point),
+            as_of,
+            heard,
+            down: down.cloned(),
+            last: self.last.clone(),
+        })
     }
 
     /// The last value that passed and when it arrived: that of the last sample, or the one kept from
@@ -588,17 +690,21 @@ pub enum PointState<'a> {
         /// The last good value, from before the bad sample. `None` when there was none.
         last: Option<LastValue<'a>>,
     },
-    /// The driver said that the device does not answer. Ends with the next sample, and never by
-    /// itself.
+    /// The driver said that the device does not answer. Ends with the next answer that is not from
+    /// before it, taken in or not, and never by itself. An answer dated after now ends nothing.
+    ///
+    /// A point that is disabled and enabled again keeps it, so its time can be from before the
+    /// enabling.
     Down {
         /// Why, in the driver's words. It may hold the device's words.
         reason: &'a FieldText,
         /// When the driver found that the device does not answer.
         at: Moment,
-        /// The last good value. `None` when there was none.
+        /// The last good value. `None` when there was none since the point was enabled.
         last: Option<LastValue<'a>>,
     },
-    /// The point is not collected. Ends when it is enabled, as never read.
+    /// The point is not collected. Ends when it is enabled: as down when the last that the driver said
+    /// of its device is that it does not answer, and as never read otherwise.
     Disabled,
     /// No sample has come since the node started or the point was enabled. Ends with the first
     /// sample, or with down.
@@ -652,15 +758,24 @@ impl fmt::Display for UnknownPoint {
 
 impl Error for UnknownPoint {}
 
-/// Why the intake did not take something in. Nothing changed.
+/// Why the intake did not take something in.
+///
+/// Nothing changed, with one exception: an observation that is refused as [`Disabled`](Self::Disabled)
+/// or [`Outdated`](Self::Outdated) still says that the device answered, unless it is dated after now.
+/// It ends a down mark that is not from after it, and has one from before it refused afterwards. An
+/// observation of a disabled point that is dated after now is refused as `Disabled`, and changes
+/// nothing, as one refused as [`AfterNow`](Self::AfterNow) does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotTaken {
     /// The table has no point with this id.
     UnknownPoint(PointId),
-    /// The point is disabled, so nothing may be collected for it.
+    /// The point is disabled, so no sample may be collected for it. A down mark is taken all the same,
+    /// and never refused for this.
     Disabled(PointId),
-    /// Something newer is known of the point: a sample, a down mark, or that it was enabled since.
-    /// What waited too long is not wanted any more, and the driver goes on.
+    /// Something newer is known of the point. For a sample: a sample, a down mark, an answer that was
+    /// not taken in, or that the point was enabled since. For a down mark: an answer of the device,
+    /// taken in or not, or another mark; the enabling is not one. What waited too long is not wanted
+    /// any more, and the driver goes on.
     Outdated(PointId),
     /// The time given is after the table's own reading of the clock. It is a mistake of the caller,
     /// such as a time from another clock.
