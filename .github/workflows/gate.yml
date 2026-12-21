@@ -8,13 +8,15 @@ name: Gate
 # - A merge into development runs the same way on the merge commit. Its runs are the only ones that
 #   save the Rust caches, so every pull request starts from development's dependencies and pull
 #   requests do not crowd development's entries out of the repository's 10 GB cache.
+# - A release merged into main runs on main's new commit, so every commit on main has its own CI OK.
+#   A pushed merge commit runs every lane. It restores development's caches and saves none.
 # - A daily run on development runs every lane: new advisories for cargo-deny, a changed runner
 #   image or toolchain under an unchanged tree, and warm caches.
 on:
   pull_request:
     branches: [development, main]
   push:
-    branches: [development]
+    branches: [development, main]
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
@@ -29,9 +31,10 @@ defaults:
 env:
   CARGO_TERM_COLOR: always
 
-# A newer push to a pull request cancels the older run. Every merge into development gets its own
-# run: a queued merge run is never dropped for a later one, which may skip a lane the earlier
-# merge needed and would leave its caches unsaved.
+# A newer push to a pull request cancels the older run. Every push to development or main gets its
+# own run, grouped by its commit: a queued push run is never dropped for a later one, which may
+# skip a lane the earlier push needed, would leave development's caches unsaved and would leave
+# that commit with no CI OK.
 concurrency:
   group: gate-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -47,8 +50,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          # The commit and its parents: the pull request's merge commit and its base, or a merge
-          # into development and the commit before it.
+          # The commit and its parents: the pull request's merge commit and its base, a pushed
+          # commit and the one before it, or both parents of a pushed merge commit.
           fetch-depth: 2
       - id: lanes
         env:
