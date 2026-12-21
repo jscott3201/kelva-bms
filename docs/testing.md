@@ -48,8 +48,10 @@ hide: timing, ordering or a shared resource is wrong.
 - **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
   run in milliseconds. Code that reads the time takes the node's clock (`kelva_base::clock`): give
   it a `SimulatedClock` and step that. The type needs `kelva-base`'s feature `simulated-clock`,
-  enabled in `[dev-dependencies]` only. The two clocks do not follow each other, so a test of code
-  that also waits on Tokio steps both by the same amount.
+  enabled in `[dev-dependencies]` only, so that neither binary can ship a steppable clock:
+  [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses it anywhere else
+  outside the bench. The two clocks do not follow each other, so a test of code that also waits on
+  Tokio steps both by the same amount.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -124,6 +126,16 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
   allowed. Lint runs it, on the graph cargo resolves, and hygiene checks its rules.
+- **Crate graph.** [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) holds the
+  crates to the layer order in `AGENTS.md` ("Layout"). It refuses a dependency of any kind on a
+  crate in a layer above, a crate of the node other than `kelva-base` that `kelva-cli` builds with,
+  and `kelva-base`'s `simulated-clock` turned on outside `[dev-dependencies]` by any crate but the
+  bench's. A crate in `crates/` that its table does not place fails it too. Lint runs it on the
+  graph cargo resolves, and hygiene checks its rules. Lint then checks each workspace member
+  alone, with warnings denied. Clippy and the tests build the workspace together, and there cargo
+  builds each crate once with every feature any member asks of it, so a crate that compiles only
+  because another member turns a feature on would pass them (`kelva-base` is never built there
+  without `store`).
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. Hygiene runs it
@@ -134,8 +146,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **File size.** [`scripts/check-file-size.py`](../scripts/check-file-size.py) refuses a source file
   with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
   what counts.
-- **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc,
-  cargo-deny, the release build) and test (nextest, doctests) run on separate runners with separate
+- **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
+  each crate alone, rustdoc, cargo-deny, the release build) and test (nextest, doctests) run on separate runners with separate
   caches: check and release builds do not share artefacts with test builds, so one cache would hold
   both and evict sooner. The lint cache keeps the dependencies' release builds beside their check
   builds, so a warm run compiles only the workspace's own crates in release.
