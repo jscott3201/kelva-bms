@@ -1,0 +1,12 @@
+# Clippy's settings for the whole workspace. The lint levels are in the root Cargo.toml.
+#
+# A failed unwrap or expect in a test fails the test, and so does a panic: that is what a test is for.
+# These settings cover `#[test]` functions and `#[cfg(test)]` modules. They do not cover a helper of an
+# integration test (under `tests/`) that is not a `#[test]` function, so such a test allows the lints at
+# its root.
+#
+# Clippy has no such setting for `unreachable!`, and no test uses it: a test that meets what it did not
+# expect panics with what it found. One that needs it allows `clippy::unreachable` in its own module.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

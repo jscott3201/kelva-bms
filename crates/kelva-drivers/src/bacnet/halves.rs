@@ -195,6 +195,9 @@ impl<T: TransportPort + 'static> Reader<T> {
         Ok(devices)
     }
 
+    /// Reads `points` once, for the caller. Its samples move neither floor of the device's down marks, its
+    /// last answer nor what was handed on, so they must reach no stream and no table unless whoever sends
+    /// them raises that floor first, as the board's `read_back` does.
     async fn read_now(&self, points: &[PointId], cause: Cause) -> Result<Vec<Sample>, CallError> {
         let board = &self.0.board;
         let is_there = || {

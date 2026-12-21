@@ -12,12 +12,23 @@
 //!    read is still [young enough](levels::levels). If it is not, the steps begin again from 2, one time at
 //!    most. Nothing that writes was sent then, and the second time the order ends as
 //!    [`NotSent::Outdated`].
-//! 5. The device's name and the priority array are read again.
+//! 5. The device's name, the present value, the unit and the priority array are read again, as in step 2.
+//!    This read alone says what came of the order. After a write, when that read confirmed the device and
+//!    a point at the slot would take what it found, the present value's Status_Flags are read next,
+//!    together with the device's name, in a request of their own. The [value read back](read_back) then
+//!    goes with its flags and unit to the stream of each such point, as an ordinary sample. Nothing of that
+//!    changes the report.
+//!
+//! A release reads back for the report alone and sends exactly the requests it sent before: lowering
+//! authority keeps its pace however many claims end together. The value it leaves comes to the points with
+//! the next regular read.
 //!
 //! A request that writes and gets no answer is never sent again. Each step runs for as long as
-//! [`Limits::longest_call`](super::Limits::longest_call) at most, and ends when the driver is stopped.
+//! [`Limits::longest_call`](super::Limits::longest_call) at most, and ends when the driver is stopped. The
+//! read of the flags after a write is one more such step.
 
 mod levels;
+mod read_back;
 mod spot;
 
 use std::future::pending;
@@ -267,7 +278,8 @@ impl<T: TransportPort + 'static> Run<T> {
         done
     }
 
-    /// The steps 2 to 5. [`NotSent::Outdated`] says that they may begin again.
+    /// The steps 2 to 5, and after a write the value read back for the points at the slot.
+    /// [`NotSent::Outdated`] says that they may begin again.
     async fn steps(&mut self, call: &Call<'_>, work: &Work) -> Result<Report, NotSent> {
         let (board, connection) = (&self.network.board, &*self.connection);
         let (spot, end) = (&work.spot, &mut self.end);
@@ -324,7 +336,14 @@ impl<T: TransportPort + 'static> Run<T> {
             // Whoever does not wait for the end of it does not know what the device says.
             Err(_) => WriteAnswer::Nothing,
         };
+        // Where the read back begins, and the time of its sample.
+        let reading = board.mark();
         let after = levels(board, connection, call, spot, end).await;
+        if let Ok(seen) = &after
+            && let Change::Write { .. } = work.change
+        {
+            read_back::publish(board, connection, call, spot, seen, reading, end).await;
+        }
         Ok(Report {
             before,
             taken,
