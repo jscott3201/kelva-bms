@@ -503,7 +503,8 @@ impl View {
         self.lock().storage.clone()
     }
 
-    fn find(&self, is_wanted: impl Fn(&Claim) -> bool) -> Option<Claim> {
+    /// The first claim shown that `is_wanted`. It clones that one alone.
+    pub(super) fn find(&self, is_wanted: impl Fn(&Claim) -> bool) -> Option<Claim> {
         let shown = self.lock();
         let found = shown.claims.values().find(|claim| is_wanted(claim));
         found.cloned()

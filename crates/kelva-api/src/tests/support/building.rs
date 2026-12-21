@@ -112,6 +112,8 @@ pub struct Building {
     pub link: InMemoryLink,
     pub device: SimulatedDevice,
     pub folder: Folder,
+    /// What the driver of each node that starts from now on may ask for and keep.
+    pub driver: DriverLimits,
     time: AbortHandle,
 }
 
@@ -137,6 +139,7 @@ impl Building {
             clock,
             link,
             folder: Folder::new(),
+            driver: DriverLimits::default(),
             time: time.abort_handle(),
         }
     }
@@ -167,7 +170,7 @@ impl Building {
                 instance: DEVICE,
                 address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
             },
-            limits: DriverLimits::default(),
+            limits: self.driver,
         };
         let link = self.link.clone();
         let driver = start_on(network, self.clock.clock(), move || Ok(link.node_port()));
@@ -376,17 +379,7 @@ impl Node {
 
     /// Somebody who does not come through the API commands the fan.
     pub fn command_by_another(&self, key: &str, on: bool) -> JoinHandle<()> {
-        let request = WriteRequest {
-            key: RequestKey::new(key).unwrap(),
-            writer: grace(),
-            point: point(FAN),
-            level: Level::Operator,
-            value: Value::Boolean(on),
-            unit: None,
-            reason: FieldText::new("Filter change"),
-            end: AskedEnd::Default,
-        };
-        let answer = self.commands.write(request);
+        let answer = self.commands.write(fan_by_grace(key, on));
         tokio::spawn(async move { drop(answer.await) })
     }
 
@@ -421,6 +414,20 @@ impl Node {
 
 fn grace() -> Writer {
     Writer::PersonAsNamed(PersonName::new("Grace").unwrap())
+}
+
+/// A request of Grace's to turn the fan on or off.
+pub fn fan_by_grace(key: &str, on: bool) -> WriteRequest {
+    WriteRequest {
+        key: RequestKey::new(key).unwrap(),
+        writer: grace(),
+        point: point(FAN),
+        level: Level::Operator,
+        value: Value::Boolean(on),
+        unit: None,
+        reason: FieldText::new("Filter change"),
+        end: AskedEnd::Default,
+    }
 }
 
 /// The path that commands of a point go to.
