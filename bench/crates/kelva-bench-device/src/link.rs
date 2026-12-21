@@ -34,9 +34,10 @@ pub(crate) enum Traffic {
 /// that the script wants changed.
 ///
 /// A lost frame is an ordinary loss to both ends: the send succeeds, and the frame never arrives.
-/// On UDP the link also takes frames from this machine only. The transport binds port 0 on the
-/// wildcard address even for a loopback interface, so without this a machine on the same network
-/// could reach the device.
+/// On UDP the link also takes frames from a loopback source only, so from this machine. It is a
+/// guard behind the others: the device binds 127.0.0.1 itself, and the stack drops a unicast that
+/// was not sent to the device's own address. Should either of them ever let a frame from another
+/// machine through, the link still drops it.
 pub(crate) struct ScriptedLink {
     transport: AnyTransport,
     traffic: watch::Receiver<Traffic>,
