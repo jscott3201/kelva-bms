@@ -74,7 +74,8 @@ async fn commands_have_a_limit_and_releases_have_none() {
     // One that is refused makes a row too, so it counts.
     let refused = node.command(AIR, "c", &to(21.0)).await;
     assert_eq!(refused.code(), "point_not_allowed");
-    for (key, body) in [("d", to(22.0)), ("a", to(21.0))] {
+    // Another request under the key of an open claim is a new one too. Its repeat would be told its claim.
+    for (key, body) in [("d", to(22.0)), ("a", to(22.0))] {
         let answer = node.command(SETPOINT, key, &body).await;
         assert_eq!(answer.status, 429);
         assert_eq!(

@@ -105,7 +105,7 @@ proptest! {
             after: read_back.as_ref().map(|slots| levels_at(time, slots)).ok_or(CallError::NoAnswer),
         };
         let is_refused = matches!(answer, WriteAnswer::Refused(_));
-        let (step, _) = Held::new(claim(2), earlier).written(&write, IN_FLIGHT, after(time));
+        let (step, _) = Held::new(claim(2), earlier, first_run()).written(&write, IN_FLIGHT, after(time));
         // It may have failed at once.
         let Some(mut held) = step else { return Ok(()) };
         let until = time + IN_FLIGHT;

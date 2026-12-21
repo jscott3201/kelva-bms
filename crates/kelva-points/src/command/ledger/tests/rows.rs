@@ -403,6 +403,13 @@ fn any_claim() -> impl Strategy<Value = Claim> {
             reason,
         },
     );
+    let boots = proptest::sample::select(vec!["first", "second", "a-run-of-the-machine"]);
+    let under_way = (any_length(), any_length(), boots).prop_map(|(spent, seen, boot)| UnderWay {
+        spent,
+        seen: MonotonicTime::from_origin(seen),
+        boot: BootId::new(boot).unwrap(),
+    });
+    let ending = (ending, under_way);
     let basics = (any_value(), unit, any_text(), asked_end, any::<bool>());
     let times = (
         any_time(),
@@ -428,7 +435,10 @@ fn any_claim() -> impl Strategy<Value = Claim> {
                 let (time, instant, length, ends_at) = times;
                 let mut claim = claim(1, 1);
                 let needs_an_ending = matches!(state, ClaimState::Ending { .. });
-                claim.ending = (needs_an_ending || tries % 2 == 0).then_some(ending);
+                let (ending, under_way) = ending;
+                let has_an_ending = needs_an_ending || tries % 2 == 0;
+                claim.ending = has_an_ending.then_some(ending);
+                claim.under_way = has_an_ending.then_some(under_way);
                 claim.value = value;
                 claim.level = level;
                 claim.unit = scale.map(|scale| PointUnit {
