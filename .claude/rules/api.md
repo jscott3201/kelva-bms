@@ -70,8 +70,9 @@ decision, the note wins: tell the lead so this file is corrected.
   as a write, no write budget, no idempotency key; a refusal leaves the claim to its present lease.
 - Proposals: 10 open per agent (setting), 200 per node with 50 kept for people, one per agent, act and
   target (`replaces` swaps it), 24 hours for an act and 7 days for an edit at most, no repeat for 24
-  hours after a rejection. Nobody approves their own. What Stop agents does to open ones is an open
-  owner question: build neither way until the note says.
+  hours after a rejection. Nobody approves their own. Stop agents withdraws every open one an
+  agent made, in the same act as the claims (owner, 2026-12-21); a later approval is refused with
+  `proposal_withdrawn`, and people's proposals stay.
 - Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept
   24 hours; at most 2 open per agent; a restart fails it with `node_restarted`, never restarts it.
 - Point tagging tools (device-onboarding.md): `kelva_vocabulary`, `kelva_check_proposal`,

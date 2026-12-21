@@ -213,7 +213,7 @@ A proposal is how a caller that may not finish a change hands it to a person who
 - The node builds what the approver sees from the plan itself: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words are shown as a marked, untrusted note and nowhere else.
 - At approval the plan is run again, and the approver sees the fresh result. Approval of a plan that would now be refused is refused.
 - No caller approves its own proposal. A proposal expires. Approval performs the act the approver chose, as that person: a node-held setting change, a schedule edit or an override with an end date. It passes the same checks as if the person had made it directly, and its record links the proposal.
-- Proposals queue with AI off and with the agent gone. They are ordinary records.
+- Proposals queue with AI off and with the agent gone. They are ordinary records. Stop agents withdraws the ones agents made (owner, 2026-12-21).
 - How many may be open, duplicates, lifetimes and what the proposer hears back are in [agent-tools.md](agent-tools.md), “Limits on proposals” and “Watching”.
 
 ## Identity, sign-in and agent identity

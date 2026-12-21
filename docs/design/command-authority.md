@@ -358,7 +358,7 @@ Decided by the owner on 2026-12-19: two switches, both on every local page.
 
 | Switch | Effect | Who may trip it | Who may reset it |
 | --- | --- | --- | --- |
-| Stop agents | Sets every agent to autonomy level 0, releases all Agent claims, and at once removes the schedule one-off changes agents made, listing what it removed (decided 2026-12-19) | Anyone with the operator right | Administrator, fresh sign-in |
+| Stop agents | Sets every agent to autonomy level 0, releases all Agent claims, and at once removes the schedule one-off changes agents made, listing what it removed (decided 2026-12-19). Withdraws agents’ open proposals (owner, 2026-12-21, [agent-tools.md](agent-tools.md)) | Anyone with the operator right | Administrator, fresh sign-in |
 | Stop automation | Also releases Demand, Request, Sequence and Schedule claims and refuses new ones (Request included by owner decision 2026-12-19, AIO-159). Field controllers run on their own logic. People can still command and release | Anyone with the operator right | Administrator, fresh sign-in |
 
 The bar to stop is low on purpose and the bar to restart is high. The state survives a restart: a reboot never re-enables writes. Releases are paced, and their progress is saved. A point whose behaviour on loss is Hold keeps its value on a stop, as on any other loss; there is no separate hold-on-stop flag. Resetting Stop automation first shows a dry-run plan of the claims it will re-assert, and the node re-asserts them paced, within a write budget per network.

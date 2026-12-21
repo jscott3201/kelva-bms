@@ -297,14 +297,14 @@ Both switches sit in the header of every page for anyone with the operator right
 
 | Switch | The sheet lists | Then |
 | --- | --- | --- |
-| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); proposals that will stay queued; agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
+| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); agents' open proposals that will be withdrawn (owner, 2026-12-21, [agent-tools.md](agent-tools.md)); agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
 | Stop automation | Everything above, plus Demand, Request, Sequence and Schedule claims that will be released; points whose behaviour on loss is Hold, which keep their value; that people can still command | Same, with its own band |
 
 The sheet shows counts first and the full list behind them, so a large site does not turn the confirmation into a scroll. While releases are paced out, the band shows progress (“312 of 480 released”). Resetting is not in the header: it is an administration page that needs the Administrator right and a fresh sign-in, and it shows what will resume before it does.
 
 ### Proposals inbox (v0.11)
 
-The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone.
+The inbox lists proposals waiting for a person who may approve them, newest first, with the proposer and expiry. Each opens as a diff the node built from the plan: target, current value, proposed value, bound, expiry and predicted outcome. The proposer’s own words appear once, in a box marked as the proposer’s untrusted note. The person approves, edits (which makes a new plan under their own grant) or rejects with a reason. Nobody sees an approve button on their own proposal. Proposals stay in the inbox with AI off and with the agent gone, but Stop agents withdraws the ones agents made ([agent-tools.md](agent-tools.md), “Stop agents and open proposals”).
 
 ### Agent activity (v0.11)
 

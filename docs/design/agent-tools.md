@@ -3,8 +3,8 @@
 Status: approved as one design pass by the owner on 2026-12-21, written by the design lead the same
 day. Design only: nothing here is built. It completes the first tool set of the
 [API and agent interface note](api-agent-interface.md) (AIO-18) and the tool rules of the
-[agent experience note](agent-experience.md) (AIO-569), whose five owner answers stand. One question is
-open: what Stop agents does to open proposals ("Open question").
+[agent experience note](agent-experience.md) (AIO-569), whose five owner answers stand. The owner also
+decided that day what Stop agents does to open proposals ("Stop agents and open proposals").
 
 ## Summary
 
@@ -129,7 +129,7 @@ stream's, so both doors tell the same story.
 | Alarms, cases | Equipment, a filter, or ids | Raised, changed, ended; opened, re-tested, closed |
 | Deployments, device health | Equipment, networks or devices | A change of mode or state |
 | Own claims | None: always the caller's | Shadowed, released, expired, lost, with the cause |
-| Own proposals | None: always the caller's | Approved, changed and approved, rejected, expired, closed with its subject |
+| Own proposals | None: always the caller's | Approved, changed and approved, rejected, expired, closed with its subject, withdrawn by a stop |
 | Own jobs | None: always the caller's | Progress at most every 5 seconds; done, failed, cancelled |
 
 - A call waits at most 30 seconds and returns at most 200 changes, then a cursor. Events are never
@@ -213,13 +213,20 @@ short window, a write budget breach included, count toward the threshold. A call
 proposal or job limit, `state_moved` and a shed call do not, because an agent that waits as told has
 done nothing wrong.
 
-## Open question
+## Stop agents and open proposals
 
-**Does Stop agents withdraw open proposals?** [alarm-handling.md](alarm-handling.md) says it withdraws
-them; [operator-workspace.md](operator-workspace.md) and AIO-18 say they stay queued. Both agree that
-new ones are refused. The owner decides. Until then nothing is built on either, and the design lead
-recommends withdrawal: a person who stops the agents should not find their advice still waiting, and
-an agent can propose again after the reset.
+Decided by the owner on 2026-12-21: tripping Stop agents withdraws every open proposal an agent made.
+
+- It happens in the same act as the release of agent claims, and Stop automation does it too, since it
+  stops agents as well. The confirmation sheet counts the proposals and lists them first.
+- An approval committed before the stop stands. One that arrives after it is refused with
+  `proposal_withdrawn`.
+- Proposals made by people stay open.
+- A withdrawn proposal closes with the cause "agents stopped" and stays in the record. It never comes
+  back at the reset. An agent proposes again from the state it then finds, and the 24-hour wait after a
+  rejection does not apply.
+- An update that drains agents, AI off for the site, a suspension or a disabled agent withdraws
+  nothing: the proposals stay until they expire, and the inbox shows the agent's state beside them.
 
 ## What this changes in other notes
 
@@ -230,8 +237,9 @@ Made in the same pull request:
   publishes, since the owner allowed label and additive changes; the tool table points here.
 - [agent-experience.md](agent-experience.md): the watching paragraph and the tool count.
 - [troubleshooting-toolbox.md](troubleshooting-toolbox.md): four tools instead of five.
-- [command-authority.md](command-authority.md): how a lease is renewed, and what counts toward
-  suspension.
+- [command-authority.md](command-authority.md): how a lease is renewed, what counts toward
+  suspension, and proposals in the Stop agents row.
+- [operator-workspace.md](operator-workspace.md): the Stop agents sheet and the proposals inbox.
 - [settings-and-rights.md](settings-and-rights.md): three settings in the AI and agents group.
 - [data-and-service-patterns.md](data-and-service-patterns.md): the `jb_` prefix.
 
@@ -253,6 +261,8 @@ Made in the same pull request:
 - An agent that disappears keeps nothing beyond its lease, however often it renewed before.
 - The eleventh proposal, a duplicate, a replacement, a repeat after a rejection, a proposal whose alarm
   closes while a person reads it.
+- Stop agents with an approval in flight on either side of it, with a person's proposal open beside an
+  agent's, and an agent proposing the same act after the reset.
 - A watch across a journal gap, across a lost right, and with hostile text in a rejection reason.
 - A job across a restart, at its deadline, cancelled while finishing, and read after its result expired.
 

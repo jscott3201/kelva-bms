@@ -423,7 +423,7 @@ Agents triage alarms by proposal: the Alarm watch role groups, ranks, explains a
 - **Proposals expire** when the occurrence they are about closes, or after 24 hours, whichever is first, so a person never accepts advice about a state that has passed.
 - **Pace.** At most one agent note per occurrence per hour unless a person asks for more, so a flood does not become a flood of notes.
 - **Untrusted text.** Device message text and point names reach the agent marked as field text, never as instructions.
-- **Stop agents** withdraws open proposals and ends notes and drafts at once.
+- **Stop agents** withdraws agents’ open proposals (the rule for the whole node since 2026-12-21, [agent-tools.md](agent-tools.md)) and ends notes and drafts at once.
 
 ### Counting what agents did
 
