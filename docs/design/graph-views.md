@@ -3,8 +3,8 @@
 Status: accepted by the owner on 2026-12-21, with all five questions answered as recommended. Design
 only; nothing here is built. Build issues AIO-877 to AIO-885; AIO-258 is now their parent.
 
-Facts were checked at engine commit 6fbb6616 (the 0.13.0 release notes), library commit 90ddb78 and
-`@xyflow/react` 13.1.0.
+Facts were checked at the pins this repository builds against: engine 2fc24871 (`ENGINE_PIN`) and
+library 37b6f1f4, with `@xyflow/react` 13.1.0. They still hold at engine 6fbb6616, the 0.13.0 release.
 
 ## Summary
 
@@ -14,8 +14,8 @@ diff and replay. One rule holds across them: **only a program is ever edited on 
 other graph is generated from records the node already keeps and is read-only. No canvas writes to
 equipment.
 
-The component borrows what makes the wiresheet of a building management system (BMS) engineering
-tool and the editors of flow-based programming tools fast to work in. Those are live values on the
+The component borrows what makes the logic sheets of a building management system (BMS)
+engineering tool and the editors of flow-based programming tools fast to work in. Those are live values on the
 sheet, linking by dragging points from a search, a status line under each block, adding a block at
 the cursor, and a diff before deploy. It leaves out what makes those tools hard to trust: wires that
 carry any type, code hidden inside a block, results that depend on execution order, and drawn state
@@ -63,8 +63,8 @@ These match the workspace's page templates, so a canvas reads like the rest of t
   is a table. The twin holds every fact the drawing holds. It is the keyboard and screen reader
   path, and it is what a phone shows first.
 - **Detail by zoom.** Zoomed out, a block shows its name and status. Zoomed in, it also shows its
-  connectors, values and parameters. The size to design for is the largest library graph, 84 blocks
-  today (`RTU-0001`).
+  connectors, values and parameters. The size to design for is the largest library graph, 83 blocks
+  at the library pin (`RTU-0001`).
 - **Origin on every block.** A badge says where the class comes from: CDL, an engine extension, a
   library composite, a site composite or a module. The palette is built only from the engine
   catalog at the node's pin, never from a list kept in `web/`.
@@ -123,7 +123,7 @@ rights let them read, and any entry opens its own page.
 
 ### Edit mode additions
 
-The editor gets the gestures that make wiresheets fast. Each one is a single edit operation sent to
+The editor gets the gestures that make those logic sheets fast. Each one is a single edit operation sent to
 the node:
 
 - adding a block at the cursor, searchable by CDL name and by what it does;
