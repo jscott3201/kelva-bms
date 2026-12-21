@@ -13,7 +13,9 @@ use crate::node_user;
 /// Runs the node in the folder, as the node's user ([`node_user`]). Gives its exit code, and what it printed on stdout
 /// and on stderr.
 fn node(folder: &Folder, args: &[&OsStr]) -> (i32, String, String) {
-    node_user::hand_over(&folder.0);
+    if let Err(refused) = node_user::hand_over(&folder.0, folder.1) {
+        panic!("{:?} is not handed over: {refused}", folder.0);
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
     let output = node_user::as_the_node_user(&mut command)
         .args(args)

@@ -8,6 +8,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId};
 use kelva_node::configuration::{Configuration, Problem, Refused, check};
 
+use crate::node_user::{self, Identity};
+
 /// The rule that this build runs, and its inputs.
 pub const RULE: &str = "AHU-0039";
 pub const COMMAND: &str = "Start_Stop_Command__Supply_Fan";
@@ -244,8 +246,8 @@ pub fn assert_found_at(text: &str, expected: &[(usize, &str, &str)]) {
     assert_eq!(found, expected);
 }
 
-/// An empty folder that is gone when the test ends.
-pub struct Folder(pub PathBuf);
+/// An empty folder that is gone when the test ends, and which folder it is.
+pub struct Folder(pub PathBuf, pub Identity);
 
 impl Folder {
     pub fn new() -> Self {
@@ -255,8 +257,8 @@ impl Folder {
         let path = std::env::temp_dir().join(name);
         // One that a killed test of an earlier process with this number left behind.
         let _ = fs::remove_dir_all(&path);
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        let made = node_user::make_folder(&path);
+        Self(path, made)
     }
 
     pub fn at(&self, name: &str) -> PathBuf {
