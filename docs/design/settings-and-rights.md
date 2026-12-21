@@ -380,14 +380,14 @@ These extend the forty cases of the configuration note and belong to the accepta
 
 | # | Who | Asks | Situation | Expected |
 | --- | --- | --- | --- | --- |
-| 179 | Technician | Add a photo to a checkout run, then a nameplate photo to its unit | Any | Allow both |
-| 180 | Technician | Add a manual to the unit | Any | Refuse: no Equipment documents right |
-| 181 | Technician, outside party | Remove their own photo, with a reason | No sign-off covers the run | Allow; the row and the digest stay |
-| 182 | Engineer | Remove somebody else's photo | No sign-off covers it; the sign-in is not fresh | Refuse until they sign in again |
-| 183 | Administrator, outside party | Remove a photo they added | A sign-off covers it; fresh sign-in, reason given | Refuse: `access.needs_owner_administrator` |
-| 184 | An owner administrator | The same request | Fresh sign-in, reason given | Allow; the page says who removed it and why |
-| 185 | Agent, or an application whose token is marked as an agent's | Read a photo's bytes; add, replace or remove a file | Its sponsor holds every right | Refuse each: agent |
-| 186 | Engineer | Download a controller backup | No Device restore right | Refuse; the answer does not say whether the file exists |
+| 217 | Technician | Add a photo to a checkout run, then a nameplate photo to its unit | Any | Allow both |
+| 218 | Technician | Add a manual to the unit | Any | Refuse: no Equipment documents right |
+| 219 | Technician, outside party | Remove their own photo, with a reason | No sign-off covers the run | Allow; the row and the digest stay |
+| 220 | Engineer | Remove somebody else's photo | No sign-off covers it; the sign-in is not fresh | Refuse until they sign in again |
+| 221 | Administrator, outside party | Remove a photo they added | A sign-off covers it; fresh sign-in, reason given | Refuse: `access.needs_owner_administrator` |
+| 222 | An owner administrator | The same request | Fresh sign-in, reason given | Allow; the page says who removed it and why |
+| 223 | Agent, or an application whose token is marked as an agent's | Read a photo's bytes; add, replace or remove a file | Its sponsor holds every right | Refuse each: agent |
+| 224 | Engineer | Download a controller backup | No Device restore right | Refuse; the answer does not say whether the file exists |
 
 **Standing remote access for outside parties** ([remote-administration.md](remote-administration.md), owner question 2a). "Setting" below is that setting, and "flag" is the remote flag on an outside party's grant.
 
@@ -458,7 +458,7 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | --- | --- |
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
-| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 186) land with their features | `v0.4` |
+| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 224) land with their features | `v0.4` |
 | The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |
