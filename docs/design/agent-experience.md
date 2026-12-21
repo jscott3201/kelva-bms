@@ -148,7 +148,11 @@ remote sign-in; an agent never signs in interactively, so L4 holds for it this w
 
 - The remote flag on an agent grant, and any credential usable over a remote road, is set or issued
   only by an administrator whose session had a second factor in the last 5 minutes. It is an
-  authority change and is audited.
+  authority change and is audited. For an agent an outside party sponsors, or a standalone agent
+  marked as an outside party, only an owner administrator does it, in a local session and only where
+  the site allows standing remote access for outside parties; a sponsored one's flag works only while
+  its sponsor's grant carries a live flag
+  ([remote-administration.md](remote-administration.md), "Standing remote access for outside parties").
 - A self-serve agent never carries the flag and never inherits its sponsor's.
 - On a remote road an access token lasts at most 15 minutes; the renewal secret never travels as a
   bearer.

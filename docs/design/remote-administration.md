@@ -1,11 +1,13 @@
 # Kelva design note: remote administration (AIO-560)
 
 Status: accepted by the owner on 2026-12-20, with all nine questions and the three field-tool
-questions answered (see Owner decisions). Design only: nothing here is built or measured. Tracked
+questions answered, and question 2a added and answered on 2026-12-21 (see Owner decisions). Design only: nothing here is built or measured. Tracked
 on AIO-560. Where this note and an earlier accepted note differ, this note wins, and the earlier
 note carries a line that points here.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The origin table gains a row: site network, road `local-agent`, the agent socket on the box. Only agent principals arrive there, the road binds their credentials, and an agent is never local, so no local-only act opens to it.
+
+**Amended 2026-12-21 (owner, AIO-854).** A site may turn on standing remote access for outside parties, off by default ("Standing remote access for outside parties"). It changes question 2, which gave outside parties access windows only. The limits around it (the flag's own end, the acts kept for an owner administrator, the check on every request) are design-lead calls.
 
 **Amended by the building occupants review (AIO-51, owner, 2026-12-21).** Occupant requests may cross the site link under a site setting of their own, off by default, that opens no other write. The remote ceiling has a row for them.
 
@@ -24,7 +26,8 @@ and the remote test-write witness could be met from home.
   nothing else.
 - **Remote is a permission, not a place.** A grant carries a remote flag, off by default. Owner
   staff may hold it standing. An outside party works remotely only inside an access window that
-  an owner administrator opens.
+  an owner administrator opens, unless the site turns on standing remote access for outside
+  parties (off by default) and an owner administrator flags that party's grant.
 - **Seen where every session is seen.** Remote sessions and windows are recorded in the audit trail
   and listed on the administration page. A banner, a remote access switch and a remote sign-in
   event exist as site settings, off by default.
@@ -107,9 +110,11 @@ Decided 2026-12-20 (owner question 2).
 - Each grant carries a **remote flag**, off by default. With it off, the grant applies to local
   sessions only. A remote sign-in by that person succeeds but holds no right beyond reading their
   own profile, and the refusal says why.
-- Owner staff may hold the flag standing. An outside party's grant never carries it standing; its
-  remote use comes only from an access window. A person from an outside identity provider is an
-  outside party whatever their grant says.
+- Owner staff may hold the flag standing. An outside party works remotely only inside an access
+  window, or under the standing access below. Who counts as an outside party, who is an **owner
+  administrator** and when a site is **owner-held** are defined in
+  [configuration-identity.md](configuration-identity.md), "Outside parties and handover". A
+  person from an outside identity provider is always an outside party.
 - **An access window** names people or a service, a role ceiling no higher than their grant, a
   reason and an end time: 8 hours by default, 7 days at most. An owner administrator opens it,
   ahead of time for a planned visit if wanted. Opening one is an authority change (fresh sign-in).
@@ -126,6 +131,88 @@ Decided 2026-12-20 (owner question 2).
   fresh second factor, so every act that needs one is refused to it ([agent-experience.md](agent-experience.md),
   "Agents off the site network").
 
+### Standing remote access for outside parties
+
+Decided 2026-12-21 (owner question 2a). A site may let a firm that works on it every week, such as a
+fault analysis provider or an integrator on a service contract, work remotely without a window each
+time. The setting is **Standing remote access for outside parties**, off by default. Turning it on
+gives nobody access: it lets an owner administrator put the remote flag on an outside party's grant,
+one grant at a time. The grant then works remotely with all the rights it holds, under the same
+remote ceiling, fixed floors, second factor and idle limit as owner staff.
+
+**The flag has an end of its own.** Whoever sets it on an outside grant gives it an end, no later
+than the grant's own and no further off than the site's limit: 90 days, which a site may raise to
+365 at the most. When it ends, the grant works on site only until the flag is set again. A long
+grant therefore never brings long remote access with it.
+
+**Checked on every request.** For a request from an outside party on a remote road, the node reads
+the party mark, the setting, the flag and its end, and any open window at that moment. It allows the
+request only under an open window that names the caller, or with the setting on and a flag that has
+not ended. Nothing from sign-in or an earlier request is kept. The setting is operated, takes effect
+at once, and is given with each request as the stop switches are. So a flag that arrives by some
+other way does nothing while the setting is off, and:
+
+- a publish that puts the flag on an outside grant while the setting is off is refused
+  (`access.standing_remote_off`), whether the draft came from a person, a site directory or a profile;
+- a restored bundle comes back with the setting off and no flag on any outside grant;
+- marking a person, application, service or standalone agent as an outside party, or disabling one,
+  takes the flag off its grants in the same change, so turning it back on never brings remote access back.
+
+**Acts kept for an owner administrator.** Each needs a fresh sign-in and a reason. Anyone else is
+refused, an outside Administrator included (`access.needs_owner_administrator`,
+[settings-and-rights.md](settings-and-rights.md)), and an agent is refused as for every authority
+change. Each one also widens remote reach, so it is refused to an owner administrator in a remote
+session (`setting.remote_cannot_widen`):
+
+1. Turning the setting on, or raising the longest flag length.
+2. Setting the flag on an outside party's grant, or moving the flag's end later.
+3. Renewing or widening a grant that carries the flag: a later end, another right or a wider scope,
+   also through an edit to a site-defined role it holds. Another Administrator may do this once the
+   flag is off, unless the owner's side ended that party's access
+   ([settings-and-rights.md](settings-and-rights.md), "Ending access"). Taking the flag off is an act
+   of End access, and of End outside access, which the Owner role holds. Taking only the flag off
+   does not count as ending the party's access: the grant still works on site, another Administrator
+   may renew it there, and only an owner administrator can set the flag again.
+4. Resetting the password or second factor of a person whose outside grant carries the flag, since
+   whoever resets a sign-in can then use it. The same rule for an owner administrator and others on
+   the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
+   handover".
+5. Loosening who may open an access window, the window length, or remote update apply.
+6. From v0.12, setting up, marking, changing or removing the owner's identity provider, as
+   [configuration-identity.md](configuration-identity.md), "Outside parties and handover", says, and
+   never from a remote session. Before the site is owner-held, that section lets an outside party
+   set it up.
+
+Before the site is owner-held nobody can turn standing access on.
+
+**What still needs a window.** The flag replaces the window for the rights of the grant and nothing
+more. A remote BACnet tunnel still needs an open window. So does every act the remote update apply
+setting covers when an outside Administrator does it: staging and applying an update, changing the
+release channel, and turning on automatic get or apply.
+
+**Applications and agents.** An outside party's application or service is marked when it is made
+([configuration-identity.md](configuration-identity.md)), and its grant takes the flag under the same
+rules as a person's. An agent sponsored by an outside party, or a
+standalone agent marked as one, takes the flag only from an owner administrator, in a local session
+with a second factor in the last 5 minutes. A sponsored agent's flag works only while its sponsor's
+grant carries one that has not ended. The flag goes on the grant of one named person, application,
+service or agent, never on a group taken from an identity provider.
+
+**Turning it off.** Any Administrator may, with a fresh sign-in and a reason, as for every change in
+this group. From a remote session it also needs a second factor in the last 5 minutes. Over the site
+link it is refused while the link's writes are off; ending the outside party's access works there
+instead. The confirmation first lists every person, application and agent that will lose remote
+access, so an application that carries occupant requests is not cut off unseen. From the next
+request each is refused, unless a window is open for it. Their remote sessions end, and their claims
+follow the rules for an ended session. The same act publishes a revision that takes the flag off
+every outside grant, so turning the setting on again restores none.
+
+**Seeing it.** From v0.8 the Sessions and access windows tab says whether the setting is on and lists
+each outside grant that carries the flag, with the flag's end and who set it. The posture view lists
+the same once it has a screen. Turning the setting on or off, and setting the flag on an outside
+grant, are audit records and also event kinds for the site's event routes. The audit record of every
+act an outside party does remotely names what allowed it: the window, or the standing flag.
+
 ## Seeing and ending remote sessions
 
 Decided 2026-12-20 (owner question 3, against the recommendation): remote sessions are seen where
@@ -141,7 +228,7 @@ every session is.
 - A site may turn on, as settings: a banner in every local session naming who is in remotely and
   until when; a remote access switch at the console that ends every remote session and refuses new
   ones (a `kelva` console command over the console socket, never an API operation, so no session
-  can turn it on or off); and a remote access event kind (sign-in, window opened, window ended) for its event routes.
+  can turn it on or off); and remote access event kinds (listed under "Site settings") for its event routes.
   All three are off by default.
 
 ## The remote ceiling
@@ -151,7 +238,8 @@ every session is.
 | Read what the grant allows; toolbox diagnostics | Yes | Yes |
 | Operator-level writes, overrides, acknowledging, shelving | Yes | Yes |
 | The Emergency level | With the right | Never (fixed) |
-| Submit or cancel an occupant request, as a tenant app or for an occupant | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
+| Submit or cancel an occupant request, as a tenant app | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
+| Submit, cancel or end an occupant request, as staff | With the right | With the right; over the site link only while "Writes through the site link" is on, ending included, like the release of any claim |
 | Test writes and checkout runs | Yes | With a local witness |
 | Sensor checks | Yes | Never: the person who measured records it ([engineering-commissioning.md](engineering-commissioning.md), AIO-929) |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
@@ -166,6 +254,7 @@ every session is.
 | Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
 | Restore a bundle, roll back an update | With the right | Never (fixed) |
 | Node settings file, recovery, decommission | Console only | Never (fixed) |
+| The acts kept for an owner administrator ("Standing remote access for outside parties") | Owner administrator, fresh sign-in | Never |
 | Change remote ranges | Administrator, local or console | Never (fixed) |
 | Change interface roles | Console only | Never (fixed) |
 | Open a BACnet routing session | Engineer | Never in the first release; later only as a tunnel inside a window |
@@ -183,8 +272,8 @@ fixed floors hold either way, and no tunnel rides the site link.
 
 Decided 2026-12-20 (owner question 7): a node may trust up to four OpenID Connect issuers, each
 marked owner or outside party. Accounts still link by issuer and subject, never email. A person
-from an outside issuer is an outside party, so the dated grant and the access window apply to them
-without anyone remembering to mark it. An integrator's staff then sign in to every site with their
+from an outside issuer is an outside party, so the dated grant and the outside-party rules for
+remote work apply to them without anyone remembering to mark it. An integrator's staff then sign in to every site with their
 company identity, and a departed engineer is cut off at their company's provider for every site at
 once.
 
@@ -440,7 +529,8 @@ case 48 of settings-and-rights.md).
 | Remote address ranges per management interface | None declared (posture warns) | A list of ranges, or "no VPN onto this network" |
 | Interface role per interface | Both on a one-interface box | Management, field, both, remote, service; in the node settings file, at the console only |
 | Remote flag on a new owner-staff grant (widens remote reach) | Off | On or off per grant |
-| Outside parties need an access window (widens remote reach) | Yes | Yes, or let outside grants carry the remote flag standing |
+| Standing remote access for outside parties (widens remote reach; turned on only by an owner administrator) | Off | On or off; operated, takes effect at once |
+| Longest remote flag on an outside grant (widens remote reach; raised only by an owner administrator) | 90 days | 1 to 365 days |
 | Access window length (widens remote reach) | 8 hours | 1 hour to 7 days |
 | Who may open an access window (widens remote reach) | An owner administrator | An owner administrator, or any Administrator |
 | Remote idle limit (widens remote reach) | 30 minutes | 5 minutes to the local idle limit |
@@ -448,7 +538,7 @@ case 48 of settings-and-rights.md).
 | Kind of second factor on remote sign-in (widens remote reach) | Phishing-resistant where a name exists | Phishing-resistant, or any factor; a second factor itself is a fixed floor |
 | Passkeys when reached by name (widens remote reach) | On | On or off |
 | Remote session banner | Off | On or off |
-| Remote access events | Off | Per kind: sign-in, window opened, window ended |
+| Remote access events | Off | Per kind: sign-in, window opened, window ended, standing outside access turned on or off, flag set on an outside grant |
 | Remote access switch at the console (turning it off while on widens remote reach) | Off | On or off |
 | Local witness for disruptive device actions (widens remote reach) | Off | Off, or per action |
 | Local witness for remote test writes (widens remote reach) | Required | Required, or waived per point class for setpoints and modes |
@@ -490,7 +580,7 @@ something, so no setting undoes them.
 | Remote flag on grants and the remote ceiling in the decision function, with matrix cases; remote stop switch reset | v0.6 Command |
 | Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7 Commission |
 | Toolbox engineering mode | v0.7 Commission |
-| Access windows, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8 Operate |
+| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8 Operate |
 | Several identity providers marked by party | v0.12 First release, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565) |
 | BACnet routing sessions and the service role | v0.12 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.12 First release |
@@ -499,12 +589,13 @@ something, so no setting undoes them.
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
 the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
-windows, so outside parties hold no remote flag at all: a grant's remote flag is for owner staff
-only until windows exist. From v0.8 a window checks the outside-party mark on the person's local
-account; until v0.12 adds trusted issuers marked by party, that local mark is the only one, and an
-Administrator sets it when creating the account. Setting or clearing it later is an authority
-change under Administer access, with a fresh sign-in and a reason, and clearing it is refused from
-a remote session, as every change that widens remote reach is.
+windows and no setting for standing outside access, so outside parties hold no remote flag at all: a
+grant's remote flag is for owner staff only until then. From v0.8 a window, and the check on an
+outside grant's remote flag, read the outside-party mark on the person, application, service or
+standalone agent. Until v0.12 adds trusted issuers marked by party, that mark is the only one. Who may set or
+change it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
+handover". Clearing an outside mark is also refused from a remote session, as every change that
+widens remote reach is.
 
 ## Owner decisions
 
@@ -512,6 +603,7 @@ a remote session, as every change that widens remote reach is.
 | --- | --- | --- |
 | 1 | How does the node tell a VPN user from someone on site? | Remote interface role and declared remote ranges; posture warns until declared (2026-12-20, as recommended) |
 | 2 | Is remote access standing or on demand? | Remote flag on grants; owner staff standing; outside parties by access window, 8 hours default, 7 days at most (as recommended) |
+| 2a | May an outside party hold standing remote access? | Yes, with all the rights of its grant, where an owner administrator turns the setting on and flags the grant; off by default (owner, 2026-12-21, against the recommendation, which was read-only standing access) |
 | 3 | What do people on site see, and who can stop it? | Audit trail and administration page only; banner, switch and event are settings, off (against the recommendation) |
 | 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
 | 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |

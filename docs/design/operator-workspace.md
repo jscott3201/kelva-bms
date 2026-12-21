@@ -217,7 +217,7 @@ Every value on every page, the floor plan included, is drawn by one component in
 | Age | Hidden while fresh and ok; shown as “4 min” when stale, not ok, or when the page is not live | Age comes from the node’s monotonic clock, never from the device’s time (AIO-8) |
 | Who is in control | A badge for commandable points, naming what is in control of the point’s priority array: Emergency, Operator, Demand, Agent, Request, Sequence or Schedule; a field schedule, observed or managed; “Outside at 8” for another writer’s slot on a device array, or “Outside” with no number over a virtual array; “Default” for the relinquish default, marked “following” on a shared point; or “Left at” a value when the array is empty and the point has no relinquish default | A shadowed claim adds a small mark; an override shows its end time |
 
-The badge’s level names are the node’s level names, not BACnet numbers; the slot number appears only for another writer’s slot on a device array and in the “why” panel. Request (slot 13) reads “Request” and names the tenant app, or the number of requests when several after-hours requests stand behind one claim; the panel lists each with its app and its end. The occupant reference the app passed is shown only in the panel, as untrusted text.
+The badge’s level names are the node’s level names, not BACnet numbers; the slot number appears only for another writer’s slot on a device array and in the “why” panel. Request (slot 13) reads “Request” and names the tenant app, or the number of requests when several after-hours requests stand behind one claim; the panel lists each with its app and its end. The occupant reference the app passed is shown only in the panel, as untrusted text, and only to a person who may end requests ([after-hours-requests.md](after-hours-requests.md)).
 
 A value the node has never confirmed is never drawn as if it were live. A point that was never read shows “never read”, not 0.
 
@@ -353,7 +353,7 @@ The switches, the restricted start, the backup and the node’s own state concer
 
 **“Needs you”** (design lead, 2026-12-21, AIO-240). At most five rows from the Now page’s list, late items first, then items nobody has taken. Each row says what it is and where in plain words, who is on it (the owner of the alarm or case, or the work item’s assignee and, from v0.9, its company), and when it is due or how late it is. A row opens the item in Operations, and a link opens the full list with its count. Nothing is acknowledged or changed here.
 
-**Landing** (design lead, 2026-12-21, AIO-557). A role that signs in to Site summary opens on its landing tab. Anyone may choose a tab they can use as their own landing tab in personal preferences, which is how a facility manager with the Operator role lands here. If the person can no longer use the tab they chose, the next rule of “Which tab a person lands on” applies.
+**Landing** (design lead, 2026-12-21, AIO-557). A role that signs in to Site summary opens on the workspace’s landing tab, Summary. Anyone may choose a tab they can use as their own landing tab in personal preferences, which is how a facility manager with the Operator role lands here. If the person can no longer use the tab they chose, the next rule of “Which tab a person lands on” applies.
 
 | Tile | Figure | Basis |
 | --- | --- | --- |

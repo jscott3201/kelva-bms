@@ -51,7 +51,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network; one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds once, then parks (AIO-195) | Network: down, points down, alarm. Instance: parked |
-| Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part.not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
+| Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part.not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
@@ -63,9 +63,11 @@ with every live condition unknown (AIO-10). While alarms is down or parked, the 
 the console screen and a health point the core serves through the API; the workspace shows a banner. It does not post
 an alarm through the service that is down.
 
-**The lease rule.** Schedules, demand response and the request service command through leased claims in command
-authority. When such a service dies, its claims end at their lease and the point follows its behaviour on loss. So:
-no service holds a claim without an end, and only a person's claim outlives a restart of the node unaided.
+**The lease rule.** Schedules and demand response command through leased claims in command authority. When such a
+service dies, its claims end at their lease and the point follows its behaviour on loss. The request service's claims
+are not renewed: each has the end of the latest request behind it as its deadline, and the core releases it then
+whether or not the service runs ([after-hours-requests.md](after-hours-requests.md)). So: no service holds a claim
+without an end, and only a person's claim and an occupant request's outlive a restart of the node unaided.
 
 ## The supervisor
 
