@@ -140,7 +140,8 @@ wins: tell the lead so this file is corrected.
   on-site test write before automation may command a point. People are exempt from both.
 - A sensor check compares a point with an instrument and writes nothing. Only a person in a local
   session records one; a stale, faulted, overridden or out of service value is never judged. It
-  blocks no write, fault rule or promotion, and it qualifies nothing: it is its own record kind
+  blocks no write, fault rule or promotion (from v0.12 the energy ledger asks for one on a Modbus
+  meter register), and it qualifies nothing: it is its own record kind
   (`sk_`), and the qualification gate reads only test write records (`ck_`)
   (`engineering-commissioning.md`, "Sensor checks", AIO-929).
 - An observation judges a test write only when the node receives it while the step it names is

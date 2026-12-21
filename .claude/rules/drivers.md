@@ -53,8 +53,9 @@ wins: tell the lead so this file is corrected.
   the driver module names the stack, from an allowed list with no raw transport; only function codes
   1 to 4 and 43/14 leave the node. Check transaction id, unit id, function code and exact byte count,
   and never decode a mismatch. One request in flight, no stack retry; a timeout closes the connection.
-  The budget is the endpoint's wire time. The stack decodes types; write no decoder here. A counter
-  is compared with the meter's display at enable, and its rise with the highest plausible rate.
+  The budget is the endpoint's wire time. The stack decodes types; write no decoder here. No
+  retry inside a refresh; a silent unit backs off from 30 s to 5 minutes. A meter's counter is proven
+  by a sensor check against its display (`sk_`), never by a second mechanism.
 - SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
   write model "none"; the stack's `set`, `set_many`, `send_trap`, `send_v1_trap`, `send_inform` and
   `pdu::RequestPdu::set` are disallowed methods, and only the driver module names `async_snmp`, never
