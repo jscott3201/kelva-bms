@@ -135,5 +135,8 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   assignment log, not a column a person edits. No tenant app and no agent reads these records.
 - After-hours records are kept for the node's life (export, then prune, from v0.12), never with the
   occupant's reference; the request's row stays and only its reference is blanked at 13 months.
+- Comfort calls (`cc_`) live in `kelva-schedules`. One per accepted or refused adjustment, keyed by the
+  request, and one per report; none for after hours or for a refusal of scope, reference, key or rate.
+  Written after the request, with missing ones added at start (`occupant-services.md`).
 - An exception's 1 to 16 is its exception priority; the Schedule level's slot in the priority array is
   a different thing. Never call either one a bare "priority".

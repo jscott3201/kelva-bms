@@ -3,7 +3,7 @@
 Status: the owner answered all four owner questions on 2026-12-21, each as recommended. Design only:
 nothing here is built or measured, and every number is a starting value. Issue AIO-159,
 milestone v0.8 Operate. It settles the points that [api-agent-interface.md](api-agent-interface.md),
-"Two kinds of request type", listed as open. What is not marked as the owner's is the design lead's
+"Kinds of request type", listed as open. What is not marked as the owner's is the design lead's
 call.
 
 ## Summary
@@ -159,8 +159,9 @@ The occupant reference is text the app chooses, so no limit rests on it alone.
 | Start limit | 5 minutes | 1 to 15 minutes | None: the cause is `could_not_start` |
 
 A request is also refused with `request.end_in_past`, `request.after_grant`, `request.not_offered` (the
-space or the type), `request.reference_invalid`, `request.clock_untrusted`, or the code of the command
-authority check that failed.
+space or the type), `request.reference_invalid`, `request.clock_untrusted`, `request.value_unknown` (an
+adjustment whose value beneath is stale, bad or missing, so its bound cannot be measured), or the code
+of the command authority check that failed.
 
 The limits are site settings in the Command and safety group; a request type may set a lower value,
 never a higher one.
@@ -359,7 +360,7 @@ should not cost a month of them. A booking whose start comes before the acceptan
 `no_longer_offered`. The plan of the publish names the requests it ends and the first booking that
 needs the list accepted, and a person with the right may accept it in the same publish.
 
-The status read, the events of AIO-960 and the after-hours use records of
+The status read, the events of [occupant-services.md](occupant-services.md) and the after-hours use records of
 [schedules-calendars.md](schedules-calendars.md) all read these lists, so they cannot disagree.
 
 Every accept, refusal, cancel, start and end is an audit record. It names the sender and the request id.
