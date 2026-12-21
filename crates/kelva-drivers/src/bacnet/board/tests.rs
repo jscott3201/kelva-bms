@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod order;
+mod read_back;
 
 use std::time::{Duration, UNIX_EPOCH};
 

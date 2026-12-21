@@ -45,6 +45,18 @@ use super::updates::DownReason;
 ///   place in that order is taken at the call, also when nobody polls what it returns. Nothing else is asked
 ///   of the device from the first step of an order to its last. Every order that waits holds up the regular
 ///   reads, so whoever gives them waits for one before giving the next.
+/// - **What was read back.** After a write, the read after the request that writes is handed on as an
+///   ordinary [`Sample`](super::Sample) of every point that is collected at the place, with the device's
+///   flags and unit, by way of [`Via::CheckRead`](super::Via::CheckRead) and with the time at which that
+///   read began. When [`apply`](Self::apply) returns, the stream of each such point holds that sample or a
+///   newer one, or its reader has taken it. Whether the reader has put it anywhere yet is
+///   up to the reader: the driver waits for no reader, and a stream that nobody reads takes nothing. A
+///   driver hands nothing on when that read did not confirm the device or brought no flags, to a point that
+///   is down or not read since its collection began, or while anything newer is known of the device.
+///   Nothing of this changes the [`Report`]. A driver that reads the flags in a request of its own adds
+///   that request to the write. A [`release`](Self::release) reads back for its report alone, hands nothing
+///   on and sends no more than it did without it, so lowering authority keeps its pace: the value it leaves
+///   comes to the points with the next regular read.
 ///
 /// A device may know no levels, such as one whose registers hold one value each. Orders then have no
 /// level, and the value that the point has is the one that counts.
