@@ -267,7 +267,7 @@ The thresholds are proposals drawn from common alarm management practice (ISA-18
 
 ### Who may change a rule
 
-Alarm rules are edited live by a person with the right, and each change is journaled with the values before and after and a reason. They are not part of the site model’s draft and publish cycle. A nuisance alarm at night has to be fixable at once, and an alarm rule commands nothing. Two rights split the work: operators may change limits, delays and deadbands (Tune alarm limits); changing priority, class, algorithm or enable condition needs Engineer alarms ([settings-and-rights.md](settings-and-rights.md)). A site model publish that removes a point or unit lists the alarm rules it would orphan, as it does for bindings. In the configuration note’s terms (AIO-17), alarm rules and route steps are operated fields, edited live and journaled; the alarm classes themselves, with what each needs acknowledged, are configuration and change through the site revision stream.
+Alarm rules are edited live by a person with the right, and each change is journaled with the values before and after and a reason. They are not part of the site model’s draft and publish cycle. A nuisance alarm at night has to be fixable at once, and an alarm rule commands nothing. Two rights split the work: operators may change limits, delays and deadbands (Tune alarm limits); changing priority, class, algorithm or enable condition needs Engineer alarms ([settings-and-rights.md](settings-and-rights.md)). A site model publish that removes a point or unit lists the alarm rules it would orphan, as it does for bindings, and is refused when it would end an active Critical occurrence and the person lacks Shelve Critical ([alarm-handling.md](alarm-handling.md), “What an edit does to an active alarm”). This check lands with alarm rules themselves, at v0.5 (AIO-986): no release has both rules and publishing without it. No operation changes several rules in one act before its plan exists: bulk edit by filter (AIO-255, v0.7) refuses alarm rule fields, and template and bulk rule edits come with their plan at v0.10 (AIO-117). In the configuration note’s terms (AIO-17), alarm rules and route steps are operated fields, edited live and journaled; the alarm classes themselves, with what each needs acknowledged, are configuration and change through the site revision stream.
 
 ## Routing, escalation and notification
 
@@ -410,6 +410,7 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | Mail relay down for two days | Queue grows to its cap, oldest marked undelivered, Node alarm in the workspace, list unaffected |
 | Webhook target resolves to a private address | Refused unless allowed |
 | Site model publish removes a point with rules | Publish lists the orphaned rules; the rules stop evaluating and show as orphaned |
+| Site model publish would end an active Critical occurrence | Refused with the reason unless the person holds Shelve Critical; checked again at commit against the alarms as they are then |
 | Journal row altered or removed | Chain check reports the first broken sequence number |
 | 1,000 transitions in a minute | Evaluation keeps up; notifications collapse to digests; no transition lost from the journal |
 
@@ -479,10 +480,12 @@ Cut in Linear after acceptance. A row that names its issue carries the milestone
 | Shelve and out of service screens, with the three hidden views (AIO-939) | Web workspace | v0.7 Commission |
 | Routes, queues, email, webhook and heartbeat | Site services | v0.9 Notify |
 | Acknowledge on device as a device action through command authority | Points and commands | v0.7 Commission |
-| Alarm rules on equipment templates; orphaned rules in publish impact (AIO-117) | Site model | v0.10 Sequences |
+| Orphaned rules in the publish impact, and the Shelve Critical refusal on a publish (AIO-986), with the first release that has alarm rules | Site services | v0.5 Watch |
+| Alarm rules on equipment templates, and bulk rule edits with their plan (AIO-117) | Site model | v0.10 Sequences |
 | Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.8 Operate |
 | Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
-| Chatter, flood and stale handling (AIO-102), before the notifications that depend on it | Site services | v0.9 Notify |
+| Chatter, flood and stale handling (AIO-102); it blocks the digests (AIO-432) of the same release | Site services | v0.9 Notify |
+| The attention list grouped during a flood (AIO-987) | Web workspace | v0.9 Notify |
 | The monthly alarm report (AIO-923) | Site services | v0.10 Sequences |
 | Agent access: notes and proposals | API and agents | v0.11 Agents |
 

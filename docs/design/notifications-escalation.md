@@ -122,7 +122,7 @@ Every channel is a destination of the one outbox, and every outbound connection 
 
 | Channel | First release | How | Limits |
 | --- | --- | --- | --- |
-| Workspace | v0.5 Watch | The attention list, a counter in the header and a toast. An office console session (R8) may also sound a tone for Critical and High until acknowledged | Truth. Needs a session |
+| Workspace | v0.5 Watch | The attention list, a counter in the header and a toast. A workstation may also turn on a sound for a new Critical alarm, off by default ([operator-workspace.md](operator-workspace.md), “New Critical alarms”). An office screen with nobody signed in is still to be designed (AIO-940, v0.9), its sound included | Truth. Needs a session |
 | Web push | v0.10 Sequences, off until a site turns it on | The browser’s own push service, with the node’s VAPID key pair and an encrypted payload, so the push service sees only an endpoint and a time. Rotating that key pair ends every browser subscription: the workspace asks each browser to register again when it is next opened, and email and other routes carry on meanwhile ([certificates-and-keys.md](certificates-and-keys.md)) | Needs egress to the browser makers’ push services. A phone must have the workspace installed to its home screen, and must trust the node’s certificate |
 | Email | v0.9 Notify | The site’s mail relay over STARTTLS or TLS, plain text with a link | No acknowledgement by reply. No tracking pixel |
 | Webhook | v0.9 Notify | HTTPS POST of the stream’s event shape, signed over body and timestamp | As the alarm note set |
@@ -300,7 +300,7 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 | --- | --- | --- |
 | Node restarts with messages queued | Each is delivered once more at most, with the same delivery id. Escalation steps whose time passed run at once, coalesced per person | Nothing extra beyond one “while the node restarted” line |
 | Mail relay down for two days | Email queue fills to its cap, lowest priority folded or dropped first and never Critical before lower, Node alarm in the workspace, people with a second channel are reached on it | A Node alarm; receipts show “failed” |
-| Site internet down | Every outbound channel queues. The workspace and an office console session still alarm on site | A Node alarm “notifications not leaving the site” with the queue length |
+| Site internet down | Every outbound channel queues. An open workspace page still shows and announces alarms on site | A Node alarm “notifications not leaving the site” with the queue length |
 | Outbox store full or not writable | The planner stops at its cursor, so nothing is lost; the journal keeps every transition. The node raises a Critical Node alarm in the workspace and the console | The list stays true; messages resume from the cursor when the store recovers |
 | Node down or hung | Nothing is sent. systemd restarts a hung node. The optional heartbeat stops, so an outside monitor the site chooses raises the alarm | Their monitor’s message, not Kelva’s |
 | Node clock not trusted | Quiet hours do not apply; escalation runs early rather than late | More messages, never fewer |
@@ -480,7 +480,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B2 | Recipients: persons, roles, “responsible for”, route filters by place, equipment and priority (AIO-428) | Site services | v0.9 Notify |
 | B3 | Per-recipient rendering: catalogues, full, short and minimal forms, short-form length, pseudo-locale test (AIO-429) | Site services | v0.9 Notify |
 | B4 | Contact methods with verification, contact plans, personal quiet hours, mutes (AIO-430); the preferences page (AIO-524) | Site services and Web workspace | v0.9 Notify |
-| B5 | Receipts, fallback by person and by step, the notification timeline read and “who was told” on the alarm page (AIO-431) | Site services | v0.9 Notify |
+| B5 | Receipts, fallback by person and by step, the notification timeline read (AIO-431); “who was told” on the alarm page (AIO-525) | Site services and Web workspace | v0.9 Notify |
 | B6 | Digests: held, flood, rate, subscription (AIO-432) | Site services | v0.9 Notify |
 | B7 | Phone alarm page and remembered phone sessions | Web workspace and Node platform | v0.9 Notify |
 | B8 | On-call rotas: handoff rules, cover, look-ahead, “who is on call”, Now page line (question 1; AIO-434) | Site services | v0.10 Sequences |

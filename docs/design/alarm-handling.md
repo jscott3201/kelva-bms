@@ -258,7 +258,7 @@ A bulk edit, an accepted template, or an edit to a class shows a plan before it 
 - **Algorithm or point** is a new rule: the old one’s occurrence ends as “rule removed” and the new one starts unknown.
 - **Revert** is an edit back to an earlier version, picked from the rule’s history, with a reason.
 
-Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, and a model publish that would orphan the rule. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right.
+Every act that would end an active Critical occurrence needs the Shelve Critical right, or it is refused with the reason (owner, 2026-12-20): a change of limits, delays or deadbands, of algorithm or point, a delete, a revert, a template or bulk edit, and a model publish that would orphan the rule. The plan before a bulk edit, a template or a publish lists the active Critical occurrences it would end, and the act is refused unless the person holds the right. For a publish this lands at v0.5 with the rules themselves (AIO-986); templates and bulk rule edits do not exist before their plan does (AIO-117, v0.10).
 
 ### Drift from the template
 
@@ -627,22 +627,24 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | AIO-81 record and five algorithms | End causes (A1), proven normal (A6), rationalisation fields (A8), the Shelve Critical right on an edit that ends an active Critical occurrence |
 | AIO-92 mirrored BACnet | Only a complete sweep ends a mirrored occurrence; the property-by-property mapping, event enrollment subjects, life safety band rules, the notifier-per-kind setting (A10) |
 | AIO-93 classes, acknowledgement, operations | Owner, pass to and take over (A4); the full class fields; the site alarm philosophy page (A8) |
-| AIO-95 workspace alarm list | Owner column, flood grouped view and first-out (K5), end cause in the detail |
-| AIO-97 shelving and suppression | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
+| AIO-95 workspace alarm list (v0.5 Watch) | Owner column, end cause in the detail |
+| AIO-987 attention list during a flood (v0.9 Notify, with AIO-102) | Flood grouped view and first-out (K5) |
+| AIO-97 shelving and suppression (v0.7 Commission) | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
 | AIO-98 routes and delivery | Moves to the notifications note’s issues; keeps the class’s route id |
 | AIO-100 attention list across cases | Acknowledge on a case row acknowledges the alarm only; “Acknowledge and take” as two acts (A5, K8) |
 | AIO-102 chatter, flood, stale (v0.9 Notify) | End rules (A2, A3) |
 | AIO-923 monthly alarm report (v0.10 Sequences) | The metric set and counting rules (A11) |
 | AIO-103 agent access | Bounds, proposal expiry, pace, the answer to owner question 2 (K3) |
-| AIO-117 rules on templates | Bulk edit plan, “changed from template” view |
+| AIO-986 publish and alarm rules (v0.5 Watch) | Orphaned rules named before a publish; the Shelve Critical right on a publish that ends an active Critical occurrence |
+| AIO-117 rules on templates (v0.10 Sequences) | Bulk edit plan, “changed from template” view |
 
 ### New issues proposed
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.6 Command |
-| Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7) | Site services | v0.6 Command |
-| Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.6 Command |
+| Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.9 Notify (AIO-439, AIO-440) |
+| Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7); its screen is part of the rule editor (AIO-488) | Site services | v0.9 Notify (AIO-441) |
+| Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.9 Notify (AIO-442, AIO-443) |
 | Read who acknowledged at the device from BACnet audit logs (A9) | Kelva drivers | None (after the first release) |
 
 Accepted notes to amend by pull request after acceptance: alarms and events (lifecycle, suppression table and the Critical sentence of K9, routing sections pointing to the notifications note, and the rule-edit rights sentence, “operators may change limits, delays and deadbands”, which gains the Shelve Critical right on an edit that ends an active Critical), engineering and commissioning (the commissioning cause), fault detection (agent triage while a case holds an alarm), operator workspace (owner column, handover on the Now page).
