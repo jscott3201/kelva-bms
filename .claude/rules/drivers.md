@@ -45,6 +45,10 @@ wins: tell the lead so this file is corrected.
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
+- SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
+  write model "none", and `async_snmp::Client::set` and `set_many` are disallowed methods. Values come
+  only from polls; OID maps are device profiles, never MIB files parsed on the node. Only the
+  `crypto-rustcrypto` feature of `async-snmp` in a node crate.
 - Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network.

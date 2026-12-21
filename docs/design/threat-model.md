@@ -171,7 +171,7 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | G6 | DNS rebinding or a stray browser tab reaching `/mcp` | A2 | rmcp host and origin checks set explicitly and tested (AIO-18) | Test S5 |
 | G7 | An agent floods the node or the field | A4 | Request rate, device write budgets, diagnose share capped, surveys and captures need a person (AIO-18, toolbox); agent calls are in the first group shed under overload, and an agent cannot restart, park or tune a part ([`supervision-recovery.md`](supervision-recovery.md)) | Test S10 under load |
 
-### 5. The field side: BACnet and Modbus
+### 5. The field side: BACnet, Modbus and SNMP
 
 | # | Threat | By | Control in the accepted notes | Open |
 | --- | --- | --- | --- | --- |
@@ -192,6 +192,8 @@ Each table lists a threat, who mounts it, the control an accepted note already g
 | B15 | Writes, DeviceCommunicationControl or ReinitializeDevice to the node's device over a hosted SC network, routed or not | A1 | A server policy refuses every mutation on that port ([sc-integration-hub.md](sc-integration-hub.md)) | Test S8 |
 | B16 | The node's hub carries frames between two outside systems | A1 | Peer to node only (owner, 2026-12-20); one enrolled peer until the stack offers that relay policy ([sc-integration-hub.md](sc-integration-hub.md)) | Test S8 |
 | B17 | An enrolled hub peer is treated as a principal | A1 | It is no principal kind; refused for every operation ([sc-integration-hub.md](sc-integration-hub.md)) | Test S1 |
+| B18 | Forged SNMP answers, or a community string read off the field network (after the Modbus driver) | A1 | v3 with authentication and privacy by default; v2c only per network and shown as weak; range and type checks at the intake; values only from polls ([snmp-driver.md](snmp-driver.md)) | Test S8 with a forging simulator |
+| B19 | An SNMP SET sent through the node | A1, A4 | No write half, write model "none", the SET methods disallowed in every node crate, no SET tool ([snmp-driver.md](snmp-driver.md)) | Test S8 and the manifest test |
 
 ### 6. The site link (after the first release)
 
