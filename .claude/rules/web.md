@@ -76,6 +76,8 @@ decision, the note wins: tell the lead so this file is corrected.
   only the person's own unsent observations, instrument readings, notes and photos, sent once with
   the time typed and the time received. No command, acknowledgement, approval or configuration
   change ever waits on it (AIO-935).
+- My visit (v0.9) lists one person's jobs, held items and acts from the node's own reads and keeps no
+  copy. Finish visit releases nothing by itself (AIO-945).
 - Units: a site default with a per-person override. English only, through message catalogues.
 - Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which
   each person may override. Times show in site time with zone offsets taken from the node, never

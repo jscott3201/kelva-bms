@@ -14,6 +14,8 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended on 2026-12-21 (owner, AIO-935).** A phone keeps what a person typed and has not yet sent, and nothing else, so a dropped signal does not lose it. Building data is still never stored on a phone, and no command ever waits there (“Unsent input on a phone”).
 
+**Amended on 2026-12-21 (owner, AIO-945).** A technician's service visit gets one page at v0.9 Notify, “My visit”: my jobs, what I still hold, my notes and photos, and Finish visit, which makes the visit report.
+
 ## Summary
 
 The operator workspace is one web application, served by the node, that shows the building by place and puts what needs a person first. It is built from six shared parts that every screen reuses (the shell, the point display, the “why” panel, the attention list, the trend view and the report view), so a value, an alarm or a report looks and behaves the same everywhere. The engineering workspace (AIO-176) builds on the same shell and parts.
@@ -334,6 +336,26 @@ Story S07: open an equipment page on a phone at the unit and see live values, tr
 - **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
 - **Reaching the node.** On site the phone reaches the node over the site network, which keeps working when the internet is down (S09). Sign-in when the identity provider is unreachable is AIO-177’s to state; its draft keeps open sessions and recommends opt-in linked local credentials per person. Its listener certificate proposal lets a phone trust the node once from a QR code, so the phone sees no browser warning.
 
+### My visit
+
+Decided (owner, 2026-12-21, AIO-945), for v0.9 Notify, when work items arrive. A service visit touches jobs, overrides, checks and notes that live on different pages, and nothing asked a technician about their own overrides before they left. My visit gathers one person's part of those records on one page, phone first. It keeps no copy and is not a second register.
+
+It opens from a button on Now and from the person menu, for the Technician role and up. It is a page of Operations with no tab of its own.
+
+| Part | What it lists | What a person can do there |
+| --- | --- | --- |
+| My jobs | Open work items assigned to me or to my role, by due date, then place | Open the work item, move its status, add a note |
+| What I still hold | My overrides, maintenance and out of service marks, alarms I shelved, open captures, engineering mode and routing sessions, each with where and until when | Release, end or extend, one at a time, through that act's usual plan and right |
+| This visit | My notes, photos, checks and other acts since the visit began, and the count of unsent input | Open or add |
+
+**The node lists what is held.** One read returns everything a person holds, so a service added later appears here without a change to the page. An item leaves the list only when the node says it ended.
+
+**The visit is a window, not a record.** It starts at the person's first sign-in or act of the day, in site time, and never before their last finish. The person can move the start back by up to 7 days, which covers a visit across midnight or one nobody finished.
+
+**Finish visit** asks about each thing still held: release it now, or leave it until its end time. It releases nothing by itself, and a person may finish with things held. It warns about unsent input. While the page is not live, Finish is disabled. Finishing writes one journal entry with the person, the window, the last journal sequence covered and the report's digest.
+
+**The visit report** (AIO-298) opens in the report view, with JSON, CSV and print. It lists the person's acts from the audit trail, with their outcomes, and what they left held with each end time. An act the report does not know by kind is listed under “Other”, never dropped. A person reads their own report; another person's needs Read audit. A late item, typed during a visit and received after its finish, belongs to the next report, so a report never changes once made. The first release does not send it by email.
+
 ### Unsent input on a phone
 
 Decided (owner, 2026-12-21, AIO-935): the phone keeps a person's own unsent input when the signal drops, and sends it later with both times. Plant rooms often have poor signal, and typing an observation twice is how observations stop being recorded. The rule against offline data was about building values, which can look current when they are not; a person's own words cannot. It arrives at v0.7 Commission with point checkout, the first page where a person types at the equipment.
@@ -489,6 +511,7 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans; owner site summary | W10 to W13, N4, AIO-815 |
 | v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879 |
 | v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880 |
+| v0.9 Notify | My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-945, AIO-298, AIO-944 |
 | v0.10 Sequences | Attention list with cases joined; the logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
@@ -532,6 +555,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
 | N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
 | W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
+| W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the visit report (AIO-298) and the work item sheet (AIO-944) | Web workspace | v0.9 Notify |
 | W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
