@@ -127,9 +127,12 @@ fn read_of_the_object_name() -> Vec<u8> {
     datagram
 }
 
-/// The device answers on 127.0.0.1 and nowhere else on this machine: its socket is bound to
-/// 127.0.0.1, and the stack's listener for broadcasts drops what was not sent to the broadcast
-/// address. The request to the other address goes to this machine itself and never leaves it.
+/// A request to the device's port on another address of this machine gets no answer, as the issue
+/// asks. This guards that outcome, not the bind: it would hold with the device on the wildcard
+/// address too, on every OS, because the stack drops a unicast that was not sent to the device's
+/// own address and the device's link takes frames from a loopback source only. The guard of the
+/// bind itself is `the_device_binds_127_0_0_1_itself_and_leaves_the_port_on_another_address`, on
+/// Linux. The request goes to this machine itself and never leaves it.
 #[tokio::test]
 async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     let Some(other) = an_address_of_this_machine_beside_loopback() else {
@@ -154,11 +157,10 @@ async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     assert_eq!(from, SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
 
     asker.send_to(&request, (other, port)).await.unwrap();
+    // Only the wait running out is no answer. A receive that fails is something else, and fails
+    // the test with what it found.
     let heard = timeout(NO_ANSWER_WAIT, asker.recv_from(&mut answer)).await;
-    assert!(
-        !matches!(heard, Ok(Ok(_))),
-        "{other}:{port} answered: {heard:?}"
-    );
+    assert!(heard.is_err(), "{other}:{port} answered: {heard:?}");
 }
 
 /// Bound to 127.0.0.1 itself, the device leaves its port free on every other address; on the
