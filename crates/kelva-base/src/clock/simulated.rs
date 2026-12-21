@@ -52,6 +52,11 @@ impl SimulatedClock {
     /// # Panics
     ///
     /// When `step` takes civil time past what a [`SystemTime`] holds. Neither time has moved then.
+    #[expect(
+        clippy::expect_used,
+        reason = "the documented panic: a step past the end of civil time is a defect of the test or \
+                  bench that asks for it, and no time it could stand at instead would be true"
+    )]
     pub fn advance(&self, step: Duration) {
         let mut moment = self.lock();
         let civil = moment
