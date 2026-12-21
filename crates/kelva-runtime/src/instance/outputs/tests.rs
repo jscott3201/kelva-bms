@@ -203,6 +203,39 @@ fn each_refusal_says_which_output_did_not_fit_and_what_came() {
     }
 }
 
+#[test]
+fn every_type_that_can_come_and_every_kind_at_load_has_its_own_word_in_the_refusal() {
+    let came = [
+        (ValueType::Real, "a number"),
+        (ValueType::Integer, "an integer"),
+        (ValueType::Boolean, "on or off"),
+        (ValueType::String, "text"),
+        (
+            ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER),
+            "one of several states",
+        ),
+    ];
+    let at_load = [
+        (Kind::Number, "a number"),
+        (Kind::Boolean, "on or off"),
+        (Kind::Multistate, "one of several states"),
+        (Kind::Text, "text"),
+    ];
+    for (came, came_as) in came {
+        for (declared, was) in at_load {
+            let misfit = Misfit::OtherType {
+                output: "yOut".into(),
+                came,
+                declared,
+            };
+            let expected = format!(
+                "its answer does not fit the program: yOut came as {came_as}, and it was {was} at load"
+            );
+            assert_eq!(misfit.to_string(), expected);
+        }
+    }
+}
+
 fn any_value() -> impl Strategy<Value = EngineValue> {
     prop_oneof![
         any::<f64>().prop_map(EngineValue::Real),

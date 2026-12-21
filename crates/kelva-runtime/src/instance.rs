@@ -29,7 +29,8 @@
 //!
 //! - when the inputs pass the gate after a frame in which one did not;
 //! - when the [verdict](crate::continuity::Verdict) on the frame is not continuous, because one before it
-//!   was missed, late or refused by the engine, or because it is late itself.
+//!   was missed, late, refused by the engine, or answered in a shape that does not fit the program and so
+//!   refused by the host, or because it is late itself.
 //!
 //! Either way the run begins in a frame in which every input has passed. In a new run the delays have only
 //! begun, and a fault that is there may not show yet. Until the program has run for as long as its delays
