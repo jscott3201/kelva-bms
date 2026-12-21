@@ -107,7 +107,7 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   AEAD suites only; hybrid key exchange first; never a downgrade retry. Bundles go only to age's
   hybrid recipient, with the `age` crate's default features off. The node signing key is a pair,
   Ed25519 and ML-DSA-65, and a document passes only when both signatures verify. Every key and
-  certificate is a row in the key register (`ky_`, `ce_`); no API answer, log or export carries
+  certificate is a row in the key register (`ky_`, `ce_`; enrolled peers `pe_`, trusted key digests `kd_`); no API answer, log or export carries
   private key bytes. Certificates, chains, batches, revocation lists and CA interchange archives
   are hostile input with the note's size, count and depth bounds. The node authority signs only the
   listener certificate; the node never signs for another device. `kelva authority` refuses to run

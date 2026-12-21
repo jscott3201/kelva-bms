@@ -215,7 +215,8 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
 3. Device backup and restore by the standard's backup procedure, the file kept in the node store with
    its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
-   “What the node signing pair signs”).
+   “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
+   the file signed; the node takes it in, so it is kept with a digest instead.
 4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
    recorded.

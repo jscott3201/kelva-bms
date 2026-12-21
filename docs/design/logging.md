@@ -345,9 +345,9 @@ security feed (threat model H8).
   against trust already on the box. The operating system's public roots count as trusted for log
   destination by default only for a destination at a public address, which is how hosted collectors are
   reached; a site may turn that off, and turning it on again is local only. A private address always
-  needs a site anchor or a pin.
+  needs a site anchor or a trusted key digest.
 - The log client certificate has one source: the site authority's listener issuing CA issues it by signing
-  batch, with client-authentication usage only (never server use, so it cannot serve as a listener), a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
+  batch, with client-authentication usage only (never server use, so it cannot serve as a listener; the listener issuing CA's profile permits that use), a subject that names the node's id, which a collector matches, a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
   and no imported reply serves this purpose.
 - Destinations offer `prefer-hybrid`. X25519MLKEM768 is TLS 1.3 only, so a receiver on TLS 1.2 gets
   classical key exchange, and such receivers are listed on the security posture view. RFC 9662 updated RFC 5425's mandatory suite; the node's floor is stricter than both. A receiver that
@@ -418,7 +418,7 @@ cases 78 to 81 join the settings register.
 | LG12 | An agent reads a record whose device text tells it to act | The text arrives in the untrusted envelope | AIO-801 |
 | LG13 | The clock steps forward a year, or back an hour | No segment deleted by age; raises not extended; order by epoch and sequence | AIO-799, AIO-800 |
 | LG14 | Restart | Levels, raises and destinations return; cursors resume; the recorder says it is empty | AIO-799, AIO-802 |
-| LG15 | A looser logging change from a remote session | Only under the settings note's rules, journaled; a pin or anchor add refused remotely | AIO-800, AIO-805 |
+| LG15 | A looser logging change from a remote session | Only under the settings note's rules, journaled; an anchor or trusted key digest add refused remotely | AIO-800, AIO-805 |
 | LG16 | A warn flood past the daily share | Hard ceiling at 150 %; warn then dropped, counted, Medium alarm; the system-journal copy rate-limited | AIO-799 |
 | LG17 | An Engineer sets `log.level.auth` to debug | Refused without an Administrator, a fresh sign-in and a reason | AIO-800 |
 | LG18 | A wide trigger fires every 15 minutes | Its slice holds no personal category unless an Administrator allowed it | AIO-802 |

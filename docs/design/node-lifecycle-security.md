@@ -12,7 +12,7 @@ Status: first draft for the owner’s review, 2026-12-19. All nine owner questio
 
 **Amended by [certificate-tooling.md](certificate-tooling.md) (AIO-785, owner, 2026-12-20).** ACME for the listener arrives at v0.12 with the `tls-alpn-01` challenge on port 443, only against an ACME server that reaches the node on the site network; the DNS challenge for public names stays after the first release. While an ACME server is set, the exposure statement gains an outbound row for that server (through the egress guard) and notes that inbound 443 also answers the server's challenge while an order is open.
 
-**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** The third listener is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
+**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** Beside the two listeners below, a third is the site-link listener: origin remote, road `site-link`, serving the routes of the management listener to sessions that arrive through the relay. While a link is paired, the exposure statement gains outbound rows for the relay name (UDP and TCP 443), the ACME certificate authority, the Certificate Transparency monitor and any named proxy, and the firewall profile allows exactly those. Each listener also serves the node's signed listener key statements at `/.well-known/kelva/keys`.
 
 **Amended by [logging.md](logging.md) (AIO-796, owner, 2026-12-20).** The node keeps its own bounded log store under `/var/lib/kelva/logs/`; warnings and worse, and everything before the store opens, still go to the system journal. Levels are operated site settings scoped by site, network or device, and equipment, with timed raises and flight-recorder triggers; logs may be sent to OpenTelemetry and syslog destinations a site adds, each an outbound row of the exposure statement below. The first-boot setup code is printed on the console and the system journal as before, never through the log. The support bundle reads its 7 days of logs from the log store.
 
@@ -175,7 +175,7 @@ Every private key the node uses is made on the node and never leaves it, except 
 | --- | --- | --- | --- |
 | Listener certificate | The HTTPS listener | The node at first boot; later the site’s authority | Shown as a health point; alarm 30 days before expiry |
 | BACnet/SC operational certificate | The node’s identity to the hub | The site’s BACnet/SC authority, from the node’s signing request | Same alarm; a new certificate reconnects the network |
-| Trust anchors | Checking the identity provider, webhooks, Haystack servers, the SC hub | The operating system’s roots, plus authorities a site adds; a Haystack server may be pinned by fingerprint | Changed through a draft like any configuration |
+| Trust anchors | Checking the identity provider, webhooks, Haystack servers, the SC hub | The operating system’s roots, plus authorities a site adds; a Haystack server may instead be trusted by its key digest (`kd_`, purpose Haystack server, added locally) | Changed through a draft like any configuration |
 
 ### The listener certificate
 

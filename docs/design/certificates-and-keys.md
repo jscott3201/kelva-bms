@@ -4,7 +4,7 @@ Status: accepted by the owner on 2026-12-20, with all eight owner questions answ
 
 **Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner): ACME with `tls-alpn-01` for the listener at v0.12, only against a server on the site network (the DNS challenge stays after the first release); a hand-renewed site issues one-year BACnet/SC leaves; `kelva authority enrol` compares each signing key's whole fingerprint, as a word list or QR code; a renewal round signs one site's batches after one review of the list, with keys unlocked only offline; each purpose names a certificate source; `Standard` is the default crypto profile (post-quantum key exchange, classical certificates). Where the two differ on these points, that note wins.
 
-**Amended after the cross-note pass (design lead, 2026-12-21; AIO-837, AIO-838, AIO-839).** The purpose list and the lifecycle table are the one list of each and gain the missing rows (data key, recovery key, ACME account, `sc hub peer`, web push, log client, hosted hub certificate, site link key). The log client certificate comes from the listener issuing CA with client-authentication use only. The site statement is signed by the site root, so neither issuing CA can steer the Certificates group. A pin narrows trust and a trusted key digest adds it; log destinations use `kd_` rows. One table lists what the node signing pair signs; device backups are kept with a digest and never signed.
+**Amended after the cross-note pass (design lead, 2026-12-21; AIO-837, AIO-838, AIO-839).** The purpose list and the lifecycle table are the one list of each. The purpose list gains the data key, the site recovery key, `acme account`, `sc hub peer`, web push, archive target and Haystack server; the lifecycle table gains the log client certificate, the hosted hub certificate, the ACME account key, the site link key pair, the web push pair, and one row each for `sc hub peer` digests and trusted key digests. The log client certificate comes from the listener issuing CA with client-authentication use only. The site statement is signed by the site root, so neither issuing CA can steer the Certificates group. A pin narrows trust and a trusted key digest adds it; log destinations use `kd_` rows. One table lists what the node signing pair signs; device backups are kept with a digest and never signed.
 
 ## Summary
 
@@ -90,7 +90,7 @@ A site whose BMS already runs the SC hub and its authority signs the node's requ
 
 After the first release the node may also host an integration hub that a BMS joins (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). By default the BMS's own SC authority signs the node's hub request; the hub admits only peers enrolled by Device UUID, VMACs and leaf digests, never every certificate an issuer signed. Each enrolment is one `pe_` row of purpose `sc hub peer`, holding the Device UUID, the VMACs and up to two leaf digests, a prefix in the `kelva-base` register beside `ky_` and `ce_`. On the site authority's path the order is fixed: a person enrols the Device UUID first (a `pe_` row with no digest, which admits nothing), `kelva authority sign` then signs the BMS's request because that UUID is listed, and the person adds the issued leaf's digest locally; the peer is admitted only once a digest is present (AIO-838).
 
-**Two words, two senses** (AIO-838). A **pin** narrows trust: it is an extra requirement on top of a chain, such as a BACnet/SC hub key pin, so more pins is the safer direction. A **trusted key digest** adds trust: a digest that is accepted in place of an anchor, such as a log destination server's key (`kd_`, [logging.md](logging.md)) or an enrolled peer's leaf digest on a `pe_` row, so adding one is a looser change and local only (settings case 66).
+**Two words, two senses** (AIO-838). A **pin** narrows trust: it is an extra requirement on top of a chain, such as a BACnet/SC hub key pin, so more pins is the safer direction, because every pin must match. A **trusted key digest** adds trust: a digest that is accepted in place of an anchor, such as a log destination server's key (`kd_`, [logging.md](logging.md)) or an enrolled peer's leaf digest on a `pe_` row, so adding one is a looser change and local only (settings case 66 for a `kd_` digest, case 75 for a peer digest).
 
 ## Lifecycle
 
@@ -109,7 +109,9 @@ Every renewal makes a new key. Lives are first figures, each a setting within th
 | Hosted hub certificate (after the first release) | ECDSA P-256 | 90 days, 398 | The BMS's SC authority from the node's request, or the BACnet/SC issuing CA ([sc-integration-hub.md](sc-integration-hub.md)) | As the BACnet/SC operational certificate | Enrolled peers reconnect once |
 | ACME account key | ECDSA P-256 | Until the server is removed | The node | None | ACME key change by an Administrator; dropped with the server ([certificate-tooling.md](certificate-tooling.md)) |
 | Site link key pair | As [site-link.md](site-link.md) | Until re-paired | The node at pairing | None | Rotating it is a re-pair, bound by a statement of the signing pair |
-| Web push (VAPID) key pair | ECDSA P-256 | Until rotated | The node when web push is first turned on | None | An Administrator with Manage certificates rotates it; every browser subscription registers again |
+| Web push (VAPID) key pair | ECDSA P-256 | Until rotated | The node when web push is first turned on | None | An Administrator with Manage certificates rotates it, remotely with a fresh second factor. Every browser subscription ends: the workspace asks each browser to register again when it is next opened, and until then alarms reach those people by email and their other routes ([notifications-escalation.md](notifications-escalation.md)) |
+| `sc hub peer` leaf digest (after the first release) | SHA-256 digest; no private key | Until removed | A person, locally | None | No renewal: the peer's own authority renews its leaf, and a person adds the new digest before the old one ends ([sc-integration-hub.md](sc-integration-hub.md)) |
+| Trusted key digest (`kd_`) | SHA-256 digest; no private key | Until removed | A person, locally | None | No renewal; replaced locally when the server's key changes, as the owning note says ([logging.md](logging.md), [histories.md](histories.md), [bms-coexistence.md](bms-coexistence.md)) |
 | Node signing key pair | Ed25519 and ML-DSA-65 | The node's life | The node | None | Console only: the new pair is announced in a statement signed by both old keys |
 | Site recovery key | age hybrid | Until rotated | The node at first setup | None | Console only: a new sheet; older bundles stay on the old key and the posture view lists them |
 | Data key | AES-256 | Until rotated | The node | None | `kelva keys rotate`, console (decided) |
@@ -132,7 +134,7 @@ The verifier is configured to match: whole chain, unknown status allowed only wh
 
 ## Signatures that must last
 
-The node signing key becomes a pair, Ed25519 and ML-DSA-65 (owner question 4). The handover package, audit exports and their chain head, the decommission record and the support bundle manifest carry both signatures, and `kelva` checks both: a document passes only when both verify. Both public keys are on the recovery sheet and in the node's self-description. The pair still signs nothing the node takes in and never a release.
+The node signing key becomes a pair, Ed25519 and ML-DSA-65 (owner question 4). Every document in the table below carries both signatures, and `kelva` checks both: a document passes only when both verify. Both public keys are on the recovery sheet and in the node's self-description. The pair still signs nothing the node takes in and never a release.
 
 **What the node signing pair signs** (AIO-839). This table is the one list; every other note points at it.
 
@@ -147,7 +149,7 @@ The node signing key becomes a pair, Ed25519 and ML-DSA-65 (owner question 4). T
 | The site-link key binding statement | Binds the link key to the node | With the site link |
 | The rotation statement | Announces a new pair, signed by both old keys | v0.12 |
 
-Not signed: backup bundles (encrypted to the recovery recipient; the manifest carries the chain head and digests), device backup files read from a BACnet device (something the node takes in: kept with a digest and recorded, never signed), and releases.
+Not signed: backup bundles (encrypted to the recovery recipient; the manifest carries the chain head and digests), device backup files read from a BACnet device (something the node takes in: kept with a digest and recorded, never signed), and releases. API cursors and session tokens that the node "signs" are keyed integrity checks under their own keys, never signatures of the pair.
 
 A second pair, the **site-link key**, is made for the site link when it arrives (agreed with the site link design, 2026-12-20). It authenticates live connections, so it is kept apart from the signing pair, which binds it with a signed statement.
 
@@ -157,16 +159,16 @@ Every bundle is encrypted to age's hybrid recipient `age::pq` (ML-KEM-768 with X
 
 ## Key storage and the key register
 
-Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`, handed to rusty-bacnet as bytes it clears. New is **one key register** in the node store, one row per key (`ky_`) and per certificate (`ce_`), two new prefixes in the `kelva-base` register. A key pair such as the node signing pair is two key rows, one per algorithm, linked by a shared pair id and rotated together:
+Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`, handed to rusty-bacnet as bytes it clears. New is **one key register** in the node store, one row per key (`ky_`) and per certificate (`ce_`), with enrolled peers as `pe_` rows and trusted key digests as `kd_` rows: four new prefixes in the `kelva-base` register. A key pair such as the node signing pair is two key rows, one per algorithm, linked by a shared pair id and rotated together:
 
 | Field | Holds |
 | --- | --- |
-| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, data key, site recovery key, log destination (anchors and trusted key digests for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), archive target (anchors and trusted key digests for the site's S3-compatible store, [histories.md](histories.md)), `acme account` ([certificate-tooling.md](certificate-tooling.md)), `sc hub peer` (enrolments on a hosted SC network, [sc-integration-hub.md](sc-integration-hub.md)), web push (the node's VAPID key pair, [notifications-escalation.md](notifications-escalation.md)), a trust anchor and what it is trusted for. This list is the one list of purposes: a note that needs a new purpose adds its row here and to the lifecycle table (AIO-837) |
+| Purpose | Listener, a BACnet/SC network `nw_`, node authority, node signing, site link, data key, site recovery key, log destination (anchors and trusted key digests for log servers), log client (the client key for mutual TLS to them, [logging.md](logging.md)), archive target (anchors and trusted key digests for the site's S3-compatible store, [histories.md](histories.md)), Haystack server (anchors and trusted key digests for a Haystack server the driver reads, [bms-coexistence.md](bms-coexistence.md)), `acme account` ([certificate-tooling.md](certificate-tooling.md)), `sc hub peer` (enrolments on a hosted SC network, [sc-integration-hub.md](sc-integration-hub.md)), web push (the node's VAPID key pair, [notifications-escalation.md](notifications-escalation.md)), a trust anchor and what it is trusted for. This list is the one list of purposes: a note that needs a new purpose adds its row here and to the lifecycle table (AIO-837) |
 | Algorithm and size | ECDSA P-256, ML-DSA-65, Ed25519 and so on |
 | Quantum status | Computed from the policy's algorithm table, never typed |
-| Subject, issuer, SHA-256 fingerprint, SPKI pin | As the certificate states, bounded and escaped like rusty-bacnet's diagnosis text |
+| Subject, issuer, SHA-256 fingerprint, SPKI digest | As the certificate states, bounded and escaped like rusty-bacnet's diagnosis text |
 | Not before, not after, renewal due | UTC instants |
-| Where the private key is held | Key file under the data key; none for a trust anchor |
+| Where the private key is held | Key file under the data key; none for a trust anchor, the site recovery key (printed on the sheet only), a `pe_` row or a `kd_` row |
 | State | Pending signature, active, superseded, retired, revoked |
 | Who and when | Created, activated, retired, with the audit record id |
 
@@ -181,7 +183,7 @@ TPM-held keys and the post-quantum algorithms of TPM library version 185 wait fo
 | Command | Does | Where |
 | --- | --- | --- |
 | `kelva certs list`, `show <id>` | The key register | Anywhere |
-| `kelva certs request <purpose>` | A new key and signing request for the listener or an SC network, or takes in a field device's request for a device already bound to one of the node's SC networks, whose Device UUID matches the request | Remote with a fresh second factor |
+| `kelva certs request <purpose>` | A new key and signing request for the listener or an SC network, or takes in a field device's request for a device already bound to one of the node's SC networks, whose Device UUID matches the request, or the BMS's request for a Device UUID that has a `pe_` row with no digest on a hosted SC network, so it travels in the next signing batch | Remote with a fresh second factor |
 | `kelva certs batch export`, `import <file>` | Every pending request in one signing batch, signed with both node signing keys; the reply installs each certificate and revocation list after checking it against its key, names and purpose. Every issuer in a reply must chain to an anchor already trusted for that purpose; a reply that brings a new issuer, a rollover CA included, is held until a person adds that issuer locally, because adding trust is local only | Remote with a fresh second factor |
 | `kelva certs install <file>` | One certificate or chain from an outside authority, under the same rule: it must chain to an anchor already trusted for its purpose | Remote with a fresh second factor |
 | `kelva certs trust add`, `remove` | A trust anchor for a purpose | Remove remote; add local only: the add is marked as widening remote reach, so a remote add is refused with `setting.remote_cannot_widen` ([settings-and-rights.md](settings-and-rights.md), case 66) |
