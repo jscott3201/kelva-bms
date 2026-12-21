@@ -10,6 +10,8 @@ Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner ques
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs.
 
+**Amended by the sample feed design (AIO-320, 2026-12-21).** Gap 7 closes as a reader, not a push. A sample feed to a broker or data platform, the site's own included, is a separate process, `kelva feed`, a command of the `kelva` tool: it reads the event stream by cursor under a service principal and publishes to the broker. The node adds no push path for samples and never holds a broker's address or credentials. The copy of sealed history files to the site's own archive target stays the node's push ([histories.md](histories.md)). See “Sample feeds after the first release”.
+
 The recommendation, in nine points:
 
 1. **One intake.** Every value enters the point table as a sample from a network of some driver kind. A new network kind, the API-fed network, lets an outside system (a weather service, an IoT gateway, a protocol with no driver yet) push samples with the same quality, staleness and health as a field point. Today the API has no way to do this.
@@ -18,7 +20,7 @@ The recommendation, in nine points:
 4. **Three write models.** Slotted (BACnet priorities, Haystack levels), virtual array (Modbus, KNX, OPC UA, Sparkplug: the node keeps the priority array and the driver writes the resolved value with a checked write), and no read back. A point with no read back is never commanded by automation or agents.
 5. **Silence must be detectable.** Every way of collecting declares how a device that stopped talking is told apart from a steady value: a check read, a keep-alive, a death message, or a declared longest silence.
 6. **Diagnostics in the contract**, agreed with the integrator toolbox thread: health with closed reason lists, an exchange log, a frame tap, typed tools on the diagnose half, and every request tagged with its cause and principal.
-7. **One egress model.** What leaves the node is either pulled from a serving surface (the API, its stream, MCP, later Haystack and more BACnet objects) or pushed through one durable outbox (webhooks, alarm email, the archive, OpenADR reports, later MQTT). A write arriving through any serving protocol becomes a claim in command authority, never a device write.
+7. **One egress model.** What leaves the node is either pulled from a serving surface (the API, its stream, MCP, later Haystack and more BACnet objects) or pushed through one durable outbox (webhooks, alarm email, the archive, OpenADR reports). A sample feed to an MQTT broker or a data platform is a reader outside the node that publishes what it reads. A write arriving through any serving protocol becomes a claim in command authority, never a device write.
 8. **One conformance kit.** Protocol-neutral scenarios run against each driver’s simulator on the node’s clock, with per-protocol goldens for quality mapping and fuzzing of every decoder. It is part of the open developer kit.
 9. **Protocol order.** Modbus is the second implementation of the contract once its stack refresh lands. MQTT with Sparkplug B is the first new protocol after the first release, then OPC UA after a licence check. KNX gets its own small codec; LonWorks is reached through gateways.
 
@@ -82,7 +84,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.8 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | systemd journal; health as published points | Journal; point table | v0.3 | Designed (AIO-266) |
-| Samples to another system | A live feed to a data platform, a cloud store or an MQTT broker | **None**: only pull through the stream or history export | Not planned | **Gap 7** |
+| Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |
 
 Nothing leaves the node unless a person configured it: no telemetry, and the update check is off by default (AIO-177).
 
@@ -98,7 +100,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 4 | Nothing describes a driver to the rest of the node. Addresses live in per-protocol typed tables known only to code | Every protocol needs its own import screen, profile reader, CSV columns and API shapes | A driver manifest, generated from Rust types for compiled-in drivers |
 | 5 | Status mapping is implicit: BACnet reliability, Haystack curStatus, Modbus exception codes and OPC UA status codes each have to land in one quality set, or in a device flag | Two drivers can call the same situation by different qualities | The manifest carries a mapping table; the conformance kit holds a golden per protocol |
 | 6 | Write semantics assume a priority array | KNX group writes and plain MQTT command topics have no read back and no slots | Three write models (slotted, virtual array, none); a point with no read back is never commanded by anyone |
-| 7 | No push of samples out. Webhooks carry events only, and four features design their own durable delivery: webhooks, alarm routes, the archive, OpenADR reports | Sending data to a cloud store or broker needs a custom client; four outboxes to build and test | One egress model and one outbox |
+| 7 | No push of samples out. Webhooks carry events only, and four features design their own durable delivery: webhooks, alarm routes, the archive, OpenADR reports | Sending data to a cloud store or broker needs a custom client; four outboxes to build and test | One egress model and one outbox for the node's own deliveries; a sample feed is a reader outside the node (AIO-320) |
 | 8 | No rule for writes that arrive through a serving surface. Load Control requests are designed; Haystack pointWrite and writes to a future BACnet mirror are not | A later serving protocol could create a second write path | Every write arriving through a serving surface becomes a claim by that surface’s principal at a named level, or is refused |
 | 9 | Silence detection is written for BACnet (the check read). Protocols that only send on change have nothing to poll | A dead MQTT or KNX device would look steady forever | Each collection mode declares its silence rule; the conformance kit tests it |
 | 10 | Driver time. The bench runs drivers in lockstep on a simulated clock (AIO-244). rusty-bacnet reads Tokio’s clock, which a test can pause; a plugin has no Tokio | A driver that reads the system clock breaks lockstep runs and replays | Drivers read time only from the node’s clock port; a conformance check |
@@ -146,7 +148,7 @@ A capability is a typed extension a driver declares; each names the half that ho
 | schedules.read, schedules.write | Read a schedule whole; write through a claim | kelva-schedules | Read; write | Schedule and Calendar objects (AIO-84) | None standard | None |
 | clock.read, clock.sync | Device time beside node time; set it | Diagnostics, schedules | Read; write | Local\_Time, TimeSynchronization | None | KNX time telegrams |
 | device.reinitialize | Restart a device | Command authority | Write | ReinitializeDevice | None | OPC UA methods |
-| serve | Expose chosen node points in the protocol | The egress service | Its own serving surface | Minimal device; Load Control later | Read-only server later | MQTT publish, OPC UA server |
+| serve | Expose chosen node points in the protocol | The egress service | Its own serving surface | Minimal device; Load Control later | Read-only server later | OPC UA server; MQTT publish is `kelva feed`, outside the node (AIO-320) |
 
 A capability’s calls and types are part of the contract revision. A driver that declares one passes that capability’s conformance scenarios.
 
@@ -254,7 +256,7 @@ The API and its stream, MCP, the minimal BACnet device, and later the Haystack s
 
 ### Deliveries (push)
 
-Webhooks, alarm email and webhooks, the history archive, OpenADR reports, and later sample feeds. Today each designs its own queue (gap 7). One outbox serves them all:
+Webhooks, alarm email and webhooks, the history archive and OpenADR reports. Sample feeds are not deliveries: they read the node (below). Today each designs its own queue (gap 7). One outbox serves them all:
 
 | Property | Rule |
 | --- | --- |
@@ -267,7 +269,15 @@ Webhooks, alarm email and webhooks, the history archive, OpenADR reports, and la
 
 ### Sample feeds after the first release
 
-A sample feed is a delivery whose source is the sample stream rather than the journal: a periodic file to the archive target, or messages to an outside MQTT broker. It reads the stream like any other reader, re-reads the latest-value table after a loss and marks the gap (data flow review, finding 15). The node is the client; the broker stays outside. Nothing here is needed for the first release, and the egress service is shaped so it can be added without a new path.
+A sample feed sends live values to a system the site or the owner runs: an MQTT broker, as Sparkplug B or as plain topics, or a data platform. It is a reader, not a delivery (AIO-320, keeping the site link's pull rule, [site-link.md](site-link.md), “Data out”):
+
+- **A process outside the node.** `kelva feed` is a command of the `kelva` tool, an API client like the stdio bridge. It runs beside the node or on another machine, signs in as a service principal whose grant is its exposure list, reads the event stream with a filter, and publishes what it reads. The node opens no connection to the broker and holds none of its secrets; the feed holds them.
+- **Resumes by cursor.** The feed states its cursor on each read. After a broker or link outage it resumes from that cursor; when the cursor has fallen past retention it starts again from a snapshot and publishes a gap marker (a Sparkplug rebirth, or a gap message on plain topics) before any later value. A value goes out with its quality, unit and sample time, never alone.
+- **Live, not complete.** The stream is coalesced, so a feed carries the latest values, not every sample. A complete copy reads the sealed history files by manifest cursor, or takes the site's archive target.
+- **Seen by the node.** An Administrator registers a feed as a paired reader, as [site-link.md](site-link.md) registers an off-site copy, whichever road it reads over, so the node keeps its lag point and raises the lag alarm. A feed that stops reading shows as lag; the node cannot see the broker itself.
+- **Nothing comes back in.** A feed subscribes to no command topic. Values from MQTT reach the node only through the MQTT driver's intake, and changes to equipment only through command authority.
+
+Nothing here is needed for the first release. The feed follows the MQTT driver, the first new protocol after it, and shares its two payload shapes.
 
 ## Conformance kit
 
@@ -382,7 +392,7 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Comments on AIO-189 and AIO-179: silence rules per collection mode; status mapping tables | As they are | 5, 9 |
 | New (question 1, decided): API-fed networks, read only, and the catalog operation that feeds them | Kelva drivers and API and agents, v0.10 | 1 |
 | New: Modbus driver as the contract’s second implementation, blocked by rusty-modbus #152 and #153 | Kelva drivers, no milestone | 11 |
-| New (question 2, decided): MQTT Sparkplug B driver; sample feeds through the outbox; OPC UA licence decision | Kelva drivers, no milestone | 7 |
+| New (question 2, decided): MQTT Sparkplug B driver; sample feeds (since AIO-320, a reader outside the node); OPC UA licence decision | Kelva drivers, no milestone | 7 |
 
 One more line comes from the planned points section: a new issue for plan import (CSV from the address schema, BACnet EDE) and the match step, in Kelva drivers at v0.6, with a comment on AIO-188 that the planned state and plan sources belong to the import flow.
 
