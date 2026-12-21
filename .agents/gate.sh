@@ -4,8 +4,9 @@
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,
-#                                   changelog fragments, CI lane, CI OK, bench containment and crate
-#                                   graph rules, the design index; needs no toolchain and no network
+#                                   changelog fragments, CI lane, CI OK, bench containment, crate
+#                                   graph and npm licence rules, the design index; needs no toolchain
+#                                   and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -15,8 +16,9 @@
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
-#                                   internal link fails it). It names the running Node when that is
-#                                   not the one .node-version pins, and carries on.
+#                                   internal link fails it); then each one's npm licences. It names
+#                                   the running Node when that is not the one .node-version pins,
+#                                   and carries on.
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
@@ -38,6 +40,7 @@ hygiene() {
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
+  python3 scripts/check-npm-licences.py --self-test
   python3 scripts/check-design-index.py
 }
 
@@ -84,6 +87,11 @@ node_notice() {
   fi
 }
 
+# The npm licence check (scripts/check-npm-licences.py, npm-licences.toml) learns which packages'
+# code a build holds from a second build with source maps, written to a folder of its own outside
+# dist/. Its physical path, so the paths in the maps lead back into the workspace.
+maps_folder() { cd "$(mktemp -d)" && pwd -P; }
+
 web() (
   cd web
   npm ci --no-audit --no-fund
@@ -91,6 +99,10 @@ web() (
   npm run lint
   npm run build
   npm test
+  maps=$(maps_folder)
+  trap 'rm -rf "$maps"' EXIT
+  npm run --silent build -- --sourcemap --outDir "$maps" --emptyOutDir --logLevel warn
+  python3 ../scripts/check-npm-licences.py web "$maps"
 )
 
 guide() (
@@ -98,6 +110,10 @@ guide() (
   npm ci --no-audit --no-fund
   npm run check
   npm run build
+  maps=$(maps_folder)
+  trap 'rm -rf "$maps"' EXIT
+  GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --silent
+  python3 ../scripts/check-npm-licences.py guide "$maps"
 )
 
 case "$mode:$#" in

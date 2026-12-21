@@ -24,8 +24,9 @@ classify() {
       # The user guide shares the web lane: both are Node builds, and the guide will show web's
       # components and theme.
       web/* | guide/*) web=true ;;
-      # The one Node release both workspaces and the web lane use.
-      .node-version) web=true ;;
+      # The one Node release both workspaces and the web lane use, and the npm licence allow file,
+      # which the web part reads (hygiene, which always runs, checks that it parses).
+      .node-version | npm-licences.toml) web=true ;;
       crates/* | bench/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | rustfmt.toml | \
         clippy.toml | deny.toml | ENGINE_PIN | .config/* | .cargo/*) rust=true ;;
       # Prose and agent kits: no build reads them. Markdown outside the root is not covered here,
@@ -101,6 +102,7 @@ self_test() {
   check 'rust=true web=true' guide/src/content/docs/configure/write-the-configuration-file.md
   check 'rust=false web=true' docs/agents/README.md web/package-lock.json
   check 'rust=false web=true' .node-version
+  check 'rust=false web=true' npm-licences.toml
   check 'rust=true web=true' .github/workflows/gate.yml
   check 'rust=true web=true' .agents/gate.sh
   check 'rust=true web=true' scripts/ci-lanes.sh
