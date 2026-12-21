@@ -194,7 +194,7 @@ T is the interval length, t the time elapsed in it, and the recent mean is taken
 
 **What is published.** Demand now, interval energy, last interval demand, projected interval demand, target, headroom, period peak and its time, the instant the interval ends, and the alignment source. Every stored figure is in the meter point’s own unit, with the unit recorded. All are points with quality and age. A stale meter makes them bad, the limiter’s input gate holds, and its level lapses. The interval demand series is kept in history as its own series and is the input to the baseline.
 
-**Freshness.** The projection needs the meter read every few seconds. If the sample stream overflows, demand monitoring re-reads the latest-value table and records the gap, so it never judges the interval from a stream it fell behind on. Many billing meters speak Modbus, and the Modbus driver comes in the release after the first, which fits the timing of this feature set.
+**Freshness.** The projection needs the meter read every few seconds. If the sample stream overflows, demand monitoring re-reads the latest-value table and records the gap, so it never judges the interval from a stream it fell behind on. Many billing meters speak Modbus; the first release reads Modbus over TCP (owner, 2026-12-21), so those meters are already collected when this feature set arrives.
 
 ## Strategies and their parameters
 

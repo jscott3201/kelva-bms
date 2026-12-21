@@ -122,3 +122,12 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   expired; a window that ends a claim keeps command authority's boot clock), job (catches up once, marked late, writes only through command authority).
 - An exception's 1 to 16 is its exception priority; the Schedule level's slot in the priority array is
   a different thing. Never call either one a bare "priority".
+
+## Energy
+
+- High-use check (v0.12): a limit a person sets per meter, outside occupied hours or at any time; 60
+  minutes over it raises a Low alarm. It judges only complete or integrated intervals, says "not
+  evaluated" with a reason otherwise, and never writes to equipment or starts a demand event.
+- A month's peak demand is a figure to read, with its time and measured share; a gap is never zero.
+- Every energy answer carries its coverage and basis. Setting a limit and revising a month are
+  people's acts (`metering-energy-emissions.md`, "High-use check" and "The energy pages").

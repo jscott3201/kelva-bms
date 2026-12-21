@@ -509,8 +509,8 @@ Modbus describes nothing, so every Modbus point comes from a register map in a d
 
 - **Addresses are written one way.** The profile uses zero-based protocol addresses with the table named, and the workspace shows the conventional numbered form beside it. The off-by-one mistake is caught at the keyboard, not on site.
 - **Decoding is checked.** A profile entry without a plausible range is flagged. A value outside its range has the quality bad.
-- **Gateways and serial lines.** A TCP gateway or a serial line is one network with one request at a time and a pause between requests set on the network row. Unit ids behind it are devices.
-- **Writes.** Command authority’s rules for a virtual array apply: write the resolved value only if the register holds one of the node’s values, fall to the next slot or the relinquish default on release, never replay after a timeout. A register with no read function cannot be made commandable.
+- **Gateways and serial lines.** A TCP gateway or a serial line is one network with one request at a time and a pause between requests set on the network row. Unit ids behind it are devices. The first release reads through TCP gateways and devices only; a serial line wired to the node comes later (owner, 2026-12-21).
+- **Writes** come after the first release, which only reads Modbus (owner, 2026-12-21). Until then a Modbus point has no write half and nobody is offered a command on it. When they come, command authority’s rules for a virtual array apply: write the resolved value only if the register holds one of the node’s values, fall to the next slot or the relinquish default on release, never replay after a timeout. A register with no read function cannot be made commandable.
 - **Discovery** is limited to probing a stated range of unit ids with one harmless read each. There is no point discovery.
 
 ## Options rejected

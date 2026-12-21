@@ -41,6 +41,9 @@ decision, the note wins: tell the lead so this file is corrected.
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
+- Energy is Site summary's second tab (v0.12): Overview, Meters, Emissions and a page per meter. A
+  person whose only work right is Energy work lands there. Under 95% measured, show the measured part
+  and no comparison (`metering-energy-emissions.md`, "The energy pages").
 - Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
   and a detailed view per page, a personal preference, with the same records, acts and rights.
