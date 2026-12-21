@@ -4,13 +4,14 @@
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,
-#                                   changelog fragments, CI lane, CI OK and bench containment rules,
-#                                   the design index; needs no toolchain and no network
+#                                   changelog fragments, CI lane, CI OK, bench containment and crate
+#                                   graph rules, the design index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
-#                                   node, fmt, clippy, rustdoc, cargo-deny (check builds), then the
-#                                   node and the `kelva` tool each built alone in the release
-#                                   profile with warnings denied
+#                                   node, the crate graph, fmt, clippy, each crate checked alone,
+#                                   rustdoc, cargo-deny (check builds), then the node and the
+#                                   `kelva` tool each built alone in the release profile with
+#                                   warnings denied
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
 #                                   guide's check and build (a broken internal link fails it)
@@ -34,14 +35,27 @@ hygiene() {
   bash scripts/ci-ok.sh --self-test
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
+  python3 scripts/check-crate-graph.py --self-test
   python3 scripts/check-design-index.py
 }
 
 rust_lint() {
   bash scripts/check-pins.sh
   python3 scripts/check-bench-containment.py
+  python3 scripts/check-crate-graph.py
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
+  # Each workspace member alone, with only the features its own dependencies turn on. The build
+  # above unifies every member's features, so a crate that compiles only because another member
+  # turns a feature on passes it. Cargo's `build.warnings` turns lint warnings into errors in local
+  # packages, the workspace's crates and any path dependency; cargo caps the lints of registry and
+  # git dependencies either way. Unlike RUSTFLAGS, it leaves the dependencies' builds as they are.
+  local crates crate
+  crates=$(python3 scripts/check-crate-graph.py --members)
+  for crate in $crates; do
+    echo "gate: cargo check -p $crate"
+    CARGO_BUILD_WARNINGS=deny cargo check --locked -p "$crate"
+  done
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
   cargo deny --locked check
   # The binaries a site runs, in the profile it runs them in: overflow checks on (Cargo.toml). A
