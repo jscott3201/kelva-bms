@@ -199,7 +199,7 @@ token marked as an agent's.
 | Promote; make a rule live; publish anything "Publishing" does not allow | Propose |
 | Approve any proposal, its own or another's | None |
 | Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
-| A test write, an observation, a commissioning run, the "in commissioning" mark, a sign-off | Draft the script or the text |
+| A test write, an observation, a sensor check, a commissioning run, the "in commissioning" mark, a sign-off | Draft the script or the text |
 | Start a survey or a capture; any device action; an engineering write | Propose the survey or capture; nothing for the rest |
 | Change a setting | Draft or propose |
 | Agents, people, grants, tokens, webhooks, secrets, certificates | None |
