@@ -15,7 +15,8 @@ paths:
 
 Source: [`docs/design/threat-model.md`](../../docs/design/threat-model.md) (AIO-409), with
 [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177) and
-[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576). If a rule
+[`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) (AIO-576) and
+[`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) (AIO-786). If a rule
 here disagrees with a note or a later decision, the note wins: tell the lead so this file is
 corrected.
 
@@ -101,9 +102,18 @@ corrected.
 - The minimal BACnet device of the node refuses every write. An enabled Load Control object takes
   writes as `demand-response.md` says. DeviceCommunicationControl and ReinitializeDevice are always
   refused, password or not (F5).
+- A hosted BACnet/SC integration hub (after v0.12) admits only peers enrolled by Device UUID, VMACs and
+  leaf digest; each peer reaches only the node, never another peer; until the stack's relay policy lands a hosted
+  network admits one enrolled peer and refuses a second enrolment; an enrolment change restarts the
+  hub; the hosted port refuses writes, DeviceCommunicationControl and ReinitializeDevice as F5 does; an
+  enrolled peer is no principal (B12 to B17, `sc-integration-hub.md`).
 - Outbound requests resolve and check the address at every connect, pin it for the request and
-  refuse redirects; strip line breaks from every email header field. One egress guard serves the
-  outbox, the OpenADR client, the update check and log destinations (F6); a log destination's
+  refuse redirects; strip line breaks from every email header field. One egress guard serves every
+  outbound client the node makes on the management side, each registered with it by kind; an
+  unregistered kind cannot connect, and the exposure statement's outbound rows and the firewall
+  profile are generated from that registry (F6, AIO-825). The guard is built at v0.4 Serve, where S6 starts
+  (AIO-868); each entry may allow exact private addresses, never loopback, link-local, the node's own
+  or a field subnet; a log destination's
   client is bounded in connect, handshake and request time and in response size (`logging.md`).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
@@ -115,8 +125,10 @@ corrected.
   the floors hold as constants (no plain HTTP, nothing below TLS 1.2, TLS 1.2 AEAD only, bundles
   only to a hybrid recipient, no ML-KEM without an elliptic-curve half outside a BACnet/SC network on the standard's post-quantum profile, no hub name check off
   without a key pin, no `ml-dsa-required` without `hybrid-required`). Manage certificates is never
-  held by an agent. Adding trust is local only: a trust anchor, or a batch reply or chain that
-  brings an issuer not already trusted for its purpose, is refused or held from a remote session.
+  held by an agent. Adding trust is local only: a trust anchor, a trusted key digest (`kd_`), an enrolment or leaf
+  digest on a hosted SC network (`pe_`), or a batch reply or chain that brings an issuer not
+  already trusted for its purpose, is refused or held from a remote session. A pin only narrows trust
+  and every pin must match.
   The four key rotations (data key, recovery key, node authority, node signing key) are console
   only. A refused or ended BACnet/SC certificate is a link loss for that network only. Revocation
   follows the note's failure policy: whole chain; for site authority chains, unknown status allowed only
@@ -130,8 +142,9 @@ corrected.
   (64 KiB, 30 s), answers `tls-alpn-01` only for `acme-tls/1` while an order is open, only on
   port 443 and only for servers on the site network, and never falls back to another source.
   A site ACME server without an external account binding key is refused
-  (`certificate.acme_eab_required`). A site statement is signed by a site issuing CA under its
-  own signing context and never accepted as a certificate.
+  (`certificate.acme_eab_required`). A site statement is signed by the site root under its own signing
+  context; the root comes in the same reply, is accepted only if the trusted issuing CAs chain to
+  it, checks only the statement and is never a trust anchor; the statement is never accepted as a certificate.
   A renewal window in the past means renew now. Enrolment compares whole fingerprints. A
   renewal round is one site, keys unlocked only offline. A crypto profile is only settings
   values, never a floor; `Standard` is the default.
@@ -154,8 +167,11 @@ From [`site-link.md`](../../docs/design/site-link.md) (AIO-51).
   key signs at each new certificate key, fetched from `/.well-known/kelva/keys`; missing or stale
   means refuse, never fall back to the certificate.
 - Off-site copies pull by cursor; the node adds no push outbox for them, except log destinations and
-  the journal copy, which push from the node's own cursor through the egress guard (`logging.md`). A reader past retention
-  restarts from a snapshot. 0-RTT stays off on both layers. Remote tunnels never ride the link.
+  the journal copy, which push from the node's own cursor through the egress guard (`logging.md`),
+  and the copy of sealed history files and scheduled bundles to the site's own archive target, each
+  verified by digest after the copy and also through the egress guard (`histories.md`). A reader past retention
+  restarts from a snapshot. A sample feed to a broker or data platform is `kelva feed`, a reader outside
+  the node; the node holds no broker address or credentials (`driver-model.md`). 0-RTT stays off on both layers. Remote tunnels never ride the link.
 
 ## Tests
 

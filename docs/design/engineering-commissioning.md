@@ -88,6 +88,8 @@ The board is the job’s main screen: one row per piece of equipment, one column
 
 A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
 
+The board is the Engineering workspace's landing page from v0.7 Commission. Before it lands, from v0.5 Watch, Engineering lands on Import ([operator-workspace.md](operator-workspace.md), "The shell").
+
 Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”.
 
 ### Equipment in commissioning
@@ -299,7 +301,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
 | Access | The configuration handover checklist: owner’s administrator exists, recovery sheet confirmed, outside-party grants with their end dates | AIO-17 |
 
-The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing key that node lifecycle and security (AIO-177) proposes: an Ed25519 key made at first boot, whose public key is on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
+The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
 
 ### The report
 
@@ -348,7 +350,7 @@ The accepted notes name about a dozen commands across two binaries. This note ma
 
 **Terminal screens.** Three commands open a full screen: `kelva setup`, `kelva console` and `kelva diag watch` (decided 2026-12-19, owner; AIO-388). They live in `kelva-cli` behind a `tui` feature that is on by default, so `kelva-node` gains no terminal crate. A screen never writes to equipment. Each has a twin in plain text or JSON, which a pipe or a script gets in place of the screen. Text that came from a device goes through one sanitiser, so that no control sequence reaches the terminal (AIO-389). A screen works at 80 by 24 characters over a serial line, obeys `NO_COLOR`, and gives the terminal back as it was, after a panic too.
 
-**Sign-in.** A person signs in through the browser with a device code, so the session is theirs and carries their origin. A script uses a service token (AIO-138). `kelva promote`, a test write and package acceptance need a person’s session; a service token is refused, as the rights already say.
+**Sign-in.** A person signs in through the browser with a device code, so the session is theirs and carries their origin. The flow is built with the settings commands at v0.4 Serve (AIO-814); a remote road's fresh second factor is carried in the session it makes, so a looser change or a stop switch reset from the tool meets the same floor as in the browser. A script uses a service token (AIO-138). `kelva promote`, a test write and package acceptance need a person’s session; a service token is refused, as the rights already say.
 
 **Versions.** One static binary per platform (Linux, macOS, Windows), released with the node. It refuses with a typed error when the node’s API version or engine pin does not match what it was built for, so `kelva seq check` on a laptop judges a sequence as the node will.
 

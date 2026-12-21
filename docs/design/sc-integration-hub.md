@@ -21,7 +21,7 @@ every network the BMS routes to.
 - **Each peer reaches only the node** (owner, question 5 as amended). The hub never relays a frame
   from one peer to another, so the node carries no traffic between outside systems and standing rule
   5 holds: nothing reaches equipment through the node except the command path.
-- **Enrolment, not trust in an issuer.** Each peer is pinned by its Device UUID, its VMACs and the
+- **Enrolment, not trust in an issuer.** Each peer is enrolled by its Device UUID, its VMACs and the
   digests of its leaf certificates, so an authority that signed a whole fleet admits only the one
   device enrolled. Enrolment bounds who connects, not who sends: see "What the BMS's routing
   changes".
@@ -138,14 +138,15 @@ server and client use. Two paths:
 | Path | Signs the node's hub certificate | Signs the BMS's certificate | Trust added on the node | The BMS imports | Use when |
 | --- | --- | --- | --- | --- | --- |
 | A, the BMS's authority (default, owner question 3) | The BMS's SC authority, from the node's signing request | Its own authority, as today | The BMS's SC CA, as a trust anchor for this network only: local only (case 66) | Nothing beyond the hub address | The BMS already runs SC or has its own authority |
-| B, the site authority | `kelva authority`, BACnet/SC issuing CA | `kelva authority`, from the BMS's signing request | None beyond the site chain | The site's BACnet/SC issuing CA, into a free issuer slot | The BMS has no SC authority, or the site wants one authority |
+| B, the site authority | `kelva authority`, BACnet/SC issuing CA | `kelva authority`, from the BMS's signing request: a person first enrols the Device UUID (a `pe_` row with no digest), `kelva certs request` takes the BMS's request into the next node-signed batch, `sign` issues it because the UUID is listed, and the person adds the issued leaf's digest locally ([certificates-and-keys.md](certificates-and-keys.md)) | None beyond the site chain | The site's BACnet/SC issuing CA, into a free issuer slot | The BMS has no SC authority, or the site wants one authority |
 
 - **`kelva certs sc-kit <network>`** exports what the BMS side needs: the hub address and any
   failover, the node's signing request on path A or the issuing CA on path B, and fingerprints to
   compare. Public material only, never a key. [certificate-tooling.md](certificate-tooling.md) defines it, with the
   `sc hub peer` purpose and the crypto profile row for a hosted hub.
-- **Peer pins in the key register.** A digest of a peer's leaf is neither a key (`ky_`) nor a
-  certificate (`ce_`), so pins are their own row kind: the enrolment (`pe_`), of the purpose
+- **Peer digests in the key register.** A digest of a peer's leaf is neither a key (`ky_`) nor a
+  certificate (`ce_`), so enrolments are their own row kind: the enrolment (`pe_`), whose leaf digests
+  are trusted key digests ([certificates-and-keys.md](certificates-and-keys.md), “Two words, two senses”), of the purpose
   `sc hub peer` that the key register gains in v0.4 Serve ([certificate-tooling.md](certificate-tooling.md)).
   Source: entered by a person, or read from a certificate the person uploads. Life: until removed.
   Rotation: add the successor digest, then remove the old one after the switch. No renewal loop: the
@@ -203,7 +204,7 @@ Added to the threat model as B12 to B17.
 
 Standing rule 1 applies to the build: bad input, loss of a peer, restart.
 
-- Bad input: a Connect-Request with an unenrolled UUID, a pinned UUID with a wrong leaf, a VMAC not in
+- Bad input: a Connect-Request with an unenrolled UUID, an enrolled UUID with a wrong leaf, a VMAC not in
   its enrolment, a duplicate enrolment at save, a VMAC equal to the node's, zero enrolments, and a
   second enrolment before Ask 7.
 - Peer to node: a peer's unicast to another VMAC and its broadcast reach no other peer, once Ask 7
@@ -257,7 +258,7 @@ built, one is in an open issue and one is not built. Asks 6 and 7 were filed the
 | Option | Why not |
 | --- | --- |
 | The node as the site's SC hub before the standby pair | Every controller would depend on one box with no failover |
-| Admitting every certificate an enrolled issuer signed | A BMS authority often signs a whole fleet; pins keep the hub to the devices chosen |
+| Admitting every certificate an enrolled issuer signed | A BMS authority often signs a whole fleet; enrolment keeps the hub to the devices chosen |
 | The node's port dialling its own hub over loopback TLS | A second TLS session for nothing, and the port could not tell peers apart |
 | Relay between enrolled peers, as Annex AB's hub does | The node would carry writes to equipment outside the command path (standing rule 5); owner question 5 as amended |
 | Direct connections on the hosted network | They bypass the hub's enrolment check |

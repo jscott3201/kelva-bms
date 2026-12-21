@@ -21,7 +21,13 @@ Source: [`docs/design/configuration-identity.md`](../../docs/design/configuratio
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
 [`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
-[`logging.md`](../../docs/design/logging.md) (AIO-796), the budgets per
+[`logging.md`](../../docs/design/logging.md) (AIO-796),
+[`certificate-tooling.md`](../../docs/design/certificate-tooling.md) (AIO-785),
+[`site-link.md`](../../docs/design/site-link.md) (AIO-51),
+[`remote-administration.md`](../../docs/design/remote-administration.md) (AIO-560),
+[`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) (AIO-786),
+[`node-updater.md`](../../docs/design/node-updater.md) (AIO-546),
+[`releases-and-channels.md`](../../docs/design/releases-and-channels.md) (AIO-273), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
@@ -30,7 +36,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 
 - `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
   type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244), the
-  node journal (AIO-79) and the field-text character classes that `FieldText` and the screens share. The port will also report lost time: wall time that went forward without the
+  node journal (AIO-79), the field-text character classes that `FieldText` and the screens share,
+  how a crate opens the node store (feature `store`), and the log record, the log event register
+  and the log segment reader, so `kelva logs` reads the store offline (`logging.md`). The port will also report lost time: wall time that went forward without the
   boot clock (AIO-405).
 - An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
   entity kind adds a row to the register.
@@ -49,6 +57,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - `kelva mcp connect` bridges a stdio agent host to the node's `/mcp`: it holds the agent's renewal
   secret (from an environment variable or a file, never an argument), renews the access token, and
   holds no tools, caches nothing and answers nothing itself.
+- `kelva login` signs a person in through the browser with a device code, so the session is theirs and
+  carries their origin and, on a remote road, a fresh second factor (v0.4, AIO-814). `kelva settings list`,
+  `explain` and `change` (same issue) call the three settings operations and nothing else; bounds, direction and rights are the node's, and a refusal prints the node's reason code.
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work
   at 80 by 24, obey `NO_COLOR` and give the terminal back after a panic. `kelva-node` gains no
@@ -91,14 +102,14 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
-- Releases are signed keylessly in CI (no TUF in v1).
+- Releases are signed keylessly in CI (no TUF repository of our own; the updater walks Sigstore's TUF root).
 - Certificates and keys ([`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md)):
   every TLS surface takes its groups and suites from the one crypto policy, spelled out, never a
   library default; the listener is TLS 1.3 only unless the TLS 1.2 setting (off) is on, and then
   AEAD suites only; hybrid key exchange first; never a downgrade retry. Bundles go only to age's
   hybrid recipient, with the `age` crate's default features off. The node signing key is a pair,
   Ed25519 and ML-DSA-65, and a document passes only when both signatures verify. Every key and
-  certificate is a row in the key register (`ky_`, `ce_`); no API answer, log or export carries
+  certificate is a row in the key register (`ky_`, `ce_`; enrolled peers `pe_`, trusted key digests `kd_`); no API answer, log or export carries
   private key bytes. Certificates, chains, batches, revocation lists and CA interchange archives
   are hostile input with the note's size, count and depth bounds. The node authority signs only the
   listener certificate; the node never signs for another device. `kelva authority` refuses to run
@@ -132,6 +143,8 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 
 Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537).
 
+- The log writer is never parked or stopped by a person (`part.not_stoppable`); after three abandoned
+  threads it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 - Every running part is a child of the one supervisor in `kelva-node`, declared with its class
   (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
   The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
@@ -192,9 +205,19 @@ Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (
 - Field text never goes into a message: templates plus classed fields. Values that may carry a
   secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Destinations (OpenTelemetry over HTTPS, syslog) push, as the one scoped exception to pulling,
+- Destinations (OpenTelemetry over HTTPS, syslog) push, as one of the two scoped exceptions to pulling (the other is the copy of sealed
+  history files and scheduled bundles to the site's archive target, `histories.md`),
   reading the store by a cursor kept in the log store directory; they are bounded in time and
   response size, and go through the egress guard; the node uses its own HTTP client, not an SDK
   exporter. Redaction works on field classes, never on matching text.
 - Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
   extend it. `auth` records and personal fields need Read audit as well as Read logs.
+
+## What leaves the node
+
+- Deliveries of one event, act or report (webhooks, alarm email and web push, and OpenADR reports,
+  as `driver-model.md` groups them; the heartbeat travels as email or a signed webhook, the morning brief as email) go through
+  the one outbox to a registered receiver: an Administrator registers webhooks, the OpenADR server
+  and shared addresses, and each person registers their own address and browser subscriptions.
+  A delivery is not a copy of node data; a receiver that wants a complete copy reads by cursor
+  (site-link.md).

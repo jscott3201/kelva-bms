@@ -55,11 +55,12 @@ wins: tell the lead so this file is corrected.
   expiry) and committed **before any device I/O**. Outcomes: applied, shadowed, refused, failed.
 - Named levels map to slots (the BACnet priorities) by a per-site table. Shipped default: Emergency 7,
   Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15. Writes stay off until the
-  table is confirmed on site. Priorities 1, 2 and 6 are never written; 5 only per device after a
-  slot survey shows it unused; 16 is avoided. The order rule is checked on every edit.
+  table is confirmed on site. Slots 1, 2, 5, 6 and 16 are not assignable in the site table; Emergency
+  alone may map to 5, per device, on each device whose slot survey shows it unused. The order rule is
+  checked on every edit.
 - Each level is mirrored to its own BACnet slot.
-- Every commandable point has one priority array: sixteen slots with a holder each (a claim, a foreign
-  writer, or unknown), a relinquish default, the slot in control and the present value (AIO-780, owner,
+- Every commandable point has one priority array: sixteen slots with a holder each (a claim, a field
+  schedule observed or managed, another writer, or unknown), a relinquish default, the slot in control and the present value (AIO-780, owner,
   2026-12-20). A device array (BACnet, Haystack) is read and mirrored. A virtual array (Modbus, OPC UA,
   readable KNX, echoed Sparkplug, a BACnet property with no array, a node-held point) lives in the
   ledger, resolves as Clause 19.2 does, and the driver writes only the resolved value, only if the device
@@ -69,11 +70,14 @@ wins: tell the lead so this file is corrected.
   before the first write, the value a person last confirmed. An unconfirmed write holds the whole point.
 - An outside value: raise "outside override seen", write nothing; claims are recorded as shadowed;
   standing claims go contested; it ends when the device holds a node value again, by a person's
-  takeover, or by adopting it as the relinquish default. Listed in the override register.
+  takeover (never of a slot a field schedule holds), or by adopting it as the relinquish default. Listed in the override register.
 - Relinquish default: seeded at the allow list from a good, in-date read within limits; operated field,
   changed only by the configured value act (agents never); its write is its own ledger entry committed
   before I/O. On a shared point (marked only by a person's act) it follows the other writer while no
-  node claim is in control, and a followed value replaces the node's values (owner, 2026-12-20). An
+  node claim is in control, and a followed value replaces the node's values (owner, 2026-12-20). A
+  value is followed only if it is good, in date, not questionable and inside the point's limits and
+  unit, like a claim value; otherwise it is an outside value, the default keeps its last followed
+  value, and "outside override seen" is raised (AIO-816). An
   outside value seen during a claim on a shared point means the release writes nothing. With none: nothing written, point "left at", no agent claims, automation only with Hold
   or Safe value, Requests refused.
 - The write model is recorded at the allow list and checked at every inspect; a mismatch refuses every
@@ -82,7 +86,8 @@ wins: tell the lead so this file is corrected.
 - Start-up on a virtual array: rebuild array and set, read the device, decide claims, then write only
   over a node value. Only the claim whose write was unconfirmed ends for "write not confirmed". During
   the clock wait a person's new claim is recorded and its write waits too. On a shared point with an
-  empty array a changed value is followed, unless it is the declared power-up value after a restart.
+  empty array a changed value is followed, unless it is the declared power-up value after a restart
+  or it fails the checks of a followed value.
 - The level table gives each level one slot on every array, device or virtual. Slots 1, 2, 5, 6 and 16
   stay empty on virtual arrays too.
 - A published change of a point's driver binding (its device or object) voids the point's write
@@ -115,9 +120,11 @@ wins: tell the lead so this file is corrected.
   at the second look the node empties the slot if the write landed after all, and only then is the
   claim over.
 - On boot every claim is checked against its device. Orphan slots are listed, never released
-  automatically.
-- A sequence slot found empty or foreign is re-asserted after a device restart; the node never
-  fights another writer.
+  automatically. A slot a field schedule holds, or one the slot survey recorded for another writer, is
+  not an orphan and raises no orphan alarm on the slow read.
+- A standing claim's slot (Demand, Sequence, Schedule) found empty after a device restart is written
+  again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
+  the point is marked contested. The node never fights another writer.
 
 ## Who may write what
 

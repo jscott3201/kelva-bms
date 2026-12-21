@@ -261,7 +261,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 
 ## The agent interface
 
-The agent interface is an MCP server inside the node, served at `/mcp` on the same listener and behind the same sign-in and decision function as the HTTP routes. Its tools are generated from the catalog entries marked for agents. With AI off for the site the route is not mounted at all.
+The agent interface is an MCP server inside the node, served at `/mcp` on the management listener (the assistant reaches the node over its agent socket instead, [assistant-process.md](assistant-process.md)) and behind the same sign-in and decision function as the HTTP routes. Its tools are generated from the catalog entries marked for agents. With AI off for the site the route is not mounted at all.
 
 ### What the Rust SDK gives us
 
@@ -269,7 +269,7 @@ The official Rust SDK, `rmcp`, was read at release 3.16.0 (2026-12-17). It fits 
 
 | Fact read in the SDK | Consequence for the node |
 | --- | --- |
-| Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second listener. |
+| Its HTTP server is a Tower service that mounts on an axum router at one path. | `/mcp` lives in the same axum application as the API, with the same TLS, sign-in and limits. No second network listener; the assistant reaches the same application over the agent socket ([assistant-process.md](assistant-process.md)). |
 | It serves the 2026-07-28 protocol revision statelessly: no session id, no standing GET stream, no resume. Older revisions keep per-session state unless `legacy_session_mode` is turned off. | The node turns legacy session mode off, so the MCP door holds no state of its own for any revision. All state is in the node’s services, which is what the catalog already assumes. |
 | A tool can be registered at run time from a schema and a closure (`ToolRoute::new_dyn`), not only by macro. | Tools are built from the catalog at start-up, so the HTTP route and the tool share one schema by construction. |
 | The HTTP request’s parts, including what the node’s own middleware attached, reach the tool handler. | The principal is resolved once, by the same middleware as for HTTP, and handed to the tool call. |
@@ -343,7 +343,7 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Duration | 2 hours, then released |
 | Rate | 2 per space per hour |
 | Hours | Occupied hours only; a separate type covers after-hours air |
-| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19). Whether Stop automation releases request claims, and how two request types on one point combine, are not settled (AIO-159) |
+| Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19). Stop automation and how requests combine: next row (decided 2026-12-19, AIO-159) |
 | How requests combine | The latest request inside the bound wins and restarts its duration; the bound is measured from the value beneath, so requests never stack; an opposite request cancels the first (decided 2026-12-19, AIO-159). Stop automation releases request claims and refuses new ones |
 
 The API offers four operations: list the request types offered for a space, submit a request, read its status, and cancel it. A submit returns accepted or refused with a code and an end time.
@@ -434,10 +434,11 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. |
-| v0.6 Command | Plan and commit, proposals, the audit view, `points.control`, request actions, webhooks. |
+| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). |
+| v0.6 Command | Plan and commit, the audit view, `points.control`, request actions. |
+| v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
 | v0.10 Sequences | Deployment operations, model drafts through the API. |
-| v0.11 Agents | Agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
+| v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener. The read-only Haystack and Brick view lands earlier, in v0.8 Operate (AIO-531); a Haystack server that accepts writes stays later. |
 
 ## What the service notes hand to the API
@@ -447,6 +448,7 @@ The service notes define their own resources. Each lands in the catalog as ordin
 | From | What it asks for | How it lands |
 | --- | --- | --- |
 | Alarms and events (AIO-10) | One attention list over alarms and open fault cases; the node-wide journal as the stream’s source; acknowledge, shelve and out of service; agents read, note and propose; signed webhooks with a delivery id | One read operation; the stream resumes from the journal; the actions are Invoke on named actions; matches autonomy levels 1 and 2; same webhook design |
+| Logging (AIO-796; [logging.md](logging.md)) | Read the node log by cursor with a search budget and tail it on the event stream; the Read logs right, with personal fields behind Read audit | `logs.read` and `logs.tail`, at v0.4 Serve (AIO-801) |
 | Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; the Haystack `hisRead` of the read-only view (AIO-531) uses the raw read’s bounds |
 
 ## Options rejected
@@ -471,7 +473,7 @@ It relies on work already asked for:
 
 - OCE #1241: a stability statement for the leverage crates, which the later replay and verify tools would call.
 - OCE #1190 and #1239: the frame helpers, after which stream events for sequences use the engine’s instants.
-- RB-3123: per-slot source and current priority, which `points.control` shows for outside writers.
+- RB-3123: per-slot source and current priority, which `points.control` shows for other writers.
 - The engine’s diagnostic codes already have stable names (`DiagCode::as_str`), so the API can pass them through as they are.
 
 ## Owner decisions needed
@@ -524,4 +526,4 @@ Not checked:
 
 ### Amendment on supervision (2026-12-20)
 
-The supervision note ([`supervision-recovery.md`](supervision-recovery.md), AIO-537) adds the `parts.*` operations (list, get, restart, park and unpark a service), `node.restart` (a planned restart that keeps claims, with a fresh sign-in) and `node.diagnose`. Part control is of the administer class: people only, never offered to an agent (owner, 2026-12-20, AIO-537); an agent reads part state and may recommend an action. Under overload the API answers new calls of the supervision note's last group (reads, streams, reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`. Every release, whoever asks, and the stop switches keep a reserved lane and are never refused for load; the console socket offers people the same, and is the only route when the service runtime is wedged.
+The supervision note ([`supervision-recovery.md`](supervision-recovery.md), AIO-537) adds the `parts.*` operations (list, get, restart, park and unpark a service; the log writer refuses park and stop with `part.not_stoppable`), `node.restart` (a planned restart that keeps claims, with a fresh sign-in) and `node.diagnose`. Part control is of the administer class: people only, never offered to an agent (owner, 2026-12-20, AIO-537); an agent reads part state and may recommend an action. Under overload the API answers new calls of the supervision note's last group (reads, streams, reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`. Every release, whoever asks, and the stop switches keep a reserved lane and are never refused for load; the console socket offers people the same, and is the only route when the service runtime is wedged.

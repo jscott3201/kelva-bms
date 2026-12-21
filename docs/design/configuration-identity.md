@@ -88,6 +88,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `de_` | Demand event | Demand response (AIO-58) |
 | `ky_` `ce_` | Key, certificate: rows of the key register | Certificates and keys (AIO-576) |
 | `pe_` | Peer enrolment on a hosted BACnet/SC network: a key register row of purpose `sc hub peer` | [The BACnet/SC integration hub](sc-integration-hub.md) (AIO-786) |
+| `kd_` | Trusted key digest: a server key digest accepted in place of an anchor, of purpose log destination | [Certificates and keys](certificates-and-keys.md) (AIO-838) |
 | `lo_` `lr_` `lt_` | Log destination, timed log raise, log trigger | [Logging across the node](logging.md) (AIO-796) |
 
 A later entity takes a prefix from its own note and registers it here. Two things take none: a program revision is named by the SHA-256 of its CXF source, which is how every record cites it, and a history series is the point id plus its epoch number. A pt\_ id is minted when a point is imported, before it is enabled; enable is a flag on the point, so proposed facts and matched BMS records always point at an id.
@@ -215,7 +216,7 @@ A text file states intent. It never carries an authority the node did not grant 
 | Drift | Example | How it is found | What the node does |
 | --- | --- | --- | --- |
 | Text behind the store | A technician enabled points in the workspace after the last export | `kelva site diff <dir>` compares section digests, then rows | Reports. A person exports or applies |
-| Field behind the configuration | A controller was replaced, an object’s units changed, an object list lost a point, a priority slot holds a foreign value | A periodic reconcile compares each device with its recorded facts, at a pace set in AIO-8 | Raises a drift finding with both values. Never rewrites configuration and never writes configuration to a controller |
+| Field behind the configuration | A controller was replaced, an object’s units changed, an object list lost a point, a priority slot holds another writer’s value | A periodic reconcile compares each device with its recorded facts, at a pace set in AIO-8 | Raises a drift finding with both values. Never rewrites configuration and never writes configuration to a controller |
 | Running state behind the revision | A driver network has not yet taken a new poll class; a deployment runs on an older binding revision | Each subsystem reports the revision it is running | Shows “in effect” beside “published” per subsystem, and alarms if they stay apart |
 
 Desired state in this design is the published revision. The node converges its own subsystems to it. It does not converge the building: a difference in the field is a finding for a person, in line with every earlier decision that the node never fights another system.
@@ -360,7 +361,9 @@ A bundle written by a newer node is refused with a typed error. The first releas
 
 ### Where bundles go
 
-In the first release, to a directory on the box or a mounted volume, and by download through the API with the backup right. Pushing to an object store or a file server is a later addition. Hosted off-site retention falls under the commercial line already drawn for history.
+To a directory on the box, and by download through the API with the backup right. When the site sets an archive target, scheduled bundles are also copied there, under the same scoped push exception and exposure row as sealed history files ([histories.md](histories.md), AIO-135; decided by the owner on 2026-12-21, AIO-827). There is no other way out: no second push target, and the node copies bundles nowhere else.
+
+**Bundle retention** is a box setting of the Platform group beside the backup schedule: at most a number of bundles (default 14) and at most a size on disk (default 10 GiB), whichever comes first. `bundles/index.json` records each bundle's digest and when its archive copy was verified. When a cap is reached, the node removes first the oldest bundle whose archive copy is verified; if none is, it removes the oldest unverified one, never the newest, and raises a Medium node alarm "bundle removed before its archive copy". A scheduled bundle is not written while the data disk is below the node's free-space floor, which raises its own node alarm. With no archive target the caps alone apply. Hosted off-site retention falls under the commercial line already drawn for history.
 
 ## People, agents and services
 
@@ -544,7 +547,7 @@ A draft is not audited edit by edit. The draft’s own change list holds that, a
 
 ### Tamper evidence
 
-The hash chain makes a removed or altered record detectable. It cannot by itself show that the newest records were cut off. So the chain head is written into every bundle’s manifest, and a site can also send it on a schedule to a system the node does not control, such as a log collector.
+The hash chain makes a removed or altered record detectable. It cannot by itself show that the newest records were cut off. So the chain head is written into every bundle’s manifest, and a site can also send it off the box to a system the node does not control: a log destination's journal copy sends it every 5 minutes, and the heartbeat carries it ([threat-model.md](threat-model.md), F10).
 
 Signing records with a node key is left room for and not built, which is the level the regulated-site decision asks for.
 

@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19 with all three questions answered. D
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Commission, separate from the read-only tools: writes of any writable property, BBMD and router table edits, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
 
+**Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Commission: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
+
 ## Summary and recommendation
 
 Build the troubleshooting toolbox into the node, on the drivers it already runs, rather than asking integrators to run a second BACnet tool beside it. The node owns the BACnet port on its field interface, so a second stack on the same box either fails to bind or loses replies, and it would bypass the request limits that keep the node polite beside an existing building management system (BMS). rusty-bacnet already has almost every tool an integrator needs (scoped discovery, router and BBMD surveys, inventory, the watch hub’s per-point “why”, priority arrays, a frame tap with a decoder, pcap export, an SC connection doctor). The node exposes them through the common driver model’s diagnose half, charged to the same request budget as collection.
@@ -291,7 +293,7 @@ The catalog gains a `diagnostics` family. For compiled-in drivers each tool is d
 The toolbox is a part of the engineering workspace (AIO-176), with one piece in every operator page:
 
 - **Networks page.** A health card per network and a network map drawn only from evidence: the node’s interface, its foreign-device registration, BBMDs, routers, network numbers and devices. A link the node has no evidence for is drawn as unknown, never as healthy. It reuses the graph component the sequence editor uses (React Flow with dagre layout).
-- **Device page, diagnostics tab.** Health, the timeline, the exchange log, the node’s subscriptions, and the tools panel.
+- **Device page, diagnostics tab.** Health, the timeline, the exchange log, the node’s subscriptions, the node log filtered to the device (`logs.read`, with the Read logs right; [logging.md](logging.md)), and the tools panel.
 - **Point “why” panel, collection tab.** The point trace, for operators as much as integrators (AIO-175).
 - **Tools panel.** A form built from the tool’s input schema, its expected cost shown before it runs, and its result drawn by a small set of generic renderers (table, tree, log), with hand-made views only where a generic one fails: the priority array, the BBMD consistency matrix and the capture viewer.
 - **Readiness board.** The connect stage of AIO-176’s board reads device health directly: a device is connected when it is online and its enabled points are collecting.
@@ -359,10 +361,9 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | Milestone | What lands | Rides with |
 | --- | --- | --- |
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
-| v0.3 Collect | Health counters and events; passive evidence; the point trace for BACnet; BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` | AIO-189, AIO-190 |
-| v0.6 Command | Surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export | AIO-188, AIO-192 |
-| v0.7 Commission | `kelva diag watch`; the `kelva` tool's site commands beside the commissioning worklist and readiness board | AIO-262, AIO-249 to 251, AIO-392 |
-| v0.11 | The five MCP tools and the agent rights for diagnostics; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192) | AIO-160, AIO-157 |
+| v0.3 Collect | Health counters and events; passive evidence; the point trace for BACnet: the data the later tools read | AIO-189, AIO-190 |
+| v0.7 Commission | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands beside the commissioning worklist and readiness board | AIO-304 to 308, AIO-310, AIO-262, AIO-249 to 251, AIO-392 |
+| v0.11 Agents | The five MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
 | v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
 | After the first release | Modbus tools and a Modbus frame tap, with the Modbus driver after the stack refresh; wire capture if owner question 1 is answered yes later | Modbus driver issue (not cut yet) |
 
