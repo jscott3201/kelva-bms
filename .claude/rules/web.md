@@ -44,7 +44,8 @@ decision, the note wins: tell the lead so this file is corrected.
   command authority; device acts through engineering mode (`operator-workspace.md`, "Drivers").
 - Drivers pages follow the onboarding rules: the scan page says it sends no writes, with its budget, expected time and a stop;
   profile matches show as a count with exceptions one at a time; enable shows poll load, history
-  growth and each point's recording policy; network settings read-only until v0.7. A
+  growth and each point's recording policy; the publish plan shows each changed network's request
+  rate against its budget, warns from 85 % and shows the refusal above 100 % (AIO-869); network settings read-only until v0.7. A
   point with no accepted owner shows on its device page and in Drivers > Unplaced, a page beside the
   driver list. The device
   page carries the computed onboarding strip from v0.5; the Model tab arrives at v0.5 with
