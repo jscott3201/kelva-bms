@@ -142,7 +142,7 @@ Everything else moves into the store: site settings into site configuration, so 
 
 | Section | Contents | Owning note |
 | --- | --- | --- |
-| `model` | Buildings, spaces, equipment, groups, point meanings, relations, site tags | AIO-9 |
+| `model` | Buildings, spaces, equipment, groups, point meanings, relations, device places, site tags, and the naming rules and equipment templates in use ([device-onboarding.md](device-onboarding.md)) | AIO-9 |
 | `drivers` | Networks, devices, points and their addresses, poll classes, device profiles, enable flags | AIO-8 |
 | `command` | The allow list, limits, behaviour on loss, the level table, qualification records | AIO-15 |
 | `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |

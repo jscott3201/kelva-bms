@@ -27,12 +27,13 @@ decision, the note wins: tell the lead so this file is corrected.
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
-- Drivers pages (driver, network, device, points; discover, review and enable on each network's page): the scan page says it sends only reads, with its budget, expected time and a stop;
+- Drivers pages: the scan page says it sends no writes, with its budget, expected time and a stop;
   profile matches show as a count with exceptions one at a time; enable shows poll load, history
   growth and each point's recording policy; network settings read-only until v0.7. A
   point with no accepted owner shows on its device page and in Drivers > Unplaced. The device
-  page carries the computed onboarding strip from v0.5; classification review by equipment is v0.5,
-  templates and bulk accept v0.7; the guided "Add a device" flow (v0.7) stores no state of its own
+  page carries the computed onboarding strip from v0.5; the Model tab arrives at v0.5 with
+  classification review by equipment and naming rules as checked text, and gains template apply,
+  bulk accept, the allow list editor, slot survey and level table at v0.7; the guided "Add a device" flow (v0.7) stores no state of its own
   (`device-onboarding.md`).
 - Equipment pages lead with the generated schematic and live values where the class has parts;
   other classes fall back to key values by role and a 24 hour trend (AIO-242).

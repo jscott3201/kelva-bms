@@ -47,7 +47,7 @@ These are settled and the note builds on them without reopening any.
 
 **In scope.** Everything from an enabled point to the owner’s acceptance: classification review, templates, drafts and bulk edit, binding work, the allow list, the level table confirmation screen, point checkout, functional tests, the sequence editor, the promotion screen, the evidence package, the handover report and the `kelva` tool.
 
-**Out of scope.** The import pages themselves (scan, review, enable) are drawn in the operator workspace note (AIO-175); this note starts where they end. Programming tools for other vendors’ field controllers stay out, as the feature map chose. The deployment lifecycle rules and the test write mechanics are accepted and not touched here.
+**Out of scope.** The Drivers pages themselves (discover, review, enable) are drawn in the operator workspace note (AIO-175); this note starts where they end. Programming tools for other vendors’ field controllers stay out, as the feature map chose. The deployment lifecycle rules and the test write mechanics are accepted and not touched here.
 
 ## The commissioning job
 
@@ -378,7 +378,7 @@ The release plan needs fault rules live in v0.5, so the model and binding screen
 
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
-| v0.7 Commission | Classification review by equipment; template apply with its exception list; drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
+| v0.7 Commission | Template apply with its exception list and bulk accept (classification review by equipment and naming rules arrive at v0.5 Watch, [device-onboarding.md](device-onboarding.md)); drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
 | v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); batch checkout pacing |
 | v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
@@ -394,7 +394,7 @@ This note draws no shell of its own. It uses, from the operator workspace note:
 - the one report view with JSON and CSV export, for checkout, test runs, coverage, divergence and the handover report;
 - the proposals inbox, where the assistant’s `pr_` proposals land; its proposed facts go to the classification review.
 
-The import pages (scan, review, enable) are that note’s, in v0.3.
+The Drivers pages (discover, review, enable) are that note’s, in v0.5 Watch.
 
 ### Where the code lives
 

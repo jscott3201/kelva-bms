@@ -31,7 +31,8 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - Point alarms use the closed set of five algorithms in the node: out of range, deviation, state,
   command mismatch, no data.
 - Controller alarms are polled; notifications are only a hint. Acknowledging on a controller is off
-  by default. Recipient lists on controllers are never edited in v1.
+  by default. A controller's recipient lists change only by the alarm recipient entry device action
+  (v0.7): the node's own entry, one list element at a time, never the whole list.
 - Alarms never command equipment. Agents may not acknowledge or shelve alarms.
 - Shelving needs a reason and an end time (default 8 hours, ceiling 7 days).
 - The node journal is append-only and hash-chained, and lives in the bottom crate, `kelva-base`

@@ -25,7 +25,11 @@ wins: tell the lead so this file is corrected.
   binder, the graph or automation. Device profile and naming rule proposers and review by equipment
   arrive in v0.5, templates and bulk accept in v0.7; agents get vocabulary lookup, a proposal check
   (acceptance checks and SHACL as a dry run), a rule trial, a template fit and draft writes, all on
-  the pinned pack (`device-onboarding.md`).
+  the pinned pack (`device-onboarding.md`). The proposal check builds a trial graph (published graph
+  plus the proposed triples), validates only touched nodes, and is bounded (500 facts, 2 s, 64 MiB,
+  one at a time and 30 a minute per principal); a violation travels with the proposal. Naming rules
+  and templates in use live in the `model` section. An enabled point with no accepted class or owner
+  does not block a publish. A device's place is the model relation `device_place`.
 - Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
   and never touches a running instance. A binding that a publish undercuts is marked as needing
   rebinding.

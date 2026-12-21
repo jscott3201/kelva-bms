@@ -152,7 +152,7 @@ The owner decided on 2026-12-19 that the first release does not write through th
 - It does not write slots 1, 2, 5, 6 or 16 from the site table, as everywhere; slot 5 is used only by the per-device Emergency rule (command-authority.md).
 - It does not relinquish, overwrite or clean up a slot it did not write, including stale BMS slots. It lists them.
 - It does not write through the BMS’s export or Haystack server in the first release.
-- It does not add itself to notification recipient lists, change COV increments, or send time synchronisation. The BMS stays the time master. Every device action (time synchronisation, reinitialise, acknowledge on the controller, a field schedule write) is off at a site with a BMS unless a person enables it for one device, and then goes through command authority as its own ledger entry (AIO-15).
+- It does not change COV increments or send time synchronisation, and it adds itself to a controller's notification recipient list only through the alarm recipient entry device action. The BMS stays the time master. Every device action (time synchronisation, reinitialise, acknowledge on the controller, a field schedule write, the node's alarm recipient entry) is off at a site with a BMS unless a person enables it for one device, and then goes through command authority as its own ledger entry (AIO-15).
 
 ## Importing points, tags and hierarchy
 
@@ -202,7 +202,7 @@ The [histories note](histories.md) (AIO-55) provides one import door with three 
 
 Each system keeps its own alarms. The node does not read, acknowledge or clear the BMS’s alarms, and the BMS does not see the node’s.
 
-- Controller alarms are read by the node with a paced event query. The node does not add itself as a notification recipient, because that is a configuration write. This matches the [alarms and events note](alarms-events.md) (AIO-10).
+- Controller alarms are read by the node with a paced event query. The node does not add itself as a notification recipient unless a person enables the alarm recipient entry device action for that controller, which changes only the node's own entry ([remote-administration.md](remote-administration.md), engineering mode item 7). This matches the [alarms and events note](alarms-events.md) (AIO-10).
 - Acknowledging on the node is local by default. Sending the acknowledgement to the controller is a per-network setting in the alarms note, and at a site with a BMS it stays off, because the BMS is the console of record and two systems acknowledging one alarm put both audit trails in doubt.
 - Alarms that exist only in the BMS, such as those it raises on its own copy of a point, may not be reachable over BACnet; in the studied BMS they are not. The first release does not read them. The tagging paper of the studied BMS mentions alarm operations in its Haystack module; they were not examined, and reading BMS alarms is left for after the first release.
 - To keep people from being paged twice, the site picks one system as the notifier for each kind of event. That routing is for the alarms note.
@@ -298,7 +298,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 1. The interim rule for option A is restated so it can hold: until a point has its override test and the slot survey ships, node automation on BMS-owned equipment needs a site acceptance per point, at every automation level, not only Sequence and Schedule (C4; AIO-147). Request is included with Demand, Agent, Sequence and Schedule, since it also writes from the node.
 2. A BMS override status that cannot be read: read the device’s priority array first, else count the point as overridden, withhold automation, and alarm after two BMS read periods (G15, data flow 19; AIO-147).
 3. The likely priority 8 clash with the default table of the studied BMS is refused by the survey and checked on the stand-in (G14; AIO-144, AIO-150).
-4. Device actions, time synchronisation included, are off at a site with a BMS unless enabled per device, through command authority (C3; AIO-15).
+4. Device actions, time synchronisation and the node's alarm recipient entry included, are off at a site with a BMS unless enabled per device, through command authority (C3; AIO-15).
 5. The scripted BMS stand-in (AIO-150) is the v0.7 replacement for the bench BMS (AIO-76). AIO-148 is folded into AIO-134 as a duplicate (plan check).
 
 ### Amendment after the priority array cross-note pass

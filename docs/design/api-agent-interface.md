@@ -298,6 +298,10 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | Tool | Purpose | Lowest level |
 | --- | --- | --- |
 | `kelva_describe_site` | The site, its vocabulary and what is switched on | 1 |
+| `kelva_vocabulary` | Search the pinned vocabulary pack by words; a class's ancestors, quantity, kind and expected unit ([device-onboarding.md](device-onboarding.md)) | 1 |
+| `kelva_check_proposal` | Dry run of proposed facts against the acceptance checks and the pack's shapes, bounded as [site-model.md](site-model.md) says | 1 |
+| `kelva_try_rule` | What a draft naming rule or device profile would propose, miss and clash with over the site's points | 1 |
+| `kelva_fit_template` | Library templates ranked by fit for a device or a set of points, with missing and extra points | 1 |
 | `kelva_my_permissions` | What this agent may do, its budgets and expiry; explain one case | 1 |
 | `kelva_find` | Equipment and points by filter, with meaning; summary form for large answers | 1 |
 | `kelva_read_points` | Latest samples with quality and age | 1 |
@@ -311,7 +315,9 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_propose` | Hand a plan to a person | 2 |
 | `kelva_commit` | Carry out a plan | 3 |
 | `kelva_release` | Release this agent’s own claims | 3 |
-| `kelva_draft_model` | Propose classes, relations and bindings in a draft | 4 |
+| `kelva_draft_model` | Propose classes, relations and bindings, or a draft naming rule or device profile, in a draft | 4 |
+
+The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 6) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
 Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, publishing or accepting model facts, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. Replay of a sequence against history is a later tool and waits on the history replay design (AIO-62).
 

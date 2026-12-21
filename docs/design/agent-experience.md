@@ -6,6 +6,8 @@ builds on the [API and agent interface note](api-agent-interface.md) (AIO-18) an
 2026-07-28 revision of the Model Context Protocol (MCP) and the SDK's defaults overtook, and lands the
 accepted specialist agents note (AIO-345) in the repository.
 
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, design lead, 2026-12-21).** Four read tools join the first tool set for point tagging (`kelva_vocabulary`, `kelva_check_proposal`, `kelva_try_rule`, `kelva_fit_template`, all level 1, in [api-agent-interface.md](api-agent-interface.md)), and `kelva_draft_model` also drafts naming rules and device profiles. The MCP prompt `onboard_device` strings them together, beside `investigate_point`, at v0.11 Agents. The Commissioning mapper's ceiling of 2 lets it use the four reads; it hands proposals to a person, who writes them into a draft.
+
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, road `local-agent`, which binds every agent credential it holds; the socket serves the token endpoint, `/mcp`, the event stream and the two queue operations. A Front desk token lives no longer than its turn, at most 5 minutes. A box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked.
 
 ## Summary
