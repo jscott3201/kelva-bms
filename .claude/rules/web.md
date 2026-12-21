@@ -33,6 +33,13 @@ decision, the note wins: tell the lead so this file is corrected.
   column beside it; where the rail holds another tree, place is a filter chip in the page head. The
   rail collapses to a 56 pixel icon strip, kept per person and workspace, and starts collapsed below
   1100 pixels (AIO-612).
+- Site summary reads top to bottom: status sentence, "needs you", tiles, fixed and verified, times per
+  company (AIO-240). The sentence comes from the note's table, worst row first; it never says
+  "normally" with a stop switch tripped, a Critical alarm active, a restricted start, a failed backup
+  or a figure not live. Sentence and "needs you" cover all the reader may read, whatever the rail has
+  selected. "Needs you" is at most five rows of the Now list and a link to it, with no act.
+- A closed month reads "as of" its close and describes the month, never the present. The node filters
+  places and companies in the read; the page never hides a row itself.
 - The side panel is one slot. From 1280 pixels it sits beside the main area; below that it lies over
   part of it and may cover page content and the page's own controls. It never covers the header, the
   status band, the section tabs, an open command or confirmation dialog, or the attention list, which

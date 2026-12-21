@@ -363,7 +363,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
 | Functional tests | Every run with its steps, verdicts and receipts | This note |
 | Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
-| Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local sign-in, accounts and providers an outside party made in the owner's name confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17 |
+| Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local sign-in, accounts and providers an outside party made in the owner's name confirmed, each company set before the site was owner-held confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17, AIO-984 |
 
 The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
 
