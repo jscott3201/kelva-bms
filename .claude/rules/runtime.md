@@ -10,8 +10,9 @@ paths:
 Source: [`docs/design/runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
 [`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
 [`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
-snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393)
-and the engine facts recorded on them. If a rule here disagrees with a note or a
+snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
+the live reads, case snapshot and replay in [`graph-views.md`](../../docs/design/graph-views.md)
+(AIO-258) and the engine facts recorded on them. If a rule here disagrees with a note or a
 later decision, the note wins: tell the lead so this file is corrected.
 
 ## The engine and its pin
@@ -157,3 +158,13 @@ later decision, the note wins: tell the lead so this file is corrected.
 - Grouping only by relations the library declares. Impact figures only from measurements, else
   the card's range, labelled.
 - Rule logic, thresholds and vectors are library content: Kelva never edits them.
+
+## Graph views (graph-views.md)
+
+- Live logic values and the fault case snapshot are read with `Engine::watch` on the instance's own
+  scan thread, after accept and any snapshot, never between verdict, execute and accept. Live reads
+  are capped node-wide, keep only the newest set, end with their stream, and stop before any
+  instance is shed.
+- Replay builds a standalone engine on a worker thread, within `ReplayLimits`, through the shared
+  input gate byte for byte; its outputs reach only the run's trace (no case, alarm, history,
+  divergence recorder, point or claim).

@@ -114,7 +114,7 @@ The table mixes two fields, which the runtime host note keeps apart. The deploym
 
 ## What the node stores
 
-Five records, all in the node store, the one SQLite file the node’s crates share. The first three are immutable once written.
+Six records, all in the node store, the one SQLite file the node’s crates share. The first three are immutable once written.
 
 | Record | Holds | Identity | Changes when |
 | --- | --- | --- | --- |
@@ -122,6 +122,7 @@ Five records, all in the node store, the one SQLite file the node’s crates sha
 | Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts; for a library bundle its card, vectors and mutants | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision |
 | Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision |
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
+| Layout record | Block positions, the viewport, named frames, notes and folds for one program revision; presentation only, bounded, each save journaled ([graph-views.md](graph-views.md), amended 2026-12-21) | Program and program key | Saved; never part of the program key, the content id or a site revision |
 | Deployment record | Promotions, rollbacks and holds. State snapshots are kept by the runtime (AIO-196). No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
 
 ### Tuning and per-unit values

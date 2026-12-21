@@ -44,7 +44,7 @@ shows a reason.
 - **Fonts.** IBM Plex Sans and IBM Plex Mono, self-hosted, as the guide already does. Numbers use
   tabular figures.
 - **Charts and the canvas.** uPlot ([operator workspace](operator-workspace.md#building-blocks)) and
-  React Flow ([engineering and commissioning](engineering-commissioning.md)), styled from the tokens
+  React Flow (the shared graph canvas, [graph-views.md](graph-views.md)), styled from the tokens
   in `reference/charts.jsx` and `reference/flow.jsx`.
 
 After the import `web/` is the source. The `reference/` folder is deleted by the issue that builds

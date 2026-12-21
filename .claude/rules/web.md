@@ -9,7 +9,8 @@ Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspa
 [`workspace-theme.md`](../../docs/design/workspace-theme.md) (the look, its tokens and prototypes),
 [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176),
 [`device-onboarding.md`](../../docs/design/device-onboarding.md) (AIO-871),
-[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the
+[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
+[`graph-views.md`](../../docs/design/graph-views.md) (AIO-258) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -46,6 +47,17 @@ decision, the note wins: tell the lead so this file is corrected.
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
 - Writes show the plan first and wait for the node; no optimistic updates.
+- Every graph is drawn by one component, `GraphCanvas` (React Flow with dagre), in edit, live, diff
+  or replay mode. Only a program is edited on it; every other graph is generated and read-only. No
+  canvas forces, overrides or commands a point: a write links to the command dialog.
+- Every graph has a list twin holding the same facts (a program's text form, or a table): it is
+  the keyboard and screen reader path and a phone's first view. Connector types differ by shape as
+  well as colour; canvases use the `--flow-*` tokens and stay quiet unless something is abnormal.
+- The block palette comes only from the engine catalog at the node's pin, with an origin badge per
+  block. Frames, notes and folds live in the layout record, outside the program key and the
+  content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
+  alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
+  "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
 - Phones use the same responsive workspace, installable, with no offline data.
 - Units: a site default with a per-person override. English only, through message catalogues.
 - Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which

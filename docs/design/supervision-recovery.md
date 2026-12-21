@@ -287,7 +287,7 @@ Work is protected in this order and shed from the bottom:
 2. Field reads of bound points, and frames of active sequences.
 3. Alarm evaluation and the journal.
 4. Fault rules and history writes; history writes down its gaps.
-5. API reads and streams, notifications, reports, diagnostics, graph builds, agents.
+5. API reads and streams, notifications, reports, diagnostics, graph builds and live logic reads ([graph-views.md](graph-views.md)), agents.
 
 Each signal is a health point: how late each runtime's heartbeat runs, worker busy share and global queue depth from
 Tokio's stable runtime metrics, scan load, queue depths and drop counts, writer lag, and memory against the unit's
