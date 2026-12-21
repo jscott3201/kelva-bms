@@ -56,6 +56,10 @@ decision, the note wins: tell the lead so this file is corrected.
   Security from v0.12 (read-only, no act of its own), an Auditor on Audit, an Analyst on Cases
   (the form that gives the role for energy sets the person's own choice to Energy); an Owner signs in to Site summary. Updates and backups is its own Administration tab, not part of the
   node page (`operator-workspace.md`, "The shell").
+- Energy is Site summary's second tab (v0.12): Overview, Meters, Emissions and a page per meter. People
+  whose work is energy land there. The meter tree is a table in the page. Its list holds energy
+  decisions, never alarms. Under 95% measured (a guess), show the measured part and no comparison
+  (`metering-energy-emissions.md`, "The energy pages").
 - Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
   and a detailed view per page, a personal preference, with the same records, acts and rights.
