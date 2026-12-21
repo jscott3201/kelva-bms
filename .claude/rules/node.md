@@ -92,7 +92,10 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   provider marked as the site's own, or gives an outside party back what the owner's side ended (a new
   or renewed grant, token or window included; a restore on the same box keeps it ended); anyone else is
   refused with `access.needs_owner_administrator`. No act by an outside party leaves the site without
-  an owner administrator (`access.last_owner_administrator`).
+  an owner administrator (`access.last_owner_administrator`). A provider group may give any role but
+  Administrator, read from the validated ID token only, and never carries the remote flag or gives back
+  what was ended. A linked local password needs a provider sign-in in the last 30 days, and one local
+  Administrator is never linked.
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

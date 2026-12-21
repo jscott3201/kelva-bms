@@ -185,8 +185,10 @@ Decided 2026-12-20 (owner question 7): a node may trust up to four OpenID Connec
 marked owner or outside party. Accounts still link by issuer and subject, never email. A person
 from an outside issuer is an outside party, so the dated grant and the access window apply to them
 without anyone remembering to mark it. An integrator's staff then sign in to every site with their
-company identity, and a departed engineer is cut off at their company's provider for every site at
-once.
+company identity, and an engineer disabled there can start no new session through the provider at any
+site. A session already open runs to its limits, and a linked local password stops within 30 days;
+End access cuts both at once ([configuration-identity.md](configuration-identity.md), “When a person
+leaves the company”).
 
 ## Stronger sign-in
 

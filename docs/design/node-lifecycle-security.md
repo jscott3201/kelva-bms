@@ -355,6 +355,8 @@ A node session is the node’s own record, so a provider outage does not end ses
 
 Decided 2026-12-19 (owner question 7): A. A person signed in through the provider may add a local password and second factor to the same account, which keeps one id in the audit trail. A site may require it for roles that must work through an outage, typically Operator. The node refuses any act that would leave no local Administrator who can sign in ([settings-and-rights.md](settings-and-rights.md), “Ending access”). Local sign-in works whether the provider is up or down, so the fallback is exercised every day, not only in a crisis.
 
+Amended 2026-12-21 (owner; AIO-269): a linked local password works only within 30 days of that person's last sign-in through the provider, so it covers an outage and does not outlive a job. The last local Administrator is an account with no such link, and is never subject to the limit ([configuration-identity.md](configuration-identity.md), “When a person leaves the company”).
+
 ## Audit trail retention and readers
 
 The audit trail is kept for the life of the node with no automatic deletion, the same rule as history (AIO-55). Its size is a health point. An administrator may prune records older than a chosen date only after exporting them with the chain intact; the pruning is itself an audit record, and the chain continues from a record that names the export’s head. Readers: the Read audit right, held by the roles the rights register names. Every person may also read the records that name them.
