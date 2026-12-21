@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use kelva_points::sample::Value;
+
 use super::*;
 use crate::made_up_rule::Table;
 

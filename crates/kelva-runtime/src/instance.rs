@@ -29,7 +29,8 @@
 //!
 //! - when the inputs pass the gate after a frame in which one did not;
 //! - when the [verdict](crate::continuity::Verdict) on the frame is not continuous, because one before it
-//!   was missed, late or refused by the engine, or because it is late itself.
+//!   was missed, late, refused by the engine, or answered in a shape that does not fit the program and so
+//!   refused by the host, or because it is late itself.
 //!
 //! Either way the run begins in a frame in which every input has passed. In a new run the delays have only
 //! begun, and a fault that is there may not show yet. Until the program has run for as long as its delays
@@ -40,7 +41,6 @@ use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::PointId;
-use kelva_points::sample::Value;
 use kelva_points::table::LatestValues;
 use oce_api::{Engine, FrameSlots};
 
@@ -49,6 +49,8 @@ use crate::continuity::{Break, Cadence, CadenceTracker, FrameContinuity, Reason}
 use crate::frame::{
     Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Run, RunStart,
 };
+
+mod outputs;
 
 /// How long warming may take before it is reported as unable to start.
 const WARMING_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -166,12 +168,12 @@ impl Instance {
             Err(reason) => (Answer::NotEvaluated(reason), false, Vec::new()),
             Ok(Ran {
                 outputs,
+                fault,
                 continuous,
             }) => {
-                let fault = &outputs[self.rule.program.fault].value;
                 let answer = if !is_settled {
                     Answer::NotEvaluated(NotEvaluated::Restarted)
-                } else if *fault == Value::Boolean(true) {
+                } else if fault {
                     Answer::Fault
                 } else {
                     Answer::Clear
@@ -294,31 +296,44 @@ impl Instance {
         let accepted = engine
             .execute_slots(slots, engine_time, &self.values)
             .map_err(|error| NotEvaluated::EngineRefused(error.to_string()))?;
+        // An answer that does not fit the program is refused as the engine's own refusals are: it is not
+        // accepted, so the next frame is not continuous and starts fresh. That the engine has gone on
+        // to a state of its own does not matter, since nothing goes on from it.
+        let program = &self.rule.program;
+        let read = outputs::read(
+            &program.outputs,
+            program.fault,
+            accepted.output_count(),
+            |slot| accepted.output(slot),
+        )
+        .map_err(|misfit| NotEvaluated::EngineRefused(misfit.to_string()))?;
         if self.cadence.is_on_time(late_by) {
             continuity.accept(number);
         }
-        let outputs = self.rule.program.outputs.iter().zip(accepted.outputs());
-        let outputs = outputs
-            .map(|(port, value)| Output {
-                name: port.name.clone(),
-                value: match *value {
-                    oce_api::Value::Boolean(on) => Value::Boolean(on),
-                    oce_api::Value::Real(number) => Value::Number(number),
-                    // The engine keeps every output to the type that it had at load.
-                    _ => unreachable!("a rule with an output of another type is refused at load"),
-                },
-            })
-            .collect();
         Ok(Ran {
-            outputs,
+            outputs: read.outputs,
+            fault: read.fault,
             continuous: verdict.continuous,
         })
     }
 }
 
+#[cfg(test)]
+impl Instance {
+    /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's
+    /// own. It stands in for an engine that answers otherwise than the program promises. A run that starts
+    /// fresh builds its engine from the program again.
+    pub(crate) fn answer_with(&mut self, engine: (Engine, FrameSlots)) {
+        self.program.engine = Some(engine);
+    }
+}
+
 /// What a frame that the engine accepted gave.
 struct Ran {
+    /// Every output, in the program's order.
     outputs: Vec<Output>,
+    /// The value of `yFault`.
+    fault: bool,
     continuous: bool,
 }
 
@@ -328,3 +343,5 @@ fn is_out_of_service(input: &InputRecord) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wrong_shape;
