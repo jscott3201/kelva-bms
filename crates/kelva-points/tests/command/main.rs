@@ -21,6 +21,7 @@ mod on_its_way;
 mod refusals;
 mod slow_disk;
 mod storage;
+mod stuck_releases;
 mod support;
 mod turns;
 mod waiting_releases;
