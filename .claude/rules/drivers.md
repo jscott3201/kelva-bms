@@ -45,9 +45,21 @@ wins: tell the lead so this file is corrected.
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
+- SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
+  write model "none"; the stack's `set`, `set_many`, `send_trap`, `send_v1_trap`, `send_inform` and
+  `pdu::RequestPdu::set` are disallowed methods, and only the driver module names `async_snmp`, never
+  its `pdu` or `message` encoders. Every client is built with the strict policies the note lists. Values come
+  only from polls; OID maps are device profiles, never MIB files parsed on the node. Only the
+  `crypto-rustcrypto` feature of `async-snmp` in a node crate.
+  The notification listener (UDP 162) is off by default, field interfaces only, configured devices
+  only, filtered and rate-limited before decoding, and a notification only brings a poll forward
+  within the class floor; it never sets a value (owner, 2026-12-21). Informs wait on the node's
+  engine id, which needs Kelva's private enterprise number.
 - Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
-- Tests use Tokio's paused clock and simulated devices; never a real network.
+- Tests use Tokio's paused clock and simulated devices; never a real network. One exception: the
+  SNMP stack's v3 timeliness code reads `std::time::Instant`, so those paths are covered by short
+  real-time tests against a simulated device on loopback (snmp-driver.md, "Time").
 - The outcome of a write that timed out is unknown, which is not failed. Never send it again: read
   the point to find out, and while that read times out too the outcome stays unknown. Test both
   cases against `kelva-bench-device`. `lose_answers` lets the write land and loses the answer.
