@@ -55,7 +55,7 @@ fn down(update: Update) -> Option<Down> {
 
 /// A simulated device on a UDP port, and the settings of a network with it.
 async fn device(limits: Limits) -> (SimulatedDevice, NetworkSettings) {
-    let device = SimulatedDevice::start_on_loopback_udp(DeviceOptions::default())
+    let device = SimulatedDevice::start_on_free_loopback_udp_port(DeviceOptions::default())
         .await
         .unwrap();
     let mut settings = settings(limits);
