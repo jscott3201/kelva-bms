@@ -74,8 +74,9 @@ async fn a_node_that_cannot_be_started_as_another_user_is_said_in_one_line() {
     let other = if own == NOBODY { NOBODY - 1 } else { NOBODY };
     let said = node_user::cannot_start(other, &site.folder).unwrap();
     assert_eq!(said.lines().count(), 1, "{said}");
+    let node = env!("CARGO_BIN_EXE_kelva-node");
     let words = format!(
-        "the node cannot be started as user {other} in {:?} (",
+        "the node {node:?} cannot be started as user {other} in {:?} (",
         site.folder
     );
     assert!(said.starts_with(&words), "{said}");

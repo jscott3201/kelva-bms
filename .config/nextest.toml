@@ -12,8 +12,8 @@ fixed-resource = { max-threads = 1 }
 filter = 'test(/fixed_port/)'
 test-group = 'fixed-resource'
 
-# The one test that runs only as root (docs/testing.md). Its output says whether it ran, at the end of
-# the run where the summary is.
+# The one test that checks only when the test process is root (docs/testing.md). Otherwise its output
+# says that it did not run, at the end of the run where the summary is.
 [[profile.default.overrides]]
 filter = 'package(kelva-node) & test(=as_root::started_as_root_the_node_ends_with_1_and_opens_no_store)'
 success-output = 'final'

@@ -15,6 +15,7 @@
 //! Both test binaries of this package include this module.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::lchown;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -52,25 +53,33 @@ pub fn as_the_node_user(command: &mut Command) -> &mut Command {
 
 /// Gives `folder` and each entry directly in it to the node's user, when this test is root. Then the node can write
 /// there, and change or remove what the test wrote. A link is given over itself, never what it leads to, so nothing
-/// outside the folder changes hands.
+/// outside the folder changes hands. An entry that is gone by the time it is reached, such as a log that a store
+/// removed as it closed, has nothing left to give over.
 ///
 /// # Panics
 ///
-/// When the folder cannot be read or an entry cannot be given over.
+/// When the folder cannot be read or given over, or an entry that is still there cannot be.
 pub fn hand_over(folder: &Path) {
     if !is_root() {
         return;
     }
     lchown(folder, Some(NOBODY), Some(NOBODY)).unwrap();
     for entry in fs::read_dir(folder).unwrap() {
-        lchown(entry.unwrap().path(), Some(NOBODY), Some(NOBODY)).unwrap();
+        let given = lchown(entry.unwrap().path(), Some(NOBODY), Some(NOBODY));
+        if let Err(error) = given
+            && error.kind() != ErrorKind::NotFound
+        {
+            panic!("{error}");
+        }
     }
 }
 
 /// Why the node cannot be started as `user` and group `user` in `folder`, as one line, or `None` when it can: then it
-/// printed its version there and ended with 0.
+/// printed its version there and ended with 0. The line names the binary too, since it may be the binary that the user
+/// cannot reach.
 pub fn cannot_start(user: u32, folder: &Path) -> Option<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
+    let node = env!("CARGO_BIN_EXE_kelva-node");
+    let mut command = Command::new(node);
     command.arg("--version").current_dir(folder);
     let started = command.uid(user).gid(user).stdin(Stdio::null()).output();
     let why = match started {
@@ -80,7 +89,7 @@ pub fn cannot_start(user: u32, folder: &Path) -> Option<String> {
     };
     let why = why.replace(['\n', '\r'], " ");
     Some(format!(
-        "the node cannot be started as user {user} in {folder:?} ({why}), and it does not run as root: run the gate \
-         as a user that is not root"
+        "the node {node:?} cannot be started as user {user} in {folder:?} ({why}), and it does not run as root: run \
+         the gate as a user that is not root"
     ))
 }
