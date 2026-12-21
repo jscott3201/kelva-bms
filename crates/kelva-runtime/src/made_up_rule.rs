@@ -15,6 +15,7 @@ use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::{Intake, LatestValues};
 use kelva_points::text::FieldText;
+use oce_api::{Engine, FrameSlots};
 use serde_json::{Value as Json, json};
 
 use crate::binding::{BoundRule, InputBinding};
@@ -82,6 +83,15 @@ pub fn graph() -> Json {
             ("clock.y", "yTime"),
         ],
     )
+}
+
+/// A fresh engine of `program` and the order of its slots. An instance runs it in place of its own engine
+/// to see an answer of another shape than its rule's program gives.
+pub fn engine_of(program: &Json) -> (Engine, FrameSlots) {
+    let mut engine = Engine::new();
+    engine.load_cxf(program.to_string().as_bytes()).unwrap();
+    let slots = engine.frame_slots().unwrap();
+    (engine, slots)
 }
 
 /// A block of a program: its name, its class and its parameters.

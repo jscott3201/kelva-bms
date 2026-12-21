@@ -54,7 +54,13 @@ unused_must_use = "deny"
 all = { level = "warn", priority = -1 }
 todo = "deny"
 dbg_macro = "deny"
+# A panic outside a test ends the thread it runs on, and a scan thread or a core part that ends stops the
+# node. clippy.toml allows the first three in tests. Every site that stays in production code carries
+# `#[expect(.., reason = "...")]`.
 unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
 
 # Dependencies build without debug information: smaller target directories and CI caches, faster
 # links. Backtraces still name the workspace's own frames with file and line.
