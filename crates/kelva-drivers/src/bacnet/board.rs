@@ -27,6 +27,7 @@
 
 mod call;
 mod line;
+mod read_back;
 mod reads;
 mod state;
 #[cfg(test)]

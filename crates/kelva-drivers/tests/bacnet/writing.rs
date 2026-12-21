@@ -41,8 +41,9 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     assert_eq!(after.present, Ok(Value::Number(21.0)));
     assert_eq!(slots(&device).await.0, PropertyValue::Real(21.0));
 
-    // Who it is and what the slots hold, the write, and the same again.
-    assert_eq!(services_since(&bench, before), [14, 15, 14]);
+    // Who it is and what the slots hold, the write, the same again, and the flags of the value with who it
+    // is, for the stream of the point.
+    assert_eq!(services_since(&bench, before), [14, 15, 14, 14]);
 
     let before = bench.link.sent_by_node().len();
     let report = finished(&bench, bench.write.release(release(&bench, &[21.0])));
