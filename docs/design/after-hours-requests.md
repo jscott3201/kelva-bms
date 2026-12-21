@@ -183,7 +183,7 @@ the end of the grant it is sent under.
 
 | Who | May end |
 | --- | --- |
-| The app that submitted it | Its own requests, inside its own spaces. Another app's request is refused for scope |
+| The app that submitted it | Its own requests, inside its own spaces. Another app's request is answered like an id that does not exist |
 | An operator or above, with Invoke on operator actions | Any request, or at once every running and waiting request that holds a chosen point, with a reason. The app hears "ended by staff", never who |
 | An agent, or a token marked as an agent's | None. No agent submits, cancels or ends a request, for every request type and whatever the grant says, and the node offers no proposal for it either. So no Request claim ever stands behind an agent, and Stop agents has none to release |
 
@@ -280,7 +280,8 @@ cancelled Saturday would run and be billed, and a booked one would never come on
 - **A request the store never heard of is answered as lost.** The node records the span between the
   store's last commit and the swap, and keeps every span it knows. An id carries the time it was made
   (it is a ULID), so a status read or a cancel for an unknown id made in a span gets
-  `request.lost_in_restore` with the span, to any caller, and says nothing about the request. A later
+  `request.lost_in_restore` with the span, to any caller, and says nothing about the request. So does an
+  id made in a span that exists and is not the caller's to read. A later
   restore of a still older store loses the earlier span's record, but its own span covers that one.
 - **The app asks again.** It hears of the ended requests by event and finds the lost ones by reading
   what it holds. A new call needs a new key for a request that ended `restored`; the key of a lost
@@ -333,6 +334,7 @@ Every end that command authority defines for a Request claim has one cause here:
 | --- | --- |
 | `reached_end` | The end asked for, also when a confirmed loss of time brought the deadline closer |
 | `cancelled` | The app that sent it, or for a request staff sent, a person |
+| `superseded` | An adjustment only: a later adjustment on the same point took its place, or an opposite one turned it off. The app is told no more than that, also when both were its own; staff see which request did it |
 | `ended_by_staff` | A person ends the request, or releases or takes over the Request claim |
 | `stop_automation` | Stop automation is tripped, by a person or a restricted start, or is tripped when a booking starts |
 | `could_not_start` | A check refused at the start, a write failed, a point was not confirmed inside the start limit, or a restart found that the write never landed. Carries the code |
@@ -422,7 +424,7 @@ copied into the audit trail, which is kept for the node's life (owner, 2026-12-2
 - An operator override over a running request that ends before it, and one that ends after it.
 - An outside value on a virtual array; another writer in a stronger slot: `held_back`, then in control.
 - A controller restart that clears the slot: nothing is written again and the app hears.
-- App B cancelling app A's request; each row of the access table, with one request waiting and one
+- App B cancelling app A's request, and an id that does not exist: the same answer; each row of the access table, with one request waiting and one
   running; a Security administrator who disables an app is offered no way to end its requests.
 - An agent whose grant names the request type, and a token marked as an agent's: submit, cancel and
   end are each refused, with Stop agents tripped and not.

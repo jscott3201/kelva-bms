@@ -23,7 +23,8 @@ missing, and this note adds them:
 | --- | --- |
 | These four pieces join v0.8 so requests work end to end | Owner, 2026-12-21, AIO-159 |
 | Occupants have no accounts on the node; a tenant app is a service with a grant | Owner, 2026-12-19, AIO-18 |
-| A comfort call is a record with a kind from a site-set list, a source, optional caller text, a note and a follow-up; each occupant request creates one | Owner, 2026-12-19, AIO-325 |
+| A comfort call is a record with a kind from a site-set list, a source, optional caller text, a note and a follow-up, and a tenant app's request creates one | Owner, 2026-12-19, decision log, "Comfort call records" (AIO-325) |
+| An after-hours request creates none: nobody complains, and it has a use record of its own | Design lead, 2026-12-21, AIO-994 |
 | The occupant reference never enters the audit trail | Owner, 2026-12-21, AIO-270 |
 | An occupant who reports a problem picks from a list and adds no words of their own | Owner, 2026-12-21, AIO-961 |
 | Requests and comfort calls share one tab in Operations, "Occupants" | Owner, 2026-12-21, AIO-962 |
@@ -38,29 +39,71 @@ and several requests can stand behind one claim.
 | Topic | An event when | It carries |
 | --- | --- | --- |
 | Occupant requests | A request changes status | Request id, type, space, status and, for `ended`, the cause and its code; for `held_back`, the kind that has the point (a person, demand, an agent, outside); the start and end asked for and the actual ones |
-| Comfort calls | A call is opened, resolved or opened again | Call id, kind, space, state, the outcome when resolved, and the request it came from |
+| Comfort calls | A call is opened, resolved or opened again | Call id, kind, space, state, the outcome when resolved, and the request it came from. For a refused adjustment, the refusal code and the app's own key in place of a request |
 
-- **One source.** The statuses and causes are the closed lists of
-  [after-hours-requests.md](after-hours-requests.md). The event is written to the node's journal in the
-  transaction that changes the row, so the status read and the events cannot disagree. A stream resumes
-  from the last sequence number, and neither topic is ever coalesced.
-- **Who sees which.** An application receives only what it sent itself, inside its present grant. A
-  person or an agent with Read on the space receives all of them for that space. The filter runs in the
-  node; an app that names another app's id gets the same answer as for an id that does not exist.
+The statuses and causes are the closed lists of [after-hours-requests.md](after-hours-requests.md), for
+every kind of type. A refused submit has no request event, since the answer to the submit says it.
+
+### Who receives what
+
+- **An application** receives only what it sent itself, inside its present grant. A call that staff
+  logged was sent by no app, so no app hears of it.
+- **A person or an agent with Read** on the space receives all of them for that space.
+- **Another app's id** is answered like an id that does not exist, for a status read and a cancel, for
+  `oq_` and `cc_` alike. An id made in a span that a restore lost gets `request.lost_in_restore`
+  whether or not the caller could have read it, so that answer tells nothing either.
 - **What never leaves.** No event holds the occupant reference, a person's name, caller text or a
-  note. "Ended by staff" is all an app learns about who.
-- **A refusal is the answer to the submit,** so it has no event.
-- **Several at once.** When Stop automation ends forty requests, that is forty events. An app that
-  loses its access has its stream closed; it reads the present status when it is let back in.
-- **Webhooks** take both topics when they arrive (v0.9, AIO-153), in the same shape and with the same
-  filter by sender.
+  note, and neither does the journal entry behind it, the audit trail or the log. "Ended by staff" is
+  all an app learns about who.
+
+**An app counts its own events.** The node's journal has one sequence for everything, so gaps in it
+would show an app when other tenants book and end air. For these two topics each application therefore
+has a number of its own, counting 1, 2, 3 over the events it was sent. It is what the app sees in an
+event and in the opening snapshot, and what it resumes from. A stream that also selects other topics
+has a cursor of two parts. People and agents see the journal's number. No answer of the request,
+comfort call or space operations gives an application a journal number.
+
+### When an app loses its access
+
+| Lost | The stream | Afterwards |
+| --- | --- | --- |
+| The grant is narrowed | Stays open; events for what was taken away stop at once | A status read for those is answered as unknown |
+| The app is disabled, or its grant is revoked or ends | Closed with a code | Nothing until it has a grant again |
+| A token expires or is replaced | Closed at the token's end | The app opens it with the new token and resumes |
+| The site link's setting for occupant requests is turned off, or an access window closes | Closed on that road only | Another road the app may use goes on |
+
+An app that comes back resumes from its own number and gets what it missed about its own requests
+inside its present grant, the time without access included. If the journal no longer holds it, the
+node sends `reset` and a new snapshot. The snapshot holds the app's requests that are not over and its
+open calls, and those that ended in the last 24 hours, 500 of each at most, newest first, and says
+when there are more. The rest are read by id.
+
+### How many, and when
+
+- **An act on one request,** such as a submit, a cancel or an end by staff, writes its event in the
+  transaction that changes the row.
+- **One act on many** does not. An override on an air handler can put 2,000 requests in `held_back`,
+  and their events in its transaction would delay a person's write. The act writes its own journal
+  entry. The request service then writes the events, 100 to a transaction, and is done within 5
+  seconds at the design load. Each request row keeps the last status told, so the start-up pass writes
+  what a crash left out.
+- **The status read is never behind an event.** After an act on many it can be a few seconds ahead.
+- **A device that flaps** cannot fill the journal. A change among `running`, `partly` and `held_back` is
+  told once it has held for 30 seconds, at most 12 times an hour for one request. Past that the next
+  one waits for the hour and carries the status of that moment. `ended` is always told.
+- Beyond that rule nothing is merged, and a reader that falls behind is cut off with a code, as on the
+  other journal topics.
+- **Webhooks** take both topics when they arrive (v0.9, AIO-153). An endpoint has no sender, so one that
+  takes these topics names an application and receives what that application's stream would. Without
+  one it is refused for them.
 
 ## Comfort calls and reports
 
 ### The record
 
-A comfort call has the id prefix `cc_`, because work items, events and the app name it. It is kept in
-`kelva-schedules`, beside the request service that creates most of them.
+A comfort call has the id prefix `cc_`, because work items, events and the app name it. It is a ledger
+record: it changes only by named steps and is never deleted. It is kept in `kelva-schedules`, beside
+the request service that creates most of them, because `kelva-points` holds only what commands a point.
 
 | Field | Rule |
 | --- | --- |
@@ -69,9 +112,9 @@ A comfort call has the id prefix `cc_`, because work items, events and the app n
 | Source | Phone, walk-in, email or tenant app |
 | Sent by | The app, or the person who logged it |
 | Request | The occupant request it came from, or the code that request was refused with |
-| Occupant reference | Only on a report, where the call is the only row. The rules are those of a request: read by its own app and by people who may resolve calls, blanked after 13 months |
-| Caller text | Typed by staff only, and read only with the Comfort calls right. Plain text, never sent off the node, never given to an agent, blanked after 1 year by default |
-| Snapshot | Temperature, setpoint and what was in control when the call was opened |
+| Occupant reference | Only on a report, where the call is the only row. The rules are those of a request: read by its own app and by people with the Comfort calls right, blanked after 13 months |
+| Caller text | Typed by staff only, and read only with the Comfort calls right. Plain text of at most 500 characters, never sent off the node, never given to an agent. Blanked after its retention, 1 year by default |
+| Snapshot | Temperature, setpoint and what was in control when the call was opened. A call the start-up pass adds late says so and has none |
 | Note, follow-up time, linked work | Staff's own; none of it goes to the app |
 | State | Open or resolved, with one outcome: `fixed`, `within_limits`, `needs_repair`, `no_fault_found`, or `adjusted`, which only the node sets. The app may show the outcome in its own words |
 
@@ -79,23 +122,28 @@ The snapshot of a value that is stale, missing or out of use says so and holds n
 
 ### Who creates one
 
-- **An accepted adjustment** ("too warm") creates one call with its kind.
-- **A refused adjustment** creates one too, with the refusal code: somebody was uncomfortable and got
-  nothing. A call that was itself wrong creates none: scope, a bad reference, a missing key or the
-  rate.
-- **An after-hours request** creates none. Nobody complains, and it has its own use record (AIO-926).
+- **An accepted adjustment** creates one. The type names the kind it stands for: "Too warm" is a "too
+  hot" call.
+- **A refused adjustment** creates one when somebody was uncomfortable and got nothing: refused with
+  `request.not_offered`, `request.clock_untrusted` or `request.value_unknown`, by the stop switch, or by
+  a check of command authority other than the right and the scope. No other refusal does: a space
+  outside the grant, a bad reference, a missing or reused key, `request.rate` or a malformed call.
+- **An after-hours request** creates none.
 - **A report** is a comfort call and nothing else.
 
 **A call that needs nobody closes itself.** The call of an accepted adjustment is resolved as
-`adjusted` when the adjustment reaches its end, if no other call of that kind came from the space in
-the 7 days before. A repeat stays open for a person. Without this, staff would close a call for every
-press of "too warm", and the rooms that keep complaining would be lost among them.
+`adjusted` when the adjustment runs to its end, if no other call of that kind came from the space in
+the 7 days before. A repeat stays open for a person, and so does the call of an adjustment that ended
+early, for any cause. Without this, staff would close a call for every press of "too warm", and the
+rooms that keep complaining would be lost among them.
 
-The request's row is in `kelva-points` and the call in `kelva-schedules`, and a crate writes only its
-own tables. So the call is written right after the request, keyed by the request id, and the service's
-start-up pass adds the ones a crash left out. A refused request has no row, so the call of one refused
-in the moment of a crash is lost, and its audit record is what remains. There is never a second call
-for one request, and a repeat of a submit with the same key adds none.
+**Crashes and repeats.** The request's row is in `kelva-points`, and a crate writes only its own tables,
+so the call is written right after the request, keyed by the request id. The service's start-up pass
+adds the calls a crash left out, and closes those whose adjustment ran to its end meanwhile. A refused
+request has no row. Its call is keyed by the app and the `Idempotency-Key`, and one refused in the
+moment of a crash is lost, with its audit record left. That key stays on the call, so a repeat never
+makes a second one; the refusal itself is repeated for 24 hours, after which the same call is judged
+afresh.
 
 ### The report type
 
@@ -107,19 +155,30 @@ into the site's records.
 
 - Submitting answers with the call id and "logged", never "on its way". The status read takes the call
   id and answers open, or resolved with the outcome.
+- A kind the type does not offer is refused with `request.kind_not_offered`. A field the operation does
+  not know, a text among them, makes the call malformed, and it is refused whole.
 - It is accepted while Stop automation is tripped, while the clock is not trusted and whatever the
   schedule says, because it moves nothing.
-- It takes an `Idempotency-Key` like every submit. The API's cancel is refused for a report: what was
-  said stays said, and staff resolve it.
+- It takes an `Idempotency-Key` like every submit. The API's cancel is refused for a report with
+  `request.not_cancellable`: what was said stays said, and staff resolve it.
 - **No free text.** The app sends a kind and nothing the occupant typed (owner, 2026-12-21, AIO-961).
-- **It is not an emergency line.** The type's wording has a fixed last sentence that says so, with the
-  number to call that the site set. A site that set none cannot publish a report type.
+- **It is not an emergency line.** The app gets one fixed sentence with the type's wording, which the site
+  cannot change: "This does not reach anyone at once. In an emergency call" and the site's number. A
+  site that set no number cannot publish a report type.
 
-**Floods.** A report counts against a rate per space, 20 an hour, and one per app, 200 an hour. Past
-either it is refused with `request.rate` and the wait. The calls of refused adjustments count too, and
-past the rate they are not written. Staff see open calls grouped by space and kind, with a count and
-the first and last time, so twenty reports of one cold room are one line and cannot push another room
-off the page. One act resolves the group, and each app hears about its own.
+| Setting | Shipped | Range | Group |
+| --- | --- | --- | --- |
+| `occupants.report_rate_space`, reports an hour from one space | 20 | 1 to 100 | Command and safety |
+| `occupants.report_rate_app`, reports an hour from one app | 200 | 1 to 2,000 | Command and safety |
+| `occupants.emergency_number` | None | 3 to 20 characters: digits, spaces, `+`, `-`, `(` and `)` | Command and safety |
+| `occupants.caller_text_retention` | 1 year | 30 days to 2 years; longer is the looser side | Access and sessions |
+
+**Floods.** Past a rate a report is refused with `request.rate` and the wait. A type may set lower rates,
+never higher ones. The hours are counted on the boot clock, so they hold while the wall clock is not
+trusted. The calls of refused adjustments have a count of their own with the same limits, so they use
+up nobody's reports; past it none is written. Staff see open calls grouped by space and kind, with a
+count and the first and last time, so twenty reports of one cold room are one line and cannot push
+another room off the page.
 
 ## The staff page
 
@@ -127,7 +186,8 @@ off the page. One act resolves the group, and each app hears about its own.
 
 Operations gains the tab **Occupants**, after Schedules, from v0.8 (owner, 2026-12-21, AIO-962). It has
 two lists, Requests and Comfort calls, both scoped to the place in the rail like every Operations list.
-Everybody with Read sees it. An act shows only to a person who may do it.
+Everybody with Read sees it, without the fields named under "Rights". An act shows only to a person who
+may do it. The tab works the same with AI off.
 
 ### Requests
 
@@ -143,12 +203,24 @@ Everybody with Read sees it. An act shows only to a person who may do it.
   not answering".
 - **Ending one** asks for a reason and first says what will happen, from the node's plan and not from
   the page: "Air in Suite 400 stops now. AHU-2 keeps running until 22:00 for 2 other requests."
+- **The words stay true.** The preview is a plan from the node, and the act carries its token. If another
+  request on the same point started, ended or moved meanwhile, the act is refused as a stale plan and
+  the new words are shown.
+- **Keep** takes a request off the "access ended" group and changes nothing else. It needs the same right
+  as an end and leaves an audit record.
 - **Ending all on a point** opens from the list or from the point's "why" panel, and names each app it
   reaches.
 - **The occupant reference** shows in a row's detail, as untrusted text, only to a person who may end
   requests.
 - While the page is not live no act is offered, as on every page.
 - A request opens at `/occupants/oq_…` and a call at `/occupants/cc_…`.
+
+### Comfort calls
+
+Follow-ups that are due come first, then the open groups by their latest call. Resolved ones, of the
+last 30 days, come by filter; older ones are in the monthly report. A person can log a call, add a
+note, set a follow-up, link work, resolve one or a group with an outcome, and open one again. One act
+resolves a group, and each app hears about its own.
 
 ### Asking for somebody
 
@@ -161,10 +233,10 @@ there is one form and not two.
 
 ### On Now
 
-Four rows join the "needs you" list: a request under "access ended"; an after-hours request that ended
+Three rows join the "needs you" list, beside the comfort call follow-ups already on it: a request under "access ended"; an after-hours request that ended
 with `could_not_start`, `lost_at_device` or `no_longer_offered` before its time, until the end that was
-asked for has passed, because a tenant is waiting for air that is not coming; a booking whose space
-needs its list accepted before it starts; and a comfort call follow-up that is due.
+asked for has passed, because a tenant is waiting for air that is not coming; and a booking
+whose space needs its list accepted before it starts.
 
 ### Request types
 
@@ -173,42 +245,85 @@ Their page is **Occupant requests** in Administration, Settings, beside the limi
 shows each type, the spaces it reaches, the points of each space with their air paths, and the spaces
 that are not offered, each with its reason. An Engineer edits the draft. Accepting a list and
 publishing need Administer access with a fresh sign-in, and the page says who can do it to anybody who
-cannot. It is an issue of its own: the staff page works with types written in the site directory.
+cannot. It is an issue of its own in v0.8 (AIO-1000): the staff page works with types written in the
+site directory.
 
 ## The space read
 
-One operation, `spaces.summary`, for up to 50 spaces in a call. The app needs the right **Read space
+One operation, `spaces.summary`, for up to 50 spaces in a call. The caller needs the right **Read space
 summary** on each space. That right shows no point, no equipment and no other space, and Read is not
-needed beside it. A space outside the grant is answered like one that does not exist.
+needed beside it.
 
 | Field | Rule |
 | --- | --- |
 | Temperature | The mean of those of the space's temperature points that are good and fresh, to 0.5 °C or 1 °F, in the site's unit |
 | Target | The heating and the cooling setpoint in effect. With several units, the lowest heating and the highest cooling one |
 | Humidity | Where measured, to 5 % |
-| Air quality | Where carbon dioxide is measured: `good`, `fair` or `poor` from a 15 minute mean. The limits between them are site settings, 800 and 1,200 ppm to start with |
-| Conditioning | `on`, `reduced` (standby), `off` or `not_known`, from the occupied points of the units that feed the space: `on` if any is occupied, else `reduced` if any is in standby |
+| Air quality | Where carbon dioxide is measured: `good`, `fair` or `poor`, from the mean of the last whole quarter of an hour on the clock |
+| Conditioning | `on`, `reduced` (standby) or `off`, from what is commanded on the space's own units; see below |
 | Next change | When that changes next and to what, from the schedule and the accepted requests of the space, up to 7 days ahead. It does not say whose request it is |
 
-- **Never a stale number.** Each value carries its age. One with no good, fresh, in-use point behind it is
-  `not_known` with no number, and so is a next change while the clock is not trusted. A field the space
-  has no point for is `not_measured`.
-- **Nobody is counted.** Raw carbon dioxide at a fine step shows when a room fills and empties, which is
-  why it is a word over 15 minutes. "Conditioning" is not called "occupied", so no reader takes it for
-  presence. The read has no history and no stream topic.
-- **Rate.** Each space twice a minute for each app. The answer says when to ask again.
-- It names the space and nothing else: no equipment, point, controller, person or reason for a value.
+### Conditioning never shows who is there
+
+Many controllers go to standby when a sensor sees nobody. A field that followed them would tell a
+reader whether somebody is in a small office. So:
+
+- **It reads the command, never the unit's answer.** The value is what the node resolves on the unit's
+  occupied or mode point: a schedule, a request, demand response or a person's override. The unit's
+  own effective mode and any occupancy sensor are never read. A value from a writer the node does not
+  know gives `not_known`, since a sensor may be behind it.
+- **Only terminal units count,** as in [schedules-calendars.md](schedules-calendars.md), "A space's run is
+  read at the space". An air handler runs for others too, and would show a neighbour's booking.
+- **A unit that feeds several spaces** gives `not_known`, for the next change too, because another
+  tenant's request may be what is on. The exception is a caller with this right on every one of them.
+- **Several units:** `on` if any is commanded occupied, else `reduced` if any is commanded to standby.
+- A space with no such point of its own is `not_measured`.
+
+### What it does not give away
+
+- **Never a stale number.** Each value carries its age. One with no good, fresh, in-use point behind it
+  is `not_known` with no number, and so is a next change while the clock is not trusted. A field the
+  space has no point for is `not_measured`.
+- **No carbon dioxide number and no history leave the node.** The raw value at a fine step shows when a
+  room fills and empties. The quarter hours are fixed, so asking more often shows no more. The limits
+  are site settings: `occupants.air_good_below`, 800 ppm (700 to 1,200), and `occupants.air_poor_above`,
+  1,200 ppm (1,000 to 2,000), at least 200 apart, in Command and safety. What is left is that a word
+  can change when a small room fills. A site that minds leaves the field out, with
+  `occupants.air_quality_shown`.
+- **A space outside the grant** gets the same entry as one that does not exist: `not_found`, with the id
+  that was asked for and nothing else. Entries come in the order asked, so one bad id does not fail
+  the others. A call with more than 50 ids, or the same one twice, is refused whole.
+- **Rate.** Each id twice a minute for each app. An id past it gets `rate` and the wait in its entry.
+  Ids that do not exist are counted like the others.
+- It names the space and nothing else: no equipment, point, controller, person or reason for a value,
+  and it has no stream topic.
 
 ## Rights
 
-| Right | Allows | Held by | Agent |
-| --- | --- | --- | --- |
-| Comfort calls | Log a call, add a note, set a follow-up, resolve one or a group, open it again | Operator and up | A note, under a grant; the rest never |
-| Read space summary | The space read above | Every starter role that holds Read; an application under its grant | Under a grant |
+Two rights join the register, which holds their text: **Comfort calls** and **Read space summary**
+([settings-and-rights.md](settings-and-rights.md)).
 
-Submitting a report needs Invoke on its type, as for every request type. Over the site link a report
-falls under "Occupant requests through the site link", like the other types. The space read is a read,
-under the rules for reads.
+| Act | Needs |
+| --- | --- |
+| See both lists | Read. It shows everything but the occupant reference, caller text, notes and who logged a call |
+| Ask for somebody, end a request, keep one | Invoke on operator actions, which also shows a request's occupant reference |
+| Log, note, follow up, resolve, open again; read caller text, notes and a call's reference | Comfort calls |
+| Submit a report, as an app | Invoke on its type, as for every request type |
+| The space read | Read space summary |
+
+An agent may add a note to a call under a grant, with `kelva_note`, and it reads calls without the fields
+above. No tool logs, resolves or opens a call, and none exists yet for `spaces.summary`: an agent with
+Read uses the reads it has. Over the site link a report falls under "Occupant requests through the
+site link", like the other types. The space read is a read, under the rules for reads.
+
+## Operations
+
+| Operation | For |
+| --- | --- |
+| `requests.types`, `requests.submit`, `requests.get`, `requests.cancel` | Apps, and staff who ask for somebody. A report goes through the same four |
+| `requests.list`, `requests.plan_end`, `requests.end`, `requests.keep` | Staff |
+| `comfort_calls.list`, `.get`, `.log`, `.note`, `.follow_up`, `.link`, `.resolve`, `.reopen` | Staff; `.note` for an agent too |
+| `spaces.summary` | Apps, people, agents over HTTP |
 
 ## Not in the first version
 
@@ -227,37 +342,56 @@ under the rules for reads.
 
 **Events**
 
-- Each status change of a request gives one event that equals the status read at that sequence number.
+- Each status change of a request gives one event, and the status read at that moment or later says the
+  same or something newer.
 - App A never receives an event of app B in the same space, live, on resume and in the opening snapshot.
-- A grant is narrowed while a stream is open; an app is disabled while a stream is open.
-- Stop automation ends 40 requests: 40 events, none merged, and a slow reader is cut off with a code.
-- No event of either topic holds a reference, a name, caller text or a note.
+- App A's numbers, cursor and snapshot are the same whether app B did nothing or booked 100 times.
+- App A reads and cancels app B's `oq_` and `cc_`: the answer equals the one for an id that does not
+  exist, also for an id made in a span a restore lost.
+- Each row of the access table with a stream open, then a resume after the lapse.
+- An override over 2,000 requests: its own write stays inside the lock budget, every event arrives, and
+  a crash halfway loses and repeats none. Stop automation ends 40 requests: 40 events.
+- A device that drops and returns every 10 seconds for an hour: no event but the first steady one.
+- One app's adjustment takes the place of another's: `superseded`, with nothing about the other.
+- No event, journal entry, audit record or log line holds a reference, a name, caller text or a note.
+- A webhook endpoint with no application is refused for these topics.
 
 **Reports and calls**
 
 - A report makes no claim and no write, also with Stop automation tripped and with the clock untrusted.
-- One call for each accepted adjustment and each refused one, none for scope, reference, key or rate,
-  and none for an after-hours request.
-- A crash between the request and its call; the same submit twice.
-- An adjustment that reaches its end closes its call; the second in 7 days stays open; so does one that
+- Each refusal code of an adjustment, with a call or without one as the list says; none for an
+  after-hours request; the same refused submit twice, and again after a day.
+- A crash between the request and its call; an adjustment that ended while the service was down.
+- An adjustment that runs to its end closes its call; the second in 7 days stays open; so does one that
   ended early.
-- The rate at its value and one above; 20 reports in one room and one in another: both on the first page.
+- Each rate at its value and one above; refused adjustments leave the report count alone; 20 reports in
+  one room and one in another: both on the first page.
 - Resolving a group of calls from two apps: each hears only its own.
+- A free text field, an unknown kind and a cancel of a report are each refused with their code.
+- An agent, and a token marked as an agent's, whose grant names the report type: refused.
 - A report type with no emergency number set is refused at publish. A kind in use cannot be deleted.
 - A snapshot with a stale temperature holds no number. An agent's read of a call holds no caller text.
-- A reference older than 13 months and a caller text older than a year are gone.
+- A reference older than 13 months and a caller text past its retention are gone.
 
 **The staff page**
 
-- The plan's words before ending one of two overlapping requests, and before ending the last.
-- A person without the right sees the lists and no act; a page that is not live offers none.
+- The plan's words before ending one of two overlapping requests, and before ending the last. The other
+  one ends between the plan and the act: refused, with new words.
+- A person without the right sees the lists and no act; a page that is not live offers none; the page
+  with AI off.
 - Asking for somebody on a phone, with a refusal; the call has the source that was picked.
+- A reference with markup in it shows as plain text, and only to somebody who may end requests.
 - Each row that joins Now appears, and leaves when its reason does.
 
 **The space read**
 
-- A space outside the grant and one that does not exist give the same answer.
+- A space outside the grant and one that does not exist give the same entry, and count the same.
+- 50 and 51 ids, one id twice, and the third call for one space inside a minute.
 - Each field stale, bad, missing, out of use, and with no such point in the space.
+- The unit's sensor sends it to standby while the schedule says occupied: the answer stays `on`.
+- Another tenant's booking on the same air handler, and on a shared unit: the answer shows neither.
 - Two sensors with one stale; two units with different setpoints; one unit on and one off.
-- A next change from the schedule, from another app's booking and across a clock change.
+- A next change from the schedule, from another app's booking and across a clock change, and none while
+  the clock is not trusted.
+- Carbon dioxide that crosses a limit in the middle of a quarter hour, read twice in it.
 - The answer holds no id or name of equipment, a point, a controller or a person.

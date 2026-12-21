@@ -148,10 +148,10 @@ A caller names topics and a selection. Topics are samples, events (alarms and fa
 | Behaviour | Rule |
 | --- | --- |
 | Start | The stream opens with a snapshot of the selection, then sends changes. A client never needs a separate first read. |
-| Order and resume | Every event has a sequence number. A client that reconnects sends the last one it saw and gets what it missed. Events, claims and deployments are replayed from the node’s one journal, which lives in a bottom crate and is written in the same transaction as every change (AIO-79), in its one sequence space. Samples are held only in memory. |
+| Order and resume | Every event has a sequence number. A client that reconnects sends the last one it saw and gets what it missed. Events, claims, deployments, occupant requests and comfort calls are replayed from the node’s one journal, which lives in a bottom crate and is written in the same transaction as every change (AIO-79), in its one sequence space. An application sees a number of its own on the occupant topics, not the journal’s, and one act on many requests writes their events just after it ([occupant-services.md](occupant-services.md), “Events”). Samples are held only in memory. |
 | Gap | If the journal or the sample buffer no longer holds what was missed, the node sends a `reset` event and a new snapshot. It never pretends continuity. |
-| Coalescing | For samples, only the latest value per point is kept for a slow reader. Events and claims are never coalesced. |
-| Slow reader | A reader that falls behind on events or claims is disconnected with a code. The node never queues without bound. |
+| Coalescing | For samples, only the latest value per point is kept for a slow reader. Events, claims, occupant requests and comfort calls are never coalesced; a request status that flaps is told once it holds. |
+| Slow reader | A reader that falls behind on events, claims, occupant requests or comfort calls is disconnected with a code. The node never queues without bound. |
 | Rights | Checked when the stream opens and again when a grant, the model section of the site revision or a stop switch changes. |
 | Filters and the model | A filter is resolved against the model section of the published site revision, cited by revision number and section digest. When a revision changes that section the stream says so and re-resolves; a revision that changes only another section does not. |
 | Field traffic | Opening a stream changes nothing on the field network. The node collects enabled points at their own rates (AIO-8) and the stream carries what is collected. |
@@ -163,7 +163,7 @@ Server-Sent Events are recommended over WebSocket because the traffic is one-way
 
 A webhook sends events out to a system that cannot hold a stream open, such as a maintenance system (the work handoff decision of 2026-12-18).
 
-- Events only: alarm raised and cleared, fault opened and closed, work item changed, deployment state changed, proposal waiting. Never samples.
+- Events only: alarm raised and cleared, fault opened and closed, work item changed, deployment state changed, proposal waiting, occupant request and comfort call status. Never samples. The last two only to an endpoint that names an application, which receives what that application’s stream would.
 - The body is the same event shape as the stream.
 - Each delivery is signed with a per-endpoint secret over the body and a timestamp, so a receiver can reject forgeries and replays.
 - Delivery is at least once, with backoff, a bounded queue per endpoint and a visible list of failures. A receiver must tolerate duplicates.
@@ -360,7 +360,7 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Rate | An adjustment: 2 per space per hour. After hours: the limits in [after-hours-requests.md](after-hours-requests.md) |
 | Hours | An adjustment: while the space is occupied, by schedule or by an after-hours request. A separate type covers after-hours air |
 | Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19, AIO-159) |
-| How requests combine | Fixed by the kind of request type, *adjustment* or *after hours*; see “Kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
+| How requests combine | Fixed by the kind of request type, *adjustment*, *after hours* or *report*; see “Kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
 
 ### Kinds of request type
 
@@ -384,7 +384,7 @@ What an after-hours request commands, booking ahead, limits, cancelling, restart
 
 ### Operations and callers
 
-The API offers five operations: list the request types offered for a space, submit a request, read its status, cancel it, and, for staff, end one request or all on a point. A submit returns accepted or refused with a code and an end time. Accepted for now means starting: the status says when the air is on.
+The API offers four operations to an app: list the request types offered for a space, submit a request, read its status and cancel it. Staff can also list requests, plan and make an end of one or of all on a point, and keep one whose app lost its access ([occupant-services.md](occupant-services.md), “Operations”). The status read and the cancel answer another app’s id like one that does not exist. A submit returns accepted or refused with a code and an end time. Accepted for now means starting: the status says when the air is on.
 
 The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant. The node keeps it on the request only, as untrusted text, blanks it after 13 months and never copies it into the audit trail, which names the app and the request (owner, 2026-12-21, AIO-270). The node keeps no occupant accounts in the first release. A rate applies per space, and that is the one the node relies on, since the reference is text the app chooses. An adjustment type may add a rate per occupant reference, so one person cannot starve a floor while the app tells people apart honestly.
 
