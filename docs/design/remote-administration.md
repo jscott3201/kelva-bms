@@ -237,12 +237,12 @@ every session is.
 | Trip a stop switch | Yes | Yes |
 | Reset a stop switch | Administrator, fresh sign-in | Any Administrator with a second factor in the last 5 minutes (owner question 5) |
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
-| The acts kept for an owner administrator ("Standing remote access for outside parties") | Owner administrator, fresh sign-in | Never |
 | Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
 | Stage and apply an update | Administrator, fresh sign-in | Owner Administrator with a fresh second factor; the health window protects it |
 | Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
 | Restore a bundle, roll back an update | With the right | Never (fixed) |
 | Node settings file, recovery, decommission | Console only | Never (fixed) |
+| The acts kept for an owner administrator ("Standing remote access for outside parties") | Owner administrator, fresh sign-in | Never |
 | Change remote ranges | Administrator, local or console | Never (fixed) |
 | Change interface roles | Console only | Never (fixed) |
 | Open a BACnet routing session | Engineer | Never in the first release; later only as a tunnel inside a window |
