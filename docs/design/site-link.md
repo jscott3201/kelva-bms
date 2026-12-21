@@ -228,11 +228,22 @@ A write through the link is a write from origin remote, road `site-link`.
   group Remote access, off by default; it widens remote reach, so it too is refused from any remote
   session) lets a tenant app off site submit and cancel the occupant request types the site has
   defined ([api-agent-interface.md](api-agent-interface.md), "Occupant request actions"), and opens
-  no other write. The app is a service whose grant holds Invoke on those types over named spaces and
-  carries the remote flag. The request keeps its bound, its rate limits and the Request level, and
-  Stop automation refuses it like any other (owner, 2026-12-21, AIO-51). Neither setting implies the
-  other: with writes on and this one off, an occupant request through the link is refused (design
-  lead's reading of "their own setting").
+  no other write (owner, 2026-12-21, AIO-51). The rest of this item is the design lead's call
+  (2026-12-21).
+  - The app is a service whose grant holds Invoke on those types over named spaces and carries the
+    remote flag. The request keeps its bound, its rate limits and the Request level, and Stop
+    automation refuses it like any other.
+  - The setting does not give the flag. An app run by a tenant or another firm is a service of an
+    outside party, so it holds the flag only as
+    [remote-administration.md](remote-administration.md), "Remote as a permission", allows an outside
+    party. Without it the request is refused, whatever this setting says.
+  - Neither setting implies the other: with writes on and this one off, an occupant request through
+    the link is refused.
+  - A request the node never received is not a request: neither the relay nor the node queues one. A
+    request in place keeps its end when the link drops.
+  - Cases to test: this setting off while writes are on, refused; this setting turned on from a remote
+    session, refused; a grant without the remote flag, refused; app B cancelling app A's request,
+    refused for scope; any other write with only this setting on, refused.
 - The floors of [remote-administration.md](remote-administration.md) stay whatever the setting: no Emergency, no restore, no
   rollback of an update; node settings, recovery and decommission at the console.
 - Every check of [command-authority.md](command-authority.md) applies: right, level, bounds, write

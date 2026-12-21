@@ -122,6 +122,10 @@ wins: tell the lead so this file is corrected.
 - On boot every claim is checked against its device. Orphan slots are listed, never released
   automatically. A slot a field schedule holds, or one the slot survey recorded for another writer, is
   not an orphan and raises no orphan alarm on the slow read.
+- One Request claim per point. For adjustments the latest request wins; after-hours requests are all
+  kept behind the claim, which ends at the latest of their ends. The two kinds never share a point.
+  Requests end with their claim (Stop automation, loss, shutdown, restore, another writer), and no
+  reset, start or restored ledger revives one or places a claim from it (AIO-159).
 - A standing claim's slot (Demand, Sequence, Schedule) found empty after a device restart is written
   again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
   the point is marked contested. The node never fights another writer.

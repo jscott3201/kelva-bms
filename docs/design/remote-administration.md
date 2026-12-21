@@ -7,6 +7,8 @@ note carries a line that points here.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The origin table gains a row: site network, road `local-agent`, the agent socket on the box. Only agent principals arrive there, the road binds their credentials, and an agent is never local, so no local-only act opens to it.
 
+**Amended by the building occupants review (AIO-51, owner, 2026-12-21).** Occupant requests may cross the site link under a site setting of their own, off by default, that opens no other write. The remote ceiling has a row for them.
+
 ## Summary
 
 Remote administration is one origin, **remote**, with one set of rules, whatever road a person
@@ -147,6 +149,7 @@ every session is.
 | Read what the grant allows; toolbox diagnostics | Yes | Yes |
 | Operator-level writes, overrides, acknowledging, shelving | Yes | Yes |
 | The Emergency level | With the right | Never (fixed) |
+| Submit or cancel an occupant request, as a tenant app or for an occupant | With the right | With the right; over the site link only while "Occupant requests through the site link" is on |
 | Test writes and checkout runs | Yes | With a local witness |
 | ReinitializeDevice, DeviceCommunicationControl, controller backup and restore | With the right | With the right (owner question 4); a local witness per action is a site setting, off |
 | Device time sync | With the right | With the right |
