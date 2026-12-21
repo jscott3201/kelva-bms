@@ -274,7 +274,7 @@ The tables are the truth and the ontology is how the node describes them to othe
 | Field device | `brick:Controller` and its BACnet and Modbus subclasses, `brick:hosts` | Brick | Released |
 | `point_bacnet` | `ref:BACnetReference`, export option only | Brick | Released |
 | `point_haystack` | Haystack reference | `oco:` references (#48) | Open issue |
-| `point_modbus` | None yet | Waits for a host that reads Modbus | Ask when the Modbus driver is scheduled |
+| `point_modbus` | None yet | Waits for a host that reads Modbus | Modbus reads are in v0.12 (owner, 2026-12-21): ask with the driver crate, AIO-863 |
 | Meter role, registers, multiplier, grid region | Meter facts | #52 | Open issue |
 | `derivation`, `pairing`, `population` | Derivation functions name the function; the rest are host facts with no term | `oco:` core (16 functions) | Released; stays out of the graph |
 | Schedule `sc_` and what it governs | Schedule class and governing relation | Operations part 1 (#36) | Open issue |
