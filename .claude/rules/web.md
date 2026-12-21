@@ -73,6 +73,8 @@ decision, the note wins: tell the lead so this file is corrected.
   content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
   alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
   "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
+- A phone approves a proposal only for an act it already offers directly; any other proposal can be
+  read and rejected there (AIO-243). Every page head links to its guide page under `/help/` (AIO-612).
 - Phones use the same responsive workspace, installable, with no offline data.
 - Units: a site default with a per-person override. English only, through message catalogues.
 - Clock, number and date formats come from the site locale (`en-US` gives a 12-hour clock), which
