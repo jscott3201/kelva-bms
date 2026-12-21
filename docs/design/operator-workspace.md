@@ -133,7 +133,7 @@ Every page is built from the published site model revision, never drawn. A page 
 | Site and building | Site and building rows | Attention counts, open overrides, equipment by kind with a status dot each, the floors, node and network health |
 | Floor or space | Space rows, equipment located there, points about the space | The space’s own values (temperature, setpoint, occupancy, CO2 where present), the equipment serving it, the floor plan where one exists |
 | System | Equipment groups (loops, systems) and the feeds relation | Members in flow order, one summary value each, served equipment rolled up (for example 42 VAV boxes: 3 in alarm, 5 overridden, 2 not live) |
-| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal |
+| Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; its documents by kind, with the nameplate photo first (v0.8, [file-store.md](file-store.md)); recent changes from the journal |
 | Point | Point row and meaning, binding, device object | The point display at full size, the “why” panel open by default, trend, alarm rules, history status, source device and object, and the override action where the person may write |
 
 ### Templates by class
@@ -148,7 +148,7 @@ Templates are code and data shipped with the node release, versioned with it. Si
 
 A floor plan is an uploaded image of one floor or space with markers placed on it.
 
-- **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side, checked by the node on upload. SVG is refused in the first release because it can carry script; a person exports the drawing to PNG.
+- **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side, checked by the node on upload and kept in its file store, as every image is ([file-store.md](file-store.md)). SVG is refused in the first release because it can carry script; a person exports the drawing to PNG.
 - **Markers.** Each marker is a point or a space, at a position stored as fractions of the image’s width and height, with an optional short label. A space marker shows that space’s representative value, usually its temperature.
 - **Colour by value.** A marker is coloured against a band: the space’s setpoint plus or minus its deadband where both exist, otherwise the point’s display range. The value is always printed in the marker as well, so colour is never the only signal. A marker whose value is not ok, or a page that is not live, is grey and hatched with its age.
 - **Editing.** Placing markers is a presentation edit: live, journaled, with the Engineer right, and saved as a numbered revision with author and time (owner question 2). Floor plans and their markers are part of the configuration export and the backup bundle (AIO-17).
@@ -360,7 +360,7 @@ It opens from a button on Now and from the person menu, for the Technician role 
 
 Decided (owner, 2026-12-21, AIO-935): the phone keeps a person's own unsent input when the signal drops, and sends it later with both times. Plant rooms often have poor signal, and typing an observation twice is how observations stop being recorded. The rule against offline data was about building values, which can look current when they are not; a person's own words cannot. It arrives at v0.7 Commission with point checkout, the first page where a person types at the equipment.
 
-**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. Photos join when their storage on the node is designed. An observation, a reading, a note and a photo are each an ordinary API call with a key and a time typed; the node knows no special “late” call.
+**What may wait.** Four kinds, a closed list checked in one place: an observation, an instrument's reading, a note and a photo. A photo belongs to one of the other three and is sent after it, with the id the node answered; the page makes it smaller first ([file-store.md](file-store.md), “Images”). An observation, a reading, a note and a photo are each an ordinary API call with a key and a time typed; the node knows no special “late” call.
 
 **What never waits.** Commands, test writes, releases, acknowledgements, approvals, sign-offs, the stop switches and every change to configuration. Each needs the node's answer at that moment, so with no connection its control is disabled and says why. A write that left a phone late could move equipment nobody is watching.
 
@@ -479,6 +479,8 @@ A screen that misleads an operator is a hazard as real as a wrong write. Each ca
 | The person’s role lacks a right but a crafted request sends it | The node refuses; the workspace shows the refusal; nothing changes |
 | Device or proposer text holds markup, script or 10 kB of text | Rendered as capped plain text; no element created from it |
 | A floor plan upload is SVG, 40 MB, or not an image | Refused on the node with a reason; nothing stored |
+| A photo is refused because the file store is full | The record it belongs to is saved; the page says the photo was not, and a photo waiting on a phone stays there |
+| A document is opened | It downloads and opens in the person's own reader, never inside the workspace |
 | A floor plan marker’s point is removed by a model publish | Marker shows “point removed”; nothing else on the plan moves |
 | 300 alarms arrive in a minute | List stays responsive; counts correct; one announcement, not 300 |
 | Shelved alarms are filtered away | The shelved count stays visible and non-zero |

@@ -17,7 +17,7 @@ corrected.
   what that kind means for identity, change, deletion, journal and export.
 - Configured, operated and runtime facts never share a row.
 - The node deletes nothing of the first five kinds: a row ends, retires or is superseded with a
-  cause.
+  cause. Only an attached file's bytes can be removed by a person; its row stays (`file-store.md`).
 - A derived table can be dropped and rebuilt at start. If it cannot, it is not derived.
 
 ## Ids

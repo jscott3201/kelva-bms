@@ -294,6 +294,8 @@ One encrypted file holds everything needed to bring a site back on a clean box, 
 | The ledger: claims, grants in use, stop switch state, the override register | Yes | Yes |
 | The audit trail | Yes | Yes |
 | Alarm and case state, discovery records, qualification records | Yes | Yes |
+| Attached files: photos, documents, controller backup files ([file-store.md](file-store.md)) | The rows, with each digest | Yes |
+| Floor plan images | Yes | Yes |
 | History samples | No | Yes |
 | Node settings file | Reference copy | Reference copy |
 | Engine snapshots | No | No |

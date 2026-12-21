@@ -82,6 +82,7 @@ Path rule: [`model.md`](../../.claude/rules/model.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Site model](site-model.md) | AIO-9, AIO-61 | The node's record of what the building is (spaces, equipment, points and how they relate): typed tables, drafts, published revisions, the generated graph and binder requests |
+| [Photos, documents and other attached files](file-store.md) | AIO-979, AIO-980 | One file store on the node: bytes named by digest, an attachment that names its record, images made again in the limited child process, PDFs never opened, its own size limit, and a removal that leaves a trace |
 
 ## Runtime and control: `kelva-runtime`, `kelva-faults`
 

@@ -224,8 +224,8 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It
 2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
    table before it kept, so one step puts it back. These are not reachability changes of the node:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
-3. Device backup and restore by the standard's backup procedure, the file kept in the node store with
-   its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
+3. Device backup and restore by the standard's backup procedure, the file kept in the node's file store
+   ([file-store.md](file-store.md)) with its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
    “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
    the file signed; the node takes it in, so it is kept with a digest instead.
 4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration

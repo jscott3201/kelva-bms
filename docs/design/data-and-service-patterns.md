@@ -12,7 +12,7 @@ Kelva’s data design is already decided, but it is spread across 21 accepted no
 
 It decides nothing an accepted note decided. Where it proposes, it says so. Status: design only, nothing built or measured.
 
-1. **Six homes of data, each with one job.** The node settings file, the node store, the history store, the log store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
+1. **Seven homes of data, each with one job.** The node settings file, the node store, the history store, the log store, the file store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
 2. **Eight record kinds.** Every table is one of: entity, content revision, operated record, ledger record, append-only log, queue, derived, runtime. The kind fixes its identity, whether it may change, whether it may be deleted, how it is journaled and where it is exported. A new table picks its kind first.
 3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Thirteen records in the notes have no rule yet; the note proposes nine prefixes and keys the rest by parent or digest.
 4. **Node store conventions** that every crate follows: one SQLite file, a connection per crate, table names prefixed by crate, strict tables, ids as text, units in column names, enumerations as one word shared with the API, immediate transactions, full durability, short write transactions, and a shape check that refuses a store of another layout. The first table (AIO-70) already does most of this; the note makes it the rule and moves the opener to `kelva-base`.
@@ -25,7 +25,7 @@ The one owner question, the namespace for Kelva’s own terms (AIO-281), is deci
 
 ## Where data lives
 
-The node keeps its data in six homes. Each has one job, one writer pattern and one place in the backup, and every table names its home and its owning crate. All six rows below are settled in accepted notes; this note only lists them side by side.
+The node keeps its data in seven homes. Each has one job, one writer pattern and one place in the backup, and every table names its home and its owning crate. All seven rows below are settled in accepted notes; this note only lists them side by side.
 
 | Home | Holds | Written by | Survives | In the site export | In the bundle | Settled in |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ The node keeps its data in six homes. Each has one job, one writer pattern and o
 | Node store | One SQLite file: every crate’s configured and operated tables, the claim ledger, the journal, the secrets table, flash-tier snapshots | Each crate through its own connection, its own tables only | Power cut, from the last committed transaction | Configured and operated rows, as canonical JSON | Yes, by SQLite online backup; snapshots left out | AIO-17, AIO-79, loose ends (AIO-180), the build lead’s answers (D1) |
 | History store | A second SQLite file (hot samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
 | Log store | Compressed segments of the node log with their indexes under `/var/lib/kelva/logs/`, bounded by age, size and a daily write share | The log writer, one thread | Power cut, from the last flushed segment | No | No; the support bundle carries 7 days, cleaned | [logging.md](logging.md), AIO-796 |
+| File store | Photos, documents, floor plan images and controller backup files under `/var/lib/kelva/files/`, each named by its SHA-256. What a file is and which record it belongs to is an attachment row in the node store | `kelva-model`, from one place | Power cut: a file is on disk before the row that names it | Floor plan images only | Full bundle; the configuration bundle carries the rows and the floor plan images | [file-store.md](file-store.md), AIO-979 |
 | Memory | Latest values, instance state, sample stream, alarm evaluation state, open streams | The one owner of each (the intake for latest values, the scan thread for an instance) | Nothing; rebuilt from the stores and fresh samples | No | No | AIO-8, AIO-7 |
 | Files written out | Site directory exports, bundles, audit exports, support bundles, snapshot memory tier under `/run/kelva` | The `kelva` tool and the node, on request or on schedule | Depends: `/run` dies with the machine | They are the export | The bundle is one | AIO-17, AIO-177, AIO-393 |
 
@@ -50,7 +51,7 @@ Every table in the node is one of eight kinds, and the kind decides most of its 
 | Entity | A thing in the world or one a person creates | Minted prefix id | Only through a site revision (configured fields) | Never: retired, keeps its id | The publish that changed it | Site export and bundle | site, equipment, point, device, network, person, agent, grant, alarm class |
 | Content revision | An immutable version of a document | SHA-256 of canonical bytes, or a minted id where the content is assembled (binding revision `bn_`) | Never; a change is a new revision | Never | Its admission or save | Bundle; site export where the owning section is exported | site revision, program revision, binding revision, schedule and calendar revision, floor plan revision |
 | Operated record | A value people change in daily work, under a right | The entity it belongs to, plus a per-record revision number | Directly, by a person with the right; never moves a site revision | Never; each change keeps the earlier version | Every change | Export and bundle; `apply` never overwrites it unless named | schedule content, alarm rules and routes, recording policy, snoozes and exclusions, node-held defaults |
-| Ledger record | A state machine with an owner and an end | Minted prefix id | Only by named transitions | Never: ended with a cause | Every transition, in the same transaction | Bundle only | claim, alarm occurrence, fault case, deployment mode, work item, proposal, demand event |
+| Ledger record | A state machine with an owner and an end | Minted prefix id | Only by named transitions | Never: ended with a cause | Every transition, in the same transaction | Bundle only | claim, alarm occurrence, fault case, deployment mode, work item, proposal, demand event, attachment |
 | Append-only log | Facts that happened | Sequence number, or parent id and ordinal | Never | Only by a retention rule a person writes | It is the journal, or is cited by a journal entry | Bundle; audit export | journal, deployment record, checkout record, discovery record, delivery attempt, case notes |
 | Queue | Work not yet done, with a cursor | Parent id and sequence | Consumed in order | Delivered items may be pruned; the attempt log stays | Outcome of each delivery | Bundle (a restore resumes) | outbox per destination, history `log_cursor`, reader cursors |
 | Derived | Computed from other tables | Its source’s keys | Rebuilt, never edited | Freely; rebuilt | No | Never | generated graph, class closure, rollups, applicability table, full-text index, resolved schedule targets |
@@ -59,7 +60,7 @@ Every table in the node is one of eight kinds, and the kind decides most of its 
 Three rules hold across kinds:
 
 1. **Configured, operated and runtime are never mixed in one row.** A deployment’s mode is configured, its instance state is runtime, and its promotions are a log: three tables, not three columns of one (decided in the data flow review; AIO-31 text loses to it).
-2. **Nothing of the first five kinds is ever deleted by the node.** A row ends, retires or is superseded with a cause. This is what lets the journal and the history store cite any id forever, and it is the shape the regulated-site audit asks for.
+2. **Nothing of the first five kinds is ever deleted by the node.** A row ends, retires or is superseded with a cause. This is what lets the journal and the history store cite any id forever, and it is the shape the regulated-site audit asks for. The one thing a person can take away is the bytes of an attached file: its row, its digest and the journal stay ([file-store.md](file-store.md), “Removing a file”).
 3. **A derived table can be dropped and rebuilt at start without loss.** If rebuilding needs something not in the store, the table is not derived and must be stored as one of the other kinds.
 
 A new table’s issue names its kind. A reviewer then checks the eight columns above instead of reading the design afresh.
@@ -88,13 +89,14 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Rota | Notifications | Routes, contact plans | Mint `ro_` |
 | Session | AIO-17 | Journal envelope, sign-out, audit | Mint `ss_` |
 | Floor plan | AIO-175, AIO-227 | Pages, markers, export | Mint `fp_` |
+| Attachment (a photo or a document on a record) | AIO-979 | Pages, package, journal | Mint `at_` |
 | Saved view | AIO-175, AIO-224 | URLs, sharing | Mint `vw_` |
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
 | Waiver, sign-off | AIO-176 | Only through the job | `cj_…/n` |
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
 | Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest | SHA-256 |
 
-Check before minting: `ao`, `cj`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp` and `vw` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`, `at` and `vw` collide with no registered prefix today.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
 
