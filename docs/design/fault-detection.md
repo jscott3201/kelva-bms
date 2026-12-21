@@ -115,7 +115,7 @@ An integrator enables rules by family and equipment template, not one row at a t
 **One step starts a set in trial**, from v0.5 Watch (owner decision of 2026-12-21, AIO-949). It never makes a rule live. The rest is the design lead’s, 2026-12-21.
 
 1. **Choose** by rule family or named rules, and by equipment class or named equipment, inside the person’s grant.
-2. **Preview.** A read that stores nothing. It lists every pair of rule and equipment as ready, already deployed (in trial, live or paused), or not ready with the coverage report’s reason or the missing gate. It also shows the first reads each network would carry and what the set adds to the memory and processor budgets.
+2. **Preview.** A read that stores nothing. It lists every pair of rule and equipment (or point, for a rule that runs per point) as ready, already deployed (in trial, live or paused), or not ready with the coverage report’s reason or the missing gate. It also shows the first reads each network would carry and what the set adds to the memory and processor budgets.
 3. **Start** names the ready pairs and the digest of the model section they were previewed on. A site model published since refuses the whole start (`trial_set.model_changed`). Nothing is started that the request does not name, so a start never widens. It records no gate and no waiver.
 
 **The set is one record** with one actor and one reason, and the audit trail has one entry for it. It holds every pair with what happened to it, and each deployment links to it. That record is the result document. It is kept with the deployments and does not expire with the job that ran it.
