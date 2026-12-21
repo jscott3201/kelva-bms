@@ -106,7 +106,9 @@ Binding follows the accepted decisions without change. The binder decides where 
 
 ### Site tuning
 
-A card’s parameters carry defaults, and the cards expect retuning: a threshold for a coarsely quantized point, a delay for a slow plant. On the engine, setting a parameter restarts the run and clears state. Tuning a fault rule therefore creates a new deployment revision with its own trial evidence, the same rule as for sequences, and it is made through the control section of the site configuration like any deployment change (AIO-17). The retuned rule keeps its bundle id and gets a tuning record: which card parameter, which value, who and why. A retune can be compared with the default over the same history before it goes live; see “Behavioural version control”.
+A card’s parameters carry defaults, and the cards expect retuning: a threshold for a coarsely quantized point, a delay for a slow plant. On the engine, setting a parameter restarts the run and clears state. Tuning a fault rule therefore creates a new deployment revision with its own trial evidence, the same rule as for sequences, and it is made through the control section of the site configuration like any deployment change (AIO-17). The retuned rule keeps its bundle id and gets a tuning record: which card parameter, which value, who and why. A retune can be compared with the default over the same history before it goes live; see “Behavioural version control”. Tuning is built by AIO-950, at v0.10.
+
+A **proposed tuning** is a set of values that no deployment has yet: an agent’s proposal, or what a person took from a file pack. When a rule is first deployed with one, the values are in its first revision, so its trial judges the tuned rule. The tuning record is made with that deployment, in the name of the person who started it, and says where the values came from.
 
 ### Enabling in bulk
 
@@ -114,7 +116,7 @@ An integrator enables rules by family and equipment template, not one row at a t
 
 **One step starts a set in trial**, from v0.5 Watch (owner decision of 2026-12-21, AIO-949). It never makes a rule live. The rest is the design lead’s, 2026-12-21.
 
-1. **Choose** by rule family or named rules, and by equipment class or named equipment, inside the person’s grant.
+1. **Choose** by rule family or named rules, and by equipment class or named equipment, inside the person’s grant. A rule that runs per point makes one pair for each point of the chosen equipment that it fits; naming points narrows that to them.
 2. **Preview.** A read that stores nothing. It lists every pair of rule and equipment (or point, for a rule that runs per point) as ready, already deployed (in trial, live or paused), or not ready with the coverage report’s reason or the missing gate. It also shows the first reads each network would carry and what the set adds to the memory and processor budgets.
 3. **Start** names the ready pairs and the digest of the model section they were previewed on. A site model published since refuses the whole start (`trial_set.model_changed`). Nothing is started that the request does not name, so a start never widens. It records no gate and no waiver.
 
@@ -122,15 +124,18 @@ An integrator enables rules by family and equipment template, not one row at a t
 
 **Bounds.** At most 500 pairs in one set, and one set at a time on a site. The eight first rules on a dozen air handlers and 200 terminal units make 7 × 12 + 200 = 284 pairs, so a first site fits. Grouped by rule, 500 pairs are about 16 KB of a request that may be 64 KiB. A larger choice is refused at the preview, with its count.
 
-**Pace.** What a set can overload is the field network: a deployment stays in Warming until each input has been good once since the node started, for at most 5 minutes ([runtime-host.md](runtime-host.md), “Instance states”). An input that already has a good sample costs no read. For the rest, starting everything at once can fail by itself: 300 pairs with four unread inputs each are 1,200 reads, which is 2 minutes at 10 requests a second and nearly 7 at 3 a second, past the Warming limit. So pairs start in batches of at most 25, and the next batch waits until each input of the last one has been read or its pair’s Warming limit has passed. A batch is then at most about 100 such reads: 10 seconds, or 33 at the slower rate. The reads use only what the network’s request budget has left after the enabled plan, so a set never makes a poll class late. Where that is too little, pairs run past the limit and say so, as after a restart. A set ends after 2 hours at the latest, and pairs still waiting read “not started: out of time”.
+**Tuned values in a set**, from v0.10 with tuning itself (AIO-950); before that a start that carries a value is refused. A choice taken from a file pack may bring a proposed tuning, up to 32 parameters for a rule and class ([engineering-commissioning.md](engineering-commissioning.md), “Fault rule choices in a pack”). The preview shows each value beside the card’s default, and the start names every value with its unit, once per rule and class. They count toward the request: a start is at most 48 KiB as sent, so with 500 pairs about 32 KiB are left, some 500 values at about 60 bytes each. A larger one is refused at the preview, with its size. A pair already deployed keeps the values it has: changing those is a retune, never part of a set.
 
-**Each batch** is loaded and checked against the runtime host’s admission limits first. Then one short transaction checks each of its pairs again and creates the deployments of those that pass, as one site revision that names the set:
+**Pace.** What a set can overload is the field network: a deployment stays in Warming until each input has been good once since the node started, for at most 5 minutes ([runtime-host.md](runtime-host.md), “Instance states”). An input that already has a good sample costs no read. For the rest, starting everything at once can fail by itself: 300 pairs with four unread inputs each are 1,200 reads, which is 2 minutes at 10 requests a second and nearly 7 at 3 a second, past the Warming limit. Both rates are only illustrations; the network’s own budget decides. So pairs start in batches of at most 25, and the next batch waits until each input of the last one has been read or its pair’s Warming limit has passed. A batch is then at most about 100 such reads: 10 seconds, or 33 at the slower rate. The reads use only what the network’s request budget has left after the enabled plan, so a set never makes a poll class late. Where that is too little, pairs run past the limit and say so, as after a restart. A set ends after 2 hours at the latest, and pairs still waiting read “not started: out of time”.
+
+**Each batch** is loaded and checked against the runtime host’s admission limits first. Then one short transaction checks each of its pairs again and creates the deployments of those that pass, as one site revision that names the set. The configuration bundle that comes before a control change is taken once, before the first batch, and not again for each; if it fails, the set does not start. What the second check can find:
 
 | Found at the second check | Result for that pair |
 | --- | --- |
 | Someone has deployed it since | Already deployed |
 | Its gate, an installation fact or its waiver was removed or has expired | Not started: no longer ready, with which |
 | The binding no longer holds | Not started: with the binder’s reason |
+| A tuned value is not one its parameter may take: type, unit, finite, the card’s range where it has one | Not started: with the value and the limit |
 | The host refuses it: memory, processor, load | Not started: with the numbers |
 | The person’s right or access window has ended | Not started, and so is every pair still waiting |
 
@@ -144,7 +149,7 @@ A site model published while a set runs does not stop it: each pair left is chec
 
 **A proposal** from an agent holds the choice and the agent’s reasons, never a preview to act on. The approver gets a fresh preview and starts what it lists, in their own name.
 
-The tests are: a set with a ready pair, one with no gate, one that cannot bind and one already deployed, each in the result; a pair the host refuses halfway; a waiver that expires and a right that ends between two batches; a restart halfway, then the same request again; the same request twice, at once and after the end; two sets at once; a site model published between preview and start, and one published during the set; 501 pairs; a network with almost no request budget left; an agent that starts a set, refused.
+The tests are: a set with a ready pair, one with no gate, one that cannot bind and one already deployed, each in the result; a pair the host refuses halfway; a waiver that expires and a right that ends between two batches; a restart halfway, then the same request again; the same request twice, at once and after the end; two sets at once; a site model published between preview and start, and one published during the set; 501 pairs; a rule that runs per point, chosen by equipment and by named points; a value outside its range, one in another unit, a start with values one byte over the bound, and any value before tuning exists; a bundle that fails before the first batch; a network with almost no request budget left; an agent that starts a set, refused.
 
 ### Site-written fault rules
 
@@ -445,11 +450,11 @@ A group’s members keep their own findings, and each names the group.
 - A report holds the name as text and the logo by digest, type and size, never its bytes. So the logo does not count toward the report’s size.
 - A new logo changes no issued report: the file store keeps the bytes of a replaced file. Where the bytes were removed, or are not on this box after a restore from a configuration bundle, a report shows the name alone and says “logo not available”. Its digest still holds.
 - After such a restore the setting names a file that is missing. New reports then carry the name alone, and the settings page asks for the image again.
-- Only the page and the HTML file show the picture. An agent gets the digest, and the HTML file without it.
+- Only the page and the HTML file show the picture. An agent reads the document as JSON or CSV, with the logo’s digest, and is refused the HTML file.
 
 ### Who may issue and read one
 
-Issuing needs Case triage over the whole place of the report, so its counts are complete; a person whose grant covers two buildings issues one for each. An agent reads issued reports and may run the preview, inside its own grants and its sponsor’s; it never issues one. A person reads an issued report when they may read the whole of its place, since even its counts speak for all of it. To anyone else it is refused whole, never shown in part, and the list of reports leaves it out.
+Issuing needs Case triage over the whole place of the report, so its counts are complete; a person whose grant covers two buildings issues one for each. The preview needs Read over the whole place and nothing more, since it shows nothing a reader could not count; without Case triage it cannot be issued. An agent reads issued reports and may run the preview, inside its own grants and its sponsor’s; it never issues one. A person reads an issued report when they may read the whole of its place, since even its counts speak for all of it. To anyone else it is refused whole, never shown in part, and the list of reports leaves it out.
 
 ### Taking it away
 
@@ -457,7 +462,7 @@ The report opens in the one report view and exports as JSON and CSV, and as one 
 
 **The digest is not a signature.** It is printed in the file so that a person with access to the node can compare a copy with the report the node holds. It proves nothing to anyone else: whoever edits a copy can print another digest. The file says so in one line. The handover package is signed; a findings report is not.
 
-At most 200 cases and 1 MiB, the issuer’s words included; a larger choice is refused at the preview, with the size. A report is written in one transaction, compressed, and 1 MiB is meant to stay inside the 50 ms that a write may hold the lock ([data-and-service-patterns.md](data-and-service-patterns.md), D4). AIO-924 measures that on the edge class and lowers the size if it does not hold.
+At most 200 cases and 1 MiB, the issuer’s words included; a larger choice is refused at the preview, with the size. By the same estimate of 5 KB a finding, 200 findings are about 1 MB, so near the top the size is expected to refuse first. A report is written in one transaction, compressed, and 1 MiB is meant to stay inside the 50 ms that a write may hold the lock ([data-and-service-patterns.md](data-and-service-patterns.md), D4). AIO-924 measures that on the edge class and lowers the size if it does not hold.
 
 ### Cases the tests must cover
 
@@ -487,7 +492,8 @@ At most 200 cases and 1 MiB, the issuer’s words included; a larger choice is r
 | A stored report whose digest fails on read | A typed error and a Node alarm; nothing is shown |
 | 201 cases, or a document over the limit | Refused at the preview, 201 before anything is built |
 | A third preview at once on the node; the store of reports full | “Busy” with a time; refused with the reason |
-| An agent issues one | Refused: agent |
+| An agent issues one, or asks for the HTML file | Refused: agent |
+| A person with Read but no Case triage previews, then issues | The preview; refused: right |
 
 ## How cases reach alarms, operators, the API and agents
 

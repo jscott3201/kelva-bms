@@ -161,8 +161,8 @@ later decision, the note wins: tell the lead so this file is corrected.
 - A set started in trial in one step names its ready pairs and the model digest they were previewed
   on. It makes no rule live, records no gate or waiver and queues no replay. At most 500 pairs, in
   batches of 25 paced by their first reads; each pair is checked again in the transaction that
-  creates its deployment. A restart ends the set, nothing resumes, and every pair has a result in
-  the set's one record. No agent starts one (AIO-949).
+  creates its deployment, with its tuned values (from v0.10, AIO-950). A restart ends the set,
+  nothing resumes, and every pair has a result in the set's one record. No agent starts one (AIO-949).
 - A findings report is issued by a person from a preview whose digest still matches and whose cases
   have not changed state, is stored by digest and never changes (AIO-924). It prints no card range: a
   figure the node did not compute reads "no estimate" or "not known", never 0. A repair claimed but

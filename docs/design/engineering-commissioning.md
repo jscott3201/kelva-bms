@@ -329,7 +329,7 @@ A provider who tunes rules on one site should not start from the defaults on the
 
 **The gate’s digest** is only compared. The same digest as this node’s suggested gate for the rule reads “same suggested gate here”, another one “the suggested gate has changed”. Neither records a gate.
 
-What the person takes becomes a selection for the one-step trial start ([fault-detection.md](fault-detection.md), “Enabling in bulk”), with the values as proposed tuning (“Site tuning” there). A value the person took is in the deployment from its first frame, so the trial judges the tuned rule and not the default. The tuning record names the pack’s digest and the person who took it. Gates are recorded here, on this building, and every rule passes its own trial here.
+What the person takes becomes a selection for the one-step trial start ([fault-detection.md](fault-detection.md), “Enabling in bulk”), with the values as proposed tuning (“Site tuning” there). The start names each value and checks it again for each pair. A value the person took is in the deployment from its first frame, so the trial judges the tuned rule and not the default. The tuning record names the pack’s digest and the person who took it. Gates are recorded here, on this building, and every rule passes its own trial here.
 
 Exporting and importing this part need Fault work, and both are audited. Someone who holds only that right imports this part of a mixed pack; the rest is listed as not theirs to import. An agent may read an import’s preview and propose the set; it imports nothing.
 

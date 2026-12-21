@@ -417,7 +417,7 @@ Read on `development` at 9e12b39. These move to the register; the issue for each
 | `kelva-points` `command/path.rs` | Retry 1 s doubling to 60 s; 5 min while a device is lost; claim abandoned after 24 h | Command settings with floors |
 | `kelva-api` `limits.rs` | Page 100, at most 500; commands per minute 30 | Settings under ceilings |
 
-These stay constants, listed as fixed floors: the ledger's pauses and queue sizes, the API's request head limits (64 KB, 256 fields), protocol ranges (instance and property numbers), and the identifier layout; the 500 pairs, batches of 25 and 2 hours of a set started in trial; the findings report’s 200 cases, 1 MiB, one-hour preview, 20 seconds, preview counts, 128 MB in all, text lengths, 48 KiB of words and logo size ([fault-detection.md](fault-detection.md)); and the bounds of a file pack’s rule choices ([engineering-commissioning.md](engineering-commissioning.md)).
+These stay constants, listed as fixed floors: the ledger's pauses and queue sizes, the API's request head limits (64 KB, 256 fields), protocol ranges (instance and property numbers), and the identifier layout; the 500 pairs, 48 KiB, batches of 25 and 2 hours of a set started in trial; the findings report’s 200 cases, 1 MiB, one-hour preview, 20 seconds, preview counts, 128 MB in all, text lengths, 48 KiB of words and logo size ([fault-detection.md](fault-detection.md)); and the bounds of a file pack’s rule choices ([engineering-commissioning.md](engineering-commissioning.md)).
 
 ## Owner decisions
 
