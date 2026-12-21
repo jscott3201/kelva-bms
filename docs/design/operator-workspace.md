@@ -199,7 +199,7 @@ Templates are code and data shipped with the node release, versioned with it. Si
 
 A floor plan is an uploaded image of one floor or space with markers placed on it.
 
-- **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side, checked by the node on upload and kept in its file store, as every image is ([file-store.md](file-store.md)). SVG is refused in the first release because it can carry script; a person exports the drawing to PNG.
+- **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side (about 7,000 by 7,000 for a picture with transparency, which takes more memory), checked by the node on upload and kept in its file store, as every image is ([file-store.md](file-store.md)). SVG is refused in the first release because it can carry script; a person exports the drawing to PNG.
 - **Markers.** Each marker is a point or a space, at a position stored as fractions of the image’s width and height, with an optional short label. A space marker shows that space’s representative value, usually its temperature.
 - **Colour by value.** A marker is coloured against a band: the space’s setpoint plus or minus its deadband where both exist, otherwise the point’s display range. The value is always printed in the marker as well, so colour is never the only signal. A marker whose value is not ok, or a page that is not live, is grey and hatched with its age.
 - **Editing.** Placing markers is a presentation edit: live, journaled, with the Edit floor plans right, and saved as a numbered revision with author and time (owner question 2). Floor plans and their markers are part of the configuration export and the backup bundle (AIO-17).

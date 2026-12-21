@@ -180,8 +180,8 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Edit floor plans | Upload a floor plan and place its markers ([operator-workspace.md](operator-workspace.md)) | Engineer and up | Never |
 | Add a nameplate photo | Add a photo of a unit's nameplate ([file-store.md](file-store.md)) | Technician and up | Never |
 | Equipment documents | Add, replace and attach to further units a manual, a drawing or another document on equipment ([file-store.md](file-store.md)) | Engineer and up | Never |
-| Remove an attached file | Remove a photo, document or other file that somebody else added, before a sign-off covers it, with a reason and a fresh sign-in ([file-store.md](file-store.md), “Removing a file”) | Engineer and up | Never |
-| Remove signed evidence | Remove an attached file that a sign-off or an issued handover package covers, with a reason and a fresh sign-in. Only an owner administrator uses it: refused to an outside party, whatever their role (`access.needs_owner_administrator`; owner, 2026-12-21, AIO-979) | Administrator | Never |
+| Remove an attached file | Remove a photo, document or other file that somebody else added, before a sign-off covers it, with a reason and a fresh sign-in; a controller file, whoever added it, needs the right that reads it as well ([file-store.md](file-store.md), “Removing a file”, “Controller files”) | Engineer and up | Never |
+| Remove signed evidence | Remove an attached file that a sign-off or an issued handover package covers, with a reason and a fresh sign-in. Only an owner administrator uses it: refused to an outside party, whatever their role (`access.needs_owner_administrator`; owner, 2026-12-21, AIO-979), and to an owner administrator who is not vouched for (`access.not_vouched_for`; [configuration-identity.md](configuration-identity.md), “Outside parties and handover”) | Administrator | Never |
 | Share a view | Share a saved view with the site ([operator-workspace.md](operator-workspace.md)) | Operator and up | Never |
 | Mark history invalid | Mark a span of a series invalid with a reason; samples are never edited ([histories.md](histories.md)) | Engineer and up | Never; an agent proposes |
 | Engineering write | Toolbox engineering mode: writes of any writable property except those a device action owns (such as a Recipient_List, a schedule's or calendar's entries, BBMD and foreign-device tables, routing tables), object create and delete, File object reads and writes ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
@@ -385,9 +385,14 @@ These extend the forty cases of the configuration note and belong to the accepta
 | 219 | Technician, outside party | Remove their own photo, with a reason | No sign-off covers the run | Allow; the row and the digest stay |
 | 220 | Engineer | Remove somebody else's photo | No sign-off covers it; the sign-in is not fresh | Refuse until they sign in again |
 | 221 | Administrator, outside party | Remove a photo they added | A sign-off covers it; fresh sign-in, reason given | Refuse: `access.needs_owner_administrator` |
-| 222 | An owner administrator | The same request | Fresh sign-in, reason given | Allow; the page says who removed it and why |
-| 223 | Agent, or an application whose token is marked as an agent's | Read a photo's bytes; add, replace or remove a file | Its sponsor holds every right | Refuse each: agent |
+| 222 | An owner administrator who is vouched for | The same request | Fresh sign-in, reason given | Allow; the page says who removed it and why |
+| 223 | Agent, or an application with a token of either kind | Read a photo's bytes; add, replace or remove a file | Its sponsor, or its own grants, hold every right | Refuse each: only a person in a session |
 | 224 | Engineer | Download a controller backup | No Device restore right | Refuse; the answer does not say whether the file exists |
+| 225 | Administrator marked as the site's own, whose account was made at first setup, or by an outside party before the site was owner-held | Remove a signed photo | Not confirmed; then confirmed by themself; fresh sign-in each time | Refuse both: `access.not_vouched_for` |
+| 229 | Administrator marked as the site's own, whose account the one in case 225 made and confirmed | The same request | Fresh sign-in | Refuse: `access.not_vouched_for` |
+| 230 | The administrator in case 225 | The same request | After they typed a code from `kelva-node recover` while signed in; fresh sign-in, reason given | Allow; the audit record names the act at the box |
+| 231 | Engineer | Remove a controller backup | No Device restore right; fresh sign-in, reason given | Refuse |
+| 232 | Administrator, outside party | Type a code from `kelva-node recover` to be vouched for | Signed in to their own account | Refuse: `access.needs_owner_administrator`; the code is not spent |
 
 **Standing remote access for outside parties** ([remote-administration.md](remote-administration.md), owner question 2a). "Setting" below is that setting, and "flag" is the remote flag on an outside party's grant.
 
@@ -458,7 +463,7 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | --- | --- |
 | Settings register in `kelva-base`, its gate check, and the BACnet driver limits as its first settings per network and device | `v0.2` |
 | Rights register and the Cedar schema generated from it, with the permission check (AIO-113); this change moves it from `v0.2` in the API note's amendment 8 | `v0.4` |
-| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 224) land with their features | `v0.4` |
+| Settings operations (list, explain, change) with direction, bounds and the cases of the settings present at v0.4; later cases (to 232) land with their features | `v0.4` |
 | The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |

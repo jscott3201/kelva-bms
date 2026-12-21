@@ -93,6 +93,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   or renewed grant, token or window included; a restore on the same box keeps it ended); anyone else is
   refused with `access.needs_owner_administrator`. No act by an outside party leaves the site without
   an owner administrator (`access.last_owner_administrator`).
+- An owner administrator is "vouched for" by a `kelva-node recover` code at the box, or through another
+  who is; never by first setup, an outside party or themself, and a restore never gives it.
+  Remove signed evidence is the one right that needs it (`configuration-identity.md`).
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

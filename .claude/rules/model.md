@@ -58,13 +58,14 @@ wins: tell the lead so this file is corrected.
 - Generated output is deterministic: the same revision gives the same bytes and digest.
 - Attached files (photos, documents, floor plan images, controller files) are files named by
   SHA-256 under the files directory plus an attachment row (`at_`) that names its record; the record
-  never names the file, except that a floor plan revision names its image's digest. The bytes are on
-  disk before the row commits. An image is decoded and written again in the limited child process and
+  never names the file, except that a floor plan revision names its image's digest and a site setting
+  names the firm's logo. The bytes are on disk before the row commits. An image is decoded and written again in the limited child process and
   only that image is kept; a PDF is never parsed.
   A full file store refuses the file, never the record, and deletes nothing to make room. A removal
   takes a reason, commits the row, then deletes the bytes when no other present or replaced attachment
-  names them. After a sign-off only an owner administrator removes a file. No agent adds, removes or
-  reads a file's bytes. The driver never writes the store: the device action that asked does.
+  names them. After a sign-off only an owner administrator who is vouched for removes a file
+  (`access.not_vouched_for`). Only a person in a session adds or removes a file or reads its bytes;
+  every token is refused. A key sent again with other bytes or other query fields is a different body. The driver never writes the store: the device action that asked does.
 - Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
   it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
   "Companies"). A company is not a tenant.
