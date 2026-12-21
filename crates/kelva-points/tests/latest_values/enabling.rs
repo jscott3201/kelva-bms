@@ -155,6 +155,17 @@ fn a_down_mark_from_before_a_disable_never_comes_back_once_the_device_answered_w
 }
 
 #[test]
+fn an_answer_at_the_instant_of_the_down_mark_ends_it_on_a_disabled_point() {
+    let table = Table::with_temperature();
+    lose(&table, LOST);
+    disable(&table);
+    let refused = Err(NotTaken::Disabled(id(1)));
+    assert_eq!(table.intake.take(id(1), table.number(13.0)), refused);
+    enable(&table);
+    assert_eq!(table.read().state(), PointState::NeverRead);
+}
+
+#[test]
 fn an_answer_from_before_the_enabling_that_comes_after_it_ends_the_down_mark_and_is_not_taken_in() {
     let table = Table::with_temperature();
     let lost = lose(&table, LOST);
