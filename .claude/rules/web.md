@@ -20,7 +20,11 @@ decision, the note wins: tell the lead so this file is corrected.
   lists scoped to the place.
 - Now shows one "needs you" list ordered by urgency: the attention list's records plus every item
   due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
-  each with its one action; it reads those records and changes nothing twice (AIO-231).
+  each with its one action; it reads those records and changes nothing twice (AIO-231). Open fault
+  cases join the attention list at v0.8, in the node's order; a case that holds a posted alarm is one
+  row with it, and a case without one has nothing to acknowledge (AIO-959).
+- A section or count whose service the node does not run yet says "not available", never "none" or 0;
+  the shelved, suppressed and out of service counts read so until v0.7 (AIO-97, AIO-939).
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
   header; each has its own fixed section tabs, and the header's safety parts, the left rail's slot
   and the side panel are shared (AIO-773).
@@ -72,6 +76,11 @@ decision, the note wins: tell the lead so this file is corrected.
   content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
   alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
   "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
+- A phone approves a proposal only for an act it already offers directly; any other proposal can be
+  read and rejected there (AIO-243). Every page head has a help link, under
+  `/help/`, to its guide page or the nearest guide section (AIO-612).
+- Units, locale and clock format are personal settings on the node. Layout choices (rail, simple or
+  detailed, theme) stay in the browser under the person's id until v0.8, then on the node (AIO-484).
 - Phones use the same responsive workspace, installable, with no offline building data. A phone keeps
   only the person's own unsent observations, instrument readings, notes and photos, sent once with
   the time typed and the time received. Commands, test writes, releases, acknowledgements,
