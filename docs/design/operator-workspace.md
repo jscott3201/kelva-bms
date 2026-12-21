@@ -330,7 +330,7 @@ The assistant is a separate optional process that connects as an agent sponsored
 
 Story S07: open an equipment page on a phone at the unit and see live values, trends and active faults. The phone gets the same workspace, laid out for a narrow screen, not a second application (owner question 3).
 
-- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, and both stop switches.
+- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, My visit from v0.9, and both stop switches.
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the left rail becomes a drawer; the side panel becomes a full-screen sheet below the header and the status band; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
 - **Installable, not offline.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
