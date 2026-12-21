@@ -53,9 +53,13 @@ from_event() {
       fi
       ;;
     push)
-      # A squash merge pushes one commit. Anything else (several commits, a new branch) runs all.
-      local parent
-      parent=$(git rev-parse --verify -q 'HEAD^1') || true
+      # A squash merge pushes one commit with one parent. Anything else runs all: several commits,
+      # a new branch, or a merge commit, such as a release merged into main, which carries every
+      # commit of the branch it merges.
+      local parent=''
+      if ! git rev-parse --verify -q 'HEAD^2' >/dev/null; then
+        parent=$(git rev-parse --verify -q 'HEAD^1') || true
+      fi
       [[ -n $parent && ${BEFORE:-} == "$parent" ]] && base=$parent
       ;;
   esac
@@ -127,6 +131,9 @@ event_cases() {
     g tag merge-docs
     g checkout -q --detach development && g merge -q --no-ff rust-change -m merge-rust
     g tag merge-rust
+    # A release: a merge commit on the branch it lands on, carrying every commit of the merged one.
+    g checkout -q --detach development && g merge -q --no-ff two-commits -m merge-release
+    g tag merge-release
   )
   local repo=$tmp/repo
   main=$(git -C "$repo" rev-parse development)
@@ -144,18 +151,33 @@ event_cases() {
   event 'rust=true web=true' a_pull_request_checkout_with_no_second_parent docs-change pull_request ''
   event 'rust=false web=false' a_squash_push_diffs_against_its_parent docs-change push "$main"
   event 'rust=true web=true' a_push_of_several_commits two-commits push "$main"
+  # Its first parent is the commit before the push, and its net change is docs only.
+  event 'rust=true web=true' a_push_of_a_merge_commit_that_carries_several_commits merge-release \
+    push "$main"
   event 'rust=true web=true' a_push_that_creates_a_branch docs-change push \
     0000000000000000000000000000000000000000
   event 'rust=true web=true' a_scheduled_run docs-change schedule ''
   event 'rust=true web=true' a_dispatched_run docs-change workflow_dispatch ''
+  event 'rust=true web=true' a_merge_commit_whose_first_parent_is_not_the_before_commit \
+    merge-release push "$(git -C "$repo" rev-parse docs-change)"
   # A clone too shallow to hold the parent cannot be diffed.
   git clone -q --depth 1 "file://$repo" "$tmp/shallow" 2>/dev/null
-  local got
+  local got depth clone
   got=$(cd "$tmp/shallow" && EVENT_NAME=push BEFORE=$main from_event 2>/dev/null | tr '\n' ' ')
   if [[ $got != 'rust=true web=true ' ]]; then
     echo "FAIL: ci-lanes event a_clone_without_the_parent: got '$got'" >&2
     failed=1
   fi
+  # A merge commit cloned as CI checks it out (depth 2: both parents present) and with none.
+  for depth in 2 1; do
+    clone=$tmp/merge-$depth
+    git clone -q --depth "$depth" --branch merge-release "file://$repo" "$clone" 2>/dev/null
+    got=$(cd "$clone" && EVENT_NAME=push BEFORE=$main from_event 2>/dev/null | tr '\n' ' ')
+    if [[ $got != 'rust=true web=true ' ]]; then
+      echo "FAIL: ci-lanes event a_shallow_clone_of_a_merge_commit (depth $depth): got '$got'" >&2
+      failed=1
+    fi
+  done
   rm -rf "$tmp"
 }
 
