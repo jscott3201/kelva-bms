@@ -226,6 +226,8 @@ right turns it on for their own session with a fresh sign-in; it ends when they 
 the session ends, or at the session's idle limit, and it is never carried to another session or
 restored after a restart. Every act in it is still checked one by one against the person's rights
 and, from a remote session, the remote ceiling; entering the mode grants nothing by itself.
+Entering and leaving it, by hand, at the session's end or at the idle limit, are journal entries
+naming the person and the session, so the audit reader shows the span each act fell in.
 
 This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept every tool
 read-only: the read-only tools stay as they are, and engineering mode is a separate class whose
@@ -285,7 +287,7 @@ and the firewall profile keeps every other protocol apart.
   The error is services, service-request-denied by default; a site may choose a Reject instead.
   Each segment of a confirmed request is judged on its own. A segmented request refused at its
   first segment always gets a Reject (the chosen reason, or unrecognized-service where Error is
-  chosen), because a client still sending segments accepts only a Reject at that point (BACnet
+  chosen, as settled with the stack on its forwarded-request hook), because a client still sending segments accepts only a Reject at that point (BACnet
   clause 5.4.4.2); the router keeps no state per transaction. A refused unconfirmed request is
   dropped silently. The node is called once per refused request, at the request or at a segmented
   request's first segment, and later segments are dropped without another call, so the audit trail
@@ -465,7 +467,9 @@ the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.
 windows, so outside parties hold no remote flag at all: a grant's remote flag is for owner staff
 only until windows exist. From v0.8 a window checks the outside-party mark on the person's local
 account; until v0.12 adds trusted issuers marked by party, that local mark is the only one, and an
-Administrator sets it when creating the account.
+Administrator sets it when creating the account. Setting or clearing it later is an authority
+change under Administer access, with a fresh sign-in and a reason, and clearing it is refused from
+a remote session, as every change that widens remote reach is.
 
 ## Owner decisions
 
