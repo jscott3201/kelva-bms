@@ -12,7 +12,10 @@
 //!   process and no request moves the clock, so every run is the same.
 //! - [`SimulatedDevice::start_on`] is the same with an [`InMemoryLink`], where the device can be
 //!   restarted or replaced and the node's end can fail and come back.
-//! - [`SimulatedDevice::start_on_loopback_udp`] for the node binary, in real time.
+//! - [`SimulatedDevice::start_on_free_loopback_udp_port`] for a test in real time, on UDP at a
+//!   free port of 127.0.0.1, and [`SimulatedDevice::start_on_loopback_udp_port`] at a port that is
+//!   given. Each binds 127.0.0.1 itself, so the device answers this machine alone. The
+//!   `kelva-bench-device` program runs it with one or the other.
 //!
 //! Do not pause the clock over UDP. Tokio advances a paused clock whenever every task waits, and a
 //! task that waits for a socket counts as waiting: a request then times out, now and then, with
@@ -36,6 +39,7 @@
 mod answers;
 mod controller;
 mod device;
+mod free_port;
 mod line;
 mod link;
 mod point;
