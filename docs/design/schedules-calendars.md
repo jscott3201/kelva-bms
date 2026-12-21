@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-**Since acceptance.** Amended on 2026-12-20 by the scheduling-across-the-system design pass, with three owner decisions taken that day (questions 7 to 9 below): following schedules (a site, building and zone layer, flattened at save), one time vocabulary for the whole node (state schedules, windows and jobs), and one shipped occupancy mode set. The pass also states BACnet's date and schedule types at full fidelity and how a value is encoded at each kind of target. New sections: “Following schedules”, “BACnet types and value encoding”, “Time across the node” and “Brick, Haystack and 223P”. Words: the 1 to 16 on an exception is its *exception priority* (BACnet's eventPriority); the Schedule level's slot in the priority array is a different thing. Amended on 2026-12-21 after the build lead's cross-note pass (AIO-818, AIO-823): a field schedule's slot is never an orphan, an outside override or a manual override, and the slot survey refuses it per point.
+**Since acceptance.** Amended on 2026-12-20 by the scheduling-across-the-system design pass, with three owner decisions taken that day (questions 7 to 9 below): following schedules (a site, building and zone layer, flattened at save), one time vocabulary for the whole node (state schedules, windows and jobs), and one shipped occupancy mode set. The pass also states BACnet's date and schedule types at full fidelity and how a value is encoded at each kind of target. New sections: “Following schedules”, “BACnet types and value encoding”, “Time across the node” and “Brick, Haystack and 223P”. Words: the 1 to 16 on an exception is its *exception priority* (BACnet's eventPriority); the Schedule level's slot in the priority array is a different thing. Amended on 2026-12-21 after the build lead's cross-note pass (AIO-818, AIO-823): a field schedule's slot is never an orphan, an outside override or a manual override, and the slot survey refuses it per point. Amended the same day with “After-hours use records” (owner decision, AIO-926).
 
 ## Summary
 
@@ -376,7 +376,30 @@ Neither changes a schedule. Both read it and act at their own level.
 
 **Demand response** acts at the Demand level, above Schedule and Sequence. The demand response note (AIO-58) owns the strategies. From schedules it needs only read access: is the space occupied, when does that change, what is scheduled during the event window. Pre-cooling before an event is a sequence reading the same points.
 
-**Occupant after-hours requests** are bounded claims under command authority’s Invoke right, not schedule edits. The schedule service contributes two things: the answer to “which schedule governs this zone”, and the comparison of scheduled and effective occupancy, which is the after-hours usage record the open core keeps for billing systems.
+**Occupant after-hours requests** are bounded claims under command authority’s Invoke right, not schedule edits. The schedule service contributes two things: the answer to “which schedule governs this zone”, and the comparison of scheduled and effective occupancy, from which the node keeps its after-hours use records (next).
+
+### After-hours use records
+
+Added on 2026-12-21 (owner decision; AIO-926). From v0.8 Operate the node keeps one list of the air that ran outside the schedule, with the tenant it was for. Comparing scheduled with effective occupancy gives the hours, but not who asked, and that cannot be worked out later.
+
+| A record holds | From |
+| --- | --- |
+| Place | The space asked for, or the spaces the occupied point serves |
+| Tenant | The tenancy of that space on that day ([site-model.md](site-model.md), “Tenants”), or *unassigned* |
+| Source | Occupant request, one-off change, operator override, the controller itself (a button or its own schedule), or not known |
+| Hours asked | The start and end asked for; empty when nobody asked through the node |
+| Hours run | When effective occupancy was occupied while the schedule said it was not; *not known* where the site has no effective occupancy to read |
+| Links | The request, exception or claim behind it, and the schedule and site revisions used |
+
+- **One record per ask.** Overlapping after-hours requests on shared equipment are all kept and the air runs until the latest end (owner, 2026-12-21, AIO-159), so two tenants on one air handler give two records. Each keeps its own hours asked. Where the hours overlap, both records say so; the node does not divide them.
+- **Asked is not run.** The two are separate columns and one never fills in for the other. A refused request makes no record; one cancelled part way ends there.
+- **No hour is left out because of how it started.** An hour with no ask behind it still gets a record, unassigned.
+- **A one-off change may name a tenant and a request reference,** for a request taken by phone.
+- **Unassigned is a state, not a guess.** A person may assign a tenant later. The change is audited and the record keeps the earlier value.
+- **Gaps are shown.** Time when the node was off, or its clock was not trusted, is marked on the record and not filled in.
+- **Units only.** Rates, minimum hours, free hours and charges are commercial and not in the node. The statement per tenant and period is open and follows the first release (owner, 2026-12-21).
+
+Records are written by `kelva-schedules` and read by place, tenant and period through the API. How long they are kept is still open: an occupant request is kept 13 months ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”), and a record here carries no occupant reference of its own, only the link.
 
 **The equipment timeline.** For any equipment, the workspace draws one timeline of the schedule, overrides, demand events and sequence activity, built from the schedule revision and the claim ledger. A person asking “why is the fan on at 05:30?” reads the answer off it. It is the “why” panel’s Timeline tab; the site timeline, every site schedule as a row, is the Schedules tab’s landing view (“In the workspace” below; [operator-workspace.md](operator-workspace.md), “Section tabs”).
 

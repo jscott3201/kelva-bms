@@ -36,6 +36,9 @@ wins: tell the lead so this file is corrected.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
+- A tenant is a record with dated spaces and dated meter shares (v0.8, AIO-925), not a site tag: one tenant
+  per space at a time, shares of a meter never above 100 %, “none recorded” instead of a guess, no
+  personal data, and never in the graph, the Haystack view or the Turtle export.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
   Haystack clients from v0.8 Operate (AIO-531); it shows accepted facts only, never site tags.
   The Turtle export of a revision is on neither query path: written on first request after a

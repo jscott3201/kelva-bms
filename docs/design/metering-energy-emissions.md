@@ -149,7 +149,7 @@ Hour, day, month and year roll up in the site’s local time zone, so a daylight
 
 ### Virtual meters and attribution
 
-A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter.
+A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter. A tenant’s share of a shared meter is a dated fact on the tenant record from v0.8 Operate ([site-model.md](site-model.md), “Tenants”); splitting the units by it stays open and comes with the statement per tenant, after the first release (owner, 2026-12-21). Rates and charges are not in the node.
 
 ### Normalization
 
@@ -287,7 +287,7 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 | E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.12 |
 | E10 | Avoided energy, emissions and cost on fault cases and demand events (blocked by library #292) | Site services | none |
 
-After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share; a marginal-emissions connector with the site’s key.
+After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share, with the statement per tenant and period; a marginal-emissions connector with the site’s key.
 
 ## Sources and what was not checked
 

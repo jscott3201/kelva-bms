@@ -120,5 +120,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   written by the node, and a node schedule on its points is a second schedule.
 - Time has three shapes: state schedule (never replayed), window (start and end, idle, running,
   expired; a window that ends a claim keeps command authority's boot clock), job (catches up once, marked late, writes only through command authority).
+- After-hours use records (v0.8, AIO-926): one per ask, with place, tenant or unassigned, source, hours
+  asked and hours run in separate columns. An hour nobody asked for still gets a record; units only.
 - An exception's 1 to 16 is its exception priority; the Schedule level's slot in the priority array is
   a different thing. Never call either one a bare "priority".

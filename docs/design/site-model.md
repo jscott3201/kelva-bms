@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”).
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”). Amended on 2026-12-21 with tenant records (see “Tenants”; owner decisions of that day).
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** The device profile and naming rule proposers, and review by equipment with accept and reject, arrive in v0.5 Watch, so a person can classify before templates and bulk acceptance arrive in v0.7. With AI on, an agent's main output is naming rules and profiles drafted from examples a person labels, checked by a rule trial and a proposal check against the pinned vocabulary pack before it writes them. The proposal check is a bounded dry run ("Amendment: graph store and SHACL validation"). A device's physical place is a model relation, `device_place` (device, space, mounted-in label), so a retired space fails the publish check like a retired population member.
 
@@ -80,6 +80,27 @@ A relation that has one target is a column. A relation that has many is a small 
 | A device is mounted in a space | `device_place` (device, space, mounted-in label) | none; host fact | Finding a controller on site; the onboarding strip ([device-onboarding.md](device-onboarding.md)) |
 
 Medium on `feeds` is a short closed list: air, chilled water, hot water, condenser water, steam, refrigerant, electricity, gas. It is as deep as the first release goes. Ducts, pipes and connection points are not modelled.
+
+### Tenants
+
+Added on 2026-12-21 (owner decisions; AIO-925). From v0.8 Operate the model records which tenant held which spaces and meters, from when to when. Who held a suite on a given evening cannot be worked out later, so the node records it before anything reports on it. A site tag cannot do this: it has no dates.
+
+| Table | One row per | Main columns |
+| --- | --- | --- |
+| `tenant` | Organisation that holds space in the building | id, name, external reference (what the site’s own accounting system calls it), lifecycle state |
+| `tenant_space` | Tenancy of one space | tenant, space, first day, last day or none |
+| `tenant_meter` | A tenant’s use of one meter | tenant, meter, share in percent, first day, last day or none |
+
+- **Days are site days.** A tenancy runs from the start of its first day to the end of its last day in the site’s time zone. With no last day it is still running.
+- **One tenant per space at a time.** Publish refuses two tenancies of one space that overlap. A suite two tenants share is modelled as two spaces. A space with no tenancy of its own takes the tenant of the nearest space above it that has one on that day.
+- **Shares.** On a shared meter each tenant has a dated share. The shares of one meter on one day may add up to less than 100 %, and the rest is shown as unassigned; publish refuses more than 100 %. A tenant’s own meter is a share of 100 %. The node splits units by the share, never money: rates, lease rules and charges are commercial and not in the node (owner, 2026-12-21).
+- **No tenant is an answer.** A question about a day with no tenancy returns “none recorded”, never the tenant before or after.
+- **Corrections.** Tenancies change in a draft and a publish like any other fact, by hand or by file import, and the revision history keeps what was recorded before. A publish that changes who held a space on a past day lists the after-hours records it touches ([schedules-calendars.md](schedules-calendars.md), “After-hours use records”). A person confirms each change to them, and each keeps its earlier tenant.
+- **Leaving.** A tenant that leaves is retired, not deleted. A publish that ends a tenancy also lists the grants whose scope covers its spaces, because a tenant app may still hold them.
+- **Little personal data.** The record holds an organisation’s name and one reference. It has no contact, no person and no lease text. Name and reference are untrusted text.
+- **Host facts.** Tenants are not in the generated graph, the Haystack view or the Turtle export, for the reason site tags are left out of the last two. The binder never reads them. A grant’s scope names spaces, not tenants.
+
+With AI on, an agent may draft tenancies from a list a person supplies. A person accepts them.
 
 ### Derived points
 
@@ -196,7 +217,7 @@ The view itself is in the first release because the workspace’s filter languag
 
 ### Site tags
 
-A site also needs labels the vocabulary will never hold: a tenant name, a cost centre, a maintenance contract, “critical”. These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
+A site also needs labels the vocabulary will never hold: a cost centre, a maintenance contract, “critical”. (A tenant is a record with dates, not a tag: “Tenants” above.) These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
 
 A site may not go further and define its own classes (owner decision, 2026-12-19). A missing class is proposed to the ontology repository.
 
@@ -254,7 +275,7 @@ On every publish a generator walks the accepted rows and writes RDF triples for 
 | Each entity’s class, name and stable IRI | Live values and history |
 | Part, point, feeds, location, membership and metering edges, written in both directions | Proposed or rejected facts |
 | Each point’s unit as a QUDT unit and its quantity | Protocol addresses, unless export asks for them |
-| Site tags | Pairings, populations and derivations, which are host facts with no Brick term |
+| Site tags | Pairings, populations, derivations and tenants, which are host facts with no Brick term |
 | The revision number and digest, on the graph itself | Drafts |
 
 The node runs no reasoner. Inverse edges are written out by the generator. A question about subclasses (“every temperature sensor”) is answered by a SPARQL property path over the loaded vocabulary, or, on the hot path, by a stored class closure table.
