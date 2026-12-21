@@ -1,7 +1,10 @@
 # Design note: a read-only SNMP driver
 
 Status: proposed 2026-12-21 for AIO-812. Owner question 1 is answered: the driver opens a
-notification listener, off by default and only a hint to poll now (owner, 2026-12-21). Design only: nothing here is built, and every count and timing is
+notification listener, off by default and only a hint to poll now (owner, 2026-12-21). The build
+lead's review of the same day (stack source read at 0.19.1) is taken in: the SET and notification
+guards, strict stack policies, the node's own engine for informs, flood limits, restart detection,
+sensor tables and request sizing. Design only: nothing here is built, and every count and timing is
 a starting value for the bench to confirm. It changes nothing before v0.12 First release: SNMP comes
 after the Modbus driver (AIO-317), which comes after the first release (owner, 2026-12-20).
 
@@ -11,8 +14,9 @@ or not at all. The SNMP driver reads them, as the common driver model's next pro
 ([driver-model.md](driver-model.md), "How a new protocol slots in").
 
 - **Read only, by construction.** The driver has no write half, its points have write model "none",
-  and nothing in the node can send an SNMP SET (below). Command authority therefore never offers a
-  command on an SNMP point.
+  and no node code may build or send a SET or a notification through the stack, which clippy and a
+  source check enforce (below). The device's read-only view or community is the backstop. Command
+  authority therefore never offers a command on an SNMP point.
 - **Polling is the source of every value.** Values come from GET and GETBULK on the poll classes.
   A notification, through the listener a site may turn on, is only a reason to poll a device now; it
   never sets a value.
@@ -44,10 +48,27 @@ How it is taken in:
   `std::time::Instant` in its v3 timeliness code, which the paused-clock tests must cover. If the
   review finds a defect we cannot carry, we write a pull request upstream or fall back to a stack of
   our own; that fallback is the one route that needs the owner again.
-- **No SET can be sent.** The driver module is the only place that names the crate. A `clippy.toml`
-  `disallowed-methods` entry refuses `async_snmp::Client::set` and `set_many` in every node crate, and
-  a test asserts the driver's manifest declares write model "none" and no write half. The diagnose
-  half offers no SET tool either.
+- **No SET and no notification is sent.** The first child adds a `clippy.toml` (the gate already runs
+  clippy with `-D warnings`) whose `disallowed-methods` refuse, by their defining paths, every route
+  the stack offers to a SET or an unasked message: `async_snmp::Client::set`, `set_many`, `send_trap`,
+  `send_v1_trap` and `send_inform`, and `async_snmp::pdu::RequestPdu::set`. The PDU and message
+  encoders are public, so a SET could still be built and sent on a plain socket: a hygiene check
+  therefore refuses `async_snmp` named anywhere outside the driver's module, and `async_snmp::pdu` or
+  `async_snmp::message` named anywhere at all. A test asserts the driver's manifest declares write
+  model "none" and no write half, and the diagnose half offers no SET tool. This is what is enforced;
+  the device's read-only view or community is the backstop if it ever fails (B19).
+- **Strict stack policies.** The stack's defaults favour odd agents over safety, so the driver sets
+  every client explicitly, and a test asserts the built configuration: `DecodeConfig::STRICT` (no
+  trailing bytes, no truncated out-of-range INTEGER or Unsigned32, no empty Counter64 read as zero);
+  `ResponseShapePolicy::Strict` (a reply with the wrong count or the wrong OIDs is refused);
+  `strict_source(true)` (a reply from any address but the device's is dropped);
+  `CommunityResponsePolicy::Exact`; `allow_unauthenticated_v3_time_correction(false)`; and, on the
+  listener, `NotificationVarbindValidation::Strict`. Any decode or shape anomaly makes the points of
+  that request fault, "bad value", never a value delivered as good.
+- **Time.** The stack's v3 timeliness code reads `std::time::Instant`, which Tokio's paused clock does
+  not pause. That is an accepted deviation from the clock-port rule of the conformance kit
+  ([driver-model.md](driver-model.md)) for those code paths only, covered by short real-time tests;
+  the first child also asks upstream for an injectable clock.
 
 ## Shape: network, device, point
 
@@ -65,20 +86,35 @@ How it is taken in:
   shows. These are entries in the settings register ([settings-and-rights.md](settings-and-rights.md)).
 - **Credentials** are secrets held by the configuration service under the data key, as Haystack
   credentials are (AIO-17), and never in point tables, logs or the exchange log, which redacts
-  community strings and keys. The install guide tells integrators to give the node a read-only
-  community or a v3 user with a read-only view on the device.
+  community strings and keys. v3 passphrases are stored, since a confirmed replacement device needs
+  its keys localized again; localized keys are derived in memory and never stored. The install guide
+  tells integrators to give the node a read-only community or a v3 user with a read-only view on the
+  device: many UPS network cards ship a community that can write, and objects such as
+  `upsShutdownAfterDelay` are writable. The posture view shows, for every SNMP device, that the node
+  cannot check this and the integrator must.
+- **Addresses.** A device address is an IP literal; no name is resolved. The client binds to the
+  address of the field interface its network names, so polls never leave by the management side.
 - **Identity.** At first contact the driver reads `snmpEngineID` (v3 discovery, or
   `1.3.6.1.6.3.10.2.1.1.0` over v2c where the agent serves it) and `sysObjectID`, and the device row
-  keeps them. A different engine id or `sysObjectID` at the same address is a replaced device: its
-  points go down until a person confirms, as for BACnet (AIO-8, owner question 4).
-- **Restarts.** `sysUpTime` is read in every poll cycle. When it goes backwards the device restarted:
-  every counter point on it is marked reset, which the metering note's rollover rule needs
+  keeps them. After that the stack's engine id cache is seeded from the device row, so nothing
+  authenticated is ever keyed to an engine id an attacker chose in a later discovery. A different
+  engine id or `sysObjectID` at the same address is a replaced device: its points go down until a
+  person confirms, as for BACnet (AIO-8, owner question 4), and only then is the engine id discovered
+  again and the keys localized to it.
+- **Restarts.** Under v3 a restart is a change in `snmpEngineBoots`, which every authenticated
+  message carries. Over v2c, `sysUpTime` is read in every poll cycle, and a drop marks a restart
+  unless it falls from within 1% of 2^32: TimeTicks wrap after about 497 days, and that is a wrap,
+  not a restart. `sysUpTime` times only the network card, so a restart never says the meter reset:
+  it marks every counter point on the device "possibly reset", and each counter's own drop decides
+  between rollover and reset by the metering note's rule
   ([metering-energy-emissions.md](metering-energy-emissions.md)).
 
 ## Collection, silence and quality
 
-- **Poll only.** Scalars are read with GET, up to 32 OIDs a request; table rows with GETBULK (25
-  repetitions). One request outstanding per device, a 2 s timeout and one retry, a 5 s class floor:
+- **Poll only.** Scalars are read with GET, up to 32 OIDs a request; table rows with GETBULK, with
+  max-repetitions equal to 64 divided by the number of columns read, rounded down and at least 1, so
+  an answer stays within the 64-varbind cap. After a reply dropped as oversize, the driver halves the
+  repetitions for that device and keeps the smaller value. One request outstanding per device, a 2 s timeout and one retry, a 5 s class floor:
   network cards on UPS and PDU units are slow. All are settings with these defaults.
 - **Silence:** stale after three missed refreshes, as for any polled point (driver-model.md,
   "Collection modes and silence").
@@ -88,14 +124,14 @@ How it is taken in:
 | --- | --- |
 | A value of the expected type within the plausible range | ok |
 | Wrong SMI type, or outside the plausible range | fault, "bad value" |
-| `noSuchObject` or `noSuchInstance` | fault, "not on device" (an outlet or a sensor removed) |
+| `noSuchObject` or `noSuchInstance` | fault, "missing", as driver-binding names an object that is gone (an outlet or a sensor removed) |
 | No answer within the timeout and retry | stale on the silence rule, then down |
-| A v3 report of an unknown user, a wrong digest or a decryption error | the device down, "credentials refused"; requests back off, never retried at the poll rate |
+| A v3 report of an unknown user, a wrong digest or a decryption error | after three such reports on three consecutive polls (one forged report is not enough), the device down, "credentials refused"; requests back off from 30 s, doubling, to at most 15 min |
 | `tooBig` | the stack splits the request; if one OID alone is too big, that point is fault |
 
 - **Decoding.** Integer32, Gauge32 and Unsigned32 are numbers with the profile's scale (many UPS
   objects are in tenths); Counter32 and Counter64 are counters with their modulus; TimeTicks are
-  seconds; an enumerated INTEGER is a multistate point with the profile's state text; an OCTET STRING
+  hundredths of a second, converted to seconds; an enumerated INTEGER is a multistate point with the profile's state text; an OCTET STRING
   is text, at most 255 octets, cleaned as untrusted device text. Units and conversion stay at the
   binding in `kelva-points` (AIO-8).
 - **Bounded input.** Messages up to the stack's receive limit, set to 8 KiB; at most 64 varbinds an
@@ -111,10 +147,17 @@ file would add is used at run time.
 - **Required for SNMP,** as for Modbus: SNMP names its objects only in MIB files.
 - **Each entry** gives the numeric OID, the symbolic name and the MIB module it came from (as text,
   for people), the expected SMI type, scale, unit, state text for an enumeration, plausible range and
-  poll class.
-- **Tables** are declared once: the index column and a template of columns. Import walks the index
-  and proposes one point per row through the usual review; a row that appears later is a candidate,
-  a row that goes is "not on device". Renumbered indexes are a difference a person reviews, never a
+  poll class. Where the device states the scale itself, an entry takes its scale, precision and
+  status from sibling columns of the same row instead of a fixed scale: for ENTITY-SENSOR-MIB,
+  `entPhySensorScale` and `entPhySensorPrecision` give the scale, and the value is used only while
+  `entPhySensorOperStatus` is ok, else the point is fault, "sensor unavailable". The siblings are read
+  in the same request as the value, so a value is never scaled by another poll's columns.
+- **Tables** are declared once: the index column, an identity column and a template of columns.
+  Import walks the index and proposes one point per row through the usual review; a row that appears
+  later is a candidate, a row that goes is "missing". Agents may reassign indexes after a restart, so
+  the identity column (for ENTITY-SENSOR-MIB, `entPhysicalName` of the same index) is read again after
+  every restart and whenever `entLastChangeTime` changes; a row whose identity no longer matches marks
+  its points "moved", not ok, until a person reviews them. Renumbered indexes are a difference a person reviews, never a
   silent rematch (driver-binding.md, "Scanning again").
 - **Selection.** A profile names the `sysObjectID` prefixes it fits; import proposes the matching
   profile and a person accepts.
@@ -134,7 +177,8 @@ quick to bring in; until it exists, an integrator writes the profile by hand or 
 ## Discovery and diagnostics
 
 - **No sweep by default.** A person enters device addresses, or imports a plan. A scoped probe of a
-  stated range, at most 256 addresses a job and paced, sends one GET of `sysObjectID`, `sysUpTime` and
+  stated range is the Survey class of the driver model (by explicit choice, at most once a minute per
+  network, and a person's act beside a BMS): at most 256 addresses a job and paced, it sends one GET of `sysObjectID`, `sysUpTime` and
   `sysName` per address (and v3 engine discovery where the network is v3), and records what answered.
 - **Diagnose half:** get, bounded walk, and engine discovery as typed tools of the probe class
   ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)); no SET tool. Requests carry their cause
@@ -147,37 +191,71 @@ listener on UDP 162, which the node does not open unless a site turns it on
 ([node-lifecycle-security.md](node-lifecycle-security.md), "What listens"). The owner allowed it
 (2026-12-21) on these terms:
 
-- **Off by default,** a site setting; field interfaces only; bound the way the HTTPS listener binds
-  its privileged port. While on, it is a row of the exposure statement and the firewall profile.
-- **A hint, never a value.** An accepted notification makes the driver poll that device now, and is
-  journaled as an event naming the notification OID. Values still come only from the poll, so a forged
-  trap can at most cause a read.
-- **Only from configured devices.** A notification from an address that is no SNMP device of the site
-  is dropped and counted. v3 notifications must authenticate as that device's user and engine id. v2c
-  traps are accepted only where the network allows v2c, since they are trivial to forge.
-- **Bounded:** at most one poll-now per device a second, at most 64 notifications a second on the
-  listener, larger datagrams than 8 KiB dropped. An inform from a configured device is acknowledged
-  after authentication; nothing else is sent.
+- **Off by default.** Turning it on is a looser change in the Integration settings group
+  ([settings-and-rights.md](settings-and-rights.md)). It binds to field interfaces only, the way the
+  HTTPS listener binds its privileged port. While on, it is a row of the exposure statement and the
+  firewall profile. On a box with one interface, field and management share it, as for BACnet/IP, and
+  the exposure statement says so.
+- **Filtered before it is decoded.** A datagram from an address that is no SNMP device of the site is
+  dropped and counted before any decoding or v3 digest check. Each configured source is rate-limited
+  to 4 datagrams a second and the listener to 64 a second, counting every datagram, accepted or not.
+  Datagrams over 8 KiB are dropped.
+- **Authenticated as the device.** v3 notifications must authenticate as that device's user and
+  engine id. A v2c trap is accepted only where the network allows v2c and only with the device's own
+  community.
+- **A hint, never a value.** An accepted notification only brings that device's next fast-class poll
+  forward. It merges with a poll already pending, never makes a device poll sooner than the class
+  floor (5 s) after its last poll, and is charged to the network's collection account like any poll.
+  Values still come only from the poll, so a forged trap can at most move a read forward. The
+  journal records notifications merged per device per minute, naming the notification OIDs.
+
+**Informs make the node an engine.** For an inform the node is the authoritative SNMP engine, and
+the stack answers on its behalf: with a Response, with unauthenticated Reports during discovery and
+on security failures (a Report carries the node's engine id), and with `tooBig`. So:
+
+- **The node's engine id** is generated once, when the listener is first turned on, in the
+  administratively assigned format of RFC 3411 under Kelva's private enterprise number. The number is
+  the one the syslog SD-ID waits on (AIO-806): until it is assigned, the listener accepts traps only
+  and refuses to enable informs. The engine id and its boot count are a record in the node store, at
+  format revision 1, and go into the backup bundle.
+- **The boot count** (`snmpEngineBoots`) is stored and increases at every listener start. A restore
+  or a replacement box cannot prove that no inform was answered after the bundle was made, so it
+  generates a new engine id; the device page then lists the devices whose inform target still names
+  the old one.
+- **The integrator enters the node's engine id on each device** that sends informs; the device page
+  shows it, with the user to configure.
+- **Replies go only to configured devices,** at most one Report or `tooBig` per device every 10 s and
+  16 a second in all. Nothing is sent to any other address.
 
 Without the listener, alarm objects such as `upsAlarmsPresent` and `upsOutputSource` are polled on the
 fast class (5 s), which bounds the delay at the price of a few reads a second per site.
+
+## Settings
+
+The SNMP settings join the register in these groups: the network's version (choosing v2c) and the
+legacy algorithms setting in Certificates and cryptography, each a looser change; poll classes,
+request sizes, timeouts and retries in Collection; the notification listener in Integration, turning
+it on a looser change.
 
 ## Work, once AIO-812 is scheduled
 
 The parent states the outcome; these children are cut when it gets a milestone (one promise each).
 
-1. **Stack adoption and the read half:** the review above, network, device and point types, polling,
-   identity, restarts, quality mapping, the no-SET guards, the fuzz target, and a simulated SNMP
-   device in `bench/crates/` that the conformance kit runs against.
-2. **Shipped profiles** for UPS-MIB and ENTITY-SENSOR-MIB, with tables and `sysObjectID` selection.
-3. **Discovery probe and diagnose tools.**
-4. **Notification listener** (owner question 1, answered yes): off by default, as above.
-5. **Offline profile generator** from MIB files in the `kelva` tool.
-6. **`alarms.mirror`** from the UPS-MIB alarm table, later and only if alarm rules on polled points
+1. **Stack adoption and the guards:** the review above, `cargo deny`, the client configuration and its
+   test, the `clippy.toml` entries and the source check, and the decoder fuzz target.
+2. **The read half:** network, device and point types, polling and request sizing, identity, restarts,
+   quality mapping and credentials.
+3. **A simulated SNMP device** in `bench/crates/` that the conformance kit runs against, with forging,
+   index reassignment and counter wrap among its controls.
+4. **Shipped profiles** for UPS-MIB and ENTITY-SENSOR-MIB, with tables and `sysObjectID` selection.
+5. **Discovery probe and diagnose tools.**
+6. **Notification listener** (owner question 1, answered yes): traps first; informs once the enterprise number is assigned.
+7. **Offline profile generator** from MIB files in the `kelva` tool.
+8. **`alarms.mirror`** from the UPS-MIB alarm table, later and only if alarm rules on polled points
    prove too coarse.
 
 ## Owner decisions
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | Should the SNMP driver open a listener for traps and informs? | Yes, as the fourth child: off by default, field interfaces only, configured devices only, a hint to poll now and never a value | Answered as recommended (owner, 2026-12-21) |
+| 1 | Should the SNMP driver open a listener for traps and informs? | Yes, as its own child: off by default, field interfaces only, configured devices only, a hint to poll now and never a value | Answered as recommended (owner, 2026-12-21) |
