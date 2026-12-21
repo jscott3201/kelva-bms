@@ -460,6 +460,8 @@ A work item is a light record that says who will fix something and where that st
 - **A case**: its In work state, as accepted.
 - **Any page**, from the operator’s day review (R5), a failed commissioning check, or a comfort call (O3).
 
+A person opens, assigns and moves one in the work item sheet at v0.9 (AIO-944). A technician's own open items are listed on My visit ([operator-workspace.md](operator-workspace.md), “My visit”; AIO-945).
+
 ### What a work item does to alarms and cases
 
 - On an alarm, Done shows “not yet proven” until the alarm is **proven normal** (the lifecycle section). It never ends or closes an occurrence.
@@ -641,7 +643,7 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | --- | --- | --- |
 | Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.6 Command |
 | Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7) | Site services | v0.6 Command |
-| Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.6 Command |
+| Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.9 Notify (AIO-442, AIO-443) |
 | Read who acknowledged at the device from BACnet audit logs (A9) | Kelva drivers | None (after the first release) |
 
 Accepted notes to amend by pull request after acceptance: alarms and events (lifecycle, suppression table and the Critical sentence of K9, routing sections pointing to the notifications note, and the rule-edit rights sentence, “operators may change limits, delays and deadbands”, which gains the Shelve Critical right on an edit that ends an active Critical), engineering and commissioning (the commissioning cause), fault detection (agent triage while a case holds an alarm), operator workspace (owner column, handover on the Now page).
