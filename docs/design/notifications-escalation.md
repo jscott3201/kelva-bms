@@ -8,6 +8,8 @@ Accepted by the owner on 2026-12-19. Four of the six owner questions are answere
 
 **Amended on 2026-12-21 (owner, AIO-948).** From v0.10 Sequences a person may subscribe to the monthly site summary by email (“The monthly site summary”).
 
+**Amended on 2026-12-21 (owner, AIO-971).** From v0.9 Notify a change in who can control the building is told to the people who look after access (“Security notices”). The recipients, folding rule and timing there are design-lead calls.
+
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
 
 ## Summary
@@ -247,8 +249,35 @@ Only alarms escalate. Every other notice is something a person subscribes to, to
 | A place or equipment I follow changes condition | Nobody by default; any person can follow any place |
 | The monthly site summary | Nobody. Email only, and only the person can turn it on (“The monthly site summary” below) |
 | An update waiting, a backup made or failed | Administrators, in the daily digest (a failed backup is also a Node alarm) |
+| A change in who can control the building | “Security notices” below, at once |
 
-A site may change these defaults per role. A person may change their own, to any channel, or to off. The monthly site summary follows its own rules instead.
+A site may change these defaults per role. A person may change their own, to any channel, or to off, except as “Security notices” says. The monthly site summary follows its own rules instead.
+
+### Security notices
+
+Decided 2026-12-21 (owner, AIO-971). The audit trail records a lockout or a new Administrator, and nobody reads it at the time. These changes are told within minutes. A security notice is never an alarm: it raises no occurrence, pages nobody and does not escalate.
+
+| What happened | From |
+| --- | --- |
+| An account is locked after failed sign-ins | v0.9 |
+| Someone is given the Administrator role, or a role that can end or give access | v0.9 |
+| Access is ended with End access or End outside access | v0.9 |
+| An outside party makes an account on an owner-held site ([settings-and-rights.md](settings-and-rights.md), “Ending access”) | v0.9 |
+| A recovery code is used, or `kelva-node recover` makes an administrator | v0.9 |
+| A trust anchor, a trusted key digest or a paired reader is added | v0.9 |
+| An agent is given more than Observe | v0.11 |
+| An identity provider or a provider group row is added, changed or removed, or a group role somebody ended is given back | v0.12 |
+| An account is made through an outside party's provider on an owner-held site, or an account is linked to a provider or unlinked | v0.12 |
+| The security contact or a person's security notices change | v0.9 |
+
+- **Who is told.** Everyone with the Security administrator role, or everyone with the Administrator role where nobody holds it, the person who made the change included. A site may add one **security contact**, a mailbox proved with a code like any other contact, so that the notice does not depend on one person's account. Setting it is an act of Administer access.
+- **Turning it off is told.** A person may turn their own security notices off only while somebody else, or the security contact, still gets them. That act is itself a notice to those who remain. A change of the security contact goes to the old address and the new one.
+- **At once, by email.** Quiet hours do not hold a security notice, since email wakes nobody. It is never sent by web push or to a paging service unless a person chooses that for themselves.
+- **Folding.** The first notice of a kind goes at once. Further ones of the same kind in the next 10 minutes become one summary with the count, who did them and the first 50 names. Kinds never share a fold, so a flood of failed sign-ins cannot hide a new Administrator. A security notice does not count toward a person's rate digest and is never put in one.
+- **What it says.** What changed, who did it, from where (local or the remote road), when, and which page of Administration shows it. Its link opens that page after a sign-in. It never holds a password, a code, a token or a link that signs somebody in. Names in it are plain text, with markup and web addresses taken out, since whoever caused the notice may have chosen the name.
+- **After the fact.** The planner reads the change from the journal after it is stored, so a dead mail server never blocks the change, and the delivery id keeps a restart from sending it twice. In a full outbox it ranks with High. One that cannot be delivered shows as undelivered on the Sessions and access windows tab, and on the Security tab from v0.12.
+
+A note that adds a new way into the node adds its row here.
 
 ### The morning brief
 
@@ -500,6 +529,14 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B14 | A section of 300 rows; names of 500 characters | 50 rows and a count; names cut; the message within 64 KiB |
 | B14 | Equipment name with a line break, a mail header and a URL in it, listed as fixed | Header unchanged; the only link is the node’s own |
 | B14 | One work item, titled with a person’s name | Its id, equipment and times; the title is nowhere in the message |
+| AIO-971 | Each change in “Security notices”, made from the workspace, the API and the box | One notice to each Security administrator and the security contact; none to operators |
+| AIO-971 | Nobody holds the Security administrator role | The Administrators are told |
+| AIO-971 | 1,000 failed sign-ins in a minute, and a new Administrator made in the middle | One lockout notice and one summary; the new Administrator's own notice goes at once |
+| AIO-971 | One person ends the access of 30 people in a minute | One notice and one summary with the count and who did it |
+| AIO-971 | The security contact is changed | The old address and the new one are told |
+| AIO-971 | The last person who gets security notices turns them off, with no security contact | Refused |
+| AIO-971 | The mail relay is down when a trust anchor is added | The change succeeds; the notice arrives when the relay returns, once, a restart in between included |
+| AIO-971 | An account whose name holds markup and a web address is locked | The name comes out as plain text with neither |
 | All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
 
 ## Owner questions
@@ -549,6 +586,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
 | B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.10 Sequences |
 | B14 | Monthly site summary by email (AIO-948) | Site services | v0.10 Sequences |
+| AIO-971 | Security notices: the rows, the security contact, the folding rule | Site services | v0.9 Notify |
 
 The bench scenarios that were B13 now sit with the issue each tests, in the table above.
 

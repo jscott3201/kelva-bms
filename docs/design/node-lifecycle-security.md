@@ -389,7 +389,7 @@ Each release ships one CycloneDX bill of materials covering the Rust crates (fro
 ### Dependency and security update policy
 
 - Dependencies are locked, checked by cargo-deny and advisories in the gate, and new versions wait an ageing period before adoption, as rusty-bacnet already does.
-- A vulnerability is reported through a security policy file in the repository and published as a GitHub security advisory with the affected versions.
+- A vulnerability is reported through a security policy file in the repository and published as a GitHub security advisory with the affected versions, and as a CSAF file a tool can read ([releases-and-channels.md](releases-and-channels.md), “Security advisories a tool can read”).
 - Until 1.0 only the latest release is supported. A security fix is a patch release of it, delivered through the same signed path.
 - The EU Cyber Resilience Act’s reporting obligations have applied since 11 September 2026 and its main obligations apply from 11 December 2027 ([Commission page](https://digital-strategy.ec.europa.eu/en/factpages/cyber-resilience-act-implementation)). Free software not monetised is outside it, but paid services around a product may change that ([open-source page](https://digital-strategy.ec.europa.eu/en/policies/cra-open-source)). The policy above is built to meet the Act’s duties for handling vulnerabilities, whatever role applies.
 
