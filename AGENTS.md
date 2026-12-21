@@ -110,6 +110,10 @@ use, configuration, development and the API; design rationale stays in Linear an
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK`
 is green on a branch that is up to date with `development`; a specialist never merges. Releases go from `development` to `main` and are tagged `v0.x`.
+`main` and `development` each require `CI OK` on a branch that is up to date with them and refuse
+force pushes and deletion, administrators included, and a release merged into `main` gets its own
+`CI OK`. A tag ruleset stops anyone, administrators included, from moving or deleting a `v*` tag.
+Nobody bypasses any of it: a red or missing `CI OK` is fixed at its cause, never merged past.
 
 ## The gate
 
