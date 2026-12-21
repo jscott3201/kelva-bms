@@ -12,13 +12,11 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
-<<<<<<< ours
 **Amended on 2026-12-21 (owner, building operator review).** Open fault cases join the attention list at v0.8 Operate, not v0.10 (AIO-100, AIO-959). Five items the operator’s day review of 2026-12-19 asked for now have a place here: equipment summary tables (AIO-938), the shelve and out of service screens (AIO-939), favourites (AIO-484), an office alarm screen, still to be designed (AIO-940), and the “How it is meant to run” tab (AIO-941). A person may approve some proposals on a phone (AIO-243), and every page head has a help link (AIO-612). Operators first use the workspace at the pilot. The screen inventory follows the milestones Linear holds. The bounds around these items (sort rules, caps, addresses, what a count says before the node can count it) are design lead calls of the same day.
-=======
+
 **Amended on 2026-12-21 (owner, AIO-935).** A phone keeps what a person typed and has not yet sent, and nothing else, so a dropped signal does not lose it. Building data is still never stored on a phone, and no command ever waits there (“Unsent input on a phone”).
 
 **Amended on 2026-12-21 (owner, AIO-945).** A technician's service visit gets one page at v0.9 Notify, “My visit”: my jobs, what I still hold, my notes and photos, and Finish visit, which makes the visit report.
->>>>>>> theirs
 
 ## Summary
 
@@ -122,6 +120,8 @@ Diagnostics holds the exchange log across every network, captures and the Logs v
 
 Every page has a URL built from the stable id: `/e/eq_…` for equipment, `/s/sp_…` for a space, `/p/pt_…` for a point, `/cases/…`, `/alarms/…`. A name in a URL is accepted and redirected to the id, never stored. Links in email, webhooks and reports use these addresses, so a link from an alarm email opens the right page on any screen.
 
+A few addresses name a view, not a record: `/class/<class>` for an equipment summary, with the place as a parameter; `/attention/shelved`, `/attention/suppressed` and `/attention/out-of-service`; `/visit` and `/unsent`. The class there is a name from the vocabulary, not an id of this site. A name the site's vocabulary does not hold gets a page that says so, never an empty table.
+
 ### Search
 
 One search box finds any place, equipment, point, schedule, case or report by name, display path, id or class label (“AHU-3”, “supply air temp”, “pt\_01J…”, “VAV”). Results are grouped by kind and ordered by place nearest to the current one. Typing the filter language from AIO-9 (the Haystack filter plus a class test) runs it as a query and lists matching points or equipment; this is the data specialist’s door and the same filter every API caller uses. Search runs on the node against the published model revision, so every client gets the same answer.
@@ -149,7 +149,7 @@ Every page is built from the published site model revision, never drawn. A page 
 | Equipment | Equipment class, point meanings, feeds, deployments, schedule resolution | Header with state; for a class with generated parts, the schematic with live values on each part at the top, and points, trend, timeline, attention and changes in tabs below it (owner decision 2026-12-20, AIO-242); for any other class, and until the parts exist, key values grouped by role; a 24 hour trend of the key values; attention and open cases; overrides on its points; the schedule that governs it; what runs on it (sequences and fault rules, with mode and evidence level); fed by and feeds; recent changes from the journal; from v0.10 a “How it is meant to run” tab, for every class (AIO-941) |
 | Point | Point row and meaning, binding, device object | The point display at full size, the “why” panel open by default, trend, alarm rules, history status, source device and object, and the override action where the person may write |
 
-**Sorting a table of live values** (AIO-938). The node sorts, not the page: one read operation takes the place, the class, the sort column and direction, and returns pages of 100 rows from one snapshot. A value that is stale, bad, never read or missing sorts last in either direction, with its reason in the cell. The rows on screen then follow the stream, and only those, but the order stays as it was read: a row that jumps while a person reaches for it is a wrong click. The head says “sorted at 09:42” and offers to sort again. Export takes every row, not the page.
+**Sorting a table of live values** (AIO-938). The node sorts, not the page: one read operation takes the place, the class, the sort column and direction, and returns pages of 100 rows from one snapshot. A value that is stale, bad, never read or missing sorts last in either direction, with its reason in the cell. The rows on screen then follow the stream, and only those, but the order stays as it was read: a row that jumps while a person reaches for it is a wrong click. The head says “sorted at 09:42” and offers to sort again. Export takes every row the person may read, not only the page, up to 5,000 rows (a guess); above that it is refused with the count, and a smaller place narrows it.
 
 ### Templates by class
 
@@ -213,7 +213,7 @@ The attention list is the operator’s working list. At v0.5 it holds alarms; fr
 
 **Order.** Active and unacknowledged, then active and acknowledged, then cleared but unacknowledged where the class requires it. Within each group, by priority (Critical, High, Medium, Low), then oldest first. A fault case sorts by its severity mapped to the same four priorities.
 
-**Case rows** (v0.8). A case that holds a posted alarm is one row, the case, and sits where that alarm’s state puts it. A case with no posted alarm sits by its own state: New with the unacknowledged, Acknowledged to Fix claimed with the acknowledged, Re-test in the last group. Such a row has nothing to acknowledge, so it offers the case’s own moves instead and cannot be selected for a bulk acknowledgement; the selection says how many rows it left out and why. A bulk acknowledgement on rows that hold a posted alarm acknowledges the alarms only. The header’s attention counter counts alarms, a posted one once, and not cases without one, because an alarm is what somebody must act on within a day; the list’s own head counts alarms and cases apart.
+**Case rows** (v0.8). A case that holds a posted alarm is one row, the case, and sits where that alarm’s state puts it. A case with no posted alarm sits by its own state: New with the unacknowledged, Acknowledged to Fix claimed with the acknowledged, Re-test in the last group. Such a row has nothing to acknowledge, so it offers the case’s own moves instead and cannot be selected for a bulk acknowledgement; the selection says how many rows it left out and why. A bulk acknowledgement on rows that hold a posted alarm acknowledges the alarms only. The header’s attention counter counts alarms, a posted one once, because an alarm is what somebody must act on within a day. A site can turn posting off, even for severity 1, so the counter shows beside the alarms, whenever it is not 0, how many severity 1 and 2 cases in the list hold no posted alarm, as “2 cases”. That part never folds either. The list’s own head counts alarms and cases apart, at every severity.
 
 **Always-visible counts.** Shelved, suppressed and out of service alarms live in their own views. Their counts sit in a strip above the list on every screen size, which stays in place when the list scrolls and cannot be filtered to zero silently. A filter that hides rows says how many it hides. The strip is there from v0.5, but the node counts these states only from v0.7 (AIO-97), so until then each count reads “not available”: an enable condition can already quiet an alarm at v0.5, and “Suppressed 0” would say otherwise.
 
@@ -355,12 +355,8 @@ The assistant is a separate optional process that connects as an agent sponsored
 
 Story S07: open an equipment page on a phone at the unit and see live values, trends and active faults. The phone gets the same workspace, laid out for a narrow screen, not a second application (owner question 3).
 
-<<<<<<< ours
-- **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, and both stop switches.
-- **Approving a proposal on a phone** (owner, 2026-12-21, AIO-243, v0.11). A person may approve an agent’s or another person’s proposal on a phone when the act is one the phone already offers directly, such as an override or a one-off schedule change. The diff, the right needed and the sign-in rules are the same as on a large screen. Any other proposal can be read and rejected on a phone, and says it is approved on a large screen. Editing a proposal is a large-screen task whatever the act. With no connection the approve control is disabled and says why.
-=======
 - **What a phone does in full.** Now, the attention list with acknowledge and notes, search, equipment, space and point pages, the “why” panel, a single-pane trend, case pages with “fix claimed” and notes, overrides from v0.6, My visit from v0.9, and both stop switches.
->>>>>>> theirs
+- **Approving a proposal on a phone** (owner, 2026-12-21, AIO-243, v0.11). A person may approve an agent’s or another person’s proposal on a phone when the act is one the phone already offers directly, such as an override or a one-off schedule change. The diff, the right needed and the sign-in rules are the same as on a large screen. Any other proposal can be read and rejected on a phone, and says it is approved on a large screen. Editing a proposal is a large-screen task whatever the act. With no connection the approve control is disabled and says why.
 - **What a phone shows read-only.** Floor plans (pinch to zoom), reports (with export), schedules (a one-off can be added; the full editor is a large-screen task).
 - **Layout.** One column; the left rail becomes a drawer; the side panel becomes a full-screen sheet below the header and the status band; touch targets at least 44 by 44 CSS pixels; the header keeps the attention counter and the stop switches and folds the rest into a menu.
 - **Installable, with no offline building data.** A web manifest lets a technician add the workspace to the home screen. A service worker caches the application’s own files only, never building data. When the node cannot be reached the phone says so with the time of the last good contact, and shows nothing as current. What the person typed is kept, as the next section says.
@@ -557,21 +553,12 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 
 | Milestone | Screens | Issues |
 | --- | --- | --- |
-<<<<<<< ours
 | v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; equipment summary tables; attention list with alarms; alarm detail; case lists, case page, coverage and trial reports; trend views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95, AIO-938 |
 | v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab | W10, W11, AIO-815 |
 | v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab; the shelve and out of service dialogs, with the shelved, suppressed and out of service lists | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879, AIO-939 |
 | v0.8 Operate | Attention list with cases joined; maintenance and out-of-use marks; floor plans; saved trend views and favourites; Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab; the site summary | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880, AIO-959, AIO-329, AIO-484, W12, N4, W13 |
-| v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525 |
+| v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page; My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525, AIO-945, AIO-298, AIO-944 |
 | v0.10 Sequences | The logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units; the “How it is meant to run” tab | W14, W15, AIO-941 |
-=======
-| v0.3 Collect to v0.5 Watch | Shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail and rule editor; case lists, case page, coverage and trial reports; trend views and saved views; report view; Now page with “since you were last here”; Drivers with each network's scan, review and enable; phone layout and home screen install | W1 to W9, N1 to N3, AIO-95 |
-| v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab; floor plans; owner site summary | W10 to W13, N4, AIO-815 |
-| v0.7 Commission | Engineering lands on the readiness board instead of Drivers; networks are added and edited on Drivers, with the toolbox's network and device tools; the guided Add a device flow; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-251, AIO-311, AIO-232, AIO-877, AIO-878, AIO-879 |
-| v0.8 Operate | Schedules tab on the site timeline; schedule editor with following schedules, 14 day preview and the equipment timeline tab; Ending soon across every window kind (schedules note, amended 2026-12-20); Administration: people, roles and grants (its landing page), settings pages and personal preferences, the node page, sessions and access windows, the audit reader; the “why” panel's Lineage tab | AIO-107, AIO-522, AIO-775, AIO-557, AIO-545, AIO-564, AIO-523, AIO-880 |
-| v0.9 Notify | My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-945, AIO-298, AIO-944 |
-| v0.10 Sequences | Attention list with cases joined; the logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); schematic strips for air handlers and terminal units | W14, W15 |
->>>>>>> theirs
 | v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims and schedule one-offs in its sheet; assistant panel | W16, W17 |
 | v0.12 First release | Administration: updates and backups, certificates and keys; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, AIO-580, W18 |
 
@@ -605,32 +592,20 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W7 | Now page and “since you were last here”, with mark as seen and the shift note | Web workspace | v0.5 Watch |
 | W8 | Drivers pages: each network's scan, review and enable, as AIO-8 decided | Web workspace | v0.5 Watch |
 | W9 | Phone layout pass: drawer, sheets, touch targets, web manifest, application-only service worker | Web workspace | v0.5 Watch |
-<<<<<<< ours
+| W19 | Unsent input on a phone: four kinds, sent once, both times kept (AIO-935, added 2026-12-21) | Web workspace | v0.7 Commission |
 | N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query (layout choices, favourites and saved trend views were split out as AIO-484, v0.8 Operate; the equipment summary read comes with AIO-938, v0.5 Watch) | API and agents | v0.4 Serve |
 | N2 | One report document shape and the report operations that use it | API and agents | v0.4 Serve |
-| N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
-| W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
-| W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
-| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.8 Operate |
-| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.8 Operate |
-| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.8 Operate |
-| W14 | The logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view. The attention list with cases joined was split out as AIO-959, v0.8 Operate | Web workspace | v0.10 Sequences |
-=======
-| W19 | Unsent input on a phone: four kinds, sent once, both times kept (AIO-935, added 2026-12-21) | Web workspace | v0.7 Commission |
-| N1 | Workspace read operations in the catalog: search, equipment page read, the “why” query, display preferences, saved views | API and agents | v0.5 Watch |
-| N2 | One report document shape and the report operations that use it | API and agents | v0.5 Watch |
 | N5 | Input typed earlier, on the node's side: key, both times, the bounds and typed refusals the four calls share (AIO-982); each record's issue uses it (AIO-929 readings, AIO-252 observations, AIO-872 notes) | API and agents | v0.7 Commission |
 | N6 | One read of everything a person holds, across claims, marks, shelves, captures and sessions, with where and until when (AIO-983) | API and agents | v0.9 Notify |
 | N7 | The visit window, `visit.finished` and the visit report built from the audit trail (AIO-298) | Site services | v0.9 Notify |
 | N3 | Journal summary for a range, per-person bookmarks and the shift note entry | Site services | v0.5 Watch |
 | W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
 | W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
-| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.6 Command |
-| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.6 Command |
-| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.6 Command |
+| W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.8 Operate |
+| N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.8 Operate |
+| W13 | Owner site summary; the audit reader was split out as AIO-523, v0.8 Operate | Web workspace | v0.8 Operate |
 | W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the work item sheet (AIO-944); its report is N7 | Web workspace | v0.9 Notify |
-| W14 | Attention list with cases joined; the logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view | Web workspace | v0.10 Sequences |
->>>>>>> theirs
+| W14 | The logic tab and live logic view for sequence claims (fault rules come at v0.7 with AIO-878); the operator’s deployment view. The attention list with cases joined was split out as AIO-959, v0.8 Operate | Web workspace | v0.10 Sequences |
 | W15 | Generated schematic strips for air handlers and terminal units | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
 | W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.11 Agents |

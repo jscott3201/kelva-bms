@@ -32,7 +32,9 @@ wins: tell the lead so this file is corrected.
   class needs an accepted owner to publish; a point with neither never blocks. A device's place is the model relation `device_place`.
 - Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
   and never touches a running instance. A binding that a publish undercuts is marked as needing
-  rebinding. The impact names the alarm rules a publish would orphan (AIO-986).
+  rebinding. The impact names the alarm rules a publish would orphan (AIO-986), through an interface
+  this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
+  refused. Bulk edit refuses alarm rule fields.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.

@@ -286,6 +286,8 @@ Bulk edit is a filter, a field and a change, written into a draft.
 
 Fields that carry no meaning for binding (labels, descriptions, site tags, poll class, range, stale-after, history settings) change directly in the draft. Fields that carry meaning (class, owner, relation, population) are written as proposals with the source “person, bulk edit”. They are then accepted one by one or, where a template matched, in bulk by template, as the owner decided. Bulk edit cannot accept anything.
 
+Alarm rule fields are refused here with a typed error, in the filter edit and in a returned sheet. Alarm rules are edited live, not through a draft, and changing several in one act needs a plan that names the active Critical alarms it would end. That plan arrives at v0.10 (AIO-117; [alarms-events.md](alarms-events.md)).
+
 **Spreadsheets.** Integrators work in spreadsheets, so the points and equipment tables export to CSV and come back through the same draft: `kelva site export --csv` and `kelva site apply` produce a plan like any text apply. Meaning fields in a returned sheet arrive as proposals.
 
 ### Templates, naming rules and profiles

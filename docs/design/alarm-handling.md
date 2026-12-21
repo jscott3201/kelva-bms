@@ -239,10 +239,10 @@ The node ships a default **site alarm philosophy** as a settings page: the four 
 
 | Place | Who | How it lands |
 | --- | --- | --- |
-| A point page | Operator for limits, delays and deadbands; engineer for the rest | Live, journaled, with a reason |
-| An equipment template | Engineer | Proposed for each unit the template is applied to; a person accepts, singly or in bulk |
-| A selection of points or units | Engineer | A bulk edit: a plan first, then one act with a group id |
-| A manual point (O4) | As on a point page | The same five algorithms; “no data” means a round was missed |
+| One rule: through the API from v0.5 (AIO-656), and on the point page from v0.9 with the rule editor (AIO-488) | Operator for limits, delays and deadbands; engineer for the rest | Live, journaled, with a reason |
+| An equipment template (v0.10, AIO-117) | Engineer | Proposed for each unit the template is applied to; a person accepts, singly or in bulk |
+| A selection of points or units (v0.10, AIO-117) | Engineer | A bulk edit of alarm rules: a plan first, then one act with a group id. The site model’s bulk edit (v0.7, AIO-255) refuses alarm rule fields |
+| A manual point (O4) | As for one rule | The same five algorithms; “no data” means a round was missed |
 | A Haystack or Modbus alarm point | Engineer | A State rule on the bound point (next section) |
 | A file pack (AIO-260) | Engineer | Imported as templates, then applied as above |
 | An agent | Never writes | Proposes a rule or an edit; a person accepts it in one step |
@@ -644,13 +644,8 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-<<<<<<< ours
 | Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.9 Notify (AIO-439, AIO-440) |
 | Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7); its screen is part of the rule editor (AIO-488) | Site services | v0.9 Notify (AIO-441) |
-=======
-| Shift handover sheet and the handover act, with ownership moves | Site services, with a Web workspace child | v0.6 Command |
-| Rule test with a test value, test occurrences outside metrics, test interval for Critical rules (A7) | Site services | v0.6 Command |
->>>>>>> theirs
 | Work item record, statuses and the work item API with idempotent inbound updates (A12) | Site services, with an API and agents child | v0.9 Notify (AIO-442, AIO-443) |
 | Read who acknowledged at the device from BACnet audit logs (A9) | Kelva drivers | None (after the first release) |
 
