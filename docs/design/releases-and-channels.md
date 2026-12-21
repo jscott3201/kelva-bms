@@ -44,7 +44,7 @@ Preflight, Apply, Watch**, on the web workspace, the `kelva` tool and the consol
 | Stage and apply are the Administrator's "Restore and update" right with a fresh sign-in; remote needs an owner Administrator with a fresh second factor; restore and rollback are local only; agents never hold "Restore and update" ([`settings-and-rights.md`](settings-and-rights.md)) | Unchanged on every surface. Turning automatic apply on from afar needs the same as a remote apply |
 | Terminal screens: no equipment writes, a plain twin for every screen ([`terminal-screens.md`](terminal-screens.md)) | Update acts stay off screens too, with one exception before any site data exists (rule 1 amended) |
 | Only the latest release is supported until 1.0 | Older versions are marked "not supported" wherever they are offered |
-| One forward store conversion per new layout from the first release at a real site ([`configuration-identity.md`](configuration-identity.md), question 7) | Conversions are keyed by store layout, which changes only at a minor version; until 1.0 each build keeps them all (question 4) |
+| One forward conversion per new layout from the first release at a real site ([`configuration-identity.md`](configuration-identity.md), question 7) | Conversions are keyed by the layout number ([data-and-service-patterns.md](data-and-service-patterns.md)), which changes only at a minor version; until 1.0 each build keeps them all (question 4) |
 
 ## The release workflow
 
@@ -203,7 +203,7 @@ the newest index the node has seen, for recovery after a bad index was published
 Decided 2026-12-20 (owner question 4): until 1.0 every build carries every store conversion since the first store
 layout installed at a real site, and runs them in order, so any newer build converts any older store in one switch.
 
-Conversions are keyed by **store layout**, not version, and a layout is frozen from the first candidate of a minor
+Conversions are keyed by the **layout number** (the node store, the history SQLite file and the bundle and audit export envelopes; sealed history files are never converted), not version, and a layout is frozen from the first candidate of a minor
 version through its release and every patch of it. A change to the store's layout lands only in a new minor version,
 whose first candidate carries the conversion from the previous layout. So the pilot site, which follows `candidate`
 and holds the first real store at `0.12.0-rc.N`, converts like any other site: its layout is 0.12's, and
@@ -342,7 +342,7 @@ Administrator, every change audited. They are per node, kept in the store, and n
 site export or a settings profile, so a profile cannot carry `candidate` onto a stable site (AIO-842). Where the
 Remote update apply setting of [remote-administration.md](remote-administration.md) is "local only", a remote
 change to channel, get automatically or apply automatically is refused too, with
-`setting.remote_update_not_allowed`, since those decide what the node will apply:
+`setting.remote_update_not_allowed`, since those decide what the node will apply. Moving back to stable, or turning either automatic setting off, only narrows what the node applies and is allowed remotely:
 
 | Setting | Values | Default |
 | --- | --- | --- |

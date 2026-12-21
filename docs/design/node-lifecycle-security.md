@@ -265,7 +265,7 @@ Driver plugins (AIO-8) will be signed the same way when they arrive, with each p
 
 ### The update path
 
-1. **Find.** A person uploads an offline file, or the node’s update check (off by default, owner question 8) reports a new release. Nothing installs by itself unless the site set an update window.
+1. **Find.** A person uploads an offline file, or the node’s update check (off by default, owner question 8) reports a new release. Nothing installs by itself unless an Administrator turned on apply automatically and set the update window, both box settings of the Platform group.
 2. **Verify and stage.** The node may check first to show the person, but only the updater’s check counts: the Sigstore bundle against the shipped trusted root and the release workflow’s identity, the file hashes and the no-older-version rule, then unpacking into `/var/lib/kelva/builds/<version>/`.
 3. **Preflight (decided, AIO-17).** The updater starts the new build in check mode, as the `kelva` user and sandboxed, beside the running one, and keeps its own record of the result: pin set, store conversion on a copy (the check only; the switch converts afresh), node settings check, and requalification of every deployment (AIO-64 answers). Result per deployment: same, changed, or cannot load.
 4. **Report.** A person reads the result and chooses to continue. An unattended update whose preflight is not all “same” is not applied; the node raises a node alarm and waits (AIO-64 answers).

@@ -215,7 +215,7 @@ Cases with posted alarms also meet the agent decisions (K3). An agent may acknow
 
 ## Alarm rules: authoring and live journaling
 
-Rules stay edited live and journaled, with the operator and engineering rights the owner decided. This section adds what a rule records about itself, how a rule is written in each place it can be written, and what an edit does to an alarm that is already active.
+Rules stay edited live and journaled, with the two rights the owner decided, Tune alarm limits and Engineer alarms ([settings-and-rights.md](settings-and-rights.md)). This section adds what a rule records about itself, how a rule is written in each place it can be written, and what an edit does to an alarm that is already active.
 
 ### What a rule records
 

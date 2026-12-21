@@ -154,16 +154,17 @@ Formats stay at revision 1 until 1.0, so the revision cannot tell one layout fro
 - Before the first real site the remedy is to recreate the store (bench and developers), as agreed there. Nothing is converted and nothing is deleted by the node.
 - From the first real site (owner question 7 of [configuration-identity.md](configuration-identity.md), decided 2026-12-19) the updater converts layout by layout, never release by release.
 
-**The layout number** (AIO-840). One integer names the frozen set: the node store, the history store, the sealed history files' schema and catalog, and the bundle and audit export envelopes. It is 1 for the pilot's layout and grows by one at each minor version whose first candidate changes anything in the set; patches and later candidates keep it. The build compiles in a digest of each crate's statements and of each envelope's description beside the number, and that digest is the check at open: a store whose digest is not the one compiled in for its number is refused (`OtherShape`). The manifest's `store_layout` and `converts_from_layout` are these numbers, and the node's self-description returns the same one.
+**The layout number** (AIO-840). One integer names the frozen set: the node store, the history store's SQLite file, and the bundle and audit export envelopes. It is 1 for the pilot's layout and grows by one at each minor version whose first candidate changes anything in the set; patches and later candidates keep it. The build compiles in a digest of each crate's statements and of each envelope's description beside the number, and that digest is the check at open: a store whose digest is not the one compiled in for its number is refused (`OtherShape`). The manifest's `store_layout` and `converts_from_layout` are these numbers, and the node's self-description returns the same one.
 
 **What the freeze covers** (owner, 2026-12-21, AIO-840). From the pilot, every part of the set changes only with a new layout number, and each change ships one forward conversion from the number before, tested against that release's fixture site and carried by every build until 1.0:
 
-- The node store and the history store's SQLite file are converted on a copy inside the switch.
-- Sealed history files never change once sealed, so their conversion runs ahead, on copies, during preflight; the switch converts only files sealed since, and the old files stay until the update is kept, as the store's copy does.
+- The node store and the history store's SQLite file are converted on a copy inside the switch. The history file's `segment` table converts with it and keeps every digest as written: no sealed file changes, so the manifest's hash chain gains no new digests.
+- Sealed, late and catalog files are outside the layout number and are never converted (owner, 2026-12-21, AIO-840). Each keeps the format revision it was written with, for good. A later layout may add a reader for a newer revision and never changes an old file. Every build reads every revision the node has written, as a bounded hostile-input parser, and refuses a newer revision it does not know with a typed error. Copies at the archive target or with a hosted reader therefore stay valid by digest.
+- Rollups are rebuilt from the sealed and hot data after a layout change, never converted.
 - An older bundle or audit export is converted through the same chain when it is loaded (a restore, an import). Its signature, where it has one, is checked on the bytes as written, before conversion, with the envelope description of the layout it names; `kelva` carries those descriptions with the conversions.
 - The log store stays outside the set, as [logging.md](logging.md) says: logs age out and a foreign segment is read as hostile input.
 
-The running node still reads only its own layout.
+The running node still reads only its own layout, with the one exception of sealed history files above.
 
 ### References across crates
 

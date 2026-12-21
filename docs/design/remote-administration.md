@@ -215,7 +215,7 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
 3. Device backup and restore by the standard's backup procedure, the file kept in the node store and
    signed by the node key.
-4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
+4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration (their other properties: writing a schedule's or calendar's entries is the field schedule write device action).
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
    recorded.
 6. Routing-table edits on site routers, behind the device-action right.

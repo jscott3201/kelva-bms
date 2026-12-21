@@ -209,7 +209,7 @@ Quiet hours and digests decide when a person is told, never whether someone is t
 
 | Kind | Set by | Applies to | Never holds back |
 | --- | --- | --- | --- |
-| Class quiet hours | Engineering right, on the class, by a schedule or calendar | Every recipient of that class’s steps | Critical; any step when the schedule’s value is not good |
+| Class quiet hours | Engineer alarms right, on the class, by a schedule or calendar | Every recipient of that class’s steps | Critical; any step when the schedule’s value is not good |
 | Personal quiet hours | The person, as a weekly time range in the site’s zone | That person only | Critical while the person is on call; any step where the person is the only one left to tell |
 
 What quiet hours hold back goes into that person’s next digest. If quiet hours would leave a step with nobody to tell, the step falls through to the next one, as under escalation.
