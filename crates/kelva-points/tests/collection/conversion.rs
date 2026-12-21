@@ -439,6 +439,25 @@ fn a_down_mark_of_a_disabled_point_is_taken_and_shows_with_its_reason_once_it_is
 }
 
 #[test]
+fn a_late_down_mark_that_the_collector_hands_over_is_counted_as_taken_and_shown() {
+    let table = Table::of(PLAIN_NUMBER);
+    table.intake.set_enabled(id(1), false).unwrap();
+    table.clock.advance(SECOND);
+    let found = table.now();
+    table.clock.advance(SECOND);
+    table.intake.set_enabled(id(1), true).unwrap();
+    table.down(DownReason::NoAnswer { missed: 3 }, found);
+    let counts = table.collector.counts();
+    assert_eq!((counts.downs, counts.outdated), (1, 0));
+    let reading = table.latest.read(id(1)).unwrap();
+    let PointState::Down { reason, at, last } = reading.state() else {
+        panic!("{reading:?}");
+    };
+    assert!(reason.as_str().contains("did not answer 3"), "{reason:?}");
+    assert_eq!((at, last), (found, None));
+}
+
+#[test]
 fn a_devices_own_clock_decides_nothing_and_one_that_is_fast_is_counted() {
     let table = Table::of(PLAIN_NUMBER);
     let now = table.now().civil();

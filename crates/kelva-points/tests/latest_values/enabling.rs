@@ -318,3 +318,99 @@ fn a_table_made_at_the_next_start_holds_no_down_mark_of_the_last_one() {
     let reading = next.latest_values().read(id(1)).unwrap();
     assert_eq!(reading.state(), PointState::NeverRead);
 }
+
+/// The point is disabled, its device is found lost at T2, the point is enabled at T3, and the mark
+/// reaches the table only after that. Gives T2, and the mark as the driver tells it.
+fn found_before_the_enabling(table: &Table) -> (Moment, impl Fn() -> Result<(), NotTaken>) {
+    disable(table);
+    table.clock.advance(SECOND);
+    let found = table.now();
+    table.clock.advance(SECOND);
+    let late = move || table.intake.mark_down(id(1), FieldText::new(LOST), found);
+    (found, late)
+}
+
+#[test]
+fn a_late_down_mark_found_before_the_enabling_reads_down_with_its_reason_and_time() {
+    let table = Table::with_temperature();
+    table.take_number(13.0);
+    let (found, late) = found_before_the_enabling(&table);
+    enable(&table);
+    assert_eq!(table.read().state(), PointState::NeverRead);
+
+    table.clock.advance(SECOND);
+    assert_eq!(late(), Ok(()));
+    is_down(&table, LOST, found);
+}
+
+#[test]
+fn a_late_down_mark_is_refused_once_the_device_answered_after_it_while_the_point_was_disabled() {
+    let table = Table::with_temperature();
+    let (found, late) = found_before_the_enabling(&table);
+    let answered = table.number(13.0);
+    assert!(found.monotonic() < answered.arrived.monotonic());
+    let refused = Err(NotTaken::Disabled(id(1)));
+    assert_eq!(table.intake.take(id(1), answered), refused);
+
+    table.clock.advance(SECOND);
+    enable(&table);
+    table.clock.advance(SECOND);
+    assert_eq!(late(), Err(NotTaken::Outdated(id(1))));
+    assert_eq!(table.read().state(), PointState::NeverRead);
+}
+
+#[test]
+fn a_late_down_mark_is_refused_once_an_answer_after_it_was_refused_as_from_before_the_enabling() {
+    let table = Table::with_temperature();
+    let (_found, late) = found_before_the_enabling(&table);
+    // The device answered after it found the loss, and before the point was enabled.
+    let answered = table.number(13.0);
+    table.clock.advance(SECOND);
+    enable(&table);
+    table.clock.advance(SECOND);
+    assert_eq!(
+        table.intake.take(id(1), answered),
+        Err(NotTaken::Outdated(id(1)))
+    );
+
+    assert_eq!(late(), Err(NotTaken::Outdated(id(1))));
+    assert_eq!(table.read().state(), PointState::NeverRead);
+    assert_eq!(table.read().arrival(), None);
+}
+
+#[test]
+fn a_late_down_mark_followed_by_a_sample_read_after_the_enabling_is_ok_with_that_sample_alone() {
+    let table = Table::with_temperature();
+    table.take_number(13.0);
+    let (found, late) = found_before_the_enabling(&table);
+    enable(&table);
+    table.clock.advance(SECOND);
+    late().unwrap();
+    is_down(&table, LOST, found);
+
+    table.clock.advance(SECOND);
+    table.take_number(14.0);
+    let reading = table.read();
+    let expected = PointState::Ok {
+        value: &Value::Number(14.0),
+        age: Duration::ZERO,
+    };
+    assert_eq!(reading.state(), expected);
+    assert_eq!(reading.arrival().unwrap().stamp.sequence, 2);
+    // The mark is older than that answer, and cannot come back.
+    assert_eq!(late(), Err(NotTaken::Outdated(id(1))));
+}
+
+#[test]
+fn a_late_down_mark_older_than_the_one_kept_is_refused_and_the_kept_one_stays() {
+    let table = Table::with_temperature();
+    let older = table.now();
+    table.clock.advance(SECOND);
+    let kept = lose(&table, REPLACED);
+    disable(&table);
+    table.clock.advance(SECOND);
+    enable(&table);
+    let late = table.intake.mark_down(id(1), FieldText::new(LOST), older);
+    assert_eq!(late, Err(NotTaken::Outdated(id(1))));
+    is_down(&table, REPLACED, kept);
+}

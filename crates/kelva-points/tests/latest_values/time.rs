@@ -146,9 +146,12 @@ fn a_sample_from_before_the_point_was_disabled_does_not_come_back_when_it_is_ena
     table.clock.advance(SECOND);
     table.intake.set_enabled(id(1), true).unwrap();
 
+    // A down mark from before the enabling is not refused for that, and the enabling tests have it.
     for old in [queued, while_disabled] {
-        refuses(&table, old.arrived, NotTaken::Outdated(id(1)));
+        let refused = Err(NotTaken::Outdated(id(1)));
+        assert_eq!(table.intake.take(id(1), old), refused);
         assert_eq!(table.read().state(), PointState::NeverRead);
+        assert_eq!(table.read().arrival(), None);
     }
     table.take_number(14.0);
     assert_eq!(table.read().arrival().unwrap().stamp.sequence, 1);
@@ -285,7 +288,10 @@ fn event() -> impl Strategy<Value = Event> {
 struct Expected {
     now: Duration,
     disabled: bool,
+    /// The bound of a sample.
     as_of: Duration,
+    /// The bound of a down mark: the newest word of the device.
+    heard: Duration,
     /// The down mark, when it was found and the number of its reason. It stays while the point is
     /// disabled.
     down: Option<(Moment, Duration, usize)>,
@@ -311,6 +317,7 @@ impl Expected {
             self.sequence += 1;
             self.shown = Some(self.sequence);
             self.as_of = at;
+            self.heard = at;
             self.down = None;
             self.last = Some((at, number.is_finite()));
             if number.is_finite() {
@@ -319,17 +326,19 @@ impl Expected {
         } else {
             // The value is not wanted, but the device answered.
             self.down = self.down.filter(|&(_, found, _)| found > at);
-            self.as_of = self.as_of.max(at);
+            self.heard = self.heard.max(at);
+            self.as_of = self.as_of.max(self.heard);
         }
         answer
     }
 
     /// What the table answers to a down mark found at `at`, and what it knows afterwards.
     fn down(&mut self, moment: Moment, at: Duration, reason: usize) -> Result<(), NotTaken> {
-        if at < self.as_of {
+        if at < self.heard {
             return Err(NotTaken::Outdated(id(1)));
         }
-        self.as_of = at;
+        self.heard = at;
+        self.as_of = self.as_of.max(at);
         self.down = Some((moment, at, reason));
         Ok(())
     }
@@ -380,8 +389,8 @@ struct Told {
     /// When the word was found, from the start, and the down mark it was, if it was one.
     newest: Option<(Duration, Option<(Moment, usize)>)>,
     disabled: bool,
-    /// When the point was enabled last. The table's start counts as one.
-    enabled_at: MonotonicTime,
+    /// When the point was enabled last, also from the start. The table's start counts as one.
+    enabled_at: (MonotonicTime, Duration),
 }
 
 impl Told {
@@ -389,8 +398,25 @@ impl Told {
         Self {
             newest: None,
             disabled: false,
-            enabled_at: table.now().monotonic(),
+            enabled_at: (table.now().monotonic(), Duration::ZERO),
         }
+    }
+
+    /// When the newest word was found. Nothing came before the table's start.
+    fn heard(&self) -> Duration {
+        self.newest.map_or(Duration::ZERO, |(at, _)| at)
+    }
+
+    /// Whether a down mark found at `at` is to be taken: nothing newer was heard of the device. The
+    /// enabling does not count.
+    fn takes_down(&self, at: Duration) -> bool {
+        at >= self.heard()
+    }
+
+    /// Whether a sample that arrived at `at` is to be taken: the point is enabled, and the sample is
+    /// newer than the newest word of the device and than the enabling.
+    fn takes_sample(&self, at: Duration) -> bool {
+        !self.disabled && at >= self.heard() && at >= self.enabled_at.1
     }
 
     /// The device answered at `at`, whatever became of the value.
@@ -420,9 +446,11 @@ proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
     /// Whatever happens in whatever order, a point shows what its history says, and no value is ok
-    /// that is not the newest, good and fresh. An enabled point is down exactly when the newest word
-    /// of its device that the table took is a down mark, however often it was disabled and enabled
-    /// on the way, and it never shows a sample from before it was enabled.
+    /// that is not the newest, good and fresh. A down mark is taken exactly when nothing newer was
+    /// heard of the device, whenever the point was enabled, and a sample only when it is newer than
+    /// that and than the enabling. An enabled point is down exactly when the newest word of its
+    /// device is a down mark, however often it was disabled and enabled on the way, and it never
+    /// shows a sample from before it was enabled.
     #[test]
     fn a_point_shows_the_newest_that_is_known_of_it(events in vec(event(), 1..80)) {
         let table = Table::with_temperature();
@@ -438,7 +466,9 @@ proptest! {
                     let mut observation = table.number(number);
                     observation.arrived = arrived;
                     let answer = expected.sample(number, at);
-                    prop_assert_eq!(table.intake.take(id(1), observation), answer);
+                    let taken = table.intake.take(id(1), observation);
+                    prop_assert_eq!(taken, answer);
+                    prop_assert_eq!(taken.is_ok(), told.takes_sample(at), "{:?}", event);
                     told.answer(at);
                 }
                 Event::Down { ago, reason } => {
@@ -446,6 +476,7 @@ proptest! {
                     let answer = expected.down(moment, at, reason);
                     let given = table.intake.mark_down(id(1), reasons[reason].clone(), moment);
                     prop_assert_eq!(given, answer);
+                    prop_assert_eq!(given.is_ok(), told.takes_down(at), "{:?}", event);
                     if given.is_ok() {
                         told.down(moment, at, reason);
                     }
@@ -456,7 +487,7 @@ proptest! {
                     if told.disabled == enabled {
                         told.disabled = !enabled;
                         if enabled {
-                            told.enabled_at = table.now().monotonic();
+                            told.enabled_at = (table.now().monotonic(), expected.now);
                         }
                     }
                 }
@@ -487,7 +518,7 @@ proptest! {
             prop_assert!(!told.disabled, "after {:?}", event);
             prop_assert_eq!(down, told.shown_down(&reasons), "after {:?}", event);
             if let Some(arrival) = reading.arrival() {
-                prop_assert!(arrival.received >= told.enabled_at, "after {:?}", event);
+                prop_assert!(arrival.received >= told.enabled_at.0, "after {:?}", event);
             }
         }
     }

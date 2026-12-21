@@ -11,9 +11,9 @@
 //! it is.
 //!
 //! A down mark is told once, when the driver finds the loss. The table keeps it while the point is
-//! disabled, and takes one that comes then, so a point that is enabled again while its device is lost
-//! or replaced is down, with the driver's reason and time. A mark that the driver dated before the
-//! enabling and that the collector hands over only after it is refused, as the table's time rule says.
+//! disabled, and takes one that comes then, or after the enabling although it was found before. So a
+//! point that is enabled again while its device is lost or replaced is down, with the driver's reason
+//! and time, however late the collector hands the mark over, unless the device answered after it.
 //!
 //! A driver's stream holds at most one sample and one down mark for a point, the newest, so a
 //! collector that falls behind loses the samples in between and never the last state. The driver
