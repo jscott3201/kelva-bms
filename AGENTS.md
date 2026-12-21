@@ -54,6 +54,8 @@ Dependencies point downward only: `kelva-node` → `kelva-api` → services → 
 `kelva-points`, `kelva-runtime`) → `kelva-drivers` → `kelva-base`. A crate never depends on one
 above it, and any crate may use `kelva-base`, which depends on no other node crate. `kelva-cli` sits
 at the top beside `kelva-node` and depends on `kelva-base` only; neither depends on the other.
+`scripts/check-crate-graph.py` holds the crates to this order, so a new crate takes its place in the
+script's table as well as here; the gate also builds each crate alone (`docs/testing.md`, "CI").
 
 ## Pinned dependencies
 
