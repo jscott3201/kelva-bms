@@ -286,6 +286,8 @@ Bulk edit is a filter, a field and a change, written into a draft.
 
 Fields that carry no meaning for binding (labels, descriptions, site tags, poll class, range, stale-after, history settings) change directly in the draft. Fields that carry meaning (class, owner, relation, population) are written as proposals with the source “person, bulk edit”. They are then accepted one by one or, where a template matched, in bulk by template, as the owner decided. Bulk edit cannot accept anything.
 
+Alarm rule fields are refused here with a typed error, in the filter edit and in a returned sheet. Alarm rules are edited live, not through a draft, and changing several in one act needs a plan that names the active Critical alarms it would end. That plan arrives at v0.10 (AIO-117; [alarms-events.md](alarms-events.md)).
+
 **Spreadsheets.** Integrators work in spreadsheets, so the points and equipment tables export to CSV and come back through the same draft: `kelva site export --csv` and `kelva site apply` produce a plan like any text apply. Meaning fields in a returned sheet arrive as proposals.
 
 ### Templates, naming rules and profiles
@@ -421,9 +423,9 @@ Every step of the job is complete with AI off. The commissioning assistant perso
 
 | Stage | AI off | AI on adds | Never an agent |
 | --- | --- | --- | --- |
-| Connect | Scan, filter, profiles, review | Proposes which devices and points to import | Enabling a point, accepting a device |
+| Connect | Scan, filter, profiles, review | Proposes which devices and points to import, or accepts and enables them itself at level 4 with the Publish right (owner, 2026-12-21, AIO-894; [agent-tools.md](agent-tools.md)) | Starting a scan |
 | Model | Templates, naming rules, tags, files, bulk edit | Proposes classes, owners and relations with reasons, into a draft marked as its own | Accepting a fact |
-| Prepare commands | Allow list and table by a person | Drafts allow-list limits from the site model and the library cards | Changing the allow list or the table (Authority class) |
+| Prepare commands | Allow list and table by a person | Explains which limits the site model and the library cards suggest; it writes no entry ([agent-tools.md](agent-tools.md)) | Changing or drafting the allow list or the table (Authority class) |
 | Check out | Checkout list on a phone | Orders the list, notes points that look wrong from their history | A test write, an observation, a sensor check |
 | Programs | Binding by hand, shadow, promotion | Proposes a point for each refused input; summarises divergence | Promotion (decided) |
 | Test | Scripts by a person | Drafts a script from the sequence’s description and its I/O; explains a failed run | Starting a run |

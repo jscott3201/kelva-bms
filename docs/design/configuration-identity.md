@@ -273,9 +273,9 @@ Rolling back is publishing a draft that reverses one or more revisions, and it g
 
 ### Who may publish
 
-Publishing is a right separate from editing a draft, as the site model note sets out. Decided 2026-12-19 (owner question 3): an agent that holds the Publish right may publish a draft on its own only when every change in it is of the label or additive class. A draft that holds any read behaviour, binding basis, control, authority or reachability change is published by a person; the agent opens it, fills it, runs the plan and asks. The class is worked out by the publish step from the rows touched, so an agent cannot pick it. The earlier decisions stand: only people accept a class, and only people promote a deployment.
+Publishing is a right separate from editing a draft, as the site model note sets out. Decided 2026-12-19 (owner question 3): an agent that holds the Publish right may publish a draft on its own only when every change in it is of the label or additive class. A draft that holds any read behaviour, binding basis, control, authority or reachability change is published by a person; the agent opens it, fills it, runs the plan and asks. The class is worked out by the publish step from the rows touched, so an agent cannot pick it. The earlier decisions stand: only people accept a class, and only people promote a deployment. The agent acts at autonomy level 4, and only on a draft in which it wrote every change (design lead, 2026-12-21, [agent-tools.md](agent-tools.md), “Publishing”).
 
-Limits on an agent’s publish, accepted with the note: the agent stays inside its sponsor’s rights and scope, and a standalone agent (AIO-18), which has no sponsor, stays inside its own grants and still publishes only label and additive changes; the agent stop switch blocks it; the revision records the agent and its sponsor; and a site may switch agent publishing off. An additive publish can start field traffic, since enabling a point is additive; the network’s read budget bounds it, and a site that does not want it switches agent publishing off.
+Limits on an agent’s publish, accepted with the note: the agent stays inside its sponsor’s rights and scope, and a standalone agent (AIO-18), which has no sponsor, stays inside its own grants and still publishes only label and additive changes; the agent stop switch blocks it; the revision records the agent and its sponsor; and a site may switch agent publishing off. An additive publish can start field traffic, since enabling a point is additive; the network’s read budget bounds it, and a site that does not want it switches agent publishing off. The owner confirmed on 2026-12-21 that additive is whole for an agent with the right: it may add a device and enable a point (AIO-894; [agent-tools.md](agent-tools.md), “Publishing”).
 
 A site may also require that the publisher is not the draft’s author, for chosen sections. The setting is off by default, because many sites have one engineer.
 
@@ -540,8 +540,8 @@ These cases extend the twenty in the command authority note. With the trial’s 
 | 36 | Application | Write a secret, then read it | Manage secrets | Allow the write; refuse the read for every principal |
 | 37 | Application | Invoke an occupant action for another tenant’s zone | Scope is its own tenant’s spaces | Refuse: scope |
 | 38 | Anyone | Ask what they may do on an air handler | Signed in | Allow; the answer lists rights and ceilings |
-| 39 | Agent | Publish a draft that renames equipment | Holds Publish; sponsor holds it on that equipment; label class | Allow |
-| 40 | Agent | Publish a draft that renames equipment | Agent stop switch is tripped | Refuse: agents stopped |
+| 39 | Agent | Publish a draft it wrote that renames equipment | Autonomy level 4; holds Publish; sponsor holds it on that equipment; label class | Allow |
+| 40 | Agent | Publish a draft it wrote that renames equipment | Agent stop switch is tripped | Refuse: agents stopped |
 
 Case 35 proposes that a restore, like the Emergency level, needs a person on the site network or at the console. Cases 28 and 29 depend on live state about another principal. Case 28 is a shipped rule inside the engine, on a sponsor entity read fresh for each request. Case 29 is the decision function’s second query around the engine, beside bounds that depend on live values. The locality rules for restore and the Emergency level sit inside the engine.
 
@@ -638,7 +638,7 @@ Nothing in this note needs an agent, and an agent gains no path that a person do
 
 | Task | AI off | AI on |
 | --- | --- | --- |
-| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish label and additive changes where it holds the right; a person publishes the rest |
+| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish a draft of its own label and additive changes where it holds the right; a person publishes the rest |
 | Review a change | The plan and the diff | An agent may explain the plan in words. The plan itself is built by the node |
 | Find drift | Drift findings and `kelva site diff` | An agent may sort and summarise findings and propose a draft that resolves them |
 | Access | People, roles and grants | Each agent is a principal with a sponsor, an expiry and a token, never above its sponsor |
