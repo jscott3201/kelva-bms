@@ -80,4 +80,13 @@ case "$mode:$#" in
   web:1) web; guide ;;
   *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
 esac
+# The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
+case "$mode" in
+  all | rust | test)
+    if [ "$(id -u)" -eq 0 ]; then
+      echo "As root: the node's process tests started the node as user 65534, and its refusal of root was tested."
+    else
+      echo "Not root: the node's refusal of root was not tested (docs/testing.md)."
+    fi ;;
+esac
 echo "Gate OK ($mode)."

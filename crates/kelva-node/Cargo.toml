@@ -39,6 +39,9 @@ kelva-base = { path = "../kelva-base", features = ["simulated-clock", "store"] }
 kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
 # To spoil a store the way that a person or another program does.
 rusqlite.workspace = true
+# For the tests only: to give a test's folder to the node's user through one descriptor
+# (tests/node_user). The binary keeps the features above.
+rustix = { version = "1.1.6", features = ["fs", "process"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["io-util", "test-util"] }
 
