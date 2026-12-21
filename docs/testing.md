@@ -101,7 +101,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   both and evict sooner. The lint cache keeps the dependencies' release builds beside their check
   builds, so a warm run compiles only the workspace's own crates in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
-  toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
+  toolchain and lockfile; it never caches the workspace's own crates. Each Rust job's key also
+  names the root `Cargo.toml`, which rust-cache does not hash itself, so a profile change there
+  saves a new cache instead of restoring the old one as a full match. Only runs on `development`
   save caches (each merge, in its own run, and the gate's daily run). A pull request or a push to
   `main` restores `development`'s cache and saves nothing, so new branches start warm and neither
   can evict `development`'s entries from the repository's 10 GB, seven-day cache. The web job
