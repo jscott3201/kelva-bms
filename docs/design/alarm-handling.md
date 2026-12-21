@@ -517,7 +517,7 @@ The actor is always one of: a named person, an agent (with its role and grant), 
 - **Per person and per agent**: what each acknowledged, shelved, changed and proposed.
 - **Per handover**: the sheet, who gave it and who took it.
 
-The Auditor role reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node’s key with the chain head, as the node lifecycle note set. There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
+The Auditor role reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node’s key with the chain head from v0.12 First release, as the node lifecycle note set. Before then (from the audit reader at v0.8 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
 
 ## The seam with notifications and escalation
 
