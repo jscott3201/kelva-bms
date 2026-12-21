@@ -97,10 +97,11 @@ A low R² is shown and refuses nothing: a building that hardly depends on weathe
 excellent baseline.
 
 **Provisional and final** (owner, 2026-12-21). From 90 days a study may show a provisional result. It
-carries the word on every figure and in the report, meets the same limits as a final one, and counts
-only days whose temperature the baseline has seen. It becomes final only with a baseline of a full
-year, which is a new revision, and the page shows both. A year can be completed only with days from
-before the first measure, so in practice with imported history.
+carries the word on every figure and in the report, meets the same limits as a final one and the
+stricter one on likeness from day to day, and counts only days whose temperature the baseline has
+seen. It becomes final only with a baseline of a full year, which is a new revision, and the page
+shows both. The missing days must come from before the first measure, so in practice from imported
+history.
 
 ## The range
 
