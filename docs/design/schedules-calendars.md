@@ -399,7 +399,7 @@ Added on 2026-12-21 (owner decision; AIO-926). From v0.8 Operate the node keeps 
 - **Gaps are shown.** Time when the node was off, or its clock was not trusted, is marked on the record and not filled in.
 - **Units only.** Rates, minimum hours, free hours and charges are commercial and not in the node. The statement per tenant and period is open and follows the first release (owner, 2026-12-21).
 
-Records are written by `kelva-schedules` and read by place, tenant and period through the API. How long they are kept is still open: an occupant request is kept 13 months ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”), and a record here carries no occupant reference of its own, only the link.
+Records are written by `kelva-schedules` and read by place, tenant and period through the API. They outlive the occupant request behind them (owner, 2026-12-21), because a billing dispute can come later than the 13 months a request is kept ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”). A record never holds the occupant’s reference; it links to the request, and once the request is removed it says so. Records are kept for the node’s life, like the audit trail.
 
 **The equipment timeline.** For any equipment, the workspace draws one timeline of the schedule, overrides, demand events and sequence activity, built from the schedule revision and the claim ledger. A person asking “why is the fan on at 05:30?” reads the answer off it. It is the “why” panel’s Timeline tab; the site timeline, every site schedule as a row, is the Schedules tab’s landing view (“In the workspace” below; [operator-workspace.md](operator-workspace.md), “Section tabs”).
 

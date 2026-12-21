@@ -76,6 +76,7 @@ Each fact is proposed or accepted, with a source, like every other site model fa
 | Serves | Building, space, equipment or equipment group (`meters` / `isMeteredBy`) | Attribution: what a meter’s energy belongs to. |
 | Direction | Import, export, or net with a sign convention (import positive) | Solar, storage and EV charging. |
 | Multiplier | CT or PT ratio, pulse weight | A change starts a new series epoch. |
+| Type approval, seal, last test date | Whether the meter may be used to charge a tenant: approval reference, seal number, date | Optional (owner, 2026-12-21). Shown as “not known” when empty. The node records them and never decides that a meter is legal for trade. |
 | Register modulus | The value a register wraps at, if any | Tells a rollover from a reset. |
 | Grid region | A factor set’s region code (an eGRID subregion, a country, a utility) | Location-based Scope 2. |
 | Virtual | Yes, with a formula over other meters (`isVirtualMeter`) | Sums and differences without new hardware. |
@@ -276,7 +277,7 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual; Haystack tag mapping (builds on AIO-163) | Site model | v0.10 |
+| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual, type approval, seal, last test date; Haystack tag mapping (builds on AIO-163) | Site model | v0.10 |
 | E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.10 |
 | E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.10 |
 | E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.11 |
