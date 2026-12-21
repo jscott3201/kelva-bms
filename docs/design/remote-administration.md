@@ -136,7 +136,8 @@ every session is.
 - The idle limit and the window's end time close a forgotten remote session.
 - A site may turn on, as settings: a banner in every local session naming who is in remotely and
   until when; a remote access switch at the console that ends every remote session and refuses new
-  ones; and a remote access event kind (sign-in, window opened, window ended) for its event routes.
+  ones (a `kelva` console command over the console socket, never an API operation, so no session
+  can turn it on or off); and a remote access event kind (sign-in, window opened, window ended) for its event routes.
   All three are off by default.
 
 ## The remote ceiling
@@ -213,12 +214,22 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority:
 2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
    table before it kept, so one step puts it back. These are not reachability changes of the node:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
-3. Device backup and restore by the standard's backup procedure, the file kept in the node store and
-   signed by the node key.
+3. Device backup and restore by the standard's backup procedure, the file kept in the node store with
+   its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
+   “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
+   the file signed; the node takes it in, so it is kept with a digest instead.
 4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration.
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
    recorded.
 6. Routing-table edits on site routers, behind the device-action right.
+
+Engineering mode is entered per session (design lead, 2026-12-21, AIO-563). A person with the
+Engineering write right ([settings-and-rights.md](settings-and-rights.md)) turns it on for their own session with a fresh sign-in; it ends when they turn it off, when
+the session ends, or at the session's idle limit, and it is never carried to another session or
+restored after a restart. Every act in it is still checked one by one against the person's rights
+and, from a remote session, the remote ceiling; entering the mode grants nothing by itself.
+Entering and leaving it, by hand, at the session's end or at the idle limit, are journal entries
+naming the person and the session, so the audit reader shows the span each act fell in.
 
 This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept every tool
 read-only: the read-only tools stay as they are, and engineering mode is a separate class whose
@@ -275,6 +286,14 @@ and the firewall profile keeps every other protocol apart.
   answers to Who-Is-Router-To-Network and What-Is-Network-Number. From the field toward the tool,
   replies to forwarded requests, I-Am, I-Have and event and COV notifications pass. A refused
   confirmed request gets an error in the device's name, so the tool shows a refusal, not a timeout.
+  The error is services, service-request-denied by default; a site may choose a Reject instead.
+  Each segment of a confirmed request is judged on its own. A segmented request refused at its
+  first segment always gets a Reject (the chosen reason, or unrecognized-service where Error is
+  chosen, as settled with the stack on its forwarded-request hook), because a client still sending segments accepts only a Reject at that point (BACnet
+  clause 5.4.4.2); the router keeps no state per transaction. A refused unconfirmed request is
+  dropped silently. The node is called once per refused request, at the request or at a segmented
+  request's first segment, and later segments are dropped without another call, so the audit trail
+  holds one entry per refusal.
   A service added to the protocol later is refused until this list names it. Writes are made in
   Kelva's engineering mode, through command authority (owner, 2026-12-20).
 - **No routing session before the stack can filter.** rusty-bacnet has a hosted multi-port router
@@ -283,7 +302,8 @@ and the firewall profile keeps every other protocol apart.
   hook on forwarded APDUs is an issue in that repository (GitHub #3162). Until Kelva's pin carries
   it, the node offers no routing session at all.
 - On B/IP and MS/TP a sender's address can be forged, so the refusal is what keeps writes out, not
-  the source address; the session's interface and time box bound who can use it.
+  the source address; the session's interface and time box bound who can use it. On a BACnet/SC
+  port the audit record carries the peer's verified identity.
 - A routing session is listed in the exposure statement and the posture view while it is open. It
   is not a reachability change: it does not touch the HTTPS path, so the confirm window does not
   apply; its time box and early close do that work.
@@ -434,10 +454,11 @@ something, so no setting undoes them.
 | Work | Milestone |
 | --- | --- |
 | Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.6 Command |
-| Remote flag on grants and the remote ceiling in the decision function, with matrix cases | v0.6 Command |
-| Access windows, remote idle limit, sessions and windows on the administration page | v0.8 Operate |
-| Several identity providers marked by party | v0.8 Operate |
+| Remote flag on grants and the remote ceiling in the decision function, with matrix cases; remote stop switch reset | v0.6 Command |
+| Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7 Commission |
 | Toolbox engineering mode | v0.7 Commission |
+| Access windows, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8 Operate |
+| Several identity providers marked by party | v0.12 First release, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565) |
 | BACnet routing sessions and the service role | v0.12 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.12 First release |
 | Remote tunnels; the site link | After the first release |
@@ -445,8 +466,12 @@ something, so no setting undoes them.
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
 the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
-windows and identity providers are not marked by party, so outside parties hold no remote flag at
-all: a grant's remote flag is for owner staff only until windows exist.
+windows, so outside parties hold no remote flag at all: a grant's remote flag is for owner staff
+only until windows exist. From v0.8 a window checks the outside-party mark on the person's local
+account; until v0.12 adds trusted issuers marked by party, that local mark is the only one, and an
+Administrator sets it when creating the account. Setting or clearing it later is an authority
+change under Administer access, with a fresh sign-in and a reason, and clearing it is refused from
+a remote session, as every change that widens remote reach is.
 
 ## Owner decisions
 

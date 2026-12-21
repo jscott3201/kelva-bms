@@ -3,7 +3,9 @@ import type * as React from 'react';
 export type Theme = 'light' | 'dark' | 'contrast';
 export type Priority = 'critical' | 'high' | 'medium' | 'low';
 export type Quality = 'ok' | 'stale' | 'fault' | 'down' | 'disabled' | 'never-read' | 'device-override' | 'out-of-service';
-export type ControlLevel = 'emergency' | 'operator' | 'demand' | 'request' | 'agent' | 'sequence' | 'schedule' | 'outside' | 'device';
+/** What is in control of a point's priority array (operator-workspace.md, "The point display"). `field-schedule` is a schedule object in the device holding a slot;
+ * `default` is the relinquish default (the configured value act sets it, so there is no separate "configured" level); `left-at` is an empty array with no relinquish default. */
+export type ControlLevel = 'emergency' | 'operator' | 'demand' | 'agent' | 'request' | 'sequence' | 'schedule' | 'field-schedule' | 'outside' | 'default' | 'left-at';
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'agent' | 'auto' | 'neutral' | 'quiet';
 export type PortType = 'real' | 'integer' | 'boolean';
 
@@ -32,8 +34,14 @@ export interface QualityTagProps { quality?: Quality }
 /** Who is in control of a commandable point. */
 export interface ControlBadgeProps {
   level?: ControlLevel;
-  /** BACnet priority; shown only for `outside`. */
+  /** Slot number; shown only for `outside` on a device array. Leave it out over a virtual array, where the badge reads "Outside". */
   priority?: number;
+  /** For `field-schedule`: true when the node manages the schedule, false when it only observes it. */
+  managed?: boolean;
+  /** For `default`: true on a shared point whose relinquish default follows the other writer. */
+  following?: boolean;
+  /** For `left-at`: the value the device was left at, with its unit ("21.0 °C"). */
+  value?: string;
   /** End time of an override, in site time ("13:00"). */
   until?: string;
   /** Number of weaker claims this one shadows. */
@@ -101,6 +109,9 @@ export interface AppHeaderProps {
   agentsTripped?: boolean; automationTripped?: boolean;
   /** False on a site with AI off: no Stop agents switch. */
   showAgents?: boolean;
+  /** The workspace switch beside the person menu: the workspaces the role can use. Hidden when there is one. */
+  workspaces?: WorkspaceKey[];
+  workspace?: WorkspaceKey;
 }
 export interface StageCellProps { state?: 'done' | 'active' | 'blocked' | 'waived' | 'todo'; detail?: string }
 export interface ReadinessBoardProps { rows: { name: string; cells: StageCellProps[] }[] }
@@ -232,14 +243,17 @@ export interface PlaceRailItem { id: string; label: string; icon: string; depth:
 export interface PlaceRailProps { items: PlaceRailItem[]; current?: string; view?: 'places' | 'systems' }
 export interface AppShellProps {
   header: AppHeaderProps; band?: React.ReactNode; rail: PlaceRailProps; scope?: string;
-  section?: 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents';
+  /** A tab of the current workspace (operator-workspace.md, "Section tabs"). */
+  section?: WorkspaceSection;
+  /** The workspace shown; the header's switch lists those the role can use. */
+  workspace?: WorkspaceKey;
   /** AI on for this site: adds Proposals, Agents and the Stop agents switch. */
   ai?: boolean; panel?: React.ReactNode; panelTitle?: string; onClosePanel?: () => void;
   /** Text for the dashed “Early prototype” strip. */
   prototype?: React.ReactNode; children?: React.ReactNode;
 }
 export interface SinceRow { priority?: Priority; icon?: string; subject: string; text: string; time: string; href?: string }
-export interface SinceSummaryProps { since: string; sections: Partial<Record<'Needs you now' | 'Changed in control' | 'Equipment and devices' | 'Schedules' | 'Configuration' | 'Agents', SinceRow[]>>; ai?: boolean; shiftNote?: { by: string; at: string; text: string }; onMarkSeen?: () => void }
+export interface SinceSummaryProps { since: string; sections: Partial<Record<'Changed in control' | 'Equipment and devices' | 'Schedules' | 'Configuration' | 'Agents', SinceRow[]>>; ai?: boolean; shiftNote?: { by: string; at: string; text: string }; onMarkSeen?: () => void }
 export interface SchematicStripProps { label?: string; stages: { label: string; icon: string; points: (PointDisplayProps & { name: string })[] }[] }
 export interface AlarmDetailProps {
   alarm: { priority: Priority; cls: string; acked?: boolean; subject: string; place: string; condition: string; point: PointDisplayProps; limit: string; since: string; occurrences: string;
@@ -277,11 +291,18 @@ export declare function LiveAnnouncer(props: { message?: string }): React.ReactE
    PointDisplay: outcome, outcomeLevel, outcomeDetail, marks, loading, onOpen, showControl (live=false always shows age)
    PriorityTag: compact · AttentionList: stacked, groups (Simple view folds acknowledged rows) · AppHeader: narrow, nodeReachable, lastHeard
    StopSwitch: short · ProposalDiff: proposerKind, role, issuedBy, state · ReadinessBoard: narrow · AppShell: narrow, view, showViewSwitch
-   SinceSummary: skipAlarms · DraftBar states: applying, confirm (confirmBy), reverted (revertedAt) · SettingsLayout: pattern · TrendChart: clock '24' | '12'
+   DraftBar states: applying, confirm (confirmBy), reverted (revertedAt) · SettingsLayout: pattern · TrendChart: clock '24' | '12'
    ReportView column type 'point' */
 
 // ---- remaining review parts and workspaces ----
-export declare const WORKSPACES: Record<'operations' | 'engineering' | 'summary', { label: string; sections: string[]; landing: string }>;
+export type WorkspaceKey = 'operations' | 'engineering' | 'administration' | 'summary';
+export type WorkspaceSection =
+  | 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents'
+  | 'Readiness' | 'Import' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
+  | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
+  | 'Summary' | 'Energy';
+/** `landing` is the end state; a workspace opens on it once it has arrived and the role can use it, else on the first such tab in order. */
+export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection }>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;
 export declare function CoverageTag(props: { state?: 'does-not-apply' | 'cannot-bind' | 'bound-no-gate' | 'ready' | 'in-trial' | 'live' | 'paused'; detail?: string }): React.ReactElement;
@@ -318,7 +339,7 @@ export declare function ComfortCall(props: { kind: string; source: string; calle
 export declare function PersonRow(props: { name: string; role: string; issuer: string; outside?: boolean; accessEnds?: string | null; lastSignIn?: string }): React.ReactElement;
 export declare function DeviceCounters(props: { device: string; since: string; counters: { name: string; hour: string; total: string; note?: string; warn?: boolean }[] }): React.ReactElement;
 export declare function ReadingRound(props: { title: string; readings: { name: string; place: string; range: string; unit: string; value?: string; outOfRange?: boolean; done?: string }[] }): React.ReactElement;
-/* Changed: ControlBadge level 'configured' and kind 'override' | 'setpoint' · PointDisplay outOfUse { review }, manual { by, at }
+/* Changed: ControlBadge levels 'field-schedule', 'default' and 'left-at' replace 'device' and 'configured', with managed, following and value; kind 'override' | 'setpoint' · PointDisplay outOfUse { review }, manual { by, at }
    OverrideDialog selection { count, label, points, more, max } and plan.summary · OverrideRow group { count, points }
    PlanReview classes[].publishers and publish { you, text } (CHANGE_CLASSES has no role) · CheckoutRow feedbackInDoubt (no Pass button)
    WitnessStrip required · AuditEntry origin 'on site' | 'routed' · ImportPreview rows[].confirmed · AgentCard autonomy 0–4, budgets[], suspended, recordExpires, creatorDisabled

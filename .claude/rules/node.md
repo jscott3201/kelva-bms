@@ -21,7 +21,13 @@ Source: [`docs/design/configuration-identity.md`](../../docs/design/configuratio
 [`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
 [`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569),
 [`assistant-process.md`](../../docs/design/assistant-process.md) (AIO-779),
-[`logging.md`](../../docs/design/logging.md) (AIO-796), the budgets per
+[`logging.md`](../../docs/design/logging.md) (AIO-796),
+[`certificate-tooling.md`](../../docs/design/certificate-tooling.md) (AIO-785),
+[`site-link.md`](../../docs/design/site-link.md) (AIO-51),
+[`remote-administration.md`](../../docs/design/remote-administration.md) (AIO-560),
+[`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) (AIO-786),
+[`node-updater.md`](../../docs/design/node-updater.md) (AIO-546),
+[`releases-and-channels.md`](../../docs/design/releases-and-channels.md) (AIO-273), the budgets per
 hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
 `AGENTS.md` and the owner decisions recorded on them. If a rule here disagrees with a
 note or a later decision, the note wins: tell the lead so this file is corrected.
@@ -96,14 +102,14 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
-- Releases are signed keylessly in CI (no TUF in v1).
+- Releases are signed keylessly in CI (no TUF repository of our own; the updater walks Sigstore's TUF root).
 - Certificates and keys ([`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md)):
   every TLS surface takes its groups and suites from the one crypto policy, spelled out, never a
   library default; the listener is TLS 1.3 only unless the TLS 1.2 setting (off) is on, and then
   AEAD suites only; hybrid key exchange first; never a downgrade retry. Bundles go only to age's
   hybrid recipient, with the `age` crate's default features off. The node signing key is a pair,
   Ed25519 and ML-DSA-65, and a document passes only when both signatures verify. Every key and
-  certificate is a row in the key register (`ky_`, `ce_`); no API answer, log or export carries
+  certificate is a row in the key register (`ky_`, `ce_`; enrolled peers `pe_`, trusted key digests `kd_`); no API answer, log or export carries
   private key bytes. Certificates, chains, batches, revocation lists and CA interchange archives
   are hostile input with the note's size, count and depth bounds. The node authority signs only the
   listener certificate; the node never signs for another device. `kelva authority` refuses to run
