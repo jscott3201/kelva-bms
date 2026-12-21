@@ -57,6 +57,9 @@ The model has six kinds of entity. Five are the usual ones. The sixth, the group
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
 | `equip_group` | Loop, system or named set: a chilled water loop, a hot water system, “north wing VAVs” | id, kind (loop, system, set), class, name | Brick `Loop` and `System` subclasses for loops and systems; none for a plain set |
 | `point_meaning` | Meaning of one point | point id, class, owner (equipment, space, group or site), quantity, role note, lifecycle state | Brick `Point` subclasses and the `oco:` ones |
+| `company` | Company that does work on the site, from v0.9 Notify | id (`co_`), lifecycle state. The name is an operated record kept apart, so that it can be erased | None; not in the generated graph, the Haystack view or the Turtle export |
+
+The company record, who may set a person’s company and how it differs from a tenant are in [alarm-handling.md](alarm-handling.md), “Companies” (AIO-984).
 
 The `point` table itself belongs to the point layer (AIO-8): stable id, device, name, kind, unit, direction, poll class. The site model adds `point_meaning` beside it and never writes to `point`. A point with no `point_meaning` row is collected and trended but is invisible to binding.
 

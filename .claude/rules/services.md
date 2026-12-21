@@ -71,14 +71,15 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   person alone (no role default, no Administrator), with a site switch. One due row per report, person
   and channel; access, verified address and switches are checked again at the send. Not an alarm:
   never escalated, never folded, no fallback channel, retried 7 days, once and marked late after an
-  outage. An outside party, and a channel marked minimal, get a pointer and the link only. No person's
-  name, free text, model text or link but the node's own.
+  outage. An outside party, and a channel marked minimal, get a pointer and the link only. No
+  account's name, free text, model text or link but the node's own; the full form does name companies.
 - A closed month is one whole-site document of rows, built once by `kelva-alarms` on a trusted clock,
-  named by digest and never edited (AIO-946). One read operation filters it by place and company and
-  adds up the totals, for the page, email, link, export, API and agents alike.
+  named by digest and never edited (AIO-946). One function there filters it by the reader's places and
+  company and adds up the totals; the API operation and the email both call it, and nothing else opens it.
 - A work item's company comes from the site's list (`co_`, AIO-984). Never guess one; a person of
   another company, an outside system and an agent never change it. A reader not of Site staff sees
-  only their own company's times.
+  only their own company's times. Nobody sets their own company, and only an Administrator marked as the
+  site's own gives an outside party Site staff.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
   step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go

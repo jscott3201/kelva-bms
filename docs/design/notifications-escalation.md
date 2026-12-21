@@ -268,17 +268,19 @@ The one scheduled report of the first release: email only, from v0.10, off until
 
 **Who turns it on.** Only the person, for themselves. It is outside a site’s defaults per role and outside what an Administrator may set for someone else; an Administrator may only turn it off for them. A site switch, “Monthly site summary by email” in the Notifications settings group, stops it for everyone at once; it ships on, and turning it back on is a looser change. An agent or an application cannot subscribe.
 
-**What is sent.** The closed month’s stored report, read for that person through the one read operation that filters it by place and company ([operator-workspace.md](operator-workspace.md), “The month as a record”). Nothing is built for the email.
+**What is sent.** The closed month’s stored report, read for that person through the one function that filters it by place and company ([operator-workspace.md](operator-workspace.md), “The month as a record”). Nothing is built for the email.
 
 | Who, and how the channel is set | What the message holds |
 | --- | --- |
 | A person of the owner’s side, email in full form | Plain text, complete on its own: the month’s sentence, each figure with its basis, fixed and verified, times per company, what was still open, and the link |
 | Email marked minimal | The site’s short name, “The June 2026 summary is ready” and the link. No figure and no name leaves the site |
-| A person of an outside party, however the channel is set | The minimal form. An email reaches them outside any access window, so the figures wait for a sign-in inside one |
+| A person of an outside party, however the channel is set | The minimal form. An email reaches them whether or not an access window is open, unless that grant has standing remote access, so the figures always wait for a sign-in |
 
-**What it never holds.** A person’s name or contact details, a work item’s title, note or any other free text, text written by a model, an attachment, or a link other than the node’s own. Equipment, place, rule and company names are the site’s text: URLs, markup and control characters are stripped from them, and each is cut to 80 characters. A section lists at most 50 rows, then a count of the rest, and the whole message is at most 64 KiB: past that, sections end early and say so.
+**What it never holds.** The name of a person as the node knows them (an account, an assignee, whoever closed a case) or their contact details, a work item’s title, note or any other free text, text written by a model, an attachment, or a link other than the node’s own. Equipment, place, rule and company names are the site’s text: URLs, markup and control characters are stripped from them, and each is cut to 80 characters. A section lists at most 50 rows, then a count of the rest, and the whole message is at most 64 KiB: past that, sections end early and say so.
 
-**When.** The planner reads the journal entry `report.closed` and writes one due row per report, person and channel, a unique key. It is due on the 1st at the person’s Digest time (07:00 by default), or when the month closes if that is later; the skipped and repeated hour follow the housekeeping job rule ([schedules-calendars.md](schedules-calendars.md)). Personal quiet hours move it to their end, on its own and not inside the held digest. If it goes more than 24 hours late it says so. After a long outage the due rows are written once every missed month is closed, and only for the newest; its text names the older months, which are in the workspace, and each is journaled “skipped, newer month”.
+The full form does name companies, because times per company mean nothing without them, and a sole trader’s company name is a person’s name. So it goes only to the owner’s side; a site that does not want it to leave marks email minimal; and since an erasure cannot reach a message already sent, the page where a person turns the summary on says so.
+
+**When.** The planner reads the journal entry `report.closed` and writes one due row per report, person and channel, a unique key. It is due on the 1st at the person’s Digest time (07:00 by default), or when the month closes if that is later; the skipped and repeated hour follow the housekeeping job rule (“A job catches up once”, [schedules-calendars.md](schedules-calendars.md)). Personal quiet hours move it to their end, on its own and not inside the held digest. If it goes more than 24 hours late it says so. After a long outage the due rows are written once every missed month is closed, and only for the newest; its text names the older months, which are in the workspace, and each is journaled “skipped, newer month”.
 
 **How it travels.** When it is due, the node checks again that the person’s access stands, that the address is verified and that both switches are on, then writes one outbox row, which goes to the site’s mail relay through the egress guard like every other message.
 
@@ -327,7 +329,7 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 
 - Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note), and the monthly site summary after 7 days.
 - After 5 failed attempts in a row a destination is marked failing, and a Node alarm shows in the workspace only.
-- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped; Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
+- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped, except the monthly site summary, which is never folded or dropped and gets no row while the outbox is full (“The monthly site summary”); Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
 - **Fallback by person.** Each person’s contact plan lists channels in order. If a message to that person on one channel fails or stays unsent for 2 minutes while its destination is failing, the next channel in their plan is tried. A Critical message to an on-call person always uses at least two channels where the person has two.
 - **Fallback by step.** A route step may name a fallback destination for when its own is failing, such as the paging service’s webhook when the mail relay is down.
 
@@ -385,7 +387,7 @@ The journal can answer “who was told about this, when, how, and what did they 
 
 | Entry | Holds |
 | --- | --- |
-| `notify.planned` | The journal entry it answers, the route and step, each recipient resolved and why (rota and who was on call, responsibility, role), who was skipped and why (quiet hours, muted, not verified) |
+| `notify.planned` | The journal entry it answers, the route and step, each recipient resolved and why (rota and who was on call, responsibility, role), who was skipped and why (quiet hours, muted, not verified; for the monthly site summary also no access, no verified address, no mail relay, switched off, newer month) |
 | `notify.attempt` | Delivery id, destination, contact method id, channel, the first and last attempt with their results and the count between, provider’s message id, a digest of the body. Every attempt is kept in the `delivery_attempt` table, pruned with the outbox |
 | `notify.receipt` | Delivered, failed, opened, with time |
 | `notify.digest` | The delivery ids a digest replaced |
@@ -491,6 +493,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B14 | A subscriber’s access ended on the 30th; an address removed while the row is queued | Not sent; journaled with the reason |
 | B14 | A subscriber who may read one building of three | That building’s figures only, and no total that counts another |
 | B14 | A subscriber from an outside party, email in full form | The minimal form; a remote sign-in through the link outside an access window is refused |
+| B14 | A company whose name was erased before the send | “Removed company” |
 | B14 | Email marked minimal | Site short name, the fixed line and the link only |
 | B14 | A role default or an Administrator turns the summary on for someone | Refused |
 | B14 | The site switch is turned off while rows are waiting | None is sent |

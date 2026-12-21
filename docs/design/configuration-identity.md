@@ -248,7 +248,7 @@ The publish step works out the class of each change from the rows it touches, no
 | Read behaviour | Poll class, unit conversion, range, stale-after | At the network task’s next cycle. The point’s history marks a configuration epoch | The plan names every binding that reads the point |
 | Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
 | Control | A new binding or program revision, a deployment’s mode | Through shadow and promotion (AIO-31). Never by editing a running instance | The promotion gate |
-| Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings | At once | Administrator right and a fresh sign-in |
+| Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings, company records and whose company is whose | At once | Administrator right and a fresh sign-in |
 | Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed. Site link pairing is confirmed by its first tunnel handshake and unpairing applies at once ([site-link.md](site-link.md)) |
 
 Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release.
@@ -423,7 +423,7 @@ An agent’s effective rights are the overlap of its own grants and its sponsor�
 
 An integrator and an owner both use the same node, and the integrator usually arrives first. Three rules keep that from becoming lock-in.
 
-- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. A person also has a company, which decides whose work item times they read in the site summary ([alarm-handling.md](alarm-handling.md), “Companies”).
+- A person is marked as belonging to the site’s owner or to an outside party. A grant to an outside party needs an end date, proposed at 90 days and renewable. This is owner question 8. A person also has a company, which decides whose work item times they read in the site summary; nobody sets their own, and only an Administrator marked as the site’s own gives an outside party Site staff, and the handover checklist lists each company set before the owner had one ([alarm-handling.md](alarm-handling.md), “Companies”).
 - Support access is an ordinary, visible grant with an end time. There is no hidden administrator.
 - Handover is a checklist the node can show as done: an owner’s administrator exists, the owner has confirmed the recovery sheet, and outside administrators hold dated grants.
 
