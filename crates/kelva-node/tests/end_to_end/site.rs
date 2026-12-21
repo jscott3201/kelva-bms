@@ -17,6 +17,8 @@ use kelva_bench_device::{DeviceOptions, Point, SimulatedDevice};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value as Json, json};
 
+use crate::node_user;
+
 /// How long anything may take that these tests wait for. The node reads its device each five seconds.
 pub const LONG: Duration = Duration::from_secs(30);
 
@@ -187,7 +189,14 @@ address = "{api}"
     /// Starts a node from a file with this text.
     pub fn launch_from(&self, text: &str) -> Node {
         fs::write(self.path_of_the_file(), text).unwrap();
-        Node::spawn(&mut self.command(), self.api)
+        self.spawn(&mut self.command())
+    }
+
+    /// Starts `command` as a node of this site, as the node's user: the folder and what the test put there are given
+    /// to that user first ([`node_user`]).
+    pub fn spawn(&self, command: &mut Command) -> Node {
+        node_user::hand_over(&self.folder);
+        Node::spawn(node_user::as_the_node_user(command), self.api)
     }
 
     fn path_of_the_file(&self) -> PathBuf {
@@ -220,7 +229,7 @@ address = "{api}"
     /// The same with this command.
     pub fn start_by(&self, mut command: Command) -> Node {
         fs::write(self.path_of_the_file(), self.file()).unwrap();
-        let mut node = Node::spawn(&mut command, self.api);
+        let mut node = self.spawn(&mut command);
         node.until_line("the node runs");
         let end = Instant::now() + LONG;
         loop {
@@ -265,6 +274,8 @@ impl Drop for Node {
 }
 
 impl Node {
+    /// Starts `command` as it is, as the user of this test. Only the test of the refusal of root wants that: every
+    /// other test starts its node by [`Site::spawn`].
     pub fn spawn(command: &mut Command, api: SocketAddr) -> Self {
         let command = command.stdin(Stdio::null()).stdout(Stdio::null());
         let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
