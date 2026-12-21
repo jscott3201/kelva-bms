@@ -37,8 +37,9 @@ async fn a_slow_device_with_many_points_is_written_and_released_in_the_middle_of
         let applied = finished(&bench, bench.write.apply(order)).await;
         assert_eq!(applied.unwrap().answer, WriteAnswer::Accepted);
         let took = bench.now().monotonic().checked_duration_since(began);
-        // One call of the round, and its own three.
-        assert!(took.unwrap() <= SECOND * 8 / 5 * 4 + SECOND, "{took:?}");
+        // One call of the round, and its own four: the slots, the write, the slots again and the flags of
+        // the value read back.
+        assert!(took.unwrap() <= SECOND * 8 / 5 * 5 + SECOND, "{took:?}");
         let order = release_at(place, &[f64::from(number)]);
         let released = finished(&bench, bench.write.release(order)).await;
         assert_eq!(released.unwrap().answer, WriteAnswer::Accepted);
@@ -283,8 +284,9 @@ async fn a_list_of_objects_that_is_read_element_by_element_lets_a_write_go_betwe
     let applied = finished(&bench, bench.write.apply(write(&bench, 21.0))).await;
     assert_eq!(applied.unwrap().answer, WriteAnswer::Accepted);
     let took = bench.now().monotonic().checked_duration_since(began);
-    // At most one request of the list, then five to read the slots, the write and five more.
-    assert!(took.unwrap() <= 13 * SECOND, "{took:?}");
+    // At most one request of the list, then five to read the slots, the write, five more, and three for the
+    // flags of the value read back: the device's name before and after them.
+    assert!(took.unwrap() <= 16 * SECOND, "{took:?}");
     assert!(!inventory.is_finished());
     let found = finished(&bench, Box::pin(inventory))
         .await

@@ -344,7 +344,10 @@ pub(super) fn identity_of(identity: ObjectIdentifier, readings: &[Reading]) -> I
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+    use bacnet_encoding::primitives::encode_property_value;
+    use bacnet_ops::format::{Floats, StateTexts, ValueFormat};
     use bacnet_types::primitives::Date;
+    use bytes::BytesMut;
 
     use super::*;
 
@@ -403,6 +406,45 @@ mod tests {
             ),
         ] {
             assert_eq!(read(object_type, sent), Ok(value), "{object_type:?}");
+        }
+    }
+
+    /// Status_Flags of `object` as a device sends them, the first of the four bits highest.
+    fn status_flags_of(object: ObjectIdentifier, bits: u8) -> Reading {
+        let flags = PropertyValue::BitString {
+            unused_bits: 4,
+            data: vec![bits],
+        };
+        let mut raw = BytesMut::new();
+        encode_property_value(&mut raw, &flags).unwrap();
+        let texts = StateTexts::default();
+        let format = ValueFormat::new(object.object_type(), &texts, Floats::Exact);
+        let property = PropertyIdentifier::STATUS_FLAGS;
+        let value = bacnet_ops::Value::new(&format, property, None, raw.to_vec(), None);
+        Reading {
+            object,
+            property,
+            index: None,
+            value: Ok(value),
+        }
+    }
+
+    #[test]
+    fn the_flags_of_another_object_are_never_taken_for_those_of_the_point() {
+        let point = address(ObjectType::ANALOG_VALUE);
+        let own = point.0.object;
+        let next = ObjectIdentifier::new(own.object_type(), own.instance_number() + 1).unwrap();
+        let input = ObjectIdentifier::new(ObjectType::ANALOG_INPUT, own.instance_number()).unwrap();
+        let fault = Flags {
+            fault: true,
+            ..Flags::default()
+        };
+        assert_eq!(flags_of(point, &[status_flags_of(own, 0x40)]), Some(fault));
+        // Another instance, or another type with the same instance, alone or before the point's own.
+        for other in [next, input] {
+            assert_eq!(flags_of(point, &[status_flags_of(other, 0x40)]), None);
+            let both = [status_flags_of(other, 0x40), status_flags_of(own, 0)];
+            assert_eq!(flags_of(point, &both), Some(Flags::default()));
         }
     }
 

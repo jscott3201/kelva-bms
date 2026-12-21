@@ -13,8 +13,8 @@ export const isDetailed = (v) => v === 'detailed';
 // Levels that mean "automation is running as designed": not shown in Simple view.
 export const NORMAL_LEVELS = ['schedule', 'sequence', 'field-schedule', 'default'];
 
-// Breakpoints, in step with the bp-narrow and bp-wide tokens. One hook, so a phone gets the narrow forms by itself.
-export const BREAKPOINTS = { narrow: 640, wide: 1024 };
+// Breakpoints, in step with the bp-narrow, bp-compact, bp-search and bp-wide tokens. One hook, so a phone gets the narrow forms by itself.
+export const BREAKPOINTS = { narrow: 640, compact: 1100, search: 1180, wide: 1280 };
 export function useNarrow() {
   const q = `(max-width: ${BREAKPOINTS.narrow - 1}px)`;
   const get = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(q).matches;

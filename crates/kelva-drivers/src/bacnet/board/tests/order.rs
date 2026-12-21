@@ -20,7 +20,7 @@ fn is_free_to_write(board: &Board) -> bool {
 }
 
 /// The next update that waits in the stream.
-fn next(updates: &mut Updates) -> Option<Update> {
+pub(super) fn next(updates: &mut Updates) -> Option<Update> {
     let next = std::pin::pin!(updates.next());
     match next.poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(update) => update,

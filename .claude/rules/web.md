@@ -22,8 +22,21 @@ decision, the note wins: tell the lead so this file is corrected.
   due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
   each with its one action; it reads those records and changes nothing twice (AIO-231).
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
-  header; each has its own fixed section tabs, and the header's safety parts, the place rail and the
-  side panel are shared (AIO-773).
+  header; each has its own fixed section tabs, and the header's safety parts, the left rail's slot
+  and the side panel are shared (AIO-773).
+- One left rail, set by the section: the place tree in Operations and Site summary, the section's
+  own tree in Drivers, Model, Sequences and Settings (the settings groups). Never a second navigation
+  column beside it; where the rail holds another tree, place is a filter chip in the page head. The
+  rail collapses to a 56 pixel icon strip, kept per person and workspace, and starts collapsed below
+  1100 pixels (AIO-612).
+- The side panel is one slot. From 1280 pixels it sits beside the main area; below that it lies over
+  part of it and may cover page content and the page's own controls. It never covers the header, the
+  status band, the section tabs, an open command or confirmation dialog, or the attention list, which
+  keeps the panel beside it. Closing it uncovers the page; focus never rests on a covered control.
+- Site, node state, attention counter, stop switches and the status band never fold. Site time folds
+  below 1280 pixels, but shows in the header at every width while the page is not live; search to an icon below 1180, the name to initials below 1100. Tabs that do not
+  fit go into "More"; names are never cut short. A page head is one row (`operator-workspace.md`,
+  "The shell").
 - Landing pages: Operations on Now; Engineering on Drivers from v0.5, on the readiness board from
   v0.7; Administration on the stop switch reset page from v0.6, on People and roles from v0.8;
   Site summary on the summary. Updates and backups is its own Administration tab, not part of the
@@ -35,7 +48,8 @@ decision, the note wins: tell the lead so this file is corrected.
   command authority; device acts through engineering mode (`operator-workspace.md`, "Drivers").
 - Drivers pages follow the onboarding rules: the scan page says it sends no writes, with its budget, expected time and a stop;
   profile matches show as a count with exceptions one at a time; enable shows poll load, history
-  growth and each point's recording policy; network settings read-only until v0.7. A
+  growth and each point's recording policy; the publish plan shows each changed network's request
+  rate against its budget, warns from 85 % and shows the refusal above 100 % (AIO-869); network settings read-only until v0.7. A
   point with no accepted owner shows on its device page and in Drivers > Unplaced, a page beside the
   driver list. The device
   page carries the computed onboarding strip from v0.5; the Model tab arrives at v0.5 with

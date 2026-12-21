@@ -65,3 +65,12 @@ unreachable = "warn"
 # links. Backtraces still name the workspace's own frames with file and line.
 [profile.dev.package."*"]
 debug = false
+
+# The build a site runs. The gate builds it (`.agents/gate.sh`, lint part); the tests run in dev.
+[profile.release]
+# On, as in dev: a wrapped integer on the command path would be a wrong value in the field.
+overflow-checks = true
+# Unwind: with abort, a fault the supervisor contains becomes a node restart (supervision-recovery.md).
+panic = "unwind"
+# Off: the dependencies, the engine included, choose a release fallback for each debug-only check.
+debug-assertions = false
