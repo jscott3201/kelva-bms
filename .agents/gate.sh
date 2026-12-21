@@ -8,7 +8,8 @@
 #                                   needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
-#                                   node, fmt, clippy, rustdoc, cargo-deny (check builds only)
+#                                   node, fmt, clippy, rustdoc, cargo-deny (check builds), then the
+#                                   node and the `kelva` tool built in the release profile
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
 #                                   guide's check and build (a broken internal link fails it)
@@ -40,6 +41,8 @@ rust_lint() {
   cargo clippy --workspace --all-targets --locked -- -D warnings
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
   cargo deny --locked check
+  # The binaries a site runs, in the profile it runs them in: overflow checks on (Cargo.toml).
+  cargo build --release --locked -p kelva-node -p kelva-cli
 }
 
 rust_test() {

@@ -69,8 +69,8 @@ jobs:
           persist-credentials: false
       - run: bash .agents/gate.sh hygiene
 
-  # The two Rust jobs run in parallel with separate caches: lint keeps check builds, test keeps
-  # full test builds, and neither evicts the other.
+  # The two Rust jobs run in parallel with separate caches: lint keeps check builds and the
+  # dependencies' release builds, test keeps full test builds, and neither evicts the other.
   rust-lint:
     needs: lanes
     if: needs.lanes.outputs.rust == 'true'

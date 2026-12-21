@@ -24,6 +24,19 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
 hide: timing, ordering or a shared resource is wrong.
 
+## Build profiles
+
+- **Tests run in the dev profile**, in the gate, locally and on ARM64. An integer overflow panics
+  there, and so does a failed `debug_assert!`.
+- **The release profile is the build a site runs.** It keeps overflow checks on
+  ([`Cargo.toml`](../Cargo.toml), `[profile.release]`), so an overflow that fails a test also
+  panics in the field instead of wrapping into a wrong value. It unwinds on a panic, which the
+  supervisor needs to contain a fault, and it leaves debug assertions off: the engine and the
+  other dependencies chose what each of their debug-only checks does in a release build.
+- **The gate's lint part builds the node and the `kelva` tool in the release profile**, so a
+  compile error or warning that only the release profile shows is seen in the pull request, not
+  at packaging. No test runs in release codegen.
+
 ## Keeping tests fast and independent
 
 - **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
@@ -82,8 +95,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
   what counts.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, format, Clippy, rustdoc,
-  cargo-deny) and test (nextest, doctests) run on separate runners with separate caches: check
-  builds and test builds do not share artefacts, so one cache would hold both and evict sooner.
+  cargo-deny, the release build) and test (nextest, doctests) run on separate runners with separate
+  caches: check and release builds do not share artefacts with test builds, so one cache would hold
+  both and evict sooner. The lint cache keeps the dependencies' release builds beside their check
+  builds, so a warm run compiles only the workspace's own crates in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain and lockfile; it never caches the workspace's own crates. Only runs on `development`
   save caches (each merge, in its own run, and the gate's daily run). A pull request or a push to
