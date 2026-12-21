@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The administration page lists open sessions with origin and road, and open access windows, where an administrator ends them. A remote session banner is a site setting, off by default. Where this note says a session came “through the site link”, read “remote”.
 
+**Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
+
 ## Summary
 
 The operator workspace is one web application, served by the node, that shows the building by place and puts what needs a person first. It is built from six shared parts that every screen reuses (the shell, the point display, the “why” panel, the attention list, the trend view and the report view), so a value, an alarm or a report looks and behaves the same everywhere. The engineering workspace (AIO-176) builds on the same shell and parts.
@@ -32,7 +34,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 | React 19 with Vite, TypeScript, served from the node binary (platform outline, owner decision 2026-12-18) | One single-page application in `web/`, built into the release; no CDN and no font or script from the internet, so an air-gapped site works the same |
 | The workspace is an API client with no private route; HTTP and JSON, one event stream, plan then commit (AIO-18) | Every read and write goes through the generated TypeScript client; live values come from the stream; every write shows the node’s plan first |
 | First release graphics: pages generated from the site model plus simple floor plans; drawn editor later (owner decision 2026-12-19, AIO-175) | No drawing tool in v1. Page layouts are templates by class shipped with the node; floor plans are an image with placed points |
-| Named levels Emergency, Operator, Demand, Request, Agent, Sequence, Schedule; Request at priority 13 (AIO-15, owner decision 2026-12-19 on AIO-159) | The “who is in control” badge names one of seven levels, an outside writer at priority N, or the device’s own value |
+| Named levels Emergency, Operator, Demand, Agent, Request, Sequence, Schedule, in command authority’s rank order; Request at slot 13 (AIO-15, owner decision 2026-12-19 on AIO-159) | The “who is in control” badge shows what the point’s priority array has in control (command-authority.md, “One priority array for every point”) |
 | Override register; overrides need a reason and an end date, default 4 hours (AIO-15) | One override dialog and one register page, reached from any point |
 | Two stop switches on every local page; Stop agents removes agent-made schedule one-offs at once (AIO-15, AIO-183) | Both controls sit in the shell header; each says what it will undo before it is pressed |
 | One attention list over alarms and fault cases, two kinds of record (AIO-10, AIO-16) | The attention list is the operator’s working list and the centre of the Now page |
@@ -124,9 +126,9 @@ Every value on every page, the floor plan included, is drawn by one component in
 | Unit | The display unit after conversion; the point’s own unit on hover | A temperature difference converts as a difference, never as an absolute temperature |
 | Quality | Nothing when ok; otherwise an icon and a word: stale, bad, down, disabled or never read. The device’s own flags are separate words beside it: fault, overridden at device, out of service | Quality is never shown by colour alone |
 | Age | Hidden while fresh and ok; shown as “4 min” when stale, not ok, or when the page is not live | Age comes from the node’s monotonic clock, never from the device’s time (AIO-8) |
-| Who is in control | A badge for commandable points: Emergency, Operator, Demand, Request, Agent, Sequence or Schedule, “Outside at 8” for another writer, or “Device” when no slot is held | A shadowed claim adds a small mark; an override shows its end time |
+| Who is in control | A badge for commandable points, naming what is in control of the point’s priority array: Emergency, Operator, Demand, Agent, Request, Sequence or Schedule; a field schedule, observed or managed; “Outside at 8” for another writer’s slot on a device array, or “Outside” with no number over a virtual array; “Default” for the relinquish default, marked “following” on a shared point; or “Left at” a value when the array is empty and the point has no relinquish default | A shadowed claim adds a small mark; an override shows its end time |
 
-The badge’s level names are the node’s level names, not BACnet numbers; the priority number appears only for outside writers and in the “why” panel. Request (priority 13) reads “Request” and names the tenant app; the occupant reference the app passed is shown only in the panel, as untrusted text.
+The badge’s level names are the node’s level names, not BACnet numbers; the slot number appears only for another writer’s slot on a device array and in the “why” panel. Request (slot 13) reads “Request” and names the tenant app; the occupant reference the app passed is shown only in the panel, as untrusted text.
 
 A value the node has never confirmed is never drawn as if it were live. A point that was never read shows “never read”, not 0.
 
@@ -138,7 +140,7 @@ Any point display opens the panel (click, tap, or the keyboard). It answers stor
 
 | Tab | Answers | From |
 | --- | --- | --- |
-| Control | Which claim is in control: level, writer, value, reason, since and until, and the audit record that placed it. Every weaker claim it shadows, in order. Outside writers with the time first seen. For an agent claim: the agent, its sponsor, its lease and the proposal it came from | The “why does this output have its present value” query (AIO-15) and the last priority array read |
+| Control | Which claim is in control: level, writer, value, reason, since and until, and the audit record that placed it. Every weaker claim it shadows, in order. Outside values, each with its slot on a device array and the time first seen. For an agent claim: the agent, its sponsor, its lease and the proposal it came from | The “why does this output have its present value” query (AIO-15) and the last priority array read |
 | Logic | For a sequence claim: the deployment, its revision and evidence level; the last frame’s inputs with their qualification verdicts, and its outputs; a link to the read-only live logic view of the graph with current values | The frame receipt and the inspection calls (AIO-31) |
 | Timeline | The equipment’s schedule, overrides, demand events and sequence activity for today and tomorrow, with “now” marked | The equipment timeline (AIO-56) |
 
@@ -174,7 +176,7 @@ The override action lives on the point display wherever the person may write. Th
 
 After commit the display shows “pending” until the node reports one of its four outcomes: applied, shadowed, refused or failed. The workspace never shows the new value before the device has read it back.
 
-The register page is the list AIO-15 defines: every claim above the Sequence level plus outside overrides, with release, extend and take over as the viewer’s rights allow. Overrides past their review date, and those expiring within 8 hours, are flagged at the top.
+The register page is the list AIO-15 defines: every claim above the Sequence level plus outside overrides, with release, extend and take over as the viewer’s rights allow. A slot a field schedule holds is listed as that schedule and offers no takeover. Overrides past their review date, and those expiring within 8 hours, are flagged at the top.
 
 ## Trends and the one report view
 
@@ -261,7 +263,7 @@ Both switches sit in the header of every page for anyone with the operator right
 | Switch | The sheet lists | Then |
 | --- | --- | --- |
 | Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); proposals that will stay queued; agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
-| Stop automation | Everything above, plus Demand, Sequence and Schedule claims that will be released; points flagged “hold on stop” that will stay held; that people can still command | Same, with its own band |
+| Stop automation | Everything above, plus Demand, Request, Sequence and Schedule claims that will be released; points whose behaviour on loss is Hold, which keep their value; that people can still command | Same, with its own band |
 
 The sheet shows counts first and the full list behind them, so a large site does not turn the confirmation into a scroll. While releases are paced out, the band shows progress (“312 of 480 released”). Resetting is not in the header: it is an administration page that needs the Administrator right and a fresh sign-in, and it shows what will resume before it does.
 

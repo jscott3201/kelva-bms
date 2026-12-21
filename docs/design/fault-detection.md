@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built or measured, and the one run it cites, a bench prototype for the first gate set, is recorded on AIO 77. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built or measured, and the one run it cites, a bench prototype for the first gate set, is recorded on AIO 77. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: an outside value on a virtual array counts as an override for AHU-0027) and on 2026-12-21 after its cross-note pass (a field schedule’s slot never counts; AIO-818).
 
 ## Recommendation in brief
 
@@ -515,7 +515,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 **Amendment after the ontology and library exchange (2026-12-19).** AHU-0027 (stale manual override) runs one instance per critical point. A person confirms the list at commissioning; the node proposes the air handler’s commandable setpoints, enables and outputs. Each instance has its own case, about the point and grouped under its equipment. A point’s override flag is true in any of these cases:
 
-- priority slot 8 is held by a writer other than the node;
+- priority slot 8 is held by another writer, not by the node and not by a field schedule whose Priority\_For\_Writing is 8 (a scheduled value is not a manual override; AIO-818);
 - another slot that the site declared at commissioning as used for manual overrides is held;
 - the vendor’s operator-override flag is set;
 - the node itself holds an Operator or Emergency claim on the point.
