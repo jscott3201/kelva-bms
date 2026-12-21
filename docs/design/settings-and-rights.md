@@ -215,7 +215,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 - Each use needs a fresh sign-in and a reason, and is an audit record. It works from every remote session, the site link with its writes off included, since lowering access is never blocked by the road; a remote use needs a second factor in the last 5 minutes ([remote-administration.md](remote-administration.md), “The remote ceiling”). It needs no second person.
 - Bringing a grant's end forward, or taking its remote flag off, publishes a revision of the `access` section that holds that one change. The right publishes nothing else.
 - It writes nothing to equipment. Claims of a principal it ends follow [command-authority.md](command-authority.md), “By failure”: overrides run to their end and are listed for review, leases lapse.
-- From v0.9 each use is a security notice to the people who hold End access or Administer access, a run of them as one notice with a count, so cutting many people off is seen at the time and not only in the audit trail (AIO-971).
+- From v0.9 each use is a security notice to the Security administrators, or to the Administrators where nobody holds that role, a run of them as one notice with a count, so cutting many people off is seen at the time and not only in the audit trail (AIO-971).
 
 **End outside access** is the same act where the subject is an outside party: a person marked so, a person from an outside identity provider, an agent such a person sponsors, or an application, service or standalone agent marked so ([configuration-identity.md](configuration-identity.md), “Outside parties and handover”, which also says who an owner administrator is).
 
