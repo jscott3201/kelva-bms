@@ -259,6 +259,36 @@ fn a_replacement_found_before_a_read_back_and_told_after_it_is_not_dated_before_
     assert!(next(&mut updates).is_none());
 }
 
+#[test]
+fn a_replacement_found_between_two_read_backs_and_told_after_both_is_not_dated_before_the_newer() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let (board, mut updates) = read(&clock, Limits::default(), 1);
+    clock.advance(SECOND);
+    let first = board.mark();
+    assert_eq!(read_back(&board, first, 1), 1);
+    let Some(Update::Sample(_)) = next(&mut updates) else {
+        panic!("no first value read back");
+    };
+    // A scan loses track of what it hears between two writes, and finds another device only at its end.
+    clock.advance(SECOND);
+    let missed = board.mark();
+    clock.advance(SECOND);
+    let second = board.mark();
+    assert_eq!(read_back(&board, second, 1), 1);
+    let Some(Update::Sample(sample)) = next(&mut updates) else {
+        panic!("no second value read back");
+    };
+    assert_eq!(sample.arrived, second.at);
+    board.found_another(missed, Some(7));
+    let Some(Update::Down(down)) = next(&mut updates) else {
+        panic!("not down");
+    };
+    assert_eq!(down.reason, DownReason::Replaced);
+    // Dated at the newer sample: the older one would leave the mark before it, and outdated.
+    assert_eq!(down.at, sample.arrived);
+    assert!(next(&mut updates).is_none());
+}
+
 /// Lets the board hear of it, as a call that begins and ends now.
 fn hear(board: &Board, heard: Heard) {
     match heard {
@@ -305,10 +335,11 @@ proptest! {
 
     /// In whatever order the board hears of the device after a value was read back, and however late it
     /// is told what was found out before that read began, no down mark is dated before the sample that
-    /// was handed on.
+    /// was handed on: also when another value was read back before it was found out.
     #[test]
     fn no_down_mark_is_dated_before_a_value_read_back_however_late_it_is_told(
         before in prop::collection::vec(any_heard(), 0..10),
+        twice in any::<bool>(),
         after in prop::collection::vec((any_heard(), any::<bool>()), 1..6),
     ) {
         let clock = SimulatedClock::starting_at(UNIX_EPOCH);
@@ -318,6 +349,11 @@ proptest! {
             hear(&board, heard);
         }
         clock.advance(SECOND);
+        if twice {
+            let first = board.mark();
+            read_back(&board, first, 1);
+            clock.advance(SECOND);
+        }
         let early = board.mark();
         clock.advance(SECOND);
         let began = board.mark();
