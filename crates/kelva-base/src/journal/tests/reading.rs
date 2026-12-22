@@ -1,7 +1,9 @@
 //! That whoever follows the journal gets every entry that can be read, once and in order, and hears of every other.
 
 mod damaged;
+mod disk;
 mod marks;
+mod order;
 mod replaced;
 
 use std::num::NonZeroUsize;

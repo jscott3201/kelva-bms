@@ -37,6 +37,9 @@ impl BoundReader {
 
     /// Gives `read` a transaction that sees the tables as they are at one moment, in the files that are at their paths.
     ///
+    /// SQLite ends the transaction when the disk gives an error, and when there is no memory left. What `read` asks after
+    /// that is answered all the same, each time as of that moment. `is_autocommit` tells it so.
+    ///
     /// # Errors
     ///
     /// The error of `read`, and [`StoreError::Gone`] when a file is not at its path, before `read` or after it.

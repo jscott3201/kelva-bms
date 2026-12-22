@@ -229,8 +229,9 @@ async fn a_start_leaves_no_entry_in_a_journal_without_an_id_wherever_it_is_cut_o
         };
         let left: Vec<_> = (0..=frames).map(left).collect();
         assert_eq!(left.first(), Some(&(0, 0)));
-        assert_eq!(left.last(), Some(&(1, 1)));
-        assert!(!left.contains(&(1, 0)), "{left:?}");
+        // However many entries a start stores.
+        assert!(matches!(left.last(), Some((1.., 1))), "{left:?}");
+        assert!(!left.iter().any(|it| matches!(it, (1.., 0))), "{left:?}");
     }
 }
 

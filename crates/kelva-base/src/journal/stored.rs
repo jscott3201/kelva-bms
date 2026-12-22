@@ -42,8 +42,9 @@ pub struct StoredEntry {
     /// Whether it is the first entry of its [`start`](Self::start): the nearest entry before it that has a start and can
     /// be read has another one. An entry without a start never is.
     ///
-    /// It can also be so for a later entry of the same start, when too many entries right before it cannot be read or
-    /// have no start. So whoever begins anew at a start may do so twice for one, and never misses one.
+    /// It can also be so for a later entry of the same start: when too many entries right before it cannot be read or
+    /// have no start, or when the disk gives an error for one of them. So whoever begins anew at a start may do so twice
+    /// for one, and never misses one.
     pub is_first_of_start: bool,
     /// When it was by the device or the sender, in whole microseconds, if one said so.
     pub source: Option<SystemTime>,
