@@ -115,7 +115,10 @@ The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux 
 | Alarms, schedules, faults, journal | 64 MB | Guess |
 | Log queue, flight recorder, log destinations | 16 MB | Flight recorder 8 MB on the edge class (64 MB on a server); up to 2 MB of buffers per destination ([logging.md](logging.md)) |
 | Total steady | 820 MB, budget 1 GB |  |
-| Peak extras: one seal, reads and exports at their limits | 320 MB, budget 0.5 GB | Read limits bound a query’s memory |
+| Peak extras: one seal, reads and exports at their limits | 320 MB | Read limits bound a query’s memory |
+| Peak extras: the kernel's buffers of 144 connections | 57 MB | Outside the process, inside the service's memory limit ([api-agent-interface.md](api-agent-interface.md), “What the node holds in all”) |
+| Peak extras: two password checks at once | 40 MB | 19 MiB each, one on the listeners and one on the console |
+| Total of the peak extras | 417 MB, budget 0.5 GB |  |
 
 The 4 GB floor holds this with room. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot store index is about 3 GB (1,700 samples a second for 1.25 days), inside its 12 GB.
 

@@ -49,11 +49,15 @@ lead moves the rules in when the release opens.
   is the same in both; every limit hyper offers is set. An answer or a file must move 256 KiB in 30 s, a
   stream message must be taken whole in 10 s.
 - The node's totals add up to the API's memory: a change to one changes the note's table and its sum. Room
-  for an answer is reserved before the work, so a change is refused before it is carried out or its answer
-  is sent. When a total is full, whoever holds the most gives way; a change is never cut off.
-- Never keep a person from a release: a release and a stop switch are outside every count, a new connection
-  always gets an entry place, and one with a person's session goes before one without. The node's own call
-  to `/healthz` has a place and an answer that no limit takes away, or an update could be undone.
+  for an answer is reserved before the work. When a total is full, whoever holds the most gives way,
+  counted by person with all sessions together. Changes take at most half of the requests.
+- A change is refused before it is carried out, or it is answered: it runs on a task of its own, and no
+  rule closes its connection before the answer is taken (30 s at most). After 60 s: `outcome_unknown`.
+- Keep the way to a release open: a release and a stop switch have a line of their own, a new connection
+  takes an entry place, where one address only pushes out its own, and one with a person's session goes
+  before one without. The note lists what can still keep a release off the network: add to it, never hide.
+- The node's own call to `/healthz` has a place and an answer that no limit takes away, or an update
+  could be undone.
 - The router is built from the catalog and the note's closed list of routes that are no operation
   (static files, sign-in, `/healthz`), and from nothing else. An entry names who uses it.
 - The console socket serves the entries marked for it, on the core runtime; a change there needs a person
