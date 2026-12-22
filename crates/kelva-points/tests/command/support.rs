@@ -263,7 +263,7 @@ impl Site {
             device: DeviceSettings {
                 id: id_of_device,
                 instance: INSTANCE,
-                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+                address: StationAddress::Ip(self.link.device_address()),
             },
             limits: Limits::default(),
         };
@@ -658,9 +658,15 @@ impl Halting {
 
     /// A call for the slot at `place` begins that writes no value.
     fn begins(&self, place: &str, released: Option<ClaimId>) {
+        // A claim whose device is not on loopback has no turn.
+        let is_near = |place: &WritePlace| {
+            let address = self.device.address_of(place.device);
+            matches!(address, Some(StationAddress::Ip(at)) if at.ip().is_loopback())
+        };
         let may = |place: &str| {
             let place = self.device.place_named(place).ok();
-            let place = place.filter(|place| self.device.may_release(place).is_ok());
+            let place =
+                place.filter(|place| self.device.may_release(place).is_ok() && is_near(place));
             let may_write = |place: &WritePlace| self.device.may_write(place.device);
             let is_lost = |why| matches!(why, Err(WriteBlocked::DeviceLost(_)));
             May {
@@ -737,6 +743,10 @@ impl WriteHalf for Halting {
 
     fn place_named(&self, name: &str) -> Result<WritePlace, NotSent> {
         self.device.place_named(name)
+    }
+
+    fn address_of(&self, device: DeviceId) -> Option<StationAddress> {
+        self.device.address_of(device)
     }
 
     fn as_sent(&self, point: PointId, value: &DeviceValue) -> Result<DeviceValue, NotSent> {

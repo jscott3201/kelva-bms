@@ -33,6 +33,11 @@
 //! lost counts as [unconfirmed](ClaimState::Unconfirmed) until its slot was read on the right one. A release
 //! goes to the [place](Hold::place) that the claim was written to, wherever its point is now.
 //!
+//! **A write or a release to a device that is not on the loopback interface.** Until v0.6 Command closes, such a
+//! write is [refused](Refusal::NotOnLoopback), by the address that the device has in the driver's settings. A claim
+//! whose device is somewhere else now is neither read nor released. It stays open, and goes on as soon as the node
+//! starts with the device on loopback again. Reads are not concerned.
+//!
 //! **A release that empties a slot with somebody else's value.** Each try reads the slot first, and is sent
 //! only when the slot holds exactly the value that was sent or what the device reported after it. Until the
 //! claim was seen in its slot, the values of the claim before are the node's as well. A slot without a claim is
@@ -88,6 +93,7 @@ mod handle;
 mod held;
 mod ledger;
 mod level;
+mod loopback;
 mod path;
 mod request;
 mod settings;

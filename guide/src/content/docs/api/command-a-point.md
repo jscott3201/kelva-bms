@@ -10,6 +10,9 @@ and tells you what came of it. The value goes away by itself after 4 hours, or w
 There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
 one. Any program on the same machine can command a point. You give a name with each command, and
 **nobody checks it**.
+
+The node writes only to a device whose address is on loopback, such as `127.0.0.1`. It reads a device at any other
+address, and refuses every command to it.
 :::
 
 [Run the node](/configure/run-and-stop-the-node/) first. The steps use [curl](https://curl.se) and the address
@@ -141,7 +144,7 @@ then what the equipment does, or the device's own default.
    | `state.is` | Meaning |
    | --- | --- |
    | `over` | The claim has ended. `cause` says why. |
-   | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself. |
+   | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself, if the device is on loopback. |
 
    `ending` is a success that is not over yet. Read the claim until it is `over`.
 
@@ -178,6 +181,7 @@ It has the `claim` too, which is left out here. These are the codes that you may
 | --- | --- |
 | `level_table_not_confirmed` | Nobody has confirmed which priority each level has at this site. Nothing is written before that. |
 | `point_not_allowed` | The point is not on the list of those that may be written. |
+| `not_on_loopback` | The device of the point is not on loopback. The node writes to no other device, and no setting changes that. |
 | `held_by_another_system` | The slot holds a value that the node did not write. The node never overwrites it. |
 | `earlier_claim_open` | An earlier write on the point may still land. Wait for `retry_after_s`, then use a new key. Without `retry_after_s` the device has to answer first. |
 | `device_unreachable` | The device does not answer. Nothing was sent, and nothing is sent later. |

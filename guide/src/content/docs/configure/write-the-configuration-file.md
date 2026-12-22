@@ -185,6 +185,14 @@ The interface, the broadcast and the device need three different addresses. For 
 same machine, all three can be loopback addresses, such as `127.0.0.1`. The device then needs another port
 than the node, or another address. Loopback addresses and others do not go together.
 
+The node reads a device on a real network, and writes nothing to it. It writes only to a device whose address is on
+loopback, and no setting changes that. A command to any other device is refused with `not_on_loopback`.
+
+[Stop the node](/configure/run-and-stop-the-node/) before you give a device another address, and see that nothing is
+left on it. The node cannot release a value on a device that is no longer on loopback. It names each one in the log
+when it starts, and releases it once the file has the loopback address again. If the device stays elsewhere, release the
+value on the device yourself. The log goes on naming it.
+
 ### `[[points]]`
 
 One table for each point. No two points may have the same id, or the same object.

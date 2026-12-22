@@ -55,6 +55,9 @@ not cut it short.
 | A number | So many values may still be on the equipment. | Start the node again when the device answers. It releases them then, or at its next stop at the latest. |
 | `"not known"` | The node ended before it read its store. | Start the node again, and stop it when the line `the node runs` is there. |
 
+No start releases a value on a device that is
+[no longer on loopback](/configure/write-the-configuration-file/#device).
+
 `unrecorded` counts values whose last state is not in the store, because the disk did not take it. Put the disk right
 and start the node again. Then look at each point that the log names.
 

@@ -6,6 +6,8 @@ use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
+use tracing::field::display;
+use tracing::info;
 
 use super::CommandPath;
 use crate::collection::device_unit;
@@ -16,6 +18,7 @@ use crate::command::claim::{
 use crate::command::handle::Answer;
 use crate::command::held::{Held, refuse, replaced};
 use crate::command::ledger::{is_same_request, normal_end, normal_text, to_the_microsecond};
+use crate::command::loopback;
 use crate::command::request::WriteRequest;
 use crate::command::settings::LedgerError;
 use crate::command::verdict::{from_device, slot_of, to_device};
@@ -67,17 +70,35 @@ impl CommandPath {
         }
         let allowed = self.spots.get(&request.point);
         let allowed = allowed.and_then(|spot| spot.allowed.as_ref());
-        let checked = check(&request, &self.table, allowed, now.civil());
+        // It is judged by the very place that the order names. Nothing goes out without one.
+        let place = self.device.place_of(request.point);
+        let device = place.as_ref().ok().map(|place| place.device);
+        let on_loopback = device.map_or(Ok(()), |device| {
+            loopback::check(request.point, self.device.address_of(device).as_ref())
+        });
+        let checked = check(&request, &self.table, allowed, now.civil(), on_loopback);
         let made = match checked {
             Ok(length) => match self.unreadable(request.point) {
-                None => self.target(&request).await.map(|target| (target, length)),
+                None => {
+                    let target = self.target(&request, place).await;
+                    target.map(|target| (target, length))
+                }
                 Some(why) => Err(why),
             },
             Err(why) => Err(why),
         };
         match made {
             Ok((target, length)) => self.make(claim, target, length, now).await,
-            Err(why) => self.not_made(claim, None, why).await,
+            Err(why) => {
+                let rule = why.rule;
+                let answer = self.not_made(claim, None, why).await;
+                if rule == Refusal::NotOnLoopback {
+                    let claim = answer.claim.as_ref().map(|claim| display(claim.id));
+                    let (point, device) = (request.point, device.map(display));
+                    info!(claim, %point, device, rule = rule.code(), "a write is refused");
+                }
+                answer
+            }
         }
     }
 
@@ -120,13 +141,18 @@ impl CommandPath {
         })
     }
 
-    /// Where the write goes, when nothing stands in its way but what the slot may hold. An earlier claim on
-    /// the point is settled before: its slot is read if it is in doubt, and released if it is to end.
-    async fn target(&mut self, request: &WriteRequest) -> Result<Target, Refused> {
+    /// Where the write goes, when nothing stands in its way but what the slot may hold. That is `place`, where
+    /// the driver has the point. An earlier claim on the point is settled before: its slot is read if it is in
+    /// doubt, and released if it is to end.
+    async fn target(
+        &mut self,
+        request: &WriteRequest,
+        place: Result<WritePlace, NotSent>,
+    ) -> Result<Target, Refused> {
         let point = request.point;
         let slot = self.table.slot(request.level);
         let refusal = |why: NotSent| refusal(&why, slot);
-        let place = self.device.place_of(point).map_err(refusal)?;
+        let place = place.map_err(refusal)?;
         let value = to_device(&request.value).ok_or_else(|| refusal(NotSent::ValueNotHeld))?;
         let value = self.device.as_sent(point, &value).map_err(refusal)?;
         let may_write = self.device.may_write(place.device);
