@@ -45,6 +45,8 @@ pub struct Slots {
     release_takes: Duration,
     /// How long the driver says that an order may take.
     at_most: Duration,
+    /// The clock of the node, when that is not the one of the system.
+    pub clock: Option<Clock>,
 }
 
 impl Slots {
@@ -62,7 +64,7 @@ impl Slots {
         Levels {
             in_use: held.clone().map(|held| (8, Ok(held))).into_iter().collect(),
             present: Ok(held.unwrap_or(Value::Number(0.0))),
-            read: Clock::system().now(),
+            read: self.clock.clone().unwrap_or_else(Clock::system).now(),
         }
     }
 
