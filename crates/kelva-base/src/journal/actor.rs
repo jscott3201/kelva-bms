@@ -3,6 +3,8 @@
 use std::error::Error;
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use super::bytes::Value;
 use super::service::NodeService;
 use crate::id::{AgentId, ApplicationId, PersonId, ServiceId};
@@ -76,6 +78,23 @@ const GIVEN: &str = "given_by_caller";
 const OWN: &str = "own";
 
 impl Actor {
+    /// The same in the words of the journal, for a table of another crate that says who did something.
+    #[must_use]
+    pub fn words(&self) -> ActorWords {
+        let words = self.columns().map(Value::into_text);
+        let [kind, id, name, sponsor, session, origin, known] = words;
+        ActorWords {
+            // It is never missing.
+            kind: kind.unwrap_or_default(),
+            id,
+            name,
+            sponsor,
+            session,
+            origin,
+            known,
+        }
+    }
+
     /// The columns `actor_kind` to `actor_known`, in the order of the table.
     pub(super) fn columns(&self) -> [Value<'_>; 7] {
         let mut sponsor = None;
@@ -113,6 +132,46 @@ impl Actor {
             self.origin.as_ref().map(Mark::as_str).into(),
             known.into(),
         ]
+    }
+}
+
+/// An [`Actor`] in the words in which the journal has one. Another table keeps it whole, as the JSON of this type, in
+/// which what is missing is left out.
+///
+/// Its debug form does not show the name.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActorWords {
+    /// `person`, `agent`, `application`, `node_service` or `at_the_device`.
+    pub kind: String,
+    /// The id. There is none for a person whose name the caller gave and for somebody at the device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The name of that moment. It is somebody's text: show it as data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The id of the person whose agent it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sponsor: Option<String>,
+    /// The id of the session or the token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Where the call came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// How the node knows it: `signed_in`, `given_by_caller` or `own`. There is none for somebody at the device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<String>,
+}
+
+/// Without the name, because this goes into the log.
+impl fmt::Debug for ActorWords {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActorWords")
+            .field("kind", &self.kind)
+            .field("id", &self.id)
+            .field("known", &self.known)
+            .finish_non_exhaustive()
     }
 }
 

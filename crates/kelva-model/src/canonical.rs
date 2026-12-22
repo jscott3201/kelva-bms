@@ -64,6 +64,16 @@ pub fn write(document: &Value) -> Result<String, Refused> {
     }
 }
 
+/// The canonical text of one row, as it stands in that of its section: in the rows of its record, which stand in the
+/// document.
+pub(crate) fn write_row(fields: &Map<String, Value>) -> Result<String, Refused> {
+    let mut writer = Writer::default();
+    match writer.object(fields, 2) {
+        Ok(()) => Ok(writer.text),
+        Err(reason) => Err(Refused { reason, at: None }),
+    }
+}
+
 /// Reads a document from a text that need not be canonical, such as a file that a person has edited.
 ///
 /// [`write()`] gives the canonical text of what comes out. That can be longer than this one, as `1e15` is, and then
@@ -116,26 +126,29 @@ impl Writer {
                 }
                 self.text.push(']');
             }
-            Value::Object(members) => {
-                let depth = deeper(depth)?;
-                // The map has them in this order only while no crate of the build turns on a feature of
-                // serde_json that keeps the order of insertion.
-                let mut members: Vec<_> = members.iter().collect();
-                members
-                    .sort_by(|(one, _), (other, _)| one.encode_utf16().cmp(other.encode_utf16()));
-                self.text.push('{');
-                for (at, (key, value)) in members.into_iter().enumerate() {
-                    self.comma(at);
-                    self.string(key);
-                    self.text.push(':');
-                    self.value(value, depth)?;
-                }
-                self.text.push('}');
-            }
+            Value::Object(members) => self.object(members, depth)?,
         }
         if self.text.len() > MAX_BYTES {
             return Err(Reason::TooLong);
         }
+        Ok(())
+    }
+
+    /// Writes an object with these members, which stands in `depth` lists and objects.
+    fn object(&mut self, members: &Map<String, Value>, depth: usize) -> Result<(), Reason> {
+        let depth = deeper(depth)?;
+        // The map has them in this order only while no crate of the build turns on a feature of
+        // serde_json that keeps the order of insertion.
+        let mut members: Vec<_> = members.iter().collect();
+        members.sort_by(|(one, _), (other, _)| one.encode_utf16().cmp(other.encode_utf16()));
+        self.text.push('{');
+        for (at, (key, value)) in members.into_iter().enumerate() {
+            self.comma(at);
+            self.string(key);
+            self.text.push(':');
+            self.value(value, depth)?;
+        }
+        self.text.push('}');
         Ok(())
     }
 

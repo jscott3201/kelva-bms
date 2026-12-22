@@ -63,6 +63,7 @@ use kelva_base::store::{Shape, StoreError};
 use rusqlite::Transaction;
 
 use self::row::Row;
+pub(crate) use self::row::{document, time_from_micros};
 use crate::document::SectionDocument;
 use crate::section::Section;
 
@@ -71,6 +72,10 @@ pub const SHAPES: [Shape; 2] = [row::DOCUMENTS, row::REVISIONS];
 
 /// The most bytes in each of the publisher, the summary and the version of the node.
 pub const MAX_WORDS: usize = 256;
+
+/// The most revisions in a [`page`], whatever is asked for. It is more than fit on a screen, and a page of them takes
+/// milliseconds: each is a row of a few kilobytes.
+pub const LONGEST_PAGE: usize = 100;
 
 /// The most bytes in the pins of a build, as the JSON object that is stored.
 pub const MAX_PINS: usize = 4096;
@@ -135,6 +140,21 @@ impl Digests {
             section_digest: self.sections[section as usize],
         }
     }
+}
+
+/// What the record of a published revision says, without what the revision says in any section.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevisionRecord {
+    /// What names the revision and its sections.
+    pub digests: Digests,
+    /// When it was published, to the microsecond.
+    pub published_at: SystemTime,
+    /// Who published it.
+    pub publisher: String,
+    /// What it changed, in the publisher's words.
+    pub summary: String,
+    /// The build that checked it.
+    pub checked_by: Build,
 }
 
 /// A published revision, as it was published.
@@ -250,8 +270,53 @@ pub fn head(moment: &Transaction<'_>) -> Result<Option<Revision>, Unreadable> {
 /// [`Unreadable`], which tells a revision that was never published from one that is gone, as far as
 /// [`head`] can.
 pub fn read(moment: &Transaction<'_>, revision: u64) -> Result<Revision, Unreadable> {
+    found(moment, revision)?.revision(moment)
+}
+
+/// The record of the newest revision, without its documents. `None` when nothing was published.
+///
+/// # Errors
+///
+/// Those of [`head`], but for a document that is altered: nobody looks at one.
+pub fn head_record(moment: &Transaction<'_>) -> Result<Option<RevisionRecord>, Unreadable> {
+    row::head(moment)?.map(Row::record).transpose()
+}
+
+/// The record of the revision with this number, without its documents.
+///
+/// # Errors
+///
+/// Those of [`read`](fn@read), but for a document that is altered: nobody looks at one.
+pub fn read_record(moment: &Transaction<'_>, revision: u64) -> Result<RevisionRecord, Unreadable> {
+    found(moment, revision)?.record()
+}
+
+/// The records of at most `most` revisions, the newest first, and never more than [`LONGEST_PAGE`]. They are the ones
+/// right before `older_than`, or the newest of all for `None`.
+///
+/// Whoever wants the next page asks for what is older than the last one here, until that is the revision 1. A page goes
+/// by the number and not by a place in the list, so a revision that is published meanwhile moves nothing.
+///
+/// # Errors
+///
+/// Those of [`read_record`] for any revision of the page, also for one that is gone, and when the last revision is
+/// gone. There is no page then, because one that leaves something out looks like a whole one.
+pub fn page(
+    moment: &Transaction<'_>,
+    older_than: Option<u64>,
+    most: usize,
+) -> Result<Vec<RevisionRecord>, Unreadable> {
+    let head = row::head(moment)?.map_or(0, |head| head.number.unsigned_abs());
+    let newest = older_than.map_or(head, |number| head.min(number.saturating_sub(1)));
+    let most = most.min(LONGEST_PAGE) as u64;
+    let numbers = newest.saturating_sub(most) + 1..=newest;
+    let records = numbers.rev().map(|number| read_record(moment, number));
+    records.collect()
+}
+
+fn found(moment: &Transaction<'_>, revision: u64) -> Result<Row, Unreadable> {
     if let Some(row) = row::find(moment, revision)? {
-        return row.revision(moment);
+        return Ok(row);
     }
     // The head is altered as well when it is not there, and that is told first.
     let head = row::head(moment)?.map(|row| row.digests()).transpose()?;
@@ -410,4 +475,4 @@ impl Error for Unreadable {}
 impl Error for NotPublished {}
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

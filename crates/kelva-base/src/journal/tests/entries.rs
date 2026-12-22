@@ -199,7 +199,25 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
         ),
     ];
     let (actors, expected): (Vec<_>, Vec<_>) = actors.into_iter().unzip();
-    for actor in actors {
+    for (actor, expected) in actors.into_iter().zip(&expected) {
+        let words = actor.words();
+        let or_dash = |word: &Option<String>| word.clone().unwrap_or_else(|| "-".to_owned());
+        let ActorWords { kind, .. } = &words;
+        let others = [
+            &words.id,
+            &words.name,
+            &words.sponsor,
+            &words.session,
+            &words.origin,
+            &words.known,
+        ];
+        let others = others.map(or_dash).join(" ");
+        assert_eq!(&format!("{kind} {others}"), expected);
+        // Another table keeps exactly these, and says nothing of what is missing.
+        let kept = serde_json::to_string(&words).unwrap();
+        assert!(!kept.contains("null"), "{kept}");
+        assert_eq!(serde_json::from_str::<ActorWords>(&kept).unwrap(), words);
+        assert!(!format!("{words:?}").contains("Ada"));
         let entry = altered(|act| act.actor = actor).unwrap();
         writer.change(|change| append(change, &entry)).unwrap();
     }
@@ -286,6 +304,7 @@ fn a_stamp_has_a_number_that_a_store_can_have_counted_or_none() {
         let boot = BootId::new("boot-1").unwrap();
         Stamps::new(stamps().0.clock(), boot, start)
     };
+    assert_eq!(of(None).unwrap().now().at_utc_us(), 100_000_000);
     let highest = i64::MAX.unsigned_abs();
     for start in [0, highest + 1, u64::MAX] {
         assert_eq!(of(Some(start)).err(), Some(NotAStart), "{start}");

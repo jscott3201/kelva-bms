@@ -1,0 +1,233 @@
+//! That a draft keeps what somebody put into it, whatever happens, and takes nothing that it should not.
+
+mod bounds;
+mod changes;
+mod lock_time;
+mod steps;
+mod storage;
+
+use std::fmt::Debug;
+use std::time::{Duration, UNIX_EPOCH};
+
+use kelva_base::clock::{BootId, SimulatedClock};
+use kelva_base::id::{Id, Kind};
+use kelva_base::journal::{self, Mark, Name, Stamps, Who};
+use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
+use rusqlite::Connection;
+use serde_json::json;
+
+use super::*;
+use crate::document::SectionDocument;
+use crate::revision::tests::{Folder, by_hand, publish_on};
+use crate::section::Section;
+use crate::tests::declared;
+
+/// The name of the person in these tests, which nothing but the column for it may show.
+const PERSON: &str = "Ada Example";
+
+/// A node with a site revision, in which `pt_1` is a fan and `pt_2` a pump.
+struct Site {
+    folder: Folder,
+    writer: Writer,
+    clock: SimulatedClock,
+    stamps: Stamps,
+}
+
+fn tables() -> [Shape; 6] {
+    let [documents, revisions] = revision::SHAPES;
+    let [drafts, changes] = SHAPES;
+    let (entries, subjects) = (journal::SHAPE, journal::SUBJECT_SHAPE);
+    [documents, revisions, drafts, changes, entries, subjects]
+}
+
+fn writer(folder: &Folder) -> Writer {
+    let store = Store::open(&folder.file()).unwrap();
+    store.writer(&tables()).unwrap()
+}
+
+/// The id number `number` of its kind.
+fn id<K: Kind>(number: u8) -> Id<K> {
+    Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+/// The `drivers` section with a point of this name for each key.
+fn points(names: &[(&str, &str)]) -> SectionDocument {
+    let rows = names.iter();
+    let rows = rows.map(|(key, name)| ((*key).to_owned(), Value::Object(named(name))));
+    let document = json!({ "point": Value::Object(rows.collect()) });
+    SectionDocument::of(declared::RECORDS, Section::Drivers, &document).unwrap()
+}
+
+/// A row that has only a name.
+fn named(name: &str) -> Fields {
+    fields(json!({ "name": name }))
+}
+
+fn fields(row: Value) -> Fields {
+    let Value::Object(fields) = row else {
+        panic!("{row} is no row");
+    };
+    fields
+}
+
+/// That this point is to be so.
+fn point<'a>(key: &'a str, after: Option<&'a Fields>) -> RowChange<'a> {
+    RowChange {
+        record: "point",
+        key,
+        after,
+        reason: None,
+    }
+}
+
+impl Site {
+    fn new() -> Self {
+        let folder = Folder::new();
+        let mut writer = writer(&folder);
+        let head = points(&[("pt_1", "Fan"), ("pt_2", "Pump")]);
+        publish_on(&mut writer, None, &[head]).unwrap();
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
+        let boot = BootId::new("boot-1").unwrap();
+        let stamps = Stamps::new(clock.clock(), boot, Some(7)).unwrap();
+        Self {
+            folder,
+            writer,
+            clock,
+            stamps,
+        }
+    }
+
+    /// A person, now.
+    fn by(&self) -> By {
+        let name = Name::new(PERSON).unwrap();
+        By {
+            actor: Actor {
+                who: Who::Person { id: id(9), name },
+                session: Some(Mark::new("session-4").unwrap()),
+                origin: None,
+            },
+            stamp: self.stamps.now(),
+            operation: Some("draft.change"),
+        }
+    }
+
+    /// Stores a step in a change of its own.
+    fn store(&mut self, step: &Prepared) -> Result<DraftRef, ChangeError<DraftRefused>> {
+        self.writer.change(|change| step.store(change))
+    }
+
+    /// Opens the draft number `number`.
+    fn open(&mut self, number: u8) -> DraftRef {
+        let step = open(id(number), "Rename the fans", &self.by()).unwrap();
+        self.store(&step).unwrap()
+    }
+
+    /// Prepares changes of the records for the tests.
+    fn prepared(
+        &mut self,
+        draft: DraftRef,
+        changes: &[RowChange<'_>],
+    ) -> Result<Prepared, DraftRefused> {
+        let (by, source) = (self.by(), Source::Workspace);
+        let writer = &mut self.writer;
+        writer.read(|moment| add_of(declared::RECORDS, moment, draft, changes, source, &by))
+    }
+
+    /// Adds changes that a draft can take.
+    fn add(&mut self, draft: DraftRef, changes: &[RowChange<'_>]) -> DraftRef {
+        let step = self.prepared(draft, changes).unwrap();
+        self.store(&step).unwrap()
+    }
+
+    /// Prepares to take a change back.
+    fn taking_back(&mut self, draft: DraftRef, ordinal: u64) -> Result<Prepared, DraftRefused> {
+        let by = self.by();
+        let writer = &mut self.writer;
+        writer.read(|moment| take_back(moment, draft, ordinal, &by))
+    }
+
+    fn take_back(&mut self, draft: DraftRef, ordinal: u64) -> DraftRef {
+        let step = self.taking_back(draft, ordinal).unwrap();
+        self.store(&step).unwrap()
+    }
+
+    fn discard(&mut self, draft: DraftRef) -> DraftRef {
+        let step = discard(draft, &self.by()).unwrap();
+        self.store(&step).unwrap()
+    }
+
+    fn read(&mut self, id: DraftId) -> Result<Draft, DraftRefused> {
+        self.writer.read(|moment| read(moment, id))
+    }
+
+    /// Every change of a draft, page by page.
+    fn changes(&mut self, id: DraftId) -> Vec<DraftChange> {
+        let mut all: Vec<DraftChange> = Vec::new();
+        loop {
+            let last = all.last().map_or(0, |change| change.ordinal);
+            let page = self.writer.read(|moment| changes(moment, id, last));
+            let page = page.unwrap();
+            if page.is_empty() {
+                return all;
+            }
+            // Or it would never end.
+            assert!(page[0].ordinal > last);
+            all.extend(page);
+        }
+    }
+
+    /// The kind, the subject and the body of every entry of the journal.
+    fn entries(&self) -> Vec<(String, String, Value)> {
+        let reader = Connection::open(self.folder.file()).unwrap();
+        let sql = "SELECT kind, subject, body FROM base_journal ORDER BY sequence";
+        let mut query = reader.prepare(sql).unwrap();
+        let rows = query.query_map([], |row| {
+            let body: String = row.get("body")?;
+            let body = serde_json::from_str(&body).unwrap();
+            Ok((row.get("kind")?, row.get("subject")?, body))
+        });
+        rows.unwrap().map(Result::unwrap).collect()
+    }
+
+    /// Everything that the drafts and the journal have, as text.
+    fn everything(&self) -> Vec<String> {
+        let reader = Connection::open(self.folder.file()).unwrap();
+        let of = |table: &str| {
+            let sql = format!("SELECT * FROM {table}");
+            let mut query = reader.prepare(&sql).unwrap();
+            let count = query.column_count();
+            let rows = query.query_map([], |row| {
+                let columns = (0..count).map(|at| row.get::<_, rusqlite::types::Value>(at));
+                Ok(format!(
+                    "{table}: {:?}",
+                    columns.collect::<Result<Vec<_>, _>>()?
+                ))
+            });
+            rows.unwrap().map(Result::unwrap).collect::<Vec<_>>()
+        };
+        let tables = [
+            "model_draft",
+            "model_draft_change",
+            "base_journal",
+            "base_journal_subject",
+        ];
+        tables.into_iter().flat_map(of).collect()
+    }
+}
+
+/// The refusal of a step of which nothing is stored.
+fn refused<T: Debug>(result: Result<T, ChangeError<DraftRefused>>) -> DraftRefused {
+    match result {
+        Err(ChangeError::NotStored(refusal)) => refusal,
+        other => panic!("{other:?} is no refusal"),
+    }
+}
+
+/// The refusal of a step that was not even prepared.
+fn unprepared(result: Result<Prepared, DraftRefused>) -> DraftRefused {
+    // A step has no debug form.
+    match result {
+        Err(refusal) => refusal,
+        Ok(_) => panic!("it was prepared"),
+    }
+}
