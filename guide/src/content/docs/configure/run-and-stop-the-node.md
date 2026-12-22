@@ -107,7 +107,7 @@ each time that its state changes.
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
-| `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran: stop the node, which releases its values, and give it a new `path`. |
+| `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
 
 ## When the node does not start
@@ -128,6 +128,15 @@ The line `the node does not start` gives the cause:
 
 The old store may still have values that are on the equipment. Release them before you give the node a new `path`. A node
 with a new store does not know of them.
+
+Look at the last lines of the log from the last time that the node ran:
+
+- `claims_left=0` means that nothing is left on the equipment.
+- With another number, look for the lines with `a claim`, such as `a claim is not released`. Each one names a point that
+  may still hold a value of the node. Release it on the device yourself.
+- Without a number, nobody knows. Look at every point in the `allow_list`.
+
+Do not go by the exit code. It is 1 also when every value was released and the store could not record that.
 
 | Words after the colon | What it means | How to release the values |
 | --- | --- | --- |

@@ -246,6 +246,26 @@ async fn a_stop_releases_the_values_when_the_table_of_the_claims_was_altered() {
     assert!(words.contains("the table points_claim "), "{words}");
 }
 
+/// The same with a device that does not answer. The value stays, and only the last lines say where: no node starts with
+/// this store, and one with a new store does not know of it.
+#[tokio::test(start_paused = true)]
+async fn a_stop_names_what_it_left_when_the_table_was_altered_and_the_device_is_silent() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    store.execute(alters, []).unwrap();
+    building.device.stop_answering();
+    let stopped = node.node.stop().await;
+    assert_eq!(stopped.claims.as_ref().unwrap().on_the_equipment(), 1);
+    let told = log.with("a claim is not released");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(&fan().to_string()), "{told:?}");
+    building.device.resume_answering();
+    assert_eq!(building.slot(FAN).await, Some(ON));
+}
+
 /// The store is gone, so the command is refused and nothing is sent for it. The store does not know of it either, and
 /// that matters to nobody.
 #[tokio::test(start_paused = true)]
