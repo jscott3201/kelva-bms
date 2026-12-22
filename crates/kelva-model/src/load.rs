@@ -38,8 +38,9 @@ use crate::draft::{LARGEST_CALL, MOST_IN_A_CALL};
 /// | New rows with the longest keys | 235 |
 ///
 /// This is on macOS. There the process grows by 14 to 19 MB with each further plan and publish: the allocator keeps large
-/// blocks that are free, to use them again, and nothing of an older plan is left. On Linux with glibc all of these take
-/// less, and a process that plans and publishes 30 times does not grow.
+/// blocks that are free, to use them again, and nothing of an older plan is left. On Linux with glibc, in a container, what
+/// can be published takes 107 to 196 MB, and what has findings at most 212. A process that plans 30 times stays at 118 to
+/// 124 MB there.
 pub const HEAVIEST_LOAD: usize = 210_000_000;
 
 /// The most bytes that a head takes, counted in the same way. It leaves room for one full call of changes, so a site that
