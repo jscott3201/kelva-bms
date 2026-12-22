@@ -102,6 +102,7 @@ each time that its state changes.
 
 | Line | What it tells |
 | --- | --- |
+| `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
@@ -118,7 +119,8 @@ The line `the node does not start` gives the cause:
 | `it cannot take the port of its API` | Another program has the address. Stop it, or change `address` in `[api]`. |
 | `another node has the store open` | Two nodes cannot share a store. Stop the other one, or give this one a `path` of its own. |
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
-| `the store cannot be opened` | The file belongs to another program, is damaged, or the disk is full. |
+| `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
+| `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
 | `command authority does not start`, or `the fault events in the store cannot be opened` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 
@@ -129,5 +131,6 @@ with a new store does not know of them.
 
 | Words after the colon | What it means | How to release the values |
 | --- | --- | --- |
-| `has another shape than this node's` | Another version of the node made the store. | Run that version with the old store, and stop it. |
+| `has another shape than this node's` | Another version of the node made the store, or somebody changed the table that the line names. | Run the version that made it with the old store, and stop it. If a person changed the table, release them on the device yourself. |
+| `the start counter of the node store has its highest number` | Somebody changed the store. No node can start with it any more. | Release them on the device yourself. |
 | `database disk image is malformed` | The file is damaged, and no version can read it. | Release them on the device yourself. |
