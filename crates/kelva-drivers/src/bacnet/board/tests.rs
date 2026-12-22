@@ -37,7 +37,11 @@ fn board_with(clock: &SimulatedClock, limits: Limits) -> Board {
         },
         limits,
     };
-    Board::new(settings.check().unwrap(), clock.clock())
+    Board::new(
+        settings.check().unwrap(),
+        clock.clock(),
+        Heartbeat::default(),
+    )
 }
 
 /// `count` analog inputs, as points of the same numbers.

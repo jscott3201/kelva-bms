@@ -40,6 +40,7 @@ use std::time::Duration;
 use bacnet_ops::limits::TokenBucket;
 use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
+use kelva_base::supervision::Heartbeat;
 use tokio::sync::Notify;
 
 pub(super) use self::call::{AllTurns, Call, Turn, Turns};
@@ -58,6 +59,8 @@ use crate::contract::{
 
 pub(super) struct Board {
     pub(super) clock: Clock,
+    /// Where the task of the network marks that it goes on. Nobody else does.
+    pub(super) heartbeat: Heartbeat,
     pub(super) settings: Checked,
     pub(super) log: ExchangeLog,
     /// Tells the network's task that points are new.
@@ -71,7 +74,7 @@ pub(super) struct Board {
 }
 
 impl Board {
-    pub(super) fn new(settings: Checked, clock: Clock) -> Self {
+    pub(super) fn new(settings: Checked, clock: Clock, heartbeat: Heartbeat) -> Self {
         let now = clock.now();
         let limits = settings.limits;
         Self {
@@ -98,6 +101,7 @@ impl Board {
             }),
             settings,
             clock,
+            heartbeat,
         }
     }
 

@@ -12,6 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
 
 use crate::instance::Instance;
@@ -37,7 +38,8 @@ pub struct ScanThread {
 impl ScanThread {
     /// Starts a thread that runs `instance` on the values of `latest` and gives every record to `sink`.
     ///
-    /// `clock` is the clock that `latest` judges ages with, and that the instance was started at.
+    /// `clock` is the clock that `latest` judges ages with, and that the instance was started at. The thread marks
+    /// `heartbeat` before each wait, which is a second at most.
     ///
     /// # Errors
     ///
@@ -47,12 +49,14 @@ impl ScanThread {
         latest: LatestValues,
         clock: Clock,
         sink: impl FrameSink + 'static,
+        heartbeat: Heartbeat,
     ) -> io::Result<Self> {
         let (stop, stopped) = channel();
         let thread = thread::Builder::new()
             .name("kelva-scan".to_owned())
             .spawn(move || {
                 scan(instance, &latest, &clock, sink, |wait| {
+                    heartbeat.mark();
                     goes_on(&stopped, wait)
                 })
             })?;

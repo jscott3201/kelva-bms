@@ -22,6 +22,15 @@ pub fn last(building: &Building) -> Json {
     serde_json::from_str(&last[0]).unwrap()
 }
 
+/// The bodies of the changes of the parts that have an entry.
+pub fn changes(building: &Building) -> Vec<Json> {
+    let bodies = "SELECT body FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
+    let bodies = ask(building, bodies).into_iter();
+    bodies
+        .map(|body| serde_json::from_str(&body).unwrap())
+        .collect()
+}
+
 /// How many claims the last entry has as left on the equipment, and how many ends as not stored.
 pub fn counts(building: &Building) -> [Json; 2] {
     let last = last(building);
@@ -83,12 +92,17 @@ async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_what_it_
             json!("not_known"),
         ),
         (
-            "started part=driver",
+            "part=driver before=starting after=running",
             "points_claim",
             "command_authority",
             json!("not_known"),
         ),
-        ("started part=scan thread", "faults_event", "api", json!(0)),
+        (
+            "part=scan thread before=starting after=running",
+            "faults_event",
+            "api",
+            json!(0),
+        ),
     ] {
         let (building, node) = Building::with_node().await;
         assert!(node.node.stop().await.is_in_order());

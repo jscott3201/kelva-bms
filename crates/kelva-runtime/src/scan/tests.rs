@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::num::NonZeroUsize;
-use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+use std::time::Instant;
 
 use super::*;
 use crate::frame::{Answer, Frame, NotEvaluated, RunStart};
@@ -151,7 +152,7 @@ fn thread(sink: impl FrameSink + 'static) -> ScanThread {
     let table = Table::new();
     let clock = Clock::system();
     let instance = Instance::start(table.bound(), clock.now());
-    ScanThread::start(instance, table.latest, clock, sink).unwrap()
+    ScanThread::start(instance, table.latest, clock, sink, Heartbeat::default()).unwrap()
 }
 
 #[test]
@@ -166,6 +167,29 @@ fn a_thread_gives_its_first_frame_at_once_and_stops_without_waiting_for_the_next
         frames.recv_timeout(PATIENCE),
         Err(RecvTimeoutError::Disconnected)
     );
+}
+
+/// The clock stands, so the next frame never comes due, as if the rule had a period of an hour.
+#[test]
+fn a_thread_without_a_frame_to_run_shows_each_second_that_it_goes_on() {
+    let table = Table::new();
+    let clock = table.clock.clock();
+    let instance = Instance::start(table.bound(), clock.now());
+    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
+    let heartbeat = Heartbeat::default();
+    let mut pulse = heartbeat.pulse();
+    let thread = ScanThread::start(instance, table.latest, clock, queue, heartbeat).unwrap();
+    let _first = frames.recv_timeout(PATIENCE).unwrap();
+    let mut marks = 0;
+    let began = Instant::now();
+    // The first of them may belong to the frame.
+    while marks < 3 {
+        assert!(began.elapsed() < PATIENCE);
+        std::thread::sleep(Duration::from_millis(5));
+        marks += u8::from(pulse.look(LONGEST_WAIT).is_zero());
+    }
+    assert_eq!(frames.try_recv(), Err(TryRecvError::Empty));
+    thread.stop().unwrap();
 }
 
 #[test]

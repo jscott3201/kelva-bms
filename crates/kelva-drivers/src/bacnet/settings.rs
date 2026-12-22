@@ -11,6 +11,7 @@ use bacnet_types::enums::ObjectType;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::id::{DeviceId, NetworkId};
 
+use super::connection::CLOSING;
 use crate::contract::StationAddress;
 
 /// The largest instance a device can have. The one above it stands for any device.
@@ -202,6 +203,18 @@ impl Limits {
             return Err(InvalidSettings::Limit(name));
         }
         NonZeroUsize::new(self.exchanges_kept).ok_or(InvalidSettings::Limit("exchanges_kept"))
+    }
+
+    /// How long an order may take at most, with the wait for its turn. Nobody waits longer for a turn behind one
+    /// either.
+    ///
+    /// An order has four steps: the slot is read, written and read back, and then the flags are read. The first two
+    /// are done once more when what was read is too old by then. Before it are the reads that are under way, side by
+    /// side, or a link that is closed for a new one. Each step and each read ends after the
+    /// [longest call](Self::longest_call).
+    pub(super) fn longest_order(&self) -> Duration {
+        const STEPS: u32 = 4 + 2;
+        self.longest_call.saturating_mul(1 + STEPS) + CLOSING
     }
 }
 

@@ -23,6 +23,8 @@
 //!
 //! # The order of the stop
 //!
+//! The limits are in the specification of each part.
+//!
 //! | Step | What it does | Limit |
 //! | --- | --- | --- |
 //! | API | takes nothing new, and lets the requests that run end | 12 s |
@@ -44,22 +46,32 @@
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.
 //!
+//! # A part that hangs
+//!
+//! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
+//! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The log
+//! says so, and the [journal](kelva_base::journal) has it. Nothing is stopped or started for that yet.
+//!
 //! # A part that ends by itself
 //!
 //! Nothing is started again in place. [`Node::until_it_is_to_stop`] tells of the first part that ended without
 //! being asked, and then the node has to be stopped like any other time. What is left of it would show old values,
 //! find no fault, or let a command stand for longer than it may.
 //!
-//! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and the command authority note,
+//! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), the supervision note,
+//! `docs/design/supervision-recovery.md` (AIO-537), and the command authority note,
 //! `docs/design/command-authority.md` (AIO-15). What the journal has of a start and a stop is in the data schema note,
 //! `docs/design/data-and-service-patterns.md` (AIO-446).
 
 pub mod claims;
+mod entries;
 pub mod health;
 mod journal;
 mod lock;
 mod parts;
+mod specs;
 mod start;
+mod supervisor;
 mod watching;
 
 use std::error::Error;
@@ -69,6 +81,7 @@ use std::net::SocketAddr;
 
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::store::{ChangeError, StoreError};
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::{Driver, WatchRefused};
 use kelva_faults::recorder;
@@ -87,6 +100,7 @@ use self::journal::Cause;
 pub use self::journal::NotCounted;
 pub use self::lock::NotLocked;
 use self::parts::Parts;
+use self::supervisor::Supervisor;
 use crate::configuration::Configuration;
 
 /// What a node needs and its configuration does not say.
@@ -98,7 +112,7 @@ pub struct Outside<Connect> {
     pub boot: BootId,
     /// The [port of the API](bind), which nobody can connect to yet.
     pub port: TcpSocket,
-    /// Starts the driver of the network. It is called once.
+    /// Starts the driver of the network, which marks the heartbeat that it gets. It is called once.
     pub connect: Connect,
 }
 
@@ -230,10 +244,14 @@ impl Node {
         asked: watch::Receiver<bool>,
     ) -> Result<Self, NotStarted>
     where
-        Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
+        Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
-        let mut parts = Parts::default();
         let clock = outside.clock.clone();
+        let supervisor = Supervisor::start(clock.clone()).map_err(|error| NotStarted {
+            why: StartFailed::Supervisor(error),
+            stopped: Box::default(),
+        })?;
+        let mut parts = Parts::under(supervisor);
         match start::start(&configuration, outside, &asked, &mut parts).await {
             Ok(sources) => Ok(Self {
                 parts,
@@ -260,6 +278,7 @@ impl Node {
         };
         let Ended { part, cause } = &ended;
         error!(%part, cause, "a part ended without being asked, and the node stops");
+        self.parts.supervisor.ended(*part);
         self.parts.ended = Some(ended.clone());
         Why::Ended(ended)
     }
@@ -290,6 +309,8 @@ impl Node {
 pub enum StartFailed {
     /// It was told to stop before every part was up.
     Asked,
+    /// The operating system gave no thread for what watches the parts.
+    Supervisor(io::Error),
     /// The store cannot be locked, or another node has it.
     Lock(NotLocked),
     /// The store cannot be opened, or a table in it is not as this node makes it.
@@ -323,6 +344,9 @@ impl fmt::Display for StartFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Asked => f.write_str("the node was told to stop before it was up"),
+            Self::Supervisor(error) => {
+                write!(f, "there is no thread to watch the parts: {error}")
+            }
             Self::Lock(error) => error.fmt(f),
             Self::Store(error) => write!(f, "the store cannot be opened: {error}"),
             Self::NotCounted(error) => write!(f, "this start cannot be counted: {error}"),

@@ -9,6 +9,7 @@ use kelva_api::{State, WatchedRule, serve};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, start as start_counter};
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
@@ -30,7 +31,7 @@ use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
-use super::{Ended, Outside, Part, StartFailed, claims};
+use super::{Ended, Outside, Part, StartFailed, claims, specs};
 use crate::configuration::Configuration;
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
@@ -64,7 +65,7 @@ pub(super) async fn start<Connect>(
     parts: &mut Parts,
 ) -> Result<Sources, StartFailed>
 where
-    Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
+    Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
 {
     let Outside {
         clock,
@@ -72,6 +73,9 @@ where
         port,
         connect,
     } = outside;
+    // Every part shows it here when it is up, and what becomes of it after that.
+    let supervisor = &parts.supervisor;
+    supervisor.add(Part::Store, specs::STORE);
     let file: Arc<Path> = configuration.store().into();
 
     go_on(asked)?;
@@ -98,9 +102,9 @@ where
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
     let count = move || count_this_start(&counted, by_clock, in_boot);
     let (start, journal) = on_disk(Part::Store, count).await??;
-    parts.journal = Some(journal);
+    supervisor.keep(journal);
     info!(start, "this start has its number");
-    started(Part::Store);
+    supervisor.runs(Part::Store);
 
     go_on(asked)?;
     let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
@@ -110,7 +114,8 @@ where
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
 
     go_on(asked)?;
-    let driver = connect(configuration.network().clone(), clock.clone());
+    let heartbeat = supervisor.watch(Part::Driver, specs::DRIVER);
+    let driver = connect(configuration.network().clone(), clock.clone(), heartbeat);
     let driver = driver.map_err(StartFailed::Driver)?;
     let Driver {
         read, write, task, ..
@@ -119,7 +124,7 @@ where
         read: Arc::clone(&read),
         task,
     });
-    started(Part::Driver);
+    supervisor.runs(Part::Driver);
 
     go_on(asked)?;
     let settings = CommandSettings {
@@ -132,7 +137,8 @@ where
         },
     };
     let path_clock = clock.clone();
-    let path = move || CommandPath::open(settings, write, &store, path_clock);
+    let heartbeat = supervisor.watch(Part::Commands, specs::COMMANDS);
+    let path = move || CommandPath::open(settings, write, &store, path_clock, heartbeat);
     let path = on_disk(Part::Commands, path).await?;
     let (path, commands) = path.map_err(StartFailed::Commands)?;
     let by = claims::writer().map_err(|error| ended(Part::Commands, error.to_string()))?;
@@ -158,34 +164,37 @@ where
     let sources = configuration.points().iter().map(|it| it.source.clone());
     let updates = read.watch(sources.collect());
     let mut updates = updates.map_err(StartFailed::Watch)?;
-    let collector = Arc::new(Collector::new(intake));
+    let heartbeat = supervisor.watch(Part::Collection, specs::COLLECTION);
+    let collector = Arc::new(Collector::new(intake, heartbeat));
     let taking = Arc::clone(&collector);
     let collection = async move {
         taking.run(&mut updates).await;
         Ok(())
     };
     parts.collection = Some(Task::spawn(collection));
-    started(Part::Collection);
+    supervisor.runs(Part::Collection);
     authority.path = Some(Task::spawn(async move { match path.run().await {} }));
-    started(Part::Commands);
+    supervisor.runs(Part::Commands);
 
     go_on(asked)?;
     let rule = configuration.rule();
     let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
     let bound = bound.map_err(StartFailed::Rule)?;
     let (queue, frames) = frame_queue(FRAMES);
-    let recording = recorder.start(frames, clock.clone());
+    let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
+    let recording = recorder.start(frames, clock.clone(), heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
     let monitor = recording.monitor();
     parts.recording = Some(Recorded {
         recording,
         monitor: monitor.clone(),
     });
-    started(Part::Recorder);
+    supervisor.runs(Part::Recorder);
+    let heartbeat = supervisor.watch(Part::Scan, specs::SCAN);
     let instance = Instance::start(bound, clock.now());
-    let scan = ScanThread::start(instance, latest.clone(), clock.clone(), queue);
+    let scan = ScanThread::start(instance, latest.clone(), clock.clone(), queue, heartbeat);
     parts.scan = Some(scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?);
-    started(Part::Scan);
+    supervisor.runs(Part::Scan);
 
     go_on(asked)?;
     let sources = Sources {
@@ -219,20 +228,17 @@ where
         // It is told to stop, or nobody can tell it any more.
         let _ = stopped.await;
     };
+    let heartbeat = supervisor.watch(Part::Api, specs::API);
     let api = async move {
-        let ended = serve(listener, state, stopped).await;
+        let ended = serve(listener, state, heartbeat, stopped).await;
         ended.map_err(|error| error.to_string())
     };
     parts.api = Some(Api {
         stop,
         task: Task::spawn(api),
     });
-    started(Part::Api);
+    supervisor.runs(Part::Api);
     Ok(sources)
-}
-
-fn started(part: Part) {
-    info!(%part, "started");
 }
 
 fn ended(part: Part, cause: String) -> StartFailed {

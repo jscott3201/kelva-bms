@@ -54,6 +54,7 @@ use std::time::Duration;
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
 use kelva_base::store::{ChangeError, Store, Writer};
+use kelva_base::supervision::Heartbeat;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::FrameReceiver;
@@ -121,12 +122,18 @@ impl Recorder {
     /// Starts a thread that records the frames of `frames` until it is told to stop.
     ///
     /// `frames` must be those of the rule and the equipment that this recorder was opened for: a frame
-    /// does not say whose it is. `clock` is the clock that they were read at.
+    /// does not say whose it is. `clock` is the clock that they were read at. The thread marks `heartbeat` each time
+    /// that it has looked at the queue and tried to store an event.
     ///
     /// # Errors
     ///
     /// When the operating system cannot start a thread.
-    pub fn start(self, frames: FrameReceiver, clock: Clock) -> io::Result<Recording> {
+    pub fn start(
+        self,
+        frames: FrameReceiver,
+        clock: Clock,
+        heartbeat: Heartbeat,
+    ) -> io::Result<Recording> {
         let live = Live::new(&self.changes, frames.status(), clock);
         let monitor = live.monitor();
         let (stop, stopped) = channel();
@@ -135,6 +142,7 @@ impl Recorder {
             frames,
             stopped,
             live,
+            heartbeat,
             storage_fails: false,
             longest_wait: LONGEST_WAIT,
         };
@@ -314,6 +322,7 @@ struct Worker {
     frames: FrameReceiver,
     stopped: Receiver<()>,
     live: Live,
+    heartbeat: Heartbeat,
     /// Whether the last try to store an event failed.
     storage_fails: bool,
     longest_wait: Duration,
@@ -348,6 +357,7 @@ impl Worker {
     /// Looks at the queue once and tries once to store an event. When there is nothing to do it waits for
     /// a frame. False when the recording is over.
     fn goes_on(&mut self) -> bool {
+        self.heartbeat.mark();
         // First this and then the queue, so that nothing from before the stop is left in it.
         let is_stopping = self.stopped.try_recv() == Err(TryRecvError::Disconnected);
         let queue = self.empty_the_queue();

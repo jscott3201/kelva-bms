@@ -113,6 +113,11 @@ pub trait WriteHalf: Send + Sync {
     /// failed only when it was asked for after this time. No network promises a limit.
     fn in_flight(&self) -> Duration;
 
+    /// How long [`apply`](Self::apply), [`release`](Self::release) and [`inspect`](Self::inspect) may take at most,
+    /// with the wait for their turn. One that takes longer is a defect of the driver, and whoever waits for it may count
+    /// it as one that never comes back.
+    fn longest_order(&self) -> Duration;
+
     /// Where a write of `point` goes. It asks no device.
     ///
     /// # Errors

@@ -7,10 +7,12 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
+use std::ops::ControlFlow;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_base::supervision::Heartbeat;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
@@ -42,6 +44,9 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// asks for many long pages and takes them slowly, keeps others out for as long as it goes on. One that sends as
 /// many commands as the node takes in a minute keeps others from sending any, and nobody from releasing.
 ///
+/// It marks `heartbeat` where it takes connections, until it is told to stop. That shows that it still takes them, and
+/// not that anybody gets an answer: what reads the points and the stores runs beside it.
+///
 /// It needs a Tokio runtime with time and I/O, and starts tasks on it. Dropping the future ends all of them
 /// at once. It reads no file and opens no connection to anywhere.
 ///
@@ -52,10 +57,11 @@ const PAUSE: Duration = Duration::from_millis(100);
 pub async fn serve(
     listener: TcpListener,
     state: State,
+    heartbeat: Heartbeat,
     stop: impl Future<Output = ()>,
 ) -> Result<(), ServeError> {
     Server::new(listener, state, Limits::default(), OPERATIONS)?
-        .run(stop)
+        .run(heartbeat, stop)
         .await
 }
 
@@ -214,7 +220,11 @@ impl Server {
 }
 
 impl<Listener: Listen> Server<Listener> {
-    pub(crate) async fn run(self, stop: impl Future<Output = ()>) -> Result<(), ServeError> {
+    pub(crate) async fn run(
+        self,
+        heartbeat: Heartbeat,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), ServeError> {
         let Self {
             mut listener,
             parts,
@@ -232,24 +242,32 @@ impl<Listener: Listen> Server<Listener> {
         let mut failing = Failing::default();
 
         loop {
-            tokio::select! {
-                biased;
-                () = &mut stop => break,
-                _ = readers.join_next() => return Err(ServeError::ReaderDied),
-                () = connections.one_ended() => {}
-                accepted = listener.accept() => match accepted {
-                    Ok(stream) => {
-                        failing.is_over();
-                        connections.take(stream);
+            let next = async {
+                tokio::select! {
+                    biased;
+                    () = &mut stop => ControlFlow::Break(Ok(())),
+                    _ = readers.join_next() => ControlFlow::Break(Err(ServeError::ReaderDied)),
+                    () = connections.one_ended() => ControlFlow::Continue(None),
+                    accepted = listener.accept() => ControlFlow::Continue(Some(accepted)),
+                }
+            };
+            match heartbeat.while_idle(next).await {
+                ControlFlow::Break(ended) => {
+                    ended?;
+                    break;
+                }
+                ControlFlow::Continue(None) => {}
+                ControlFlow::Continue(Some(Ok(stream))) => {
+                    failing.is_over();
+                    connections.take(stream);
+                }
+                ControlFlow::Continue(Some(Err(error))) => {
+                    if failing.again() >= app.limits.accept_time {
+                        return Err(ServeError::Listener(error));
                     }
-                    Err(error) => {
-                        if failing.again() >= app.limits.accept_time {
-                            return Err(ServeError::Listener(error));
-                        }
-                        // Every connection that ends gives its file handle back.
-                        sleep(PAUSE).await;
-                    }
-                },
+                    // Every connection that ends gives its file handle back.
+                    sleep(PAUSE).await;
+                }
             }
         }
 

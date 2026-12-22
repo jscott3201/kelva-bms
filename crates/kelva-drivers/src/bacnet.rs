@@ -170,6 +170,7 @@ use bacnet_transport::bip::BipTransport;
 use bacnet_transport::port::TransportPort;
 use bacnet_types::error::Error;
 use kelva_base::clock::Clock;
+use kelva_base::supervision::Heartbeat;
 use tokio::sync::oneshot;
 
 use board::Board;
@@ -183,7 +184,8 @@ use crate::contract::{Driver, DriverTask};
 /// Starts the driver on a BACnet/IP port. It returns at once: the port opens in the driver's task,
 /// and the health of the network tells whether it did.
 ///
-/// `clock` gives every time that the driver reports.
+/// `clock` gives every time that the driver reports. The task marks `heartbeat` while it reads, and while it waits: for
+/// the next poll, for an answer or until it opens the link again.
 ///
 /// # Errors
 ///
@@ -196,13 +198,14 @@ pub fn start(
     port: IpPort,
     settings: NetworkSettings,
     clock: Clock,
+    heartbeat: Heartbeat,
 ) -> Result<Driver, InvalidSettings> {
     let IpPort {
         interface,
         port,
         broadcast,
     } = port;
-    start_on(settings, clock, move || {
+    start_on(settings, clock, heartbeat, move || {
         Ok(BipTransport::new(interface, port, broadcast))
     })
 }
@@ -220,13 +223,14 @@ pub fn start(
 pub fn start_on<T, C>(
     settings: NetworkSettings,
     clock: Clock,
+    heartbeat: Heartbeat,
     connect: C,
 ) -> Result<Driver, InvalidSettings>
 where
     T: TransportPort + 'static,
     C: Fn() -> Result<T, Error> + Send + Sync + 'static,
 {
-    let board = Board::new(settings.check()?, clock);
+    let board = Board::new(settings.check()?, clock, heartbeat);
     let network = Arc::new(Network::<T>::new(board));
     let (stop, stopped) = oneshot::channel();
     let task = tokio::spawn(supervise(Arc::clone(&network), connect, stopped));

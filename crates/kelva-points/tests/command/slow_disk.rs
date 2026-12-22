@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{
     DeviceIdentity, Levels, NotSent, Pending, PointAddress, ReleaseOrder, Report, StationAddress,
     Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
@@ -35,9 +36,22 @@ pub struct Slots {
     pub elsewhere: Option<(PointId, Option<StationAddress>)>,
     /// Whether that point has moved to the device of the others since. What it left stays where it was.
     pub has_moved_since: bool,
+    /// How long it takes for each order, on Tokio's clock.
+    takes: Duration,
+    /// How long the driver says that an order may take.
+    at_most: Duration,
 }
 
 impl Slots {
+    /// The same on a device that `takes` so long for each order, and may take `at_most`.
+    pub fn slow(takes: Duration, at_most: Duration) -> Self {
+        Self {
+            takes,
+            at_most,
+            ..Self::default()
+        }
+    }
+
     fn levels(&self, place: &WritePlace) -> Levels {
         let held = self.held.lock().unwrap().get(&place.to_string()).cloned();
         Levels {
@@ -56,7 +70,9 @@ impl Slots {
         let before = self.levels(place);
         change(&mut self.held.lock().unwrap());
         let after = Ok(self.levels(place));
+        let takes = self.takes;
         Box::pin(async move {
+            sleep(takes).await;
             Ok(Report {
                 before,
                 taken: true,
@@ -86,6 +102,10 @@ impl WriteHalf for Slots {
 
     fn in_flight(&self) -> Duration {
         6 * SECOND
+    }
+
+    fn longest_order(&self) -> Duration {
+        self.at_most
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
@@ -137,8 +157,11 @@ impl WriteHalf for Slots {
     }
 
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
-        let levels = self.levels(&place);
-        Box::pin(async move { Ok(levels) })
+        let (levels, takes) = (self.levels(&place), self.takes);
+        Box::pin(async move {
+            sleep(takes).await;
+            Ok(levels)
+        })
     }
 }
 
@@ -158,8 +181,9 @@ async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, 
         allowed: points.collect(),
         ..settings(boot("first", false))
     };
-    let (path, commands) =
-        CommandPath::open(settings, Box::new(slots.clone()), &store, Clock::system()).unwrap();
+    let (device, clock) = (Box::new(slots.clone()), Clock::system());
+    let opened = CommandPath::open(settings, device, &store, clock, Heartbeat::default());
+    let (path, commands) = opened.unwrap();
     tokio::spawn(async move {
         path.run().await;
     });
