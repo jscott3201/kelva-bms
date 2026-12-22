@@ -15,8 +15,8 @@ settled where the tables below point, and those notes win where this one summari
 - **One path, thirteen stages, no new state machine.** Each stage ends in a record the node already
   keeps. Where a device stands is computed from those records, as the readiness board computes it
   for equipment ([engineering-commissioning.md](engineering-commissioning.md)).
-- **History is not a step.** Every enabled point is recorded from the moment it is enabled, with a
-  policy from its class ([histories.md](histories.md), "Collection"). A person only tunes a policy
+- **History is not a step.** Every enabled point is collected and recorded from the publish that
+  enables it, with a policy from its class ([histories.md](histories.md), "Collection"). A person only tunes a policy
   where the default is wrong.
 - **Commissioning a device is three things**: point checkout (test write and physical effect, and
   sensors against an instrument), the device actions of command authority (time sync, reinitialize,
@@ -36,12 +36,12 @@ only after its checkout at stage 8. Stages overlap in time on a real job, and ev
 
 | Stage | What the person does | Record it leaves | Who may | Milestone | Settled in |
 | --- | --- | --- | --- | --- | --- |
-| 0. Network | Interface, port, network number, foreign device registration, request budget | `network` row | Engineer | Node file v0.3; network settings on Drivers v0.7 Diagnose (AIO-311) | [driver-binding.md](driver-binding.md) |
-| 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered | People; an agent proposes a plan | API v0.3; page v0.5.1 | [driver-binding.md](driver-binding.md) |
-| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People; an agent with the Publish right | v0.3; page v0.5.1 | [driver-binding.md](driver-binding.md) |
-| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People; an agent with the Publish right | v0.3; page v0.5.1 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
+| 0. Network | On the box, in the node settings file: interface and local port, which the page shows read-only. On the row: network number, timing, foreign device registration, request budget | `network` row | Engineer; the node settings file, whoever administers the box | Node file v0.3; network settings on Drivers v0.7 Diagnose (AIO-311) | [driver-binding.md](driver-binding.md) |
+| 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered. The scan on the box at v0.3 prints and keeps no record | A person with Capture (Technician and up); an agent proposes a plan | On the box v0.3 (“Before the pages”); API and page v0.5.1 | [driver-binding.md](driver-binding.md) |
+| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts, in a `drivers` draft | Edit drafts and Publish (Engineer and up); an agent with the Publish right | Node file v0.3; API and page v0.5.1 | [driver-binding.md](driver-binding.md) |
+| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | The enabled flag and the settings on `point` rows, whose ids were minted at import, in the same draft | As stage 2 | Node file v0.3; API and page v0.5.1 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
 | 4. Describe | Accept proposed classes, owners and relations; make equipment; place it | Proposed and accepted facts in a draft | Engineer accepts; agents propose | Profile and naming-rule proposals and review by equipment v0.5.1; templates and bulk accept v0.7.1 | [site-model.md](site-model.md) |
-| 5. Publish | Read the plan and its impact; publish | Site revision | Engineer | v0.5.1 | [site-model.md](site-model.md) |
+| 5. Publish | Read the plan and its impact; publish. A small draft may be published right after stage 3 | Site revision. Collection and history of the points it enables start here | Engineer | v0.5.1 | [site-model.md](site-model.md) |
 | 6. Watch | Fault rules bind, trial and go live; alarms; controller alarms mirrored, faster where a person adds the node's alarm recipient entry | Binding revisions, deployments, alarm rules; the recipient entry's device action record | Engineer; the recipient entry needs its own device-action right; agents propose rules only | Alarms v0.5, fault rules v0.5.1; the recipient entry v0.7 Diagnose; binding by hand on screen v0.7.1 | [fault-detection.md](fault-detection.md), [alarms-events.md](alarms-events.md) |
 | 7. Prepare commands | Allow list, fallback or safe-to-hold, slot survey, level table | Allow list, survey, confirmed table | Engineer, Administrator | v0.6, with the allow list editor, slot survey and level table screens | [command-authority.md](command-authority.md) |
 | 8. Check out | Test write with read-back and physical effect, and each sensor checked against an instrument, from a phone | Checkout record | Technician and up; never agents | v0.7.1 | [engineering-commissioning.md](engineering-commissioning.md) |
@@ -58,7 +58,7 @@ bound to a rule or an alarm), and from v0.7.1 Allow-listed and Checked out. Each
 progress with a count, or blocked with a link to the record that blocks it. It stores nothing. It
 arrives with the device page in v0.5.1 Faults.
 
-The readiness board cannot do this job: it has one row per piece of equipment, and until stage 4 a
+The readiness board cannot do this job, and its Programs column covers both stage 6's fault rules and stage 9: it has one row per piece of equipment, and until stage 4 a
 device's points are on no equipment.
 
 ## Screens on the path
@@ -76,7 +76,7 @@ to them:
 3. With no profile, point selection preselects nothing, filters by object type, and hides device,
    program, file and notification class objects by default. The enable summary shows the poll load
    against the network budget, the expected history growth per day and each point's recording
-   policy, and says that history starts now.
+   policy, and says that collection and history start when the draft is published.
 4. Until network settings become editable in v0.7 Diagnose, each network's page under Drivers shows them
    read-only with where each one is set. A point with no accepted owner has no generated page: it
    shows on its device page and on Unplaced, a page of the Drivers tab beside the list of drivers
@@ -84,12 +84,66 @@ to them:
    with an accepted class must have an accepted owner or it blocks a publish; a point with neither
    never blocks ([site-model.md](site-model.md), "Drafts and revisions").
 
+### Rights on the path
+
+A scan is a survey, so it needs the Capture right: a Technician may scan. Accepting a device and
+enabling points change what the node reads, so they are drafted changes of the `drivers` section that
+take effect at their publish and need Edit drafts and Publish: a Technician may scan and not enable
+([settings-and-rights.md](settings-and-rights.md), “The rights register”; design lead, 2026-12-22,
+AIO-897, AIO-898).
+
+### Before the pages
+
+The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. In v0.3 Collect
+and v0.4 Serve the node file stays the one author of networks, devices, enabled points and bindings made
+by hand (design lead, 2026-12-22). Devices, points and bindings leave it at v0.5.1; the network's row
+stays in it until v0.7 Diagnose ([configuration-identity.md](configuration-identity.md)). At each start
+the node compares the file with the head site revision and publishes a difference as a new revision
+whose author is the node's own service named "node file", with the file's digest in the record
+([configuration-identity.md](configuration-identity.md), “The node settings file is kept small”).
+Whoever administers the box is the person behind it. Only the tables the file still holds are compared.
+From v0.5.1 a file that still has devices, points, bindings or the rule is refused with the reason,
+already at the first start of that release, while the person who updated is there. Nothing is lost: the
+start before it had published them.
+
+To make that usable for more than a few points, `kelva-node` gains a scan command at v0.3 Collect. It
+runs on the box while the node is stopped, scans one network of the file within its request budget,
+sends no writes, and prints the devices and points it found as node file text for a person to review
+and paste. It never edits the file. An agent has no road to it.
+
+- **Scope.** The person names the scope: an instance range or network numbers. There is no default
+  scope. Without one the command says what to give and sends nothing. Everything is scanned only when
+  asked for by that name, with a warning that it reaches every device. Before the first request it
+  prints how many requests and how long it expects.
+- **Only devices and points.** The output holds `[[devices]]` and `[[points]]` tables and comments,
+  never a network, a binding, an allow list entry or a level. What the scan saw can never make a point
+  commandable.
+- **Taking a point is enabling it.** A device's table is live text. Every point is commented out, and a
+  person uncomments the ones they want. Device, program, file and notification class objects are left
+  out unless asked for.
+- **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A
+  range is proposed only where the device gives one. A field the file requires and the device did not
+  give is printed as a line that `--check` refuses until a person fills it in, never as a guess.
+- **Ids stay.** Each table carries a fresh id. The id counts from the moment a person pastes it: a later
+  scan with that file recognises the device by its instance and the point by its object, prints neither
+  again, and says in comments what changed about them.
+- **Incomplete is said.** A device that was not read to the end is named in a comment with the reason,
+  with no points.
+- **Every text from a device is escaped.** Names, descriptions, vendor, model, unit and state texts,
+  reasons and what changed are each printed escaped on one line, in a string and in a comment alike,
+  with control and bidirectional characters escaped too. A line break in one of them could otherwise end
+  a comment and leave live text in the file that also holds the allow list.
+- **The file's limits hold.** The file is bounded in bytes and in entries, and comments count towards
+  the bytes. The output starts with how many points were found and how much room the given file has. A
+  site that does not fit is not cut short: everything is printed, and a person pastes what they take.
+- **Refused while the node runs.** It does not start while the node holds the store or the port.
+
 ### The guided flow
 
 Decided (owner, 2026-12-21, question 3): from v0.7.1 Commission, Drivers offers "Add a device", one page
 that walks one device or one profile batch through stages 1 to 6 in order: scope, accept, enable,
-describe with the profile or template proposals, publish a small draft, and bind the rules that now
-apply. Every step writes the same records as the tab pages and the flow stores no state of its own,
+describe with the profile or template proposals, publish a small draft, which is when its points
+start to be collected, and bind the rules that now apply. Every step writes the same records as the tab pages and the flow stores no state of its own,
 so a person can leave at any step and finish in the tabs. It is for small jobs, such as adding a few
 controllers to a running site; a first import of hundreds of devices stays on the tab pages.
 

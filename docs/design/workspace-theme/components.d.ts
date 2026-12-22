@@ -118,8 +118,10 @@ export interface ReadinessBoardProps { rows: { name: string; cells: StageCellPro
 
 /** A connector. Boundary inputs carry the bound point's quality; internal outputs carry value and unit only, since the engine has no quality. */
 export interface Port { name: string; type: PortType; value?: number | boolean | string; unit?: string; quality?: string }
-/** The four modes of the shared graph canvas (graph-views.md). Only `edit` changes anything, and only a program draft. */
-export type GraphMode = 'edit' | 'live' | 'diff' | 'replay';
+/** The four modes of the shared program canvas (graph-views.md), of which only `edit` changes anything, and only a
+ *  program draft; and `readonly`, no mode of a program, which draws a generated graph (networks, lineage, relations)
+ *  with no values and no edits. */
+export type GraphMode = 'readonly' | 'edit' | 'live' | 'diff' | 'replay';
 /** Where a block's class comes from: CDL, or the engine's own set beyond CDL (never an FMU-backed extension block). Until the engine serves an origin field every block shows `cdl`. */
 export type BlockOrigin = 'cdl' | 'engine';
 export interface GraphBlockProps {
@@ -141,8 +143,14 @@ export interface GraphFrame { name: string; note?: string; folded?: boolean; x: 
 export interface GraphCanvasProps {
   mode?: GraphMode;
   nodes: (GraphBlockProps & { id: string; x: number; y: number })[];
-  edges: { from: string; fromPort: string; to: string; toPort: string; type: PortType; value?: boolean; onPath?: boolean; substituted?: boolean }[];
+  edges: { from: string; fromPort: string; to: string; toPort: string; type: PortType; value?: boolean; onPath?: boolean; substituted?: boolean;
+    /** Replay: an input a person forced inside this run. A word and an icon, never colour alone. */
+    forced?: boolean;
+    /** Shadow and replay: the field value beside the program's, on an output wire. */
+    fieldValue?: string }[];
   frames?: GraphFrame[];
+  /** Replay: the instant shown, as an RFC 3339 time, and the change the scrub bar asks for. */
+  at?: string; onScrub?: (at: string) => void;
   height?: number; caption?: string;
 }
 
@@ -300,8 +308,8 @@ export declare function Rollup(props: { count: number; kind: string; parts?: { n
 export declare function LiveEditBar(props: { state?: 'dirty' | 'saved'; record?: string; revision?: number; by?: string; at?: string; reason?: string; onSave?: () => void }): React.ReactElement;
 export declare const CHANGE_CLASSES: { key: 'label' | 'additive' | 'read' | 'binding' | 'control' | 'authority' | 'reachability'; name: string; note: string; who: string }[];
 /** One entry of the Lineage tab (v0.8, AIO-880): where the value comes from, who reads it, who writes it in slot order. Cached records only. */
-export interface LineageEntry { kind: string; name: string; detail?: string; inControl?: boolean; broken?: boolean }
-export declare function WhyPanel(props: { point: any; claims?: any[]; outside?: { priority: number; value: string; firstSeen: string }[]; logic?: any; timeline?: any;
+export interface LineageEntry { kind: string; name: string; /** The entry's own page; absent where the reader may not open it. */ href?: string; detail?: string; inControl?: boolean; broken?: boolean }
+export declare function WhyPanel(props: { point: any; claims?: any[]; outside?: { priority: number; value: string; firstSeen: string }[]; /** One entry per fault rule or program that reads or writes the point. */ logic?: any[]; timeline?: any;
   lineage?: { source: LineageEntry[]; readers: LineageEntry[]; writers: LineageEntry[] };
   source?: { device: string; object: string; poll: string; last: string; bindings: string; rules: string } }): React.ReactElement;
 export declare const OVERRIDE_REASONS: string[];

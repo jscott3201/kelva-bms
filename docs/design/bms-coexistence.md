@@ -30,7 +30,7 @@ This note adds to the accepted notes and does not reopen them.
 | At a site with a BMS the node talks to controllers directly; the BMS is used only for what the node cannot reach directly | [Driver binding](driver-binding.md) (AIO-8) |
 | MS/TP is reached only through BACnet routers; the node does not join trunks | Driver binding |
 | The node collects only enabled points, and serves only a minimal BACnet Device object | Driver binding |
-| Polite second client: paced requests, a subscription budget per device, scoped scans, no configuration writes, foreign device and not BBMD | Driver binding |
+| Polite second client: paced requests, a subscription budget per device, scoped scans, no configuration writes except by a person's device action or engineering write, each off unless enabled for that device, foreign device and not BBMD | Driver binding |
 | Seven named command levels mirror to their own BACnet slots; the shipped table (7, 8, 10, 12, 13, 14, 15) must be confirmed on site before any write | [Command authority](command-authority.md) (AIO-15) |
 | A slot changed by something else is rewritten only if it is empty; the node never fights | Command authority |
 | Every point needs a recorded on-site test write before automation or agents may command it | Command authority |
@@ -105,7 +105,7 @@ Each piece of equipment in the site model carries an automation owner: **BMS**, 
 
 - The node refuses to activate a sequence, a schedule or an agent command on equipment owned by the BMS. Shadow runs and fault rules are unaffected, because they write nothing.
 - People’s commands from the node (the Operator and Emergency levels) are allowed on any point that passed its test write, whoever owns the automation.
-- Ownership moves by a named person with the Publish right ([settings-and-rights.md](settings-and-rights.md)), one unit at a time, and the change is recorded with its reason. An agent may propose a handover and cannot make one.
+- Ownership is a fact of the allow list, so moving it is an authority change: a named person with Administer access and a fresh sign-in ([settings-and-rights.md](settings-and-rights.md)), one unit at a time, with a reason that is recorded (design lead, 2026-12-22, AIO-907; it was the Publish right). An agent may propose a handover and cannot make one.
 - The owner is a fact in the command ledger’s allow list, so the check sits on the write path and cannot be skipped by a caller.
 
 ### Rule 2: survey the slots before confirming the level table
@@ -152,7 +152,7 @@ The owner decided on 2026-12-19 that the first release does not write through th
 - It does not write slots 1, 2, 5, 6 or 16 from the site table, as everywhere; slot 5 is used only by the per-device Emergency rule (command-authority.md).
 - It does not relinquish, overwrite or clean up a slot it did not write, including stale BMS slots. It lists them.
 - It does not write through the BMS’s export or Haystack server in the first release.
-- It does not change COV increments or send time synchronisation, and it adds itself to a controller's notification recipient list only through the alarm recipient entry device action. The BMS stays the time master. Every device action (time synchronisation, reinitialise, acknowledge on the controller, a field schedule write, the node's alarm recipient entry) is off at a site with a BMS unless a person enables it for one device, and then goes through command authority as its own ledger entry (AIO-15).
+- It never changes a COV increment or sends time synchronisation by itself, and it adds itself to a controller's notification recipient list only through the alarm recipient entry device action. The BMS stays the time master. Every device action (time synchronisation, reinitialise, acknowledge on the controller, a field schedule write, the node's alarm recipient entry) is off at a site with a BMS unless a person enables it for one device, and then goes through command authority as its own ledger entry (AIO-15). An engineering write, which is how a person could change a COV increment, is off in the same way: an Administrator enables it for one device, and a person with the Engineering write right makes it in engineering mode ([remote-administration.md](remote-administration.md), “Toolbox engineering mode”).
 
 ## Importing points, tags and hierarchy
 

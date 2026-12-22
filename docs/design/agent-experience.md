@@ -10,7 +10,7 @@ accepted specialist agents note (AIO-345) in the repository.
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, road `local-agent`, which binds every agent credential it holds; the socket serves the token endpoint, `/mcp`, the event stream and the two queue operations. A Front desk token lives no longer than its turn, at most 5 minutes. A box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked.
 
-**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The tool set grows to 35 tools, `kelva_watch` covers more than points, leases are renewed with `kelva_renew`, and proposals and long work have limits and one shape. From v0.4 an agent reads with an application token marked as an agent's (owner, 2026-12-21; “Signing in”). The five owner answers here are unchanged.
+**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The tool set grows, `kelva_watch` covers more than points, leases are renewed with `kelva_renew`, and proposals and long work have limits and one shape. From v0.4 an agent reads with an application token marked as an agent's (owner, 2026-12-21; “Signing in”). The five owner answers here are unchanged.
 
 ## Summary
 

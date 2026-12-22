@@ -36,7 +36,7 @@ function Timeline({ items = [], now = 0.2 }) {
 // Lineage (v0.8): source on the left, readers on the right, writers above in slot order. Its table twin is this list.
 function Lineage({ source = [], readers = [], writers = [] }) {
   const row = (e) => <li key={e.kind + e.name} className={e.broken ? 'kv-tone--danger' : undefined}>
-    <span className="kv-att__place">{e.kind}</span> <a className="kv-link" href="#">{e.name}</a>{e.detail ? <span className="kv-att__place"> · {e.detail}</span> : null}
+    <span className="kv-att__place">{e.kind}</span> {e.href ? <a className="kv-link" href={e.href}>{e.name}</a> : e.name}{e.detail ? <span className="kv-att__place"> · {e.detail}</span> : null}
     {e.inControl ? <span className="kv-tag"><Icon name="crown" size={12} />in control</span> : null}{e.broken ? <span className="kv-tag"><Icon name="unlink" size={12} />broken link</span> : null}</li>;
   return <>
     <h4 className="overline kv-plan__h">Writers, in slot order</h4>{writers.length ? <ol className="kv-why__list">{writers.map(row)}</ol> : <p className="kv-since__none">none</p>}
@@ -46,16 +46,16 @@ function Lineage({ source = [], readers = [], writers = [] }) {
   </>;
 }
 
-export function WhyPanel({ point, claims = [], outside = [], logic, timeline, source, trace, lineage }) {
+export function WhyPanel({ point, claims = [], outside = [], logic = [], timeline, source, trace, lineage }) {
   const control = claims.find((c) => c.inControl);
   const shadowed = claims.filter((c) => !c.inControl);
   return (
     <div className="kv-why">
       <PointDisplay size="tile" {...point} />
       {(
-        // A sensor gets a Source tab in place of Control and keeps Logic and Lineage (most fault rule inputs are sensors).
+        // A sensor gets a Source tab in place of Control and keeps Logic, Timeline and Lineage (most fault rule inputs are sensors).
         <Tabs defaultValue={source ? 'source' : 'control'} idBase="why">
-          <TabsList label="Why is this value">{source ? <TabsTrigger value="source">Source</TabsTrigger> : <TabsTrigger value="control">Control</TabsTrigger>}<TabsTrigger value="logic">Logic</TabsTrigger>{source ? null : <TabsTrigger value="timeline">Timeline</TabsTrigger>}{lineage ? <TabsTrigger value="lineage">Lineage</TabsTrigger> : null}{trace ? <TabsTrigger value="collection">Collection</TabsTrigger> : null}</TabsList>
+          <TabsList label="Why is this value">{source ? <TabsTrigger value="source">Source</TabsTrigger> : <TabsTrigger value="control">Control</TabsTrigger>}<TabsTrigger value="logic">Logic</TabsTrigger><TabsTrigger value="timeline">Timeline</TabsTrigger>{lineage ? <TabsTrigger value="lineage">Lineage</TabsTrigger> : null}{trace ? <TabsTrigger value="collection">Collection</TabsTrigger> : null}</TabsList>
           {source ? <TabsContent value="source">
             <Facts rows={[['Device', source.device], ['Object', <code className="code">{source.object}</code>], ['Read', source.poll], ['Last sample', source.last], ['Feeds', source.bindings], ['Alarm rules', source.rules]]} />
           </TabsContent> : null}
@@ -74,12 +74,12 @@ export function WhyPanel({ point, claims = [], outside = [], logic, timeline, so
               : <p className="kv-since__none">none</p>}
           </TabsContent>}
           <TabsContent value="logic">
-            {logic ? <>
-              <Facts rows={[['Deployment', logic.deployment], ['Revision', logic.revision], ['Evidence', logic.evidence], ['Last frame', logic.frame]]} />
+            {logic.length ? logic.map((l) => <React.Fragment key={l.deployment}>
+              <Facts rows={[['Deployment', l.deployment], ['Revision', l.revision], ['Evidence', l.evidence], ['Last frame', l.frame]]} />
               <table className="kv-table kv-why__io"><thead><tr><th>Input</th><th className="kv-num-col">Value</th><th>Verdict</th></tr></thead>
-                <tbody>{logic.inputs.map((i) => <tr key={i.name}><td>{i.name}</td><td className="kv-num kv-num-col">{i.value}</td><td>{i.verdict}</td></tr>)}</tbody></table>
+                <tbody>{l.inputs.map((i) => <tr key={i.name}><td>{i.name}</td><td className="kv-num kv-num-col">{i.value}</td><td>{i.verdict}</td></tr>)}</tbody></table>
               <Button variant="link">Open the live logic view</Button>
-            </> : <p className="kv-since__none">{source ? 'No fault rule reads this point.' : 'No program writes this point.'}</p>}
+            </React.Fragment>) : <p className="kv-since__none">{source ? 'No fault rule reads this point.' : 'No program writes this point.'}</p>}
           </TabsContent>
           <TabsContent value="timeline">{timeline ? <Timeline {...timeline} /> : <p className="kv-since__none">none</p>}</TabsContent>
           {lineage ? <TabsContent value="lineage"><Lineage {...lineage} /></TabsContent> : null}
