@@ -2303,7 +2303,7 @@
             "type": "integer"
           },
           "start": {
-            "description": "Which start of the node took it in. Every start has a higher number than all before it, so with `sequence`\nthis puts all samples in their order.",
+            "description": "Which start of the node took it in. Every start has a higher number than all before it, so with `sequence`\nthis puts all samples in their order. Only a node store that was restored from a copy, or that lost its\nnumbers, can give one again.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"

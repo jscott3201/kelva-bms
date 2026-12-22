@@ -110,7 +110,9 @@ pub struct ReceiveStamp {
     /// When the answer arrived at the node, in UTC. It is never the device's own time.
     pub time: SystemTime,
     /// Which start of the node took it in: the number that the start has in the node store. A later start
-    /// has a higher one, also after the clock was set back. It is not the operating system's boot id.
+    /// has a higher one, also after the clock was set back. Only a store that was restored from a copy, or that
+    /// lost its numbers, can [give one again](kelva_base::store::start#when-a-number-comes-again). It is not the
+    /// operating system's boot id.
     pub start: u64,
     /// The place of the sample among all that the node took in since that start, of all points. The
     /// first is 1.

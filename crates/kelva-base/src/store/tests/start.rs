@@ -189,6 +189,17 @@ fn a_number_never_comes_again_when_somebody_has_changed_the_rows() {
     }
 }
 
+/// The two limits of the counter: the store is all that remembers the numbers.
+#[test]
+fn a_number_comes_again_from_a_copy_of_the_store_and_when_all_the_numbers_are_deleted() {
+    let folder = after("");
+    let copy = folder.as_after_a_kill();
+    assert_eq!((start(&folder), start(&copy)), (Ok(4), Ok(4)));
+
+    let folder = after("DELETE FROM base_start; DELETE FROM sqlite_sequence");
+    assert_eq!(start(&folder), Ok(1));
+}
+
 #[test]
 fn a_last_number_that_is_no_number_or_the_highest_one_refuses_the_start_and_changes_nothing() {
     let highest = i64::MAX;
@@ -213,6 +224,11 @@ fn a_last_number_that_is_no_number_or_the_highest_one_refuses_the_start_and_chan
                 _ => false,
             };
             assert!(is_right, "{does}: {refused:?}");
+            // They go into the log, and are for a person.
+            let words = refused.unwrap_err().to_string();
+            for of_the_statement in ["SELECT", "sqlite_sequence", "\n"] {
+                assert!(!words.contains(of_the_statement), "{does}: {words}");
+            }
             assert!(folder.files() == before, "the file changed: {does}");
         }
     }

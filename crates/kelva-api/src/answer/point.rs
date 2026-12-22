@@ -176,7 +176,8 @@ pub(crate) struct SampleAnswer {
     /// How old it was, in milliseconds. Null when that is not known.
     age_ms: Option<u64>,
     /// Which start of the node took it in. Every start has a higher number than all before it, so with `sequence`
-    /// this puts all samples in their order.
+    /// this puts all samples in their order. Only a node store that was restored from a copy, or that lost its
+    /// numbers, can give one again.
     start: u64,
     /// The place of the sample among all of this start of the node.
     sequence: u64,
