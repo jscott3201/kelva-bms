@@ -1,6 +1,6 @@
 # Kelva design note: live equipment views
 
-Status: written 2026-12-22 from the owner's decision of that day: live 3D equipment views arrive in v0.10 Sequences, the flat drawing stays as the fallback, and a tablet test in v0.7 Diagnose comes first and can still stop the 3D view (AIO-776, AIO-242). The other rules and figures below are the design lead's calls, open to review; the build lead's review of the same day is worked in. A prototype was drawn and measured in a test browser ("What was checked"); nothing is built in `web/`.
+Status: written 2026-12-22 from the owner's decision of that day: live 3D equipment views arrive in v0.10 Sequences, the flat drawing stays as the fallback, and a tablet test in v0.7 Diagnose comes first and can still stop the 3D view (AIO-776, AIO-242). The other rules and figures below are the design lead's calls, open to review; the build lead's two reviews of the same day are worked in. A prototype was drawn and measured in a test browser ("What was checked"); nothing is built in `web/`.
 
 ## Summary
 
@@ -22,9 +22,11 @@ A **part definition** is checked data that ships with the node, beside the page 
 | --- | --- |
 | Kind | `fan`, `damper`, `filter`, `coil`, `valve`, `flow_pickup`, `sensor` |
 | Classes | The Brick classes that pick it. `Fan`, `Supply_Fan`, `Return_Fan` and `Exhaust_Fan` all pick the fan. The most specific match wins, so `Heating_Coil` picks the coil with its heating marks. A unit's part with several accepted classes that pick different definitions gets the definition of their nearest common class |
-| Point classes | The Brick point classes that each effect reads, and the states of a multi-state status that count as running. This note calls such a point class a **role**; the site model stores no other role |
+| Point classes | The Brick point classes that each effect reads. This note calls such a point class a **role**; the site model stores no other role |
 | Flat symbol | The SVG symbol, with the places its values stand |
 | Shape | The names of its pieces in the part kit, the axis each moving piece turns or slides on, and the quiet material tone of each: bare metal, painted, copper or dark |
+
+**Which part a fault case is about** is checked data beside the part definitions, also Kelva's own, with one entry for each rule. A rule's card lists its points and gives its conditions in prose, so nothing else says which of them is wrong.
 
 One function returns the **drawing state**. It takes the unit's parts, accepted points, live values with their quality and device flags, `pairing` rows, open cases, active alarms, and whether the page is live. The state holds every effect in "What a reading does", and for each its quality, its age and its words; it also holds the air stretches, the outlines, the turning rate, the cases and the alarms. Both drawings read that state and nothing else. Neither reads a point, judges quality or knows a fault, so the two cannot tell different stories, and the state is tested without a graphics card.
 
@@ -32,14 +34,16 @@ One function returns the **drawing state**. It takes the unit's parts, accepted 
 
 **Which parts.** A part is drawn when one of these holds, and never because units of that kind usually have one:
 
-- the published site model has an equipment row whose parent is the unit and whose class picks a definition ([site-model.md](site-model.md), `equipment.parent`);
-- an accepted point that the unit itself owns has a class that picks one kind and one place, such as a supply fan status held on the air handler. The unit must have at most one row for that place; the point then joins that row's part, or makes the part when there is no row.
+- the published site model has an equipment row under the unit, at any depth, whose class picks a definition ([site-model.md](site-model.md), `equipment.parent`), so a valve under its coil counts;
+- an accepted point that the unit itself owns has a class that picks one kind and one place, such as a fan status held on a fan powered box, whose kind has one fan. The unit must have at most one row for that place; the point then joins that row's part, or makes the part when there is no row.
+
+**What counts as a place.** A place counts return and exhaust fans and dampers, drawn or not. A class that does not say which fan or damper joins nothing on an air handler, and is listed, until that fan or damper is a row of its own. This holds for a status, a speed, a start command and a damper position alike. On a unit whose kind has one fan, such as a fan powered box, it joins that fan. The library's dictionaries have one class for a fan's status, `Fan_On_Off_Status`, and say "supply" with a part. So an air handler with all its points on the unit shows no moving fan until its fans are rows of their own.
 
 A point that could belong to two parts belongs to none. Two valve commands of one class on an air handler do not say which valve is which, so they are listed and drawn on nothing until each valve is a row of its own. A proposed fact draws nothing until a person accepts it.
 
 **In what order.** The page template of an equipment kind gains an **air path**: the ordered places supply air passes, each naming a part kind or class, some optional. The order is stored nowhere else today. A site that copies a page template may change the order in its copy (AIO-297, v0.10). Return and exhaust fans and their dampers are not on that path: v0.10 draws the supply path only and lists the rest as "not placed in the picture", as it does any part that fits no place.
 
-**More than one.** Two parts for one place are drawn side by side, up to four. Past four, parts with an open case, then not known, then off come first, and the rest is one line: "and 3 more: 1 off, 1 not known". The list holds them all.
+**More than one.** Two parts for one place are drawn side by side, up to four. Past four, parts with an open case or an active alarm, then not known, then off come first, and the rest is one line: "and 3 more: 1 off, 1 not known". The list holds them all.
 
 **Fan powered boxes.** Brick has no class for one, so a terminal unit is drawn with a fan when it has a fan part. Whether the fan stands in the primary air (series) or beside it (parallel) is recorded nowhere today. Until it is, every such fan is drawn apart from the air path with the words "arrangement not recorded", and no air is drawn through it.
 
@@ -62,7 +66,7 @@ Quality belongs to each reading, not to the part. Every value beside a part and 
 | Filter | Pressure drop, against the high limit of an alarm rule on that point | Darkens the filter as it nears the limit. With no such rule it shows the number alone |
 | Air | A temperature sensor in that stretch | Colours that stretch, and no other |
 | Air | Measured airflow | Moves the marks in the air. Without a measured airflow no marks are drawn |
-| Any part | An open fault case, or an active alarm, on one of its points | "Cases and alarms" |
+| Any part | An open fault case about it, or an active alarm on one of its points | "Cases and alarms" |
 
 ### Whether a fan runs
 
@@ -70,9 +74,11 @@ A fan is **running**, **off** or **not known**, and the word stands beside it in
 
 - **Running** needs every run status of the fan to be ok and to say running. When two disagree, or one is not ok, the fan is not known.
 - **Not known** is grey and hatched whatever the reason. A fan with only a command is not known: "commanded on, not confirmed" or "commanded off, not confirmed".
-- **Against the command.** Commanded on and off by status reads "commanded on, not running". Commanded off and running by status reads "commanded off, still running". Both stand in the picture as words; judging them is a fault rule's work.
-- **Status on, measured speed 0:** the wheel is drawn still and both values show. Status off with a speed above 0 is drawn the same way.
-- **No status point at all.** Only then may a measurement turn the wheel: the fan's own speed above 5 % of its range, or its own airflow above 10 % of its design flow (guesses). The words name the source: "running, by its speed". Without a range or a design flow the fan is not known. The unit's supply or primary airflow never turns a fan, because it can come from another one.
+- **Several states.** No record says yet which states of a multi-state status mean running, so such a fan is not known, with its state text beside it.
+- **Against the command.** Commanded on with a status of off reads "commanded on, not running". Commanded off with a status of running reads "commanded off, still running". Both stand in the picture as words; judging them is a fault rule's work. Only an ok command is put into words.
+- **Status and speed disagree.** Status on with an ok speed of 0 reads "running by status, speed 0"; status off with an ok speed above 0 reads "off by status, speed 40 %". The wheel is drawn still, neither label is ever shortened, and neither fan counts as moving air through a coil.
+- **No status point at all.** Only then may a measurement turn the wheel: the fan's own ok speed above 5 % of its range (a guess). The words name the source: "running, by its speed". At or under that, or without a range, the fan is not known: a measurement never says off.
+- **Airflow turns no wheel.** No record holds a fan's design flow, and a unit's design airflow is another figure. Until a record holds one, a fan's own airflow is shown as a number only. The unit's supply or primary airflow never turns a fan, because it can come from another one.
 - **The turning is a sign, not a measurement.** The wheel turns between 0.2 and 1 turn a second whatever the real speed (guesses). Nothing flashes. A paused picture says "motion paused".
 
 ### Position
@@ -81,17 +87,20 @@ A position that is not ok is drawn at its last good value, grey and hatched, wit
 
 ### Air and coils
 
-- **A coil is tinted only when the difference is its own.** An ok temperature stands directly before it and directly after it, with no other coil and no fan between; the fan is running; and the two differ by at least 2 K (a guess). Otherwise the coil is neutral and shows no number. An air handler with only a mixed and a supply air temperature therefore tints neither of its coils.
+- **A coil is tinted only when the difference is its own.** An ok temperature stands directly before it and directly after it, with no other coil and no fan between; air is known to move through the coil; and the two differ by at least 2 K (a guess). Otherwise the coil is neutral and shows no number. An air handler with only a mixed and a supply air temperature therefore tints neither of its coils.
+- **Air is known to move** when the unit's own fan in that air is running or, on a unit with none, when its measured airflow is ok and above 5 % of that point's range (a guess; without a range it is not known). A fan whose arrangement is not recorded is not known to be in that air, so on such a box the airflow decides.
 - **A stretch of air without an ok sensor has no fill at all.** It never takes the neutral colour, which means air at a normal temperature.
-- **The colours.** Air at 10 °C or below, near 21 °C, and at 38 °C or above has the tokens `air-cool`, `air-neutral` and `air-warm`, with even steps between (guesses). `tokens.json` has none of them yet; AIO-242 adds them for all three themes.
-- **Whose sensor counts.** The unit's own. The site's outside air sensor may colour the air before the outside damper, and says "site sensor". The page of a terminal unit may colour its entering air from the supply air sensor of the air handler that feeds it, and names that unit.
+- **The colours.** Air at 10 °C or below, near 21 °C, and at 38 °C or above has the tokens `air-cool`, `air-neutral` and `air-warm`, with even steps between (guesses). `tokens.json` has none of them yet; AIO-242 adds them for all three themes. They differ from the priority colours, so a warm coil never reads as a faulted one.
+- **Whose sensor counts.** The unit's own. Where the site has exactly one outside air sensor, it may colour the air before the outside damper, and says "site sensor". The page of a terminal unit may colour its entering air from the supply air sensor of another unit, and names that unit: by an accepted `feeds` relation of the medium air from exactly one air handler. With none or two, the entering air has no fill.
+- **A borrowed sensor before a coil.** On a terminal unit with no fan part the borrowed supply air sensor counts as the temperature before the first coil, so a leaking reheat valve shows. Air warms on its way through the duct, so the difference must then be at least 3 K (a guess), and the number names the other unit. On a unit with a fan it does not count, because the fan mixes in air from the ceiling or the room. The outside air sensor never counts for a coil.
 
 ### Cases and alarms
 
-- **An open case** is one that is not closed; a snoozed case is open. It colours the part when one of the part's points is what the case says is wrong. A point the rule reads only as a condition, such as "supply fan running", colours nothing.
+- **An open case** is one that is neither closed nor dismissed; a snoozed case is open. A trial case colours nothing.
+- **Which part it colours** is what the rule's entry says ("One part, two drawings"). A rule without an entry colours nothing, and its case is named above the picture. A point the rule reads only as a condition, such as "supply fan running", is in no entry.
 - **Two cases on one part:** the colour of the more severe, with the count. Each case is a line in the list.
 - **An active alarm** on a part's point puts the alarm mark and its priority beside the part, as everywhere in the workspace. It does not recolour the part.
-- **When cases or alarms cannot be asked,** the picture says "cases not known" above itself. A neutral part never stands for "healthy".
+- **When cases or alarms cannot be asked,** the picture says "cases not known" or "alarms not known" above itself. A neutral part never stands for "healthy".
 - **Quiet when normal.** Parts are neutral. Severity colours are kept for faults, as [workspace-theme.md](workspace-theme.md) has them.
 
 ## When a value is not known
@@ -99,13 +108,13 @@ A position that is not ok is drawn at its last good value, grey and hatched, wit
 | The value is | What it did in the picture | The words |
 | --- | --- | --- |
 | Stale, bad, down or disabled | No longer does it. The fan is not known; a position stays at its last good value; an outline, a tint or a fill goes. Grey and hatched | The value, the quality word and its age |
-| Ok, but the device says fault or out of service | The same: it moves and colours nothing | The value and the device's word |
+| Ok, but the device says fault or out of service | It moves and colours nothing. The fan is not known; a position has no last good value to stand at, so it stands in its rest pose. Hatched | The value and the device's word |
 | Ok, and overridden at the device | Used as measured | The value and "overridden at device" |
 | Never read, or the point is missing | Not known, or the rest pose. Hatched | "Never read" or "not measured" |
 | Read, but the page is not live | Everything stops and greys, as every value on the page does ([operator-workspace.md](operator-workspace.md), "Live data and the “not live” rule") | The page's band |
 | From a point whose meaning is only proposed | Nothing | Listed with "not confirmed" |
 
-A page that was hidden, or a tablet that slept, is not live until a new snapshot is complete: the stream of a hidden tab is ended ([api-agent-interface.md](api-agent-interface.md)).
+A page back from hidden or from sleep is not live until it has taken a new snapshot, whether or not its stream was ended meanwhile ([api-agent-interface.md](api-agent-interface.md)): over HTTP/2 a hidden tab keeps its stream.
 
 The grey of "not known" and the neutral colour of air are different tokens, checked for contrast against each other. Hatching carries the same meaning without colour.
 
@@ -113,9 +122,9 @@ A unit with no part to draw shows no picture: the page opens with its values by 
 
 ## On the page
 
-- **Two drawings, one place.** A switch offers 3D and flat. Until a person chooses, a window at least 1100 CSS pixels wide opens 3D and a narrower one opens flat; the tablet test may lower that width. The choice is kept in this browser and does not follow the person at v0.8.1 as other display choices do, because it is about the device.
+- **Two drawings, one place.** A switch offers 3D and flat. Until a person chooses, a window at least 1100 CSS pixels wide opens 3D and a narrower one opens flat; the tablet test may lower that width. Width says nothing about the graphics chip, so on a box model that misses the tablet test a person sets the switch to flat at installation, and the guide says so. The choice is kept in this browser and does not follow the person at v0.8.1 as other display choices do, because it is about the device.
 - **The flat drawing** runs left to right in air order, and stacks top to bottom on a phone.
-- **The list.** Under the picture, above the tabs, stands every part with every value, in air order, then every other point of the unit. It is the text alternative, the keyboard path and the print. Selecting a part in the list marks it in the picture, and the other way round.
+- **The list.** Under the picture, above the tabs, stands every part with every value, in air order, then every other point of the unit and of its parts. It is the text alternative, the keyboard path and the print. Selecting a part in the list marks it in the picture, and the other way round.
 - **Labels are page text.** A value beside a part is an element of the page, not paint in the scene, so it can be read, enlarged and copied. When labels do not fit, the picture keeps the word that matters most for each part and the list keeps them all.
 - **Motion.** A "Pause motion" button stands on the picture, because motion that starts by itself and runs on must be stoppable (WCAG 2.2, 2.2.2). A person whose system asks for less motion gets a still picture; states are then told by pose, colour and words.
 - **Turning the view.** Buttons turn it left and right, zoom in and out, and bring it back, so no drag and no second finger is needed (WCAG 2.2, 2.5.1 and 2.5.7). Pointer, touch and keys do the same. The page still scrolls when a finger drags across the picture: two fingers turn it.
@@ -153,16 +162,18 @@ The kit is a file in the repository, not something a node or a browser makes. Th
 | File | What it is | Who writes it |
 | --- | --- | --- |
 | `parts/*.part.txt` | One drawing a piece, as text with named sizes. This is the source | A person or an agent |
-| `pieces.json` | Per piece: its drawing, its sizes where they differ from the drawing's, its origin, the axis it turns or slides on, the size it is meant to have | A person or an agent |
+| `pieces.json` | Per piece: its drawing, who drew it, its sizes where they differ from the drawing's, its origin, the axis it turns or slides on, the size it is meant to have | A person or an agent |
 | `tool.json` | The name and digest of the drawing tool's command line. The tool itself is never in the repository | Whoever moves to a new version |
 | `kit.glb` | One binary glTF file: a named mesh per piece, in metres, about its own origin. Geometry only: no texture, animation or lettering | The build |
-| `neutral/*.step.gz` | The same pieces in STEP, an open exchange format any CAD program reads, so the shapes outlive the tool | The build |
-| `record.json` | Per piece: digests of the drawing, the export and the STEP copy, size, triangles, how far the light copy strays. For the kit: digest, tool, who drew it, licence | The build |
+| `neutral/*.step.gz` | The same pieces in STEP, an open exchange format any CAD program reads, so the shapes outlive the tool. The build writes each header with no path, no person's name and one fixed time, and packs without a time stamp | The build |
+| `record.json` | Per piece: digests of the drawing, the export and the STEP copy, size, triangles, how far the light copy strays, who drew it. For the kit: digest, tool, licence | The build |
 | `pieces.ts` | The names and axes as TypeScript, so a wrong name does not compile | The build |
 
 **The build is one command** and runs only where the drawing tool is, on the machine of whoever changes a piece. It draws each changed piece from its text, joins the corners, removes triangles nobody can see, checks everything, and writes nothing when a check refuses. The same text gives the same bytes. The tool states no licence for itself, so it is not committed and no CI job runs it.
 
-**How light is light enough.** A piece may stray 2 mm from its drawing, or 0.4 % of its largest side where that is less, measured both ways between the surfaces. 2 mm is under a pixel for an air handler 1,200 pixels wide. The simplifier's own error figure is only an estimate: asked for 1 mm it strayed up to 4. So the build measures every try and tightens until it holds.
+**Where it is now.** The drawings, the build, the check, their tests and a guide exist as one folder, the trial of 2026-12-22. It is not in this repository. The design lead hands it over when AIO-1061 is made Ready, and that issue starts from it. The drawing tool is the command line that comes with Claude's 3D Builds, one JavaScript file that runs on Node 22. It carries no version number, so its SHA-256 stands for one: `0ce1c61c5bd5f0f1ddd44a3763b3624242b16b08b2e3337ca67cf72bce9c1295`, taken 2026-12-22.
+
+**How light is light enough.** A piece may stray 2 mm from its drawing, or 0.4 % of its largest side where that is less, measured both ways between the surfaces. At 1,200 pixels wide, 2 mm is under a pixel on a unit longer than 2.4 m. On a terminal unit about a metre long the share holds, and a piece strays a pixel and a half at most. The simplifier's own error figure is only an estimate: asked for 1 mm it strayed up to 4. So the build measures every try and tightens until it holds.
 
 **What was tried**, on the same 23 pieces, compressed with gzip:
 
@@ -177,22 +188,28 @@ Edges and smooth shading are worked out in the browser, for the pieces a unit us
 
 **The check** needs no drawing tool and runs in the gate. It refuses:
 
-- a drawing, a size or a tool that changed without a build, and a kit, record or STEP copy that do not match;
-- a piece no part definition draws, a definition that names a missing piece, and a class Brick does not have;
-- a piece whose size is more than 1 % (or 2 mm) off the size it is meant to have, which catches a wrong unit;
-- a turning piece whose middle is more than 1 mm off its axis;
+- a drawing, a size or a tool that changed without a build, and a kit, record, STEP copy or `pieces.ts` that do not match;
+- a piece no part definition draws, and a definition that names a missing piece. So AIO-242 comes first, and the trial's pump and heat recovery wheel wait for a kind that draws them;
+- in the kit, anything but the named meshes: an outside address, a picture, a material, an animation, a camera, a light or an extension; an index out of range; a number that is not finite;
+- a STEP copy that does not open or whose text fails the scan of tracked files, which cannot see inside a packed file;
+- a piece that is off the size it is meant to have by more than 1 %, or 2 mm where that is more, which catches a wrong unit;
+- a turning piece whose centre of volume is more than 1 mm off its axis, which holds for nine blades as for ten;
 - a drawing that takes in another file or carries lettering;
 - a file or a piece over its limit.
 
-The build also refuses a surface that is not closed, loose bodies that nobody declared, and a light copy that strays too far. A test in `web/` draws the largest unit each template allows and reads the renderer's own counts of triangles and draw calls against the limits below.
+The build also refuses a surface that is not closed, loose bodies that nobody declared, and a light copy that strays too far. The classes of a definition are checked with the definitions (AIO-242), against the pinned vocabulary pack ([site-model.md](site-model.md)).
+
+**What the check cannot show.** It proves that the files agree with each other, not where they came from. Only the person who builds vouches that the kit came from the drawings; anyone with the tool can build again and compare the bytes.
+
+**A whole unit.** The tests of `web/` run without a browser, so one of them builds the scene of the largest unit each template allows and counts its triangles and meshes against the limits below. The renderer's own figures are read in a browser test of AIO-1063.
 
 **By eye.** A second command draws every changed piece as the workspace draws it: before, after, from behind, and turned about its origin. Whoever changes a piece looks at that picture, and the pull request says what they saw. No check knows whether a pump looks like a pump.
 
-**Origin and licence.** Shapes are generic and drawn for Kelva under its own licence, `MIT OR Apache-2.0`. A manufacturer's model, or a shape traced from one, is not taken. The owner confirms the licence line before the first build that ships the kit (AIO-1061). Two facts for that: the drawing tool's terms give its output to whoever made it, and in the United States a work made by prompts alone may carry no copyright, so the licence may protect less than it does for code.
+**Origin and licence.** Shapes are generic and drawn for Kelva under its own licence, `MIT OR Apache-2.0`. A manufacturer's model, or a shape traced from one, is not taken. The owner confirms the licence line before the first build that ships the kit (AIO-1061). Two facts for that, read 2026-12-22. The tool's terms give its output to whoever made it (Anthropic, Consumer Terms of Service, effective 8 October 2025, and Commercial Terms of Service, effective 17 June 2025). In the United States a work made by prompts alone may carry no copyright (U.S. Copyright Office, Copyright and Artificial Intelligence, Part 2: Copyrightability), so the licence may protect less than it does for code.
 
 **How much detail.** Enough that a technician names the part at a glance: a fan has blades, a hub and a motor, a coil has fins and copper return bends, a filter has pleats. Bolts, labels and wiring are left out. The unit is drawn open, from the front at a three-quarter angle, the same for every unit.
 
-**What comes next.** v0.10 needs the parts of air handlers and terminal units. The order after that follows how often a part moves in the pictures of 142 packaged and custom air units that two public picture libraries list (counted 2026-12-22): fan 129, filter 115, damper 95, cooling 85, compressor 57, condenser fan 57, gas heat 29, heat recovery wheel 29, electric heat 18 or more. So rooftop units come first, with a compressor, a condenser fan, and gas and electric heat. Only the counts are used; no picture is.
+**What comes next.** v0.10 needs the parts of air handlers and terminal units. Rooftop units come next, with a compressor, a condenser fan, and gas and electric heat, and then heat recovery wheels.
 
 ### Limits
 
@@ -203,7 +220,7 @@ The build also refuses a surface that is not closed, loose bodies that nobody de
 | 3D code, compressed, loaded only with a picture | 300 KB | 269 KB |
 | Triangles in one unit | 100,000 | The kit's 26 pieces hold 19,710 together |
 | Draw calls in one unit | 200 | About 119 |
-| Pixels | Two device pixels for each CSS pixel, on each axis, and fewer while frames are late | Not tuned |
+| Pixels | Two device pixels for each CSS pixel, on each axis. When more than 5 of the last 100 frames came later than 33 ms after the one before, it goes down a step, to 1.5 and then to 1, and stays there until the page is opened again | Not tuned |
 
 Both files sit outside the workspace's budget for the first load. The limits are the design lead's guesses, and the tablet test corrects them. At about 5.5 KB a piece the kit reaches its limit near 50 pieces; it is then split by equipment kind.
 
@@ -223,7 +240,7 @@ A device passes when it meets every mark, with its own graphics chip and never w
 
 - **The tablet passes:** the 3D view goes ahead in v0.10.
 - **The tablet misses:** one round of cuts (fewer pixels, no shadows, simpler pieces) and the test again. A second miss stops it. v0.10 then ships the flat drawing alone, and AIO-1061 and AIO-1063 leave the release.
-- **The phone or the box misses:** that device opens the flat drawing first. It does not stop the 3D view.
+- **The phone or the box misses:** it does not stop the 3D view. A phone opens flat by its width. On a box model that misses, a person sets the switch to flat at installation, and the guide says so.
 
 A change to a mark after the numbers are in is the owner's. The results are written here.
 
@@ -250,7 +267,7 @@ Nothing blocks v0.10. Two things would make the picture richer, and are asked in
 
 On 2026-12-22:
 
-- The part kit's build, its check and its review picture, as a trial outside this repository: 23 pieces rebuilt from their text twice with the same bytes, a heat recovery wheel and a pump added, a fan wheel changed from 9 blades to 11. One changed piece took 3 seconds, the whole kit about 20. Its 29 tests plant faults one at a time and see each refused; it also refused two mistakes in the new pump that nobody had planted. An open-source CAD kernel read all 26 STEP copies at the right sizes.
+- The part kit's build, its check and its review picture, as a trial outside this repository: 23 pieces rebuilt from their text twice with the same bytes, a heat recovery wheel and a pump added, a fan wheel changed from 9 blades to 11. One changed piece took 3 seconds, the whole kit about 20. After the second review its check also reads what the kit holds, the text inside the STEP copies, `pieces.ts`, who drew each piece and the centre of a turning piece. Its 37 tests plant faults one at a time and see each refused; it also refused two mistakes in the new pump that nobody had planted. An open-source CAD kernel read all 26 STEP copies at the right sizes.
 - The kit was made and drawn in a throwaway page: an air handler and a fan powered box from one file, the second using 11 pieces of the first and 3 of its own. The page also drew the flat version and the list.
 - In a test browser with software graphics, at 1,440 and 390 pixels wide, light and dark: running, stale, missing and faulted states; no WebGL; reduced motion. No frame was drawn while nothing moved.
 - npm: three 0.188.0 and @react-three/fiber 9.8.2, which the view uses, and @gltf-transform/core 4.5.1, meshoptimizer 1.3.0 and three-mesh-bvh 0.8.3, which only the kit's build and check use. All MIT.

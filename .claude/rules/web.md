@@ -80,14 +80,15 @@ decision, the note wins: tell the lead so this file is corrected.
   template apply and bulk accept at v0.7.1; the guided "Add a device" flow (v0.7.1) stores no state of its own
   (`device-onboarding.md`).
 - Air handler and terminal unit pages lead with the generated picture where the unit has parts (v0.10);
-  every other page shows key values by role and a 24 hour trend (AIO-242). Both drawings, flat and 3D, read
-  one drawing state and decide nothing. 3D waits for the tablet test (AIO-776).
+  every other equipment page, and a unit with no part to draw, shows key values by role and a 24 hour
+  trend (AIO-242). Both drawings, flat and 3D, read one drawing state and decide nothing. 3D waits for the tablet test (AIO-776).
   - Only an ok feedback reading moves a part. A command draws an outline, never a position or a state.
   - A fan is running, off or not known, with the word beside it. Not known never looks like off.
   - Stale, bad, down, disabled, never read, or a device that says fault or out of service: grey and
-    hatched, moving and colouring nothing.
-  - A point that could belong to two parts belongs to none. Every value is also in the list. The picture
-    never writes.
+    hatched, moving and colouring nothing. A position may stay where it last was, grey, hatched and
+    with its age.
+  - A point that could belong to two parts belongs to none: on an air handler, a fan status that does
+    not say which fan is only listed. Every value is also in the list. The picture never writes.
   - The part kit in `web/part-kit/` changes through its build, never by hand, and holds no drawing tool.
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
