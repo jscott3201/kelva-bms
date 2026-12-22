@@ -119,7 +119,7 @@ stale_after_seconds = 60
 # The fan is commanded on and does not run, or runs without a command.
 [rule]
 library_id = "AHU-0039"
-program_key = "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+program_key = "482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2"
 equipment = "eq_01ma8k2src4dh1x3kv20nc5hm0"
 
 [[rule.inputs]]
@@ -222,6 +222,9 @@ missed read would make a point stale.
 | `library_id` | The fault rule that runs. | `AHU-0039` |
 | `program_key` | The exact program of that rule. If yours is another one, the check prints the right key. | 64 characters |
 | `equipment` | The id of the equipment that the rule watches. | Prefix `eq` |
+
+A file written for Kelva v0.1 has the key of an older program, and the check refuses it. Copy the key that
+the check prints into `program_key`, and check the file again.
 
 ### `[[rule.inputs]]`
 

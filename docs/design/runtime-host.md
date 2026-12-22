@@ -132,6 +132,8 @@ There is no in-place edit. A new revision is a new instance, loaded beside the o
 4. **Hand off.** The outputs, with the deployment, revisions, frame time and frame number, are placed on a bounded queue to their destination. The scan thread does not wait for the receiver.
 5. The instance is scheduled for its next frame.
 
+**Positions are proven once per engine.** Each time the host makes an engine for an instance, it compares the engine's output names and types with the program's, in order, and refuses to run it on a difference, naming the outputs. A swap of two outputs of one type would otherwise pass the count and type check of every answer. An engine whose answer the host refused has already advanced, so nothing may read, capture or watch it: the next frame starts a fresh one (design lead, 2026-12-22, AIO-921).
+
 The host uses the engine’s position-indexed entry, which takes inputs as a plain list in a fixed order resolved once at load, and which the engine tests to allocate no memory on an accepted frame. When a person or a deployment asks for a capture, the host switches that instance to the engine’s named entry, which returns a retained receipt and a replay record at the cost of a few allocations per frame.
 
 ### The time a program sees
@@ -499,7 +501,7 @@ The host is built on what the engine has today. Four items would make it smaller
 
 The engine and library side reviewed four related issues on 2026-12-19. Three of its points shape the host.
 
-- **Leverage crates are outside the 1.0 freeze** (owner decision). A host may pin them by commit at its own risk, and must pin one commit for the whole set. So the scan path uses `oce-api` only, which is the surface that freezes. `oce-replay`, `oce-bind` and the others are used off the scan path, behind one module of the host, at the same commit as the engine pin.
+- **Leverage crates are outside the 1.0 freeze** (owner decision). A host may pin them by commit at its own risk, and must pin one commit for the whole set. So the scan path uses `oce-api` only, which is the surface that freezes. `oce-replay`, `oce-bind` and the others are used off the scan path, behind one module of the host, at the same commit as the engine pin. That module owns every replay run. It takes frames through a port that it defines and `kelva-history` implements, on a worker thread, and it is the first work shed under load ([histories.md](histories.md), “History as replay frames”; AIO-916).
 - **Bundle digests move while content ids do not.** Confirming a mapping in the library changes a bundle’s bytes, so its registry digest changes even though the program is the same. The host keys instances, snapshots and run records on the program key, the SHA-256 of the program’s CXF source (AIO-17), never on a bundle digest. The engine content id and engine version are attributes, shown and checked but never used to look anything up, because a bare content id can change meaning across an engine pin advance. A new bundle digest with the same source is the same program revision and needs no restart.
 - **Hand binding is the common path for now.** At library `37b6f1f4`, 41 of 137 fault rules have an eligible plan, and outputs are bound by hand in the first version. The host therefore treats a manual binding exactly as a binder-made one, and its “unable to start” and hold reasons name the input, because a wrong hand binding will show up first as an instance that never leaves Warming.
 
@@ -652,8 +654,8 @@ Made on 2026-12-20 in the text above, from the Open Control lead's follow-up not
 
 Two reads of internal connector values join the scan thread, both with `Engine::watch` and both after accept and any snapshot, never between verdict, execute and accept:
 
-- **Live logic.** While a canvas is subscribed to an instance, its scan thread reads the instance's output connectors at the frame rate or once a second, whichever is slower, and puts them on a bounded queue that keeps only the newest set. A node-wide cap limits the instances read live at once (proposed 32, a box setting); each subscription ends with its stream, a missed heartbeat or a lifetime limit. A scan thread over its budget stops live reads before it sheds any instance.
-- **The case snapshot.** In the frame where a fault rule's fault output goes from false to true, the scan thread reads every output connector of the instance and attaches the values to the answer it hands to the fault service, which keeps them in the case evidence (`fault-detection.md`).
+- **Live logic.** While a canvas is subscribed to an instance, its scan thread reads the instance's output connectors at the frame rate or once a second, whichever is slower, and puts them on a bounded queue that keeps only the newest set. A node-wide cap limits the instances read live at once (32 by default, a box setting); each subscription ends with its stream, a missed heartbeat or a lifetime limit. A scan thread over its budget stops live reads before it sheds any instance.
+- **The case snapshot.** While a fault rule's instance carries the mark "snapshot wanted", the scan thread reads every output connector in each accepted frame whose fault output is true and attaches the values to the outputs it hands to the fault service. The service keeps only those of the frame it first answers Fault for, and then clears the mark (`graph-views.md`, “The fault case "Why" tab”; `fault-detection.md`; AIO-909).
 
 Replay runs on its own standalone engine on a worker thread, never on a scan thread.
 

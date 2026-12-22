@@ -9,5 +9,17 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+kelva-base = { path = "../kelva-base", features = ["store"] }
+rusqlite.workspace = true
+serde = "1.0.230"
+# A document is JSON. A number is read as the double nearest to what is written, and not as one beside it.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }
+# Without the default features: they add process forking, which no test here uses.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

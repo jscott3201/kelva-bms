@@ -10,7 +10,7 @@ Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothin
 
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, not the HTTPS listener, with every agent credential it holds bound to that road; it parks, making no model call, while AI is off, Stop agents is tripped or a credential or its version is refused. A box that never opted in holds nothing that can call a model; with the assistant package installed and AI off, the assistant is parked and makes no model call. No QUIC is used between the assistant and the node.
 
-**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The first tool set grows by 16 tools, so that every promise a note makes to agents has a tool or is named as not for agents. A catalog entry also states its agent road (commit, propose, direct or none) and whether it runs as a job; the stream names the jobs, fault case and device health topics; a short closed list of writes, a release and a renewal among them, needs no plan token. The level table says what each level adds. Every passage on publishing follows the owner's answer to question 3 of the configuration note: an agent at level 4 that holds Publish may publish a draft of its own label and additive changes. The read-only application token marked as an agent's (owner, 2026-12-21) carries the agent column's forbids.
+**Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The first tool set grows, so that every promise a note makes to agents has a tool or is named as not for agents. A catalog entry also states its agent road (commit, propose, direct or none) and whether it runs as a job; the stream names the jobs, fault case and device health topics; a short closed list of writes, a release and a renewal among them, needs no plan token. The level table says what each level adds. Every passage on publishing follows the owner's answer to question 3 of the configuration note: an agent at level 4 that holds Publish may publish a draft of its own label and additive changes. The read-only application token marked as an agent's (owner, 2026-12-21) carries the agent column's forbids.
 
 **Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”. The full design of after-hours requests is [after-hours-requests.md](after-hours-requests.md), and the occupant reference no longer enters the audit trail (owner, 2026-12-21, AIO-270).
 
@@ -143,7 +143,7 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
+A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model, node health and, from v0.7 Diagnose, live logic. The live logic topic takes one deployment as its selection, needs the Read logic right, sends the newest set of internal values at the frame rate or once a second, whichever is slower, and ends after an hour unless the caller renews it ([graph-views.md](graph-views.md), “Live mode”). A selection is a list of ids, a piece of equipment, or a filter.
 
 | Behaviour | Rule |
 | --- | --- |
@@ -316,7 +316,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_point_control` | Why an output has its present value | 1 |
 | `kelva_history` | Trend rows, or statistics only | 1 |
 | `kelva_alarms` | Alarms and events | 1 |
-| `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
+| `kelva_faults` | Faults with the rule, the evidence and the playbook. A case's logic snapshot is `kelva_deployments`' to read, with Read logic | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
 | `kelva_watch` | Changes since a cursor to points (at most 500), alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs, with a 30-second wait ([agent-tools.md](agent-tools.md)) | 1 |
 | `kelva_plan` | Dry run of any kind of change the agent may commit or propose | 2 |
@@ -325,7 +325,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings, or a draft naming rule or device profile, in a draft | 4 |
 
-Sixteen more tools, for diagnostics, schedules, energy, reports, drafts, settings, logs, replay, notes, the agent's own open work, cancelling and renewing, are in [agent-tools.md](agent-tools.md), “The tools added”.
+More tools, for diagnostics, schedules, energy, reports, drafts, settings, logs, replay, notes, the agent's own open work, cancelling and renewing, are in [agent-tools.md](agent-tools.md), “The tools added”.
 
 The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
@@ -479,8 +479,9 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). |
 | v0.5.1 Faults | Model drafts, review (accept and reject proposed facts), the publish plan and publish; naming rules as checked text; the onboarding reads behind `kelva_vocabulary`, `kelva_check_proposal`, `kelva_try_rule` and `kelva_fit_template`, for people and the `kelva` tool ([device-onboarding.md](device-onboarding.md)). |
 | v0.6 Command | Plan and commit, the audit view, `points.control`. |
+| v0.7 Diagnose | The live logic topic, a deployment's graph, and a case's logic snapshot. The snapshot is a read of its own with the Read logic right: the case read, and `kelva_faults` with it, returns the rest of the evidence and says that a snapshot exists. |
 | v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
-| v0.10 Sequences | Deployment operations. |
+| v0.10 Sequences | Deployment operations; replay as a job, with forced inputs only for a caller with Force in replay; reading and saving a layout record. |
 | v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener (AIO-155). The read-only Haystack and Brick view lands later, in v0.15 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
 | v0.14 Tenants | Occupant request actions (AIO-159), tenant and after-hours records. |
