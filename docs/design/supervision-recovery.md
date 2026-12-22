@@ -139,6 +139,18 @@ services; the core keeps that rule. A child is declared once, when the node is w
   of the whole node are in the log only, because the node's own start and stop entries say the same. An entry that the
   store cannot take is said in the log and not tried again, and nothing waits for it; the next one that is stored says
   how many before it were not (AIO-744).
+- **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
+  days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
+  over, one entry is written with the state that holds then and how many were held back; where that state is the one
+  the newest entry has, it is written all the same, for the count. Three changes are never held back and take the
+  count with them: ended unasked, parked, and stopped by a person. What is held back when the node stops is in the
+  log only, so that the stop does not wait for the store (design lead, 2026-12-22).
+- **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
+  order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
+  part (AIO-758).
+- **The supervisor itself** is a core part without a watcher. When its thread ends, the node stops as for any core
+  part that ends, and the stop entry has the cause `part_ended` and the part `supervisor`. That code is in the stop
+  entry only.
 
 ## Bulkheads
 

@@ -48,10 +48,10 @@ wins: tell the lead so this file is corrected.
   attached.
 - The edge stand-in is an arm64 cloud virtual machine with 4 vCPU and 8 GB (owner, 2026-12-22), and a
   container held to 4 cores and 8 GB for repeats. Memory, bytes written and behaviour under load carry
-  over. Startup, the daily seal, read times, the write lock and frame lateness are met there for the
-  tag, marked "stand-in", and stay open until the edge reference box shows them, by v0.12. Resident
-  memory is read again on the box (16 KB pages). Flash wear, power cuts, the hardware watchdog and heat
-  have no stand-in figure. The box boots from eMMC or an SSD, never a microSD card. 4 GB is recorded
+  over. Startup, the daily seal, processor load, read times, the write lock, the command, stop switch and
+  alarm latencies, frame lateness and the update time are met there for the tag, marked "stand-in",
+  and stay open until the edge reference box shows them, by v0.12. Resident memory is read again on the
+  box (16 KB pages). Flash wear, real power cuts, the hardware watchdog and heat have no stand-in figure. The box boots from eMMC or an SSD, never a microSD card. 4 GB is recorded
   once by the boundary search and is never a gate.
 - Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
   files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
