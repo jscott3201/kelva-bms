@@ -55,7 +55,8 @@ const LOOK_AGAIN: Duration = Duration::from_secs(30);
 /// The most claims that wait for the storage before new ones are refused without a try.
 const MOST_UNSAVED: usize = 64;
 
-const SHAPE: Shape = Shape {
+/// The table of the ledger and its indexes.
+pub const SHAPE: Shape = Shape {
     name: "points_claim",
     table: row::TABLE,
     indexes: row::INDEXES,
@@ -418,7 +419,7 @@ fn find(
     let found = connection
         .query_row(statement, [wanted], |row| Ok(row::read(row)))
         .optional()
-        .map_err(failed)?;
+        .map_err(|error| SHAPE.why(connection, error))?;
     found.transpose()
 }
 

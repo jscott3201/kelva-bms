@@ -64,7 +64,8 @@ CREATE TABLE faults_event (
 const INDEX: &str = "\
 CREATE INDEX faults_event_by_subject ON faults_event (rule, equipment)";
 
-const SHAPE: Shape = Shape {
+/// The table of the events and its index.
+pub const SHAPE: Shape = Shape {
     name: "faults_event",
     table: TABLE,
     indexes: &[("faults_event_by_subject", INDEX)],
@@ -78,6 +79,12 @@ pub(crate) fn open_to_record(store: &Store) -> Result<Writer, StoreError> {
 /// Opens the file for a reader, which can change nothing.
 pub(crate) fn open_to_read(path: &Path) -> Result<Connection, StoreError> {
     Ok(store::open_to_read(path, &[SHAPE])?)
+}
+
+/// Why a statement on the table failed, asked of the connection on which it did. It says so when somebody has
+/// altered the table since it was opened.
+pub(crate) fn why(connection: &Connection, error: rusqlite::Error) -> StoreError {
+    SHAPE.why(connection, error).into()
 }
 
 /// Text from outside as it may be stored: short, and with nothing in it that cannot be seen.
@@ -101,9 +108,10 @@ pub enum StoreError {
     Gone,
     /// The file is a database of another program. Nothing was changed.
     OtherProgram,
-    /// The file has a table or an index of this name with another shape. Nothing was changed. The file
-    /// is from another version of the node, or it is not the node's.
-    OtherShape,
+    /// The table with this [name](Shape::name) or its index has another shape in the file. Nothing was
+    /// changed. The file is from another version of the node, or it is not the node's, or somebody altered
+    /// the table while the node ran.
+    OtherShape(&'static str),
     /// The table is not there yet: no recorder has opened this file.
     NoTable,
     /// The file does not take this setting, without which an event could be lost with the power.
@@ -128,7 +136,7 @@ impl From<store::StoreError> for StoreError {
             store::StoreError::ReadOnly => Self::ReadOnly,
             store::StoreError::Gone => Self::Gone,
             store::StoreError::OtherProgram => Self::OtherProgram,
-            store::StoreError::OtherShape => Self::OtherShape,
+            store::StoreError::OtherShape(table) => Self::OtherShape(table),
             store::StoreError::NoTable => Self::NoTable,
             store::StoreError::Setting(name) => Self::Setting(name),
             store::StoreError::Sqlite(text) => Self::Sqlite(bounded(&text)),
@@ -154,9 +162,10 @@ impl fmt::Display for StoreError {
             Self::OtherProgram => {
                 f.write_str("the file of the events is a database of another program")
             }
-            Self::OtherShape => {
-                f.write_str("the table of the events has another shape than this node's")
-            }
+            Self::OtherShape(table) => write!(
+                f,
+                "the table of the events, {table}, has another shape than this node's"
+            ),
             Self::NoTable => f.write_str("the file has no table of events yet"),
             Self::Setting(name) => {
                 write!(f, "the file of the events does not take the setting {name}")

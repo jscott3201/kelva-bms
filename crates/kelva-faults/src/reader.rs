@@ -126,10 +126,12 @@ fn events(
     which: &str,
     parameters: impl Params,
 ) -> Result<(Vec<StoredEvent>, Option<StoreError>), StoreError> {
-    let mut statement = moment.prepare(&format!("SELECT {COLUMNS} FROM faults_event {which}"))?;
-    let mut rows = statement.query(parameters)?;
+    let why = |error| store::why(moment, error);
+    let statement = moment.prepare(&format!("SELECT {COLUMNS} FROM faults_event {which}"));
+    let mut statement = statement.map_err(why)?;
+    let mut rows = statement.query(parameters).map_err(why)?;
     let mut events = Vec::new();
-    while let Some(row) = rows.next()? {
+    while let Some(row) = rows.next().map_err(why)? {
         match store::read(row) {
             Ok(event) => events.push(event),
             Err(error) => return Ok((events, Some(error))),

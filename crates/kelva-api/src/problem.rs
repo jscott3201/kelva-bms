@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use kelva_base::store::StoreError;
 use kelva_points::command::{EndCause, Failed, LedgerError, Refusal, Refused, Sent};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
@@ -433,15 +434,20 @@ impl Problem {
 
     /// A question to the ledger without an answer. Nothing was changed.
     pub(crate) fn ledger(error: &LedgerError) -> Self {
+        let others = "A claim that is not over can be read and released all the same.";
         match error {
             LedgerError::Unreadable { .. } => Self::new(
                 Code::UnreadableClaim,
                 "The ledger has this claim, and something in it is not what the node writes. A person has to look at it.",
             ),
-            LedgerError::Store(_) => Self::new(
-                Code::ClaimsUnavailable,
-                "The ledger cannot be read now. A claim that is not over can be read and released all the same.",
-            ),
+            LedgerError::Store(StoreError::OtherShape(table)) => {
+                let detail = format!("{} {others}", other_table(table));
+                Self::new(Code::ClaimsUnavailable, detail)
+            }
+            LedgerError::Store(_) => {
+                let detail = format!("The ledger cannot be read now. {others}");
+                Self::new(Code::ClaimsUnavailable, detail)
+            }
         }
     }
 
@@ -514,6 +520,12 @@ pub(crate) fn with_short_numbers(text: &str) -> String {
         }
     });
     words.collect::<Vec<_>>().join(" ")
+}
+
+/// Why the store cannot be read when this table of it was altered. The name is one of the node's own, and what the
+/// file has in its place is not told.
+pub(crate) fn other_table(table: &'static str) -> String {
+    format!("The table {table} of the node store is not as this version of the node makes it.")
 }
 
 /// The words of an error of ours, as a sentence. None of them repeats the text that it is about.

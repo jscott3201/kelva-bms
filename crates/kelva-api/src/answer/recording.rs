@@ -1,5 +1,7 @@
 //! Whether the events reach the disk, and whether those that can be read are all.
 
+use std::borrow::Cow;
+
 use kelva_faults::recorder::Status;
 use kelva_faults::store::StoreError;
 use schemars::JsonSchema;
@@ -7,6 +9,7 @@ use serde::Serialize;
 
 use super::Utc;
 use super::fault::RuleAnswer;
+use crate::problem::other_table;
 
 /// Whether the events got into the store since the start of the node, and whether the store can be read. Unless
 /// it is `all_stored`, a fault may have come and gone that no event tells of.
@@ -32,15 +35,18 @@ pub(crate) enum EventLog {
     },
     /// The store cannot be read, and nobody knows whether there are new events. They all come when it can be
     /// read again.
-    Unavailable { cause: StoreTrouble },
+    Unavailable {
+        #[serde(flatten)]
+        trouble: StoreTrouble,
+    },
 }
 
 impl EventLog {
     /// How it stands by what was wrong with the store at the last question, if anything, and by how the
     /// recordings of the rules go.
     pub(crate) fn new(trouble: Option<StoreTrouble>, rules: &[RuleAnswer]) -> Self {
-        if let Some(cause) = trouble {
-            return Self::Unavailable { cause };
+        if let Some(trouble) = trouble {
+            return Self::Unavailable { trouble };
         }
         let all = || rules.iter().map(RuleAnswer::recording);
         let events_waiting = all().map(|recording| recording.events_waiting).sum();
@@ -80,7 +86,8 @@ pub(crate) struct RecordingAnswer {
 /// An event could not be stored.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct RecordingError {
-    cause: StoreTrouble,
+    #[serde(flatten)]
+    trouble: StoreTrouble,
     at: Utc,
 }
 
@@ -93,17 +100,26 @@ impl From<&Status> for RecordingAnswer {
             frames_refused: status.frames_refused,
             file_is_gone: status.file_is_gone,
             last_error: status.last_error.as_ref().map(|failed| RecordingError {
-                cause: (&failed.error).into(),
+                trouble: (&failed.error).into(),
                 at: Utc(failed.at),
             }),
         }
     }
 }
 
+/// What is wrong with the store of the events. Its two fields stand in the answer that has it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+pub(crate) struct StoreTrouble {
+    cause: StoreCause,
+    /// The table of the store that is not as this version of the node makes it. Null when that is not why.
+    table: Option<&'static str>,
+}
+
 /// What is wrong with the store of the events.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "StoreTrouble")]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StoreTrouble {
+pub(crate) enum StoreCause {
     /// Something else keeps the file busy.
     Busy,
     DiskFull,
@@ -117,20 +133,50 @@ pub(crate) enum StoreTrouble {
     Failed,
 }
 
+impl From<StoreCause> for StoreTrouble {
+    fn from(cause: StoreCause) -> Self {
+        Self { cause, table: None }
+    }
+}
+
 impl From<&StoreError> for StoreTrouble {
     fn from(error: &StoreError) -> Self {
-        match error {
-            StoreError::Busy => Self::Busy,
-            StoreError::Full => Self::DiskFull,
-            StoreError::ReadOnly => Self::ReadOnly,
-            StoreError::Gone => Self::Gone,
-            StoreError::OtherProgram | StoreError::OtherShape | StoreError::NoTable => {
-                Self::WrongFile
+        let cause = match error {
+            StoreError::Busy => StoreCause::Busy,
+            StoreError::Full => StoreCause::DiskFull,
+            StoreError::ReadOnly => StoreCause::ReadOnly,
+            StoreError::Gone => StoreCause::Gone,
+            StoreError::OtherShape(table) => {
+                return Self {
+                    cause: StoreCause::WrongFile,
+                    table: Some(table),
+                };
             }
+            StoreError::OtherProgram | StoreError::NoTable => StoreCause::WrongFile,
             // The words of SQLite can hold a path or a statement, so they do not leave the node.
             StoreError::Setting(_) | StoreError::Unreadable { .. } | StoreError::Sqlite(_) => {
-                Self::Failed
+                StoreCause::Failed
             }
-        }
+        };
+        cause.into()
+    }
+}
+
+impl StoreTrouble {
+    /// What it is, in a sentence for a person.
+    pub(crate) fn words(self) -> Cow<'static, str> {
+        let words = match (self.cause, self.table) {
+            (_, Some(table)) => return other_table(table).into(),
+            (StoreCause::Busy, _) => "Something else keeps the file of the events busy.",
+            (StoreCause::DiskFull, _) => "The disk with the events is full.",
+            (StoreCause::ReadOnly, _) => "The file of the events may not be written to.",
+            (StoreCause::Gone, _) => "The file of the events is no longer at its place.",
+            (StoreCause::WrongFile, _) => {
+                "The file of the events is not one of this version of the node."
+            }
+            (StoreCause::TookTooLong, _) => "The store of the events did not answer in time.",
+            (StoreCause::Failed, _) => "The store of the events failed.",
+        };
+        words.into()
     }
 }

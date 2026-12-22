@@ -5,6 +5,7 @@
 
 mod change;
 mod files;
+mod start;
 
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
@@ -309,13 +310,69 @@ fn a_table_of_another_shape_is_refused_and_the_file_is_left_as_it_is() {
         // Also when the table that is not as it should be is not the first.
         let shapes = [LETTERS, NOTES];
         let store = Store::open(&folder.file()).unwrap();
-        let refused = store.writer(&shapes).map(drop);
-        assert_eq!(refused, Err(StoreError::OtherShape), "{what}");
+        let expected = Err(StoreError::OtherShape("base_note"));
+        assert_eq!(store.check(&shapes), expected, "{what}");
+        assert_eq!(store.writer(&shapes).map(drop), expected, "{what}");
         let refused = open_to_read(&folder.file(), &shapes).map(drop);
-        assert_eq!(refused, Err(StoreError::OtherShape), "{what}");
+        assert_eq!(refused, expected, "{what}");
         drop(store);
         assert!(folder.files() == before, "the file changed: {what}");
     }
+}
+
+#[test]
+fn a_check_of_the_tables_misses_none_and_makes_none() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let before = folder.files();
+    assert_eq!(store.check(&[LETTERS, NOTES]), Ok(()));
+    assert!(folder.files() == before);
+    drop(store.writer(&[NOTES]).unwrap());
+    assert_eq!(store.check(&[LETTERS, NOTES]), Ok(()));
+    let missing = open_to_read(&folder.file(), &[LETTERS]).map(drop);
+    assert_eq!(missing, Err(StoreError::NoTable));
+}
+
+/// SQLite says which column or table it did not find, and that is all it knows.
+#[test]
+fn a_statement_that_fails_on_a_table_that_was_altered_since_names_the_table() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let words = "SELECT words FROM base_note";
+    let why = |connection: &Connection| {
+        // SQLite finds out only when the statement runs.
+        let failed = connection.query_row(words, [], |_| Ok(())).unwrap_err();
+        NOTES.why(connection, failed)
+    };
+    // Nobody has altered it, and the statement is wrong.
+    let failed = reader.prepare("SELECT colour FROM base_note").map(drop);
+    let own = NOTES.why(&reader, failed.unwrap_err());
+    assert!(matches!(&own, StoreError::Sqlite(text) if text.contains("colour")));
+
+    for (does, undoes) in [
+        (
+            "ALTER TABLE base_note RENAME COLUMN words TO phrases",
+            "ALTER TABLE base_note RENAME COLUMN phrases TO words",
+        ),
+        (
+            "ALTER TABLE base_note RENAME TO away",
+            "ALTER TABLE away RENAME TO base_note",
+        ),
+    ] {
+        drop(other(&folder, does));
+        assert_eq!(why(&reader), StoreError::OtherShape("base_note"), "{does}");
+        let changed = writer.change(|change| {
+            let failed = change.execute("INSERT INTO base_note (words) VALUES ('one')", []);
+            failed.map_err(|error| NOTES.why(change, error))
+        });
+        let altered = ChangeError::NotStored(StoreError::OtherShape("base_note"));
+        assert_eq!(changed, Err(altered), "{does}");
+        drop(other(&folder, undoes));
+    }
+    // One that is gone has no shape, and what SQLite says stays.
+    drop(other(&folder, "DROP TABLE base_note"));
+    assert!(matches!(why(&reader), StoreError::Sqlite(_)));
 }
 
 /// The first start of a node beside another process that opens the same new file.
@@ -455,13 +512,15 @@ fn an_error_says_what_is_wrong_in_words_of_its_own_on_one_short_line() {
         StoreError::ReadOnly,
         StoreError::Gone,
         StoreError::OtherProgram,
-        StoreError::OtherShape,
+        StoreError::OtherShape("base_note"),
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
         StoreError::Sqlite("disk I/O error".to_owned()),
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
+    let other_shape = StoreError::OtherShape("base_note").to_string();
+    assert!(other_shape.contains(" base_note "), "{other_shape}");
     let long = StoreError::from(io::Error::other("a\n\u{1b}b".repeat(200)));
     let StoreError::Sqlite(text) = long else {
         panic!("{long:?}");

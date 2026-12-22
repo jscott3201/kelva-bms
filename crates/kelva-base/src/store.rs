@@ -24,11 +24,16 @@
 //!
 //! It has [a number of its own](APPLICATION_ID) that says whose it is, and a database of another program
 //! is refused. The shape of a table changes in place until 1.0: a table of another shape is refused as
-//! well. Nothing is converted and nothing is deleted.
+//! well, by its name. Nothing is converted and nothing is deleted.
+//!
+//! # Which start it was
+//!
+//! The store counts the [starts](start) of the node.
 //!
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
 mod files;
+pub mod start;
 mod writer;
 
 use std::error::Error;
@@ -72,6 +77,23 @@ pub struct Shape {
     pub table: &'static str,
     /// The name of each index and its `CREATE INDEX ...`, in the order of the names.
     pub indexes: &'static [(&'static str, &'static str)],
+}
+
+impl Shape {
+    /// Why a statement on this table failed with `error`, asked of the connection on which it did.
+    ///
+    /// Tables are compared when a file is opened. When somebody alters one after that, SQLite only says what a
+    /// statement did not find. This looks at the table again, and is [`StoreError::OtherShape`] then.
+    #[must_use]
+    pub fn why(&self, connection: &Connection, error: rusqlite::Error) -> StoreError {
+        let error = StoreError::from(error);
+        if matches!(error, StoreError::Sqlite(_))
+            && let Err(altered @ StoreError::OtherShape(_)) = has_table(connection, self)
+        {
+            return altered;
+        }
+        error
+    }
 }
 
 /// The stores that this process has open.
@@ -121,6 +143,21 @@ impl Store {
         open.retain(|store| store.strong_count() > 0);
         open.push(Arc::downgrade(&store));
         Ok(Self(store))
+    }
+
+    /// Compares those tables of `shapes` that are there with what they should be. It changes nothing, and one
+    /// that is not there is no error.
+    ///
+    /// [`writer`](Self::writer) does so for the tables of one crate. Whoever starts the node does it for those of
+    /// all crates before the first one writes, so that a store which is refused is left as it was.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::OtherShape`] with the first table that is not as it should be.
+    pub fn check(&self, shapes: &[Shape]) -> Result<(), StoreError> {
+        let connection = &self.0.connection;
+        let connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
+        has_tables(&connection, shapes).map(drop)
     }
 
     /// A connection of its own for a crate that writes to the tables of `shapes`. They are made when they
@@ -316,7 +353,7 @@ fn has_table(connection: &Connection, shape: &Shape) -> Result<bool, StoreError>
     if found.iter().map(Option::as_deref).eq(expected) {
         return Ok(true);
     }
-    Err(StoreError::OtherShape)
+    Err(StoreError::OtherShape(shape.name))
 }
 
 /// Makes the settings that every connection of the node to this file has, and checks that they took
@@ -396,9 +433,10 @@ pub enum StoreError {
     /// The file is a database of another program, or of a node before it gave the file
     /// [its number](APPLICATION_ID). Nothing was changed.
     OtherProgram,
-    /// The file has a table or an index of this name with another shape. Nothing was changed. The file is
-    /// from another version of the node, or it is not the node's.
-    OtherShape,
+    /// The table with this [name](Shape::name), which begins with that of its crate, or one of its indexes has
+    /// another shape in the file. Nothing was changed. The file is from another version of the node, or it is
+    /// not the node's.
+    OtherShape(&'static str),
     /// The table is not there yet: nobody has opened this file to write to it.
     NoTable,
     /// The file does not take this setting, without which something could be lost with the power.
@@ -444,9 +482,10 @@ impl fmt::Display for StoreError {
             Self::OtherProgram => {
                 f.write_str("the file of the node store is a database of another program")
             }
-            Self::OtherShape => {
-                f.write_str("a table of the node store has another shape than this node's")
-            }
+            Self::OtherShape(table) => write!(
+                f,
+                "the table {table} of the node store has another shape than this node's"
+            ),
             Self::NoTable => f.write_str("the node store does not have the table yet"),
             Self::Setting(name) => write!(f, "the node store does not take the setting {name}"),
             Self::Sqlite(error) => write!(f, "the node store: {error}"),

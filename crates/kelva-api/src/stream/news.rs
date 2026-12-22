@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior, interval};
 
 use crate::answer::fault::RuleAnswer;
-use crate::answer::recording::StoreTrouble;
+use crate::answer::recording::{StoreCause, StoreTrouble};
 use crate::app::{App, EventStore, NoAnswer, WatchedRule, read_points};
 use crate::place::Place;
 
@@ -78,7 +78,7 @@ impl News {
             newest: None,
             // Nobody has had an answer. A stream waits for the first one before it says so.
             trouble: Some(Trouble {
-                cause: StoreTrouble::TookTooLong,
+                cause: StoreCause::TookTooLong.into(),
                 from: Instant::now(),
             }),
         });
@@ -181,7 +181,7 @@ impl NewsDesk {
                     Err(no_answer) => {
                         let cause = no_answer.into();
                         // Not from now: this can come late, after the store has answered somebody else.
-                        let from = if cause == StoreTrouble::TookTooLong {
+                        let from = if cause == StoreCause::TookTooLong.into() {
                             asked + app.limits.store_time
                         } else {
                             asked

@@ -5,6 +5,7 @@ mod words;
 use std::time::Duration;
 
 use kelva_faults::event::{Lost, StoredEvent};
+use kelva_faults::store::StoreError;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::text::FieldText;
 use serde_json::{Value as Json, json};
@@ -426,6 +427,32 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
     ] {
         assert!(!said.contains(word), "{word} in {said}");
     }
+}
+
+/// The node looked at the table when it started, and somebody altered it since.
+#[tokio::test(start_paused = true)]
+async fn a_table_of_events_that_was_altered_is_named_and_nothing_else_of_the_inside() {
+    let mut site = Site::new();
+    site.until_clear();
+    let mut api = Api::new(&site);
+    let alter = "ALTER TABLE faults_event RENAME COLUMN inputs TO secrets";
+    site.sqlite().execute(alter, []).unwrap();
+    let answer = api.get("/api/v0/events").await;
+    assert_eq!(
+        (answer.status, &*answer.code()),
+        (503, "events_unavailable")
+    );
+    let said = answer.json()["detail"].as_str().unwrap().to_owned();
+    assert_eq!(
+        said,
+        "The table faults_event of the node store is not as this version of the node makes it."
+    );
+
+    // An event that comes now cannot be stored, and the recording says why.
+    site.until_fault_waits();
+    let status = site.status();
+    let altered = StoreError::OtherShape("faults_event");
+    assert_eq!(status.last_error.unwrap().error, altered);
 }
 
 #[tokio::test(start_paused = true)]

@@ -175,8 +175,9 @@ pub(crate) struct SampleAnswer {
     received_at: Utc,
     /// How old it was, in milliseconds. Null when that is not known.
     age_ms: Option<u64>,
-    /// The count of the starts of the node. With `sequence` it puts all samples in their order.
-    boot: u64,
+    /// Which start of the node took it in. Every start has a higher number than all before it, so with `sequence`
+    /// this puts all samples in their order.
+    start: u64,
     /// The place of the sample among all of this start of the node.
     sequence: u64,
     /// What the device says about its value. It changes nothing in `quality`. Null when the device did not
@@ -289,7 +290,7 @@ impl SampleAnswer {
             },
             received_at: Utc(arrival.stamp.time),
             age_ms: reading.sample_age().map(millis),
-            boot: arrival.stamp.boot,
+            start: arrival.stamp.start,
             sequence: arrival.stamp.sequence,
             flags: arrival.flags.map(FlagsAnswer::from),
         }

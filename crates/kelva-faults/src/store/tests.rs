@@ -440,17 +440,20 @@ fn two_rules_on_one_piece_of_equipment_have_a_latest_event_each() {
 fn a_table_of_events_or_an_index_of_another_shape_is_refused() {
     for (shape, expected) in [
         (format!("{TABLE};{INDEX}"), Ok(())),
-        (TABLE.to_owned(), Err(StoreError::OtherShape)),
+        (
+            TABLE.to_owned(),
+            Err(StoreError::OtherShape("faults_event")),
+        ),
         (
             format!(
                 "{};{INDEX}",
                 TABLE.replace("    rule TEXT NOT NULL,\n", "    rule TEXT,\n")
             ),
-            Err(StoreError::OtherShape),
+            Err(StoreError::OtherShape("faults_event")),
         ),
         (
             format!("{TABLE};{}", INDEX.replace("(rule, equipment)", "(rule)")),
-            Err(StoreError::OtherShape),
+            Err(StoreError::OtherShape("faults_event")),
         ),
     ] {
         let folder = Folder::new();
@@ -498,7 +501,7 @@ fn an_error_says_what_is_wrong_in_words() {
         StoreError::ReadOnly,
         StoreError::Gone,
         StoreError::OtherProgram,
-        StoreError::OtherShape,
+        StoreError::OtherShape("faults_event"),
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
         StoreError::Unreadable {
