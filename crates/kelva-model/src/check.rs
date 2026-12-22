@@ -1,0 +1,399 @@
+//! Whether a site configuration can be published, and what about it nobody can tell yet.
+//!
+//! It is always checked as a whole, however little a draft changes: what a draft leaves alone can lead to something
+//! that the draft takes away. There are two passes:
+//!
+//! 1. **Each row.** Its record and its fields are declared, its key and each value have the [type](crate::value) of
+//!    their declaration, and every field that is [needed](crate::record::Presence::Needed) is there.
+//! 2. **The whole site.** Every rule of `RULES` looks at all of it. A rule on more than one field or row is added
+//!    there, and nowhere else.
+//!
+//! # What a draft has checked before
+//!
+//! When a [draft takes a change](crate::draft::add), it asks whether the row is still the one that its author has read,
+//! and looks at the form of that row alone: the record and the fields are declared, its key and its reason are one line
+//! each, and it has a canonical text that is not too long. What a value says is not looked at, so a draft can hold what
+//! is not right yet.
+//!
+//! Types, needed fields, where an id leads and what is true of the whole site are checked here and nowhere else. The
+//! declarations are looked at again, because not every row comes out of a draft: one of the head can be older than the
+//! declaration that the node has now.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::iter::once;
+
+use crate::record::{GRANT, Presence, Record};
+use crate::rows::{Fields, Records, RowId};
+use crate::section::Section;
+use crate::value::{KeyType, Says, visible};
+
+/// The first of many, and how many more there are. Whoever is told of a thousand has enough to do with a hundred, and
+/// one wrong name can be in every row of a site.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed<T> {
+    first: Vec<T>,
+    more: usize,
+}
+
+impl<T> Listed<T> {
+    /// The most that are listed.
+    pub const MOST: usize = 100;
+
+    /// The first ones.
+    #[must_use]
+    pub fn first(&self) -> &[T] {
+        &self.first
+    }
+
+    /// How many there are beside those.
+    #[must_use]
+    pub const fn more(&self) -> usize {
+        self.more
+    }
+
+    /// Whether there is none.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.first.is_empty()
+    }
+}
+
+impl<T> Listed<T> {
+    /// Adds those of another list, and what that one has left out.
+    pub(crate) fn append(&mut self, other: Self) {
+        self.extend(other.first);
+        self.more += other.more;
+    }
+}
+
+impl<T> Default for Listed<T> {
+    fn default() -> Self {
+        Self {
+            first: Vec::new(),
+            more: 0,
+        }
+    }
+}
+
+impl<T> Extend<T> for Listed<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
+        for item in items {
+            if self.first.len() < Self::MOST {
+                self.first.push(item);
+            } else {
+                self.more += 1;
+            }
+        }
+    }
+}
+
+/// A field of a row, or the row itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The row.
+    pub row: RowId,
+    /// The name of the field. `None` for what the row is found by, and for the row as a whole.
+    pub field: Option<String>,
+}
+
+/// Something for which a site configuration is not published.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    /// Where it is.
+    pub place: Place,
+    /// What is wrong there.
+    pub problem: Problem,
+    /// Whether the draft changes this row. If not, the row is on the head already: it is wrong because of what the
+    /// draft does to another one, or it was wrong before.
+    pub is_drafted: bool,
+}
+
+/// What can be wrong with a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Problem {
+    /// Nobody has declared the record in the section where it is.
+    NoSuchRecord,
+    /// The record has no such field, or it is one that is changed directly and is in no revision.
+    NoSuchField,
+    /// A field that every row has is not there, or is `null`.
+    Missing,
+    /// The value does not have the type of its declaration.
+    WrongType,
+    /// It is an id of another kind of entity than belongs there.
+    WrongKind,
+    /// It can be a class of equipment, or a role of points within one. Nobody has said yet how such a scope is written,
+    /// so nobody would know what it covers.
+    ScopeNotKnown,
+    /// It leads to a row that is not there.
+    LeadsNowhere,
+    /// The grant names a role and a right.
+    RoleAndRight,
+    /// The grant names neither a role nor a right.
+    NoRoleOrRight,
+}
+
+impl Problem {
+    /// Its one spelling in the store, the API and the exports.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::NoSuchRecord => "no_such_record",
+            Self::NoSuchField => "no_such_field",
+            Self::Missing => "missing",
+            Self::WrongType => "wrong_type",
+            Self::WrongKind => "wrong_kind",
+            Self::ScopeNotKnown => "scope_not_known_yet",
+            Self::LeadsNowhere => "leads_nowhere",
+            Self::RoleAndRight => "role_and_right",
+            Self::NoRoleOrRight => "no_role_or_right",
+        }
+    }
+}
+
+/// Everything that a site configuration says, with what is declared of it.
+struct Site<'a> {
+    declared: &'a [Record],
+    sections: &'a BTreeMap<Section, Records>,
+}
+
+/// What was found, in the rows that the draft changes and in the others.
+struct Findings<'a> {
+    is_drafted: &'a dyn Fn(&RowId) -> bool,
+    drafted: Listed<Finding>,
+    others: Listed<Finding>,
+}
+
+impl Findings<'_> {
+    fn add(&mut self, place: Place, problem: Problem) {
+        let is_drafted = (self.is_drafted)(&place.row);
+        let list = if is_drafted {
+            &mut self.drafted
+        } else {
+            &mut self.others
+        };
+        list.extend([Finding {
+            place,
+            problem,
+            is_drafted,
+        }]);
+    }
+}
+
+/// A rule on the whole site.
+type Rule = fn(&Site<'_>, &mut Findings<'_>);
+
+/// The rules on more than one field or row. This is the one place for them.
+const RULES: &[Rule] = &[a_grant_gives_a_role_or_a_right, everything_leads_somewhere];
+
+/// What is wrong with the site configuration of these rows, always in the same order: first in the rows of which
+/// `is_drafted` is true, so that no number of others hides them.
+#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
+pub(crate) fn check(
+    declared: &[Record],
+    sections: &BTreeMap<Section, Records>,
+    is_drafted: &dyn Fn(&RowId) -> bool,
+) -> Listed<Finding> {
+    let site = Site { declared, sections };
+    let mut findings = Findings {
+        is_drafted,
+        drafted: Listed::default(),
+        others: Listed::default(),
+    };
+    each_row_is_as_declared(&site, &mut findings);
+    for rule in RULES {
+        rule(&site, &mut findings);
+    }
+    let Findings {
+        mut drafted,
+        others,
+        ..
+    } = findings;
+    drafted.append(others);
+    drafted
+}
+
+/// The places of a row that nobody can check yet: an id of something that no revision holds, and a word of a list that
+/// is not known here. What is wrong is none of them.
+#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
+pub(crate) fn not_checked<'a>(
+    declared: &'a [Record],
+    record: &'a Record,
+    key: &'a str,
+    fields: &'a Fields,
+) -> impl Iterator<Item = Place> + 'a {
+    said(record, key, fields).filter_map(move |(field, says)| {
+        let is_checked = match says {
+            Ok(Says::Id(kind, _)) => declared.iter().any(|it| it.key == KeyType::Own(kind)),
+            Ok(Says::AWord) => false,
+            Ok(Says::ItIsRight | Says::Key(..)) | Err(_) => true,
+        };
+        (!is_checked).then(|| place(record.name, key, field))
+    })
+}
+
+fn each_row_is_as_declared(site: &Site<'_>, findings: &mut Findings<'_>) {
+    for (record, name, key, fields) in site.rows() {
+        let Some(record) = record else {
+            findings.add(place(name, key, None), Problem::NoSuchRecord);
+            continue;
+        };
+        for (field, says) in said(record, key, fields) {
+            if let Err(problem) = says {
+                findings.add(place(name, key, field), problem);
+            }
+        }
+    }
+}
+
+/// A grant names a role or a right, never both and never neither.
+fn a_grant_gives_a_role_or_a_right(site: &Site<'_>, findings: &mut Findings<'_>) {
+    for (record, name, key, fields) in site.rows() {
+        if record.is_none_or(|record| record.name != GRANT.name) {
+            continue;
+        }
+        let problem = match ["role", "right"].map(|field| is_there(fields, field)) {
+            [true, true] => Problem::RoleAndRight,
+            [false, false] => Problem::NoRoleOrRight,
+            _ => continue,
+        };
+        findings.add(place(name, key, None), problem);
+    }
+}
+
+/// A key of a record leads to a row of it, and so does an id of a kind for which a record is declared.
+fn everything_leads_somewhere(site: &Site<'_>, findings: &mut Findings<'_>) {
+    for (record, name, key, fields) in site.rows() {
+        for (field, says) in record.into_iter().flat_map(|it| said(it, key, fields)) {
+            let is_there = match says {
+                Ok(Says::Key(record, key)) => site.has(|it| it.name == record, key),
+                Ok(Says::Id(kind, id)) => {
+                    let is_its_record = |it: &Record| it.key == KeyType::Own(kind);
+                    !site.declared.iter().any(is_its_record) || site.has(is_its_record, id)
+                }
+                Ok(Says::ItIsRight | Says::AWord) | Err(_) => true,
+            };
+            if !is_there {
+                findings.add(place(name, key, field), Problem::LeadsNowhere);
+            }
+        }
+    }
+}
+
+impl<'a> Site<'a> {
+    /// Every row, with its record if that is declared, the record's name, and what the row is found by.
+    fn rows(
+        &self,
+    ) -> impl Iterator<Item = (Option<&'a Record>, &'a str, &'a str, &'a Fields)> + use<'a> {
+        let declared = self.declared;
+        let records = self.sections.iter().flat_map(|(section, records)| {
+            records
+                .iter()
+                .map(move |(name, rows)| (*section, name, rows))
+        });
+        records.flat_map(move |(section, name, rows)| {
+            let is_it = |record: &&Record| record.name == name && record.section == section;
+            let record = declared.iter().find(is_it);
+            let rows = rows.iter();
+            rows.map(move |(key, fields)| (record, name.as_str(), key.as_str(), fields))
+        })
+    }
+
+    /// Whether the record that `is_it` says has a row that is found by `key`, in its own section.
+    fn has(&self, is_it: impl Fn(&Record) -> bool, key: &str) -> bool {
+        let record = self.declared.iter().find(|record| is_it(record));
+        let rows = record.and_then(|it| self.sections.get(&it.section)?.get(it.name));
+        rows.is_some_and(|rows| rows.contains_key(key))
+    }
+}
+
+/// What the key and each field of a row say, or what is wrong with them. A needed field that is not there comes too.
+fn said<'a>(
+    record: &'a Record,
+    key: &'a str,
+    fields: &'a Fields,
+) -> impl Iterator<Item = (Option<&'a str>, Result<Says<'a>, Problem>)> {
+    let missing = record.needed().filter(|it| !is_there(fields, it.name));
+    let missing = missing.map(|it| (Some(it.name), Err(Problem::Missing)));
+    let fields = fields.iter().filter_map(|(name, value)| {
+        let says = match record.configured(name) {
+            // It is one of the missing.
+            Ok((field, _)) if value.is_null() && field.presence == Presence::Needed => return None,
+            Ok((field, _)) => field.value.of(value),
+            Err(_) => Err(Problem::NoSuchField),
+        };
+        Some((Some(name.as_str()), says))
+    });
+    once((None, record.key.of(key)))
+        .chain(missing)
+        .chain(fields)
+}
+
+/// Whether the row says something of this field. A `null` says nothing.
+fn is_there(fields: &Fields, name: &str) -> bool {
+    fields.get(name).is_some_and(|value| !value.is_null())
+}
+
+fn place(record: &str, key: &str, field: Option<&str>) -> Place {
+    Place {
+        row: RowId {
+            record: record.to_owned(),
+            key: key.to_owned(),
+        },
+        field: field.map(str::to_owned),
+    }
+}
+
+impl fmt::Display for RowId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", visible(&self.record), visible(&self.key))
+    }
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.row.fmt(f)?;
+        self.field
+            .as_ref()
+            .map_or(Ok(()), |field| write!(f, ", {}", visible(field)))
+    }
+}
+
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match self.problem {
+            Problem::NoSuchRecord => "there is no such record",
+            Problem::NoSuchField => "a revision has no such field",
+            Problem::Missing => "it has to be there and is not",
+            Problem::WrongType => "this is no value for it",
+            Problem::WrongKind => "this is the id of another kind of thing",
+            Problem::ScopeNotKnown => {
+                "a class of equipment, or a role within one, is not known yet as a scope"
+            }
+            Problem::LeadsNowhere => "what it names is not there",
+            Problem::RoleAndRight => "it names a role and a right, and gives only one of them",
+            Problem::NoRoleOrRight => "it names neither a role nor a right",
+        };
+        write!(f, "{}: {what} ({})", self.place, self.problem.code())?;
+        if self.is_drafted {
+            return Ok(());
+        }
+        f.write_str(", in a row of the head that the draft does not change")
+    }
+}
+
+/// One on each line, and then how many there are beside those.
+impl<T: fmt::Display> fmt::Display for Listed<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for item in &self.first {
+            writeln!(f, "  {item}")?;
+        }
+        if self.more > 0 {
+            writeln!(f, "  and {} more", self.more)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,11 +1,169 @@
-//! The form of a text that somebody gives.
+//! What may stand in a field, and what a row may be found by.
+//!
+//! Each [record](crate::record) declares both. A [document](crate::document) and a [draft](crate::draft) take any
+//! value; [`check`](crate::check) holds the values against these types.
 
+use kelva_base::id::{EntityId, EntityKind};
 use kelva_base::text::{can_be_seen, is_unsafe};
+use serde_json::Value;
+
+use crate::canonical::LARGEST_NUMBER;
+use crate::check::Problem;
 
 /// The most bytes in a text or a name, as in the summary of a revision.
 pub const LONGEST_TEXT: usize = crate::revision::MAX_WORDS;
+
+/// The most bytes in a word.
+pub const LONGEST_WORD: usize = 64;
+
+/// The kinds of entity that are a [scope](ValueType::Scope).
+pub const SCOPES: &[EntityKind] = &[
+    EntityKind::Site,
+    EntityKind::Building,
+    EntityKind::Space,
+    EntityKind::Equipment,
+];
+
+/// What stands in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueType {
+    /// The id of an entity of one of these kinds.
+    Id(&'static [EntityKind]),
+    /// What a record with this name is found by. One has to be there.
+    KeyOf(&'static str),
+    /// The part of the site for which something is given: the id of one of [`SCOPES`]. A class of equipment and a role
+    /// of points within one are parts too, but nobody has said yet how they are written, so they are a finding of their
+    /// own.
+    Scope,
+    /// A word of a closed list, in lower-case letters, digits and `_`. No list is known here yet, so only the form is
+    /// checked.
+    Word,
+    /// A list of such words, none of them twice. It can be empty.
+    Words,
+    /// Something to read: one line of at most [`LONGEST_TEXT`] bytes, with something in it that can be seen and no
+    /// [unsafe](is_unsafe) character.
+    Text,
+    /// A whole number that is not negative. The name of the field ends in its unit, as in `ends_utc_us`.
+    Whole,
+}
+
+/// What a row is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyType {
+    /// Its own id. This record is where an entity of this kind is, so every [`ValueType::Id`] of the kind has to lead
+    /// to one.
+    Own(EntityKind),
+    /// The id of something else, that the row is about.
+    Of(EntityKind),
+    /// A name, in the form of a [`ValueType::Text`].
+    Name,
+}
+
+/// What a value of the right form still says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Says<'a> {
+    /// Nothing that would have to be looked up.
+    ItIsRight,
+    /// Something of a list that is not known here.
+    AWord,
+    /// The entity with this id.
+    Id(EntityKind, &'a str),
+    /// The row of the record with this name that is found by this.
+    Key(&'static str, &'a str),
+}
+
+impl ValueType {
+    /// What `value` says, when it has this type.
+    pub(crate) fn of(self, value: &Value) -> Result<Says<'_>, Problem> {
+        let is_right = |is_right: bool| is_right.then_some(Says::ItIsRight);
+        let text = value.as_str();
+        let says = match self {
+            Self::Id(kinds) => return entity(text.ok_or(Problem::WrongType)?, kinds),
+            Self::Scope => return scope(value),
+            Self::KeyOf(record) => text.map(|key| Says::Key(record, key)),
+            Self::Word => text.filter(|text| is_word(text)).map(|_| Says::AWord),
+            Self::Words => value
+                .as_array()
+                .filter(|words| are_words(words))
+                .map(|_| Says::AWord),
+            Self::Text => text.and_then(|text| is_right(is_line(text, LONGEST_TEXT))),
+            Self::Whole => value.as_f64().and_then(|number| {
+                is_right(number.fract() == 0.0 && (0.0..=LARGEST_NUMBER).contains(&number))
+            }),
+        };
+        says.ok_or(Problem::WrongType)
+    }
+}
+
+impl KeyType {
+    /// What `key` says, when it has this type.
+    pub(crate) fn of(self, key: &str) -> Result<Says<'_>, Problem> {
+        match self {
+            Self::Own(kind) => entity(key, &[kind]).map(|_| Says::ItIsRight),
+            Self::Of(kind) => entity(key, &[kind]),
+            Self::Name if is_line(key, LONGEST_TEXT) => Ok(Says::ItIsRight),
+            Self::Name => Err(Problem::WrongType),
+        }
+    }
+}
+
+fn entity<'a>(text: &'a str, kinds: &[EntityKind]) -> Result<Says<'a>, Problem> {
+    let id = text.parse::<EntityId>();
+    let kind = id.map_err(|_| Problem::WrongType)?.kind();
+    if kinds.contains(&kind) {
+        Ok(Says::Id(kind, text))
+    } else {
+        Err(Problem::WrongKind)
+    }
+}
+
+/// What `value` says as a scope. The name of a class is a text that does not begin as an id does, and a role within a
+/// class takes more than one text to say.
+fn scope(value: &Value) -> Result<Says<'_>, Problem> {
+    let begins_as_an_id = |text: &str| {
+        let start = text.split_once('_').map(|(prefix, _)| prefix);
+        start.is_some_and(|prefix| EntityKind::from_prefix(prefix).is_some())
+    };
+    match value {
+        Value::String(text) if !is_line(text, LONGEST_TEXT) => Err(Problem::WrongType),
+        Value::String(text) if begins_as_an_id(text) => entity(text, SCOPES),
+        Value::String(_) | Value::Object(_) => Err(Problem::ScopeNotKnown),
+        _ => Err(Problem::WrongType),
+    }
+}
+
+/// `text` for somebody to read, with every [unsafe](is_unsafe) character spelled out.
+pub(crate) fn visible(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if is_unsafe(ch) {
+            shown.extend(ch.escape_unicode());
+        } else {
+            shown.push(ch);
+        }
+    }
+    shown
+}
 
 /// Whether `text` is one line of at most `longest` bytes that shows something and hides nothing.
 pub(crate) fn is_line(text: &str, longest: usize) -> bool {
     text.len() <= longest && can_be_seen(text) && !text.contains(is_unsafe)
 }
+
+fn is_word(text: &str) -> bool {
+    let is_inside = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
+    text.len() <= LONGEST_WORD
+        && text.starts_with(|first: char| first.is_ascii_lowercase())
+        && text.bytes().all(is_inside)
+}
+
+fn are_words(words: &[Value]) -> bool {
+    let mut texts: Vec<_> = words.iter().filter_map(Value::as_str).collect();
+    texts.retain(|text| is_word(text));
+    texts.sort_unstable();
+    texts.dedup();
+    texts.len() == words.len()
+}
+
+#[cfg(test)]
+mod tests;

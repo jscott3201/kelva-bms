@@ -1,7 +1,8 @@
 //! What the records of the site configuration are made of, and how each field of them may change.
 //!
-//! A [`Record`] is declared once, in [`RECORDS`], with every field that it has. Each field says its
-//! [class](FieldClass):
+//! A [`Record`] is declared once, in [`RECORDS`], with [what it is found by](crate::value::KeyType) and every field
+//! that it has. Each field says what [stands in it](crate::value::ValueType), whether it [has to be there](Presence),
+//! and its [class](FieldClass):
 //!
 //! - A **configured** field is set by whoever engineers the site. It is in the document of its section, and
 //!   changes only when a [site revision](crate::revision) is published.
@@ -12,29 +13,59 @@
 //! schedules and calendars, snoozes and exclusions, override registers, and the values and defaults of points
 //! that the node holds itself. Alarm classes and the gate of a fault rule are configured.
 //!
-//! # A field without a class
+//! # A field without a class, a type or a presence
 //!
-//! It does not compile:
+//! It does not compile. This does:
 //!
 //! ```
-//! use kelva_model::record::{ChangeClass, Field, FieldClass};
+//! use kelva_model::record::{ChangeClass, Field, FieldClass, Presence};
+//! use kelva_model::value::ValueType;
 //!
 //! const NAME: Field = Field {
 //!     name: "name",
+//!     value: ValueType::Text,
+//!     presence: Presence::Needed,
+//!     class: FieldClass::Configured(ChangeClass::Label),
+//! };
+//! ```
+//!
+//! And without its class, its type or its presence it does not:
+//!
+//! ```compile_fail,E0063
+//! use kelva_model::record::{ChangeClass, Field, FieldClass, Presence};
+//! use kelva_model::value::ValueType;
+//!
+//! const NAME: Field = Field {
+//!     name: "name",
+//!     value: ValueType::Text,
+//!     presence: Presence::Needed,
+//! };
+//! ```
+//!
+//! ```compile_fail,E0063
+//! use kelva_model::record::{ChangeClass, Field, FieldClass, Presence};
+//! use kelva_model::value::ValueType;
+//!
+//! const NAME: Field = Field {
+//!     name: "name",
+//!     presence: Presence::Needed,
 //!     class: FieldClass::Configured(ChangeClass::Label),
 //! };
 //! ```
 //!
 //! ```compile_fail,E0063
-//! use kelva_model::record::{ChangeClass, Field, FieldClass};
+//! use kelva_model::record::{ChangeClass, Field, FieldClass, Presence};
+//! use kelva_model::value::ValueType;
 //!
 //! const NAME: Field = Field {
 //!     name: "name",
+//!     value: ValueType::Text,
+//!     class: FieldClass::Configured(ChangeClass::Label),
 //! };
 //! ```
 //!
-//! The compiler that builds the node does not look at the number of the error. What makes this count is the
-//! example above it, which differs only in the class and compiles.
+//! The compiler that builds the node does not look at the number of the error. What makes these count is the
+//! example above them, from which each differs in one line and which compiles.
 //!
 //! One that is not declared at all is refused in a [document](crate::document) and by [`Record::operated`], so
 //! there is no way to store it.
@@ -42,7 +73,10 @@
 use std::error::Error;
 use std::fmt;
 
+use kelva_base::id::EntityKind;
+
 use crate::section::Section;
+use crate::value::{KeyType, ValueType};
 
 /// A kind of record of the site configuration.
 ///
@@ -64,11 +98,13 @@ pub struct Record {
     pub(crate) name: &'static str,
     /// The section that its configured fields are in.
     pub(crate) section: Section,
+    /// What a row is found by. It is none of the fields.
+    pub(crate) key: KeyType,
     /// The class of a change that brings a new one.
     pub(crate) added: ChangeClass,
     /// The class of a change that takes one away.
     pub(crate) removed: ChangeClass,
-    /// Every field that it has. What a row is found by, such as its id, is none of them.
+    /// Every field that it has.
     pub(crate) fields: &'static [Field],
 }
 
@@ -77,8 +113,21 @@ pub struct Record {
 pub struct Field {
     /// Its name, in snake case.
     pub name: &'static str,
+    /// What stands in it.
+    pub value: ValueType,
+    /// Whether it has to be there.
+    pub presence: Presence,
     /// Who changes it, and how.
     pub class: FieldClass,
+}
+
+/// Whether a field has to be there. A `null` is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    /// No row is published without it, a new one or one that was there before.
+    Needed,
+    /// A row can say nothing of it.
+    Optional,
 }
 
 /// How a field may change.
@@ -147,9 +196,11 @@ impl OperatedField {
     }
 }
 
-const fn authority(name: &'static str) -> Field {
+const fn authority(name: &'static str, value: ValueType, presence: Presence) -> Field {
     Field {
         name,
+        value,
+        presence,
         class: FieldClass::Configured(ChangeClass::Authority),
     }
 }
@@ -159,25 +210,41 @@ const fn authority(name: &'static str) -> Field {
 pub const ALLOW_LIST_ENTRY: Record = Record {
     name: "allow_list_entry",
     section: Section::Command,
+    key: KeyType::Of(EntityKind::Point),
     added: ChangeClass::Authority,
     removed: ChangeClass::Authority,
     fields: &[],
 };
 
-/// What gives a role or a right to somebody, for a part of the site.
+/// What gives a role or a right to somebody, for a part of the site: one of the two, and not both.
 pub const GRANT: Record = Record {
     name: "grant",
     section: Section::Access,
+    key: KeyType::Own(EntityKind::Grant),
     added: ChangeClass::Authority,
     removed: ChangeClass::Authority,
     fields: &[
-        authority("principal"),
-        authority("role"),
-        authority("right"),
-        authority("scope"),
-        authority("level_ceiling"),
-        authority("given_by"),
-        authority("ends_utc_us"),
+        authority(
+            "principal",
+            ValueType::Id(&[
+                EntityKind::Person,
+                EntityKind::Agent,
+                EntityKind::Application,
+                EntityKind::Service,
+            ]),
+            Presence::Needed,
+        ),
+        authority("role", ValueType::KeyOf("role"), Presence::Optional),
+        authority("right", ValueType::Word, Presence::Optional),
+        authority("scope", ValueType::Scope, Presence::Needed),
+        authority("level_ceiling", ValueType::Word, Presence::Optional),
+        // A person, or the node itself when it is set up and nobody is there yet.
+        authority(
+            "given_by",
+            ValueType::Id(&[EntityKind::Person, EntityKind::Service]),
+            Presence::Needed,
+        ),
+        authority("ends_utc_us", ValueType::Whole, Presence::Optional),
     ],
 };
 
@@ -185,9 +252,10 @@ pub const GRANT: Record = Record {
 pub const ROLE: Record = Record {
     name: "role",
     section: Section::Access,
+    key: KeyType::Name,
     added: ChangeClass::Authority,
     removed: ChangeClass::Authority,
-    fields: &[authority("rights")],
+    fields: &[authority("rights", ValueType::Words, Presence::Needed)],
 };
 
 /// Every record that there is. Whoever stores another kind of configuration declares it here first.
@@ -206,7 +274,13 @@ impl Record {
         self.section
     }
 
-    /// Every field that it has, but for what a row is found by.
+    /// What a row is found by.
+    #[must_use]
+    pub const fn key(&self) -> KeyType {
+        self.key
+    }
+
+    /// Every field that it has. What a row is found by is none of them.
     #[must_use]
     pub const fn fields(&self) -> &'static [Field] {
         self.fields
@@ -221,7 +295,7 @@ impl Record {
         match change {
             Change::Added => Ok(self.added),
             Change::Removed => Ok(self.removed),
-            Change::Edited(field) => self.configured(field),
+            Change::Edited(field) => self.configured(field).map(|(_, class)| class),
         }
     }
 
@@ -245,16 +319,27 @@ impl Record {
         }
     }
 
-    /// The class of an edit to this field, which has to be a configured one.
-    pub(crate) fn configured(&self, field: &str) -> Result<ChangeClass, FieldRefused> {
+    /// The declaration of this field, which has to be a configured one, and the class of an edit to it.
+    pub(crate) fn configured(
+        &self,
+        field: &str,
+    ) -> Result<(&'static Field, ChangeClass), FieldRefused> {
         let field = self.field(field)?;
         match field.class {
-            FieldClass::Configured(change) => Ok(change),
+            FieldClass::Configured(change) => Ok((field, change)),
             FieldClass::Operated => Err(FieldRefused::Operated {
                 record: self.name,
                 field: field.name,
             }),
         }
+    }
+
+    /// The configured fields that every row has.
+    pub(crate) fn needed(&self) -> impl Iterator<Item = &'static Field> + use<> {
+        let is_needed = |field: &&Field| {
+            field.presence == Presence::Needed && matches!(field.class, FieldClass::Configured(_))
+        };
+        self.fields.iter().filter(is_needed)
     }
 
     fn field(&self, name: &str) -> Result<&'static Field, FieldRefused> {

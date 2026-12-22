@@ -55,6 +55,11 @@ fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 
+/// The same as text.
+pub(crate) fn text_id<K: Kind>(number: u8) -> String {
+    id::<K>(number).to_string()
+}
+
 /// The `drivers` section with a point of this name for each key.
 fn points(names: &[(&str, &str)]) -> SectionDocument {
     let rows = names.iter();
@@ -68,7 +73,7 @@ fn named(name: &str) -> Fields {
     fields(json!({ "name": name }))
 }
 
-fn fields(row: Value) -> Fields {
+pub(crate) fn fields(row: Value) -> Fields {
     let Value::Object(fields) = row else {
         panic!("{row} is no row");
     };
