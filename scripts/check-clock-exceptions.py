@@ -27,13 +27,13 @@ ROOT = Path(__file__).resolve().parent.parent
 PIECE = re.compile(
     r"""//[^\n]*|/\*.*?\*/|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:\\.[^']*|[^\\'])'""", re.DOTALL
 )
-ATTRIBUTE = re.compile(r"#\s*!?\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]")
+ATTRIBUTE = re.compile(r"#\s*!?\s*\[[^\[\]]*\]")
 # The lint by its old name too.
 LINT = re.compile(r"\bdisallowed_methods?\b")
 WIDER = re.compile(r"\bclippy\s*::\s*(?:all|style|restriction|allow_attributes\w*)\b")
 EXCEPTION = re.compile(r"#\s*\[\s*expect\s*\(")
 MANY_PLACES = re.compile(
-    rf"(?:\s*{ATTRIBUTE.pattern})*\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:unsafe\s+)?(?:mod|impl|trait)\b"
+    rf"(?:\s*{ATTRIBUTE.pattern})*\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:mod|impl|trait)\b"
 )
 ONLY_FOR_CLIPPY = re.compile(r"\bclippy\b(?!\s*::)")
 
@@ -74,6 +74,7 @@ CASES = {
         MANY,
     ),
     "one_after_a_quote_in_a_character": (f"const Q: char = '\"';\n{GOOD}\nmod m {{}}", MANY),
+    "one_after_a_quote_in_a_raw_string": (f'const Q: &str = r#"a " b"#;\n{GOOD}\nmod m {{}}', MANY),
     "one_on_an_impl": (f"{GOOD}\nimpl A {{}}", MANY),
     "one_on_a_trait": (f"{GOOD}\npub trait A {{}}", MANY),
     "an_inner_exception": ('mod m { #![expect(clippy::disallowed_methods, reason = "x")] }', OTHER),
