@@ -17,7 +17,7 @@ note closes the list.
 
 | Topic | Rule |
 | --- | --- |
-| Tools | 35 tools: the 19 of the first set and 16 more. Every agent promise in a note maps to one of them, or to "not for agents". |
+| Tools | The first set and the ones this note adds. Every agent promise in a note maps to one of them, or to "not for agents". |
 | Changes | One road: `kelva_plan` and `kelva_commit` carry every change an agent may make itself, `kelva_propose` every change a person must make. A short closed list of writes needs no plan. No tool per kind of change. |
 | Watching | `kelva_watch` also covers alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs. |
 | Leases | `kelva_renew` extends the agent's own claims, changes no value, costs no write budget and leaves a record before it answers. |

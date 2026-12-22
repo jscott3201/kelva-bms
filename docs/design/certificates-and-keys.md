@@ -244,6 +244,8 @@ One page under node administration, **Certificates and keys**, for Administrator
 
 **Fixed floors** (`setting.fixed_floor`): no plain HTTP; nothing below TLS 1.2; TLS 1.2 only with AEAD suites; a bundle only to a hybrid recipient; no ML-KEM without an elliptic-curve half, except on a BACnet/SC network set to the standard's post-quantum profile once that is published; no hub name check off without at least one key pin; no `ml-dsa-required` on an SC network unless it is also `hybrid-required` and no classical CA sits in its issuer slots (rusty-bacnet refuses that pairing, so the setting refuses it first).
 
+**No weaker retry.** A connection that fails under the policy in force is never tried again with weaker cryptography, on any surface.
+
 **Changes that could drop a link.** A change to the listener's key exchange policy or its TLS 1.2 setting is a reachability change and reverts unless confirmed inside the window. Moving an SC network to `hybrid-required` is refused with `setting.precondition_unmet` while the hub's latest session report shows a classical key exchange.
 
 **Origin** (agreed with [remote-administration.md](remote-administration.md)):
