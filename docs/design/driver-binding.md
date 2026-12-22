@@ -480,7 +480,7 @@ The driver reads each point once before calling it ok, renews subscriptions at t
 
 - **Moved.** The same device instance answers at a new address. Once following a move is built (AIO-768), reads follow it and the device row records the move. Until then the device is down with the cause “moved”.
 - **Replaced: another device answers at the known address.** Every point of the device goes down with the cause “replaced”, until the right device answers again or a person confirms the new one (decided by the owner, 2026-12-19). A value from another device is not a reading of this one. Every write to the device is refused, a person’s included, because it would land on the wrong device. One alarm for the device, “another device answers at this address”, names both identities.
-- **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged. Whether this case should follow the one above goes to the owner with the issue that builds the check.
+- **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged “device changed”, so a firmware update that renames the model does not blank them (owner, 2026-12-19, confirmed 2026-12-22, AIO-445).
 - **Objects changed: the device’s database revision is new, and vendor and model are the same.** The node reads the point set again. The device is not replaced and nothing is suspended for it; a point whose kind or unit changed follows its own rule above.
 
 For a replaced and for a changed device, bindings and automation writes are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4).
