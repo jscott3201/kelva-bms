@@ -168,7 +168,8 @@ sends `EXTEND_TIMEOUT_USEC` while releases make progress, and the unit's `Timeou
 ## Restarting the process
 
 A core fault ends the process with an exit code of its own and a crash record in the node store: which child, why, and
-the last progress of each core child. **The claims are kept** (owner, 2026-12-20, question 1): the process exits without
+the last progress of each core child. The journal's stop entry is in the same change
+([`data-and-service-patterns.md`](data-and-service-patterns.md), "One journal envelope"). **The claims are kept** (owner, 2026-12-20, question 1): the process exits without
 releasing, and the next start checks each claim as after a planned restart (command authority, "Leases across a
 restart"), with the start-up grace for sequence claims. A self-restart takes seconds; releasing first would drop every
 override in the building and rewrite it on each core defect. A driver that panics during a write leaves an unconfirmed
