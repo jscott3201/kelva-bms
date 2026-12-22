@@ -23,6 +23,8 @@ decision, the note wins: tell the lead so this file is corrected.
   each with its one action; it reads those records and changes nothing twice (AIO-231). Open fault
   cases join the attention list at v0.8, in the node's order; a case that holds a posted alarm is one
   row with it, and a case without one has nothing to acknowledge (AIO-959).
+- From v0.7 Now shows, above that list, one line per checkout run the person is in and that is not sealed:
+  a link back to the run, no act, whatever place is selected, and never a run they are not in (AIO-254).
 - A section or count whose service the node does not run yet says "not available", never "none" or 0;
   the shelved, suppressed and out of service counts read so until v0.7 (AIO-97, AIO-939).
 - Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
