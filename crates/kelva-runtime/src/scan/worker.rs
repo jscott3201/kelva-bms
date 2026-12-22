@@ -4,6 +4,8 @@
 //! It has no thread and no queue of its own. Whoever runs it hands it the way to wait, which is the queue
 //! of requests on a real thread, and simulated time in a test.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
@@ -43,7 +45,7 @@ pub(super) enum Heard {
     /// Its time is over.
     Nothing,
     Request(Request),
-    /// Nobody can ask for anything any more, and the thread is to stop.
+    /// Nobody can ask for anything any more, and nobody waits to: the thread is to stop.
     Stop,
 }
 
@@ -79,15 +81,19 @@ pub(super) struct Worker {
     entries: Vec<Box<Entry>>,
     /// When the last wait ended. The thread is at work since.
     woke: MonotonicTime,
+    /// Whether the thread is to stop. It is set before `hear` says so, which waits for those who still ask.
+    stops: Arc<AtomicBool>,
 }
 
 impl Worker {
-    /// The work of the thread with this name, without an instance yet. It counts in `meter`.
+    /// The work of the thread with this name, without an instance yet. It counts in `meter`, and runs no
+    /// frame any more when `stops` is set.
     pub(super) fn new(
         thread: String,
         latest: LatestValues,
         clock: Clock,
         meter: ThreadMeter,
+        stops: Arc<AtomicBool>,
     ) -> Self {
         Self {
             woke: clock.now().monotonic(),
@@ -96,6 +102,7 @@ impl Worker {
             clock,
             meter,
             entries: Vec::new(),
+            stops,
         }
     }
 
@@ -103,9 +110,24 @@ impl Worker {
     /// not wait at all when that is zero.
     pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) {
         while self.listens(&mut hear) {
+            if self.stops.load(Ordering::Acquire) {
+                self.answer_the_rest(&mut hear);
+                break;
+            }
             self.run_next();
         }
         self.overruns.end(Stage::Stopped);
+    }
+
+    /// Does what is asked until nobody can ask any more. Those who waited for room get their answer too.
+    fn answer_the_rest(&mut self, hear: &mut impl FnMut(Duration) -> Heard) {
+        loop {
+            match hear(LONGEST_WAIT) {
+                Heard::Nothing => {}
+                Heard::Request(request) => self.answer(request),
+                Heard::Stop => return,
+            }
+        }
     }
 
     /// Waits until a frame is due or somebody asks for something, and does what is asked. False when the
@@ -115,8 +137,7 @@ impl Worker {
         if !wait.is_zero() {
             self.overruns.end(Stage::Ended);
         }
-        // There is an end to it, so that nobody holds up the frames by asking. All that waited is done
-        // when the thread is told to stop, and no frame runs in between.
+        // There is an end to it, so that nobody holds up the frames by asking.
         for _ in 0..=REQUESTS {
             let heard = hear(wait);
             if !wait.is_zero() {
@@ -153,8 +174,9 @@ impl Worker {
                         place,
                         ..
                     } = *self.entries.remove(at);
-                    // Whoever has the instance finds its queue closed and its place free.
-                    drop((sink, place));
+                    // Whoever has the instance finds its place free and its queue closed.
+                    drop(place);
+                    drop(sink);
                     // When nobody wants it any more it ends here.
                     let _ = to.try_send(instance);
                 }

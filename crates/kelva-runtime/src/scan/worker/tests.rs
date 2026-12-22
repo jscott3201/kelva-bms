@@ -63,7 +63,13 @@ impl Simulated {
         let meter = ThreadMeter::default();
         let (latest, clock) = (table.latest.clone(), table.clock.clock());
         Self {
-            worker: Worker::new("kelva-scan-0".to_owned(), latest, clock, meter.clone()),
+            worker: Worker::new(
+                "kelva-scan-0".to_owned(),
+                latest,
+                clock,
+                meter.clone(),
+                Arc::default(),
+            ),
             table,
             meter,
             placement: Placement::on(1),

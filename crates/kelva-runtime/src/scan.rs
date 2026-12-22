@@ -37,10 +37,12 @@
 //!
 //! The next frame of the instance tells what was lost, and nothing does before. A thread that is behind never
 //! waits before it has run that frame, so its run of overruns is still open when the loss is seen. When the thread
-//! stops before that frame, or gives the instance back, nobody has seen the loss, and it is not counted.
+//! stops before that frame, or gives the instance back, nobody has seen the loss, and it is not counted. Moving an
+//! instance off a thread that has too much to do therefore hides the instants that it had lost since its last frame.
 //!
 //! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run, at
-//! its end or when it has lasted for a minute. A [`ThreadMeter`] has the count, and how late the frames started.
+//! its end or when it has lasted for a minute. A thread that dies says nothing of a run that is open: the panic
+//! has a line of its own. A [`ThreadMeter`] has the count, and how late the frames started.
 
 mod meter;
 mod overruns;
@@ -51,6 +53,7 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Weak};
 use std::thread::{self, JoinHandle};
@@ -85,10 +88,24 @@ pub struct ScanPool {
 
 #[derive(Debug)]
 struct ScanThread {
-    /// The thread stops when this is dropped.
-    requests: Arc<SyncSender<Request>>,
+    requests: Requests,
     running: JoinHandle<()>,
     meter: ThreadMeter,
+}
+
+/// The pool's end of what it asks of a thread. The thread stops when this is dropped.
+#[derive(Debug)]
+struct Requests {
+    /// Whoever waits for room to ask for an instance holds it open too.
+    queue: Arc<SyncSender<Request>>,
+    /// Set before the queue is let go of. The thread would run frames as long as somebody waits otherwise.
+    stops: Arc<AtomicBool>,
+}
+
+impl Drop for Requests {
+    fn drop(&mut self) {
+        self.stops.store(true, Ordering::Release);
+    }
 }
 
 impl ScanPool {
@@ -131,7 +148,7 @@ impl ScanPool {
         let (thread, place) = self.placement.place(equipment, instance.period());
         let number = self.next;
         self.next += 1;
-        let requests = &self.threads[thread].requests;
+        let requests = &self.threads[thread].requests.queue;
         let entry = Entry {
             number,
             instance,
@@ -162,8 +179,8 @@ impl ScanPool {
             .any(|thread| thread.running.is_finished())
     }
 
-    /// Stops the threads and waits for them. A frame that is running is finished and delivered first, and an
-    /// instance that somebody has asked for is given back.
+    /// Stops the threads and waits for them. A frame that is running is finished and delivered first, and no
+    /// other begins. Every instance that somebody has asked for is given back.
     ///
     /// # Errors
     ///
@@ -182,12 +199,17 @@ impl ScanThread {
     fn start(number: usize, latest: &LatestValues, clock: &Clock) -> io::Result<Self> {
         let name = format!("kelva-scan-{number}");
         let meter = ThreadMeter::default();
-        let (requests, asked) = sync_channel(REQUESTS);
+        let (queue, asked) = sync_channel(REQUESTS);
+        let requests = Requests {
+            queue: Arc::new(queue),
+            stops: Arc::default(),
+        };
         let (latest, clock) = (latest.clone(), clock.clone());
-        let worker = Worker::new(name.clone(), latest, clock, meter.clone());
+        let stops = Arc::clone(&requests.stops);
+        let worker = Worker::new(name.clone(), latest, clock, meter.clone(), stops);
         let work = move || worker.work(|wait| hear(&asked, wait));
         Ok(Self {
-            requests: Arc::new(requests),
+            requests,
             running: thread::Builder::new().name(name).spawn(work)?,
             meter,
         })
