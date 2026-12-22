@@ -40,9 +40,11 @@ wins: tell the lead so this file is corrected.
   before its turn to write, then only compares head and draft and writes. One plan or publish at a time in a node, 250 MB;
   publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
   answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a
-  limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). An edit reads
-  single rows and never builds a section: 8 MB, two at a time (AIO-1096). From v0.4 a publish that only
-  narrows authority is held up by none of this (AIO-1091).
+  limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan
+  names the class of each row. An edit compares stored rows as text and never builds a section: 8 MB with what the call
+  brings, two at a time; a published draft is held against its entry once for each reading (AIO-1096).
+- From v0.4 an act that only takes authority away waits for no place, neither of a publish nor of an edit; no refusal of
+  prepare and no damaged part refuses it. It counts in memory first (AIO-1091).
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
