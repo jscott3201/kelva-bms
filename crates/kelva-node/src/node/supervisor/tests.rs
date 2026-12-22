@@ -293,19 +293,22 @@ async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
         child.state == ChildState::Stalled
     })
     .await;
+    // The stop tries one change more than the one that is being stored then, and no other.
+    until("its entry is stored", || changes(&building).len() == 1).await;
     node.parts.collection.as_ref().unwrap().cut_off();
     assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
     let told = log.with("ended without being asked");
     let words = "part=collection before=stalled cause=";
     assert!(told.len() == 1 && told[0].contains(words), "{told:?}");
     let _ = node.stop().await;
-    let changes = changes(&building).into_iter();
-    let states = changes.map(|change| ["part", "before", "after"].map(|it| change[it].clone()));
+    let changes = changes(&building);
+    let state = |change: &Json| ["part", "before", "after"].map(|it| change[it].clone());
+    let states: Vec<_> = changes.iter().map(state).collect();
     let expected = [
         ["collection", "running", "stalled"],
         ["collection", "stalled", "stopping"],
     ];
-    assert!(states.eq(expected.map(|states| states.map(Json::from))));
+    assert_eq!(states, expected.map(|states| states.map(Json::from)));
 }
 
 fn silence(parts: &Parts, part: Part, passed: Duration) -> Duration {
