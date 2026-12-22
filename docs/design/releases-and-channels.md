@@ -108,13 +108,14 @@ bound, before it parses anything:
 | 1 | `manifest.json` | 1 MiB |
 | 2 | `manifest.sigstore.json` | 64 KiB |
 | 3 | `sigstore-tuf/root-<n>.json` in rising `n`, then `sigstore-tuf/targets.json`, then `sigstore-tuf/trusted_root.json` | 64 root files of 64 KiB each; targets 256 KiB; trusted root 256 KiB |
-| 4 | `advisories/<id>.json`, one file per advisory, in rising order of id; none when the release carries none | 32 files of 256 KiB each |
+| 4 | `advisories/<id>.json`, one file per advisory, in rising order of name; none when the release carries none. `<id>` is `ghsa-` and three groups of four characters, each a lower-case letter or a digit, joined by hyphens | 32 files of 256 KiB each |
 | 5 | `build.tar`, the build itself, unpacked under the updater note's rules | The updater note's unpack bounds |
 
 After the layout, the TUF snapshot is walked first ("Keeping Sigstore's trusted root current"): it proves itself by
 TUF signatures and is bounded above. The manifest and its bundle are then verified against the trusted root that
 walk leaves, so a release logged in a log shard the node has not seen yet still verifies. Only then are the
-advisories, by hash, and the build read. Every manifest entry of kind `advisory` must be present exactly once.
+advisories, by hash, and the build read. Every manifest entry of kind `advisory` must be present exactly once,
+and a file under `advisories/` that the manifest does not list is refused with the whole release file.
 Every manifest entry of kind `build` for the box's architecture must be present exactly once inside
 `build.tar`, and `build.tar` holds nothing else, so a tar cut at an entry boundary or holding a repeated name is
 refused even though each present file's hash matches. A manifest that lists no build for the box's architecture is
@@ -149,21 +150,41 @@ A security team that watches many products reads advisories with tools, and a si
 - **Format.** CSAF 2.0 (ISO/IEC 20153:2025). CSAF 2.1 became a Committee Specification on 2026-11-09; AIO-969 checks
   which of the two the common tools read before it is built. A file that does not pass the format's schema and its
   mandatory tests is not published.
-- **Where.** At a stable public HTTPS address on the project's pages, open to anyone, beside a list of all of them, and
-  `SECURITY.md` names the address. An advisory written after its fix was released is published there at once and
-  travels in the next release file.
-- **In the release file.** A release carries its own advisories and those of the earlier releases, newest first, up to
-  32. The `security` field still names only what this release fixes. The Updates page shows those that affect the
-  running version, with title, severity and text, so a site several versions behind sees everything the update fixes
-  with no connection.
+- **Where, and how a tool finds it.** At a stable public HTTPS address, open to anyone, one folder per year, each file
+  named by its id in lower case and beside a SHA-512 file. One ROLIE feed lists them all, and a `provider-metadata.json`
+  names the feed, with the role `csaf_provider`. A `CSAF` line in the project site's `security.txt` points to that
+  file, and `SECURITY.md` names the address. These are requirements 1 to 8, 15 and 18 of CSAF 2.0, section 7.1 (16 and 17 are optional). The
+  OpenPGP signatures of a trusted provider are left out: they need a long-lived key, which the release path avoids. An
+  advisory written after its fix was released is published there at once and travels in the next release file.
+- **In the release file.** A release carries its own advisories first, then those of the earlier releases, the newest
+  ones, until there are 32; inside the file they stand in order of name. The `security` field still names only what
+  this release fixes. The Updates page shows all of them: those of the `security` field under "Fixed in this release",
+  the rest under "Earlier advisories", newest first. The node does not work out which ones affect the running version;
+  the affected and fixed versions are shown as the advisory gives them, so a site several versions behind sees
+  everything the update fixes with no connection.
 - **Trust.** Nothing in an advisory is read before the manifest is verified, and each file must match its hash there. A
-  file that is missing, over its bound or different from its hash means that somebody changed the release file, so
-  the whole file is refused like any other mismatch. A file that matches but cannot be parsed changes nothing about the
-  update: the page shows the id and says that the text could not be read. Automatic apply reads the `security` field
-  only, never an advisory's own text.
-- **On the screen** an advisory is plain text, with a bound on every field, and its links are shown but not followed.
+  file that is missing, over its bound, not listed or different from its hash means that somebody changed the release
+  file, so the whole file is refused like any other mismatch. A file that matches but cannot be parsed changes nothing
+  about the update: the page shows the id and says that the text could not be read. Automatic apply reads the
+  `security` field only, never an advisory's own text.
+- **Who parses it.** The updater, which runs as root, checks sizes and hashes and never parses an advisory. The node
+  does, after its own verification, in the short-lived child process for uploaded files
+  ([supervision-recovery.md](supervision-recovery.md), "Untrusted heavy work"), since the release file may have been
+  carried in by hand. It reads these fields and nothing else, and keeps the result as text with the update's record:
 
-### What the verifier requires
+| CSAF field | Shown as | Bound |
+| --- | --- | --- |
+| `document.tracking.id` | Id; must equal the file's name, case apart | 64 characters |
+| `document.title` | Title | 256 characters |
+| `document.aggregate_severity.text` | Severity | One of low, medium, high, critical; anything else is shown as unknown |
+| `document.tracking.initial_release_date`, `current_release_date` | Dates, and the order | RFC 3339 |
+| `document.notes[]` titled Summary, Affected versions, Fixed version and What to do | Those four parts | 4 notes; 4 KiB each |
+| `vulnerabilities[].cve` | CVE ids | 16 |
+
+- **On the screen** an advisory is plain text. A field over its bound makes the file unreadable, as above; nothing is
+  cut in the middle. Links are shown but not followed.
+
+## What the verifier requires
 
 On top of the certificate chain and the file hashes the lifecycle note names:
 
@@ -441,9 +462,12 @@ targets.
 | A candidate carried onto a stable site | Installed with a warning; the site moves on at the next stable release |
 | Automatic apply of a minor release, a patch without an advisory, or a candidate on a stable node | Never: waits for a person |
 | The Version step before the person answers | Contacts nothing |
-| An advisory file that is missing, over its bound or does not match the manifest's hash | The release file is refused |
+| An advisory file that is missing, over its bound, not listed in the manifest or different from its hash | The release file is refused |
+| An advisory member whose name is outside the id's form | Refused by the layout reader, before the manifest is verified |
+| A sample advisory | Its CSAF file passes the schema and the mandatory tests, and matches the readable text field by field |
+| The updater is given a release file with an advisory that cannot be parsed | It never opens the text; the update goes on |
 | An advisory that matches its hash and is not valid CSAF, or holds a field over its bound | The update goes on; the page shows the id and says that the text could not be read |
-| An offline update from three versions back | The page shows the advisories of all three, with their text |
+| An offline update from three versions back | The page shows the advisories of all three, with their text, and those of this release first |
 
 New parsers for S2's fuzz targets: the release file reader (layout and bounds), the advisory reader, both manifests, the index, the TUF
 root, targets and trusted root readers, and the trust material the node reads from `updater-out/trust/`.

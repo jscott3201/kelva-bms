@@ -196,6 +196,7 @@ token marked as an agent's.
 | Log, resolve or open again a comfort call, or read its caller text or occupant reference | A note on the call ([occupant-services.md](occupant-services.md), "Rights") |
 | Change the allow list or a limit in it, or the level table | None, and no draft. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
+| Set or change the security contact; turn security notices off for anyone | None, and no proposal ([notifications-escalation.md](notifications-escalation.md), “Security notices”) |
 | Accept a fact | Draft the facts; they wait in the classification review |
 | Promote; make a rule live; publish anything "Publishing" does not allow | Propose |
 | Approve any proposal, its own or another's | None |

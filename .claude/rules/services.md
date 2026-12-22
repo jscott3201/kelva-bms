@@ -83,10 +83,14 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   another company, an outside system and an agent never change it. A reader not of Site staff sees
   only their own company's times. Nobody sets their own company, and only an Administrator marked as the
   site's own gives an outside party Site staff.
-- Security notices (AIO-971, v0.9) tell the Security administrators, or the Administrators where there
-  are none, about changes in who can control the building: at once, by email, folded per kind, never an
-  alarm, read from the journal after the change is stored. They are no role default, so no setting turns
-  them off. A new way into the node adds its row.
+- Security notices (AIO-971, v0.9): changes in who can control the building, told at once, by email only,
+  never an alarm, a push, a webhook or a page. Recipients are the Security administrators who can be reached,
+  else the Administrators, held before or after the change; on an owner-held site also the owner
+  administrators when nobody of the owner's side is among them; and one proved security contact, whose
+  copy names nobody unless the full text was chosen. Not a role default, and a person turns off only
+  their own, while somebody else (on an owner-held site, of the owner's side) still gets them. Folded per
+  kind, never across kinds. A change to the mail relay is told through the old relay too, and a restore
+  or rollback compares both stores and carries unsent notices over. A new way into the node adds its row.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
   step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go

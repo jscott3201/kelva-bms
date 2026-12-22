@@ -346,8 +346,9 @@ site is the field controller: when the node goes, its leases lapse and each cont
 
 ## Untrusted heavy work
 
-Parsing an imported BMS export and decoding an uploaded image (a photo or a floor plan, one at a time,
-[`file-store.md`](file-store.md)) meet hostile input that a bound in code does not always catch. They run in a short-lived child process of the same binary, with a memory and time limit, no network
+Parsing an imported BMS export, decoding an uploaded image (a photo or a floor plan, one at a time,
+[`file-store.md`](file-store.md)) and, from v0.12, reading the advisories of a release file
+([`releases-and-channels.md`](releases-and-channels.md)) meet hostile input that a bound in code does not always catch. They run in a short-lived child process of the same binary, with a memory and time limit, no network
 and no access to the data directory (it gets its input over a pipe and answers over one),
 from v0.4 Serve (owner, 2026-12-20, question 4). Nothing else leaves the process.
 

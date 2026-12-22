@@ -154,7 +154,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   commit, the numeric repository and owner identifiers, a GitHub-hosted runner and a timestamp authority's
   timestamp, and has no network client. A release file is read by fixed members in a fixed order within bounds
   before anything is parsed; the TUF snapshot is walked before the manifest is verified; every `build` entry for the
-  box's architecture must be present exactly once in `build.tar`, and nothing else. One manifest per product and
+  box's architecture must be present exactly once in `build.tar`, and nothing else, and every `advisory` entry
+  exactly once under `advisories/`, and nothing else. The updater hashes an advisory and never parses it; the node
+  does, in the child process, and one it cannot read never blocks an update. One manifest per product and
   version covers every architecture. Each manifest names its `product`,
   checked against the inbox name. The index is signed with `issued` tied to its timestamp and an expiry of at most
   14 days, and only says what exists: channel and automatic apply read the verified manifest, never the index. The
