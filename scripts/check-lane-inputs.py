@@ -12,6 +12,7 @@ refuses:
   That is how a test or a build script names a file it reads when it runs. The path counts from the
   crate's folder, which is CARGO_MANIFEST_DIR and the folder a test runs in, and ci-lanes.sh itself
   says whether it turns the lane on. A doc comment counts too, because its examples run as tests.
+- A symbolic link in a crate to such a path.
 
 It does not see these reads of a crate, so a reviewer looks for them:
 
@@ -19,9 +20,11 @@ It does not see these reads of a crate, so a reviewer looks for them:
   joined to another folder than the crate's;
 - a path from a variable, and one inside a longer text, such as a command line;
 - a file read by a program that the test starts;
-- a string that follows a block comment with another one inside it.
+- a string that follows a block comment with another one inside it;
+- an include with other brackets than round ones, include_str!["../x.md"];
+- anything a source file in a folder named target reads.
 
-Nor does it look for files that web/ and guide/ read when they run.
+Nor does it look for files that web/ and guide/ read when they run, or reach through a link.
 
 Run with no argument it checks its own cases first, then the tree.
 """
@@ -37,6 +40,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 LANES = Path(__file__).resolve().with_name("ci-lanes.sh")
+ADVICE = """\
+Move the file under the crate, web/ or guide/, or give its path a rule and a self-test case in
+scripts/ci-lanes.sh. A string that names no file to read, such as a path that a test wants refused,
+can climb out of the repository instead ("../../../x" in crates/): no change here touches that."""
 
 RUST_INCLUDE = re.compile(r"\binclude(?:_str|_bytes)?!\s*\(")
 # A module path in an attribute of its own or under cfg_attr. Inside an inline module rustc counts from
@@ -47,9 +54,10 @@ RUST_MODULE_PATH = re.compile(
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Whatever can hold a quote in Rust source, so that each string is read from its own first quote: a
 # comment, a character, the string of an include or a module path (the checks above count those from
-# the source file), a raw string and a plain one. A byte string is one of the last two.
+# the source file), a raw string and a plain one. A byte string is one of the last two. The empty
+# comment /**/ is no doc comment.
 RUST_PIECE = re.compile(
-    r"(?P<doc>//[/!][^\n]*)|//[^\n]*|/\*.*?\*/"
+    r"(?P<doc>//[/!][^\n]*|/\*[*!](?!/).*?\*/)|//[^\n]*|/\*.*?\*/"
     r"|'(?:[^'\\]|\\.[^']*)'"
     rf"|{RUST_MODULE_PATH.pattern}"
     rf"|{RUST_INCLUDE.pattern}\s*(?:concat!\s*\(\s*)?"
@@ -108,31 +116,51 @@ def rust_strings(text: str) -> Iterator[tuple[int, str]]:
     """Each string of a Rust source that no include or module path takes, and where it begins."""
     for piece in RUST_PIECE.finditer(text):
         if piece["doc"]:
-            for match in STRING.finditer(piece["doc"]):
-                yield piece.start() + match.start(), match.group(1)
+            # Line by line: a lone quote in the prose hides no more than the rest of its own line.
+            for line in re.finditer(r".+", piece["doc"]):
+                for match in STRING.finditer(line.group()):
+                    yield piece.start() + line.start() + match.start(), match.group(1)
         elif literal := piece["raw"] or piece["plain"]:
             yield piece.start(), literal
+
+
+def skipped_input(target: Path, folder: bool, repo: Path, lanes: Path) -> str | None:
+    """What target is, if a change there skips the Rust lane. No change here alters a path outside."""
+    if target == repo:
+        return "the repository's own root, which hides what is read there: name the file or its folder"
+    if not inside(target, repo):
+        return None
+    name = target.relative_to(repo).as_posix()
+    # The lane rules name files, so a folder is asked about with a file in it.
+    if turns_rust_lane_on(f"{name}/x" if folder or os.path.isdir(target) else name, lanes):
+        return None
+    return f"{name}, and a change there skips the Rust lane"
 
 
 def run_time_findings(repo: Path, crate: Path, source: Path, text: str, lanes: Path) -> list[str]:
     found = []
     for start, literal in rust_strings(text):
-        # A string goes on over a line's end without the indentation. After CARGO_MANIFEST_DIR it
-        # begins with "/" in concat!, and in format! with the placeholder that stands for it.
-        path = re.sub(r"^(?:\{[^{}]*\})?/*", "", re.sub(r"\\?\n\s*", "", literal))
-        target = Path(os.path.normpath(crate / path))
-        if ".." not in path.split("/") or not (target == repo or inside(target, repo)):
+        # A string goes on over a line's end without the indentation. What stands for the crate's
+        # folder goes: the variable, or the placeholder of format!. In concat! only the "/" is left.
+        path = re.sub(r"\\?\n\s*", "", literal)
+        path = re.sub(r"^(?:\$\{?CARGO_MANIFEST_DIR\}?|\{[^{}]*\})?/*", "", path)
+        if ".." not in path.split("/"):
             continue
-        if target == repo:
-            reaches = "the repository's own root, which hides what is read there: write the path in one piece"
-        else:
-            name = target.relative_to(repo).as_posix()
-            # The lane rules name files, so a folder is asked about with a file in it.
-            if turns_rust_lane_on(f"{name}/x" if target.is_dir() else name, lanes):
-                continue
-            reaches = f"{name}, and a change there skips the Rust lane"
-        line = text.count("\n", 0, start) + 1
-        found.append(f"{source.relative_to(repo)}:{line}: names {literal!r}, which reaches {reaches}")
+        # A pattern or a placeholder after the last ".." can be any name in the folder before it.
+        named = re.sub(r"/(?!.*/\.\.(?:/|$))[^/]*[*?\[{].*", "", path)
+        target = Path(os.path.normpath(crate / named))
+        if reached := skipped_input(target, named != path, repo, lanes):
+            line = text.count("\n", 0, start) + 1
+            found.append(f"{source.relative_to(repo)}:{line}: names {literal!r}, which reaches {reached}")
+    return found
+
+
+def link_findings(repo: Path, crate: Path, lanes: Path) -> list[str]:
+    found = []
+    for link in sorted(path for path in crate.rglob("*") if path.is_symlink()):
+        target = Path(os.path.normpath(link.parent / os.readlink(link)))
+        if reached := skipped_input(target, False, repo, lanes):
+            found.append(f"{link.relative_to(repo)}: links to {reached}")
     return found
 
 
@@ -165,6 +193,7 @@ def rust_findings(repo: Path, lanes: Path) -> list[str]:
                         f"{match.group(1)!r}, outside {crate.relative_to(repo)}/"
                     )
             found += run_time_findings(repo, crate, source, text, lanes)
+        found += link_findings(repo, crate, lanes)
     return found
 
 
@@ -199,6 +228,7 @@ def web_findings(repo: Path) -> list[str]:
 
 def self_test() -> list[str]:
     gates = "../../docs/design/fault-gates.json"
+    long_name = "n" * 300
     cases = {
         # path: (content, refused)
         "crates/a/src/lib.rs": ('#![doc = include_str!("../../../README.md")]\n', True),
@@ -277,21 +307,46 @@ def self_test() -> list[str]:
             'fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/x.md"))\n',
             True,
         ),
+        "crates/j/src/embedded.rs": ('include_dir!("$CARGO_MANIFEST_DIR/../../docs")\n', True),
+        "crates/j/src/embedded_folder.rs": (
+            '#[folder = "${CARGO_MANIFEST_DIR}/../../docs"]\nstruct Notes;\n',
+            True,
+        ),
+        "crates/j/tests/pattern.rs": ('glob("../../**/*.md")\n', True),
+        "crates/j/tests/one_letter.rs": ('glob("../../README.m?")\n', True),
+        "crates/j/tests/some_letters.rs": ('glob("../../README.[am]d")\n', True),
+        "crates/j/tests/placeholder.rs": ('format!("../../{name}")\n', True),
+        "crates/j/tests/pattern_in_absent_folder.rs": ('glob("../../changelog.d/*.md")\n', True),
+        "crates/j/tests/pattern_in_lane.rs": ('glob("../../guide/src/content/docs/api/*.md")\n', False),
+        "crates/j/tests/climb_after_pattern.rs": ('format!("tests/{name}/../../../../docs/x.md")\n', True),
+        "crates/j/tests/long_name.rs": (f'fs::read("../../docs/{long_name}")\n', True),
         # How Rust writes a string, and what only looks like one.
         "crates/k/tests/raw.rs": ('fs::read(r#"../../docs/x.md"#)\n', True),
         "crates/k/tests/raw_quote.rs": ('(r#"a " b"#, "../../docs/x.md")\n', True),
         "crates/k/tests/bytes.rs": ('open(b"../../docs/x.md")\n', True),
         "crates/k/tests/character.rs": ("(b'\"', '\\'', \"../../docs/x.md\")\n", True),
+        "crates/k/tests/escaped_quote.rs": ('("a \\" b", "../../docs/x.md")\n', True),
+        "crates/k/tests/escaped_character.rs": ("('\\\"', \"../../docs/x.md\")\n", True),
+        "crates/k/tests/raw_bytes.rs": ('(br"\\", "../../docs/x.md")\n', True),
         "crates/k/tests/two_lines.rs": ('fs::read("../..\\\n    /docs/x.md")\n', True),
         "crates/k/tests/after_comments.rs": (
             '// 5" wide\n/* 5" high */\nfs::read("../../docs/x.md")\n',
             True,
         ),
         "crates/k/tests/comment.rs": ('// Not "../../docs/x.md".\n', False),
+        "crates/k/tests/empty_comment.rs": ("/**/ ('\"', \"../../docs/x.md\") /* */\n", True),
         "crates/k/src/example.rs": ('/// let page = fs::read("../../docs/x.md")?;\n', True),
+        "crates/k/src/block_example.rs": ('/** 5" wide\nfs::read("../../docs/x.md")?; */\n', True),
+        "crates/k/src/inner_block_example.rs": ('/*! fs::read("../../docs/x.md")?; */\n', True),
         # The other checks count these from the source file, and find them inside the crate.
         "crates/k/tests/a/b/include.rs": ('include_str!(r"../../docs/x.md")\n', False),
         "crates/k/tests/a/b/module.rs": ('#[path = "../../docs/x.rs"]\nmod x;\n', False),
+    }
+    links = {
+        # path: (target, refused)
+        "crates/l/notes.md": ("../../docs/x.md", True),
+        "crates/l/tests/notes": ("../../../docs", True),
+        "crates/l/tests/pages": ("../../../guide/src/content/docs/api", False),
     }
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -302,12 +357,19 @@ def self_test() -> list[str]:
             file.write_text(content, encoding="utf-8")
         for folder in ("docs", "guide/src/content/docs/api"):
             (root / folder).mkdir(parents=True, exist_ok=True)
+        for path, (target, _) in links.items():
+            link = root / path
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
         findings = rust_findings(root, LANES) + web_findings(root)
-        for path, (_, refused) in cases.items():
-            hits = sum(f.startswith(path + ":") for f in findings)
-            if hits != int(refused):
+        for path, (_, refused) in (cases | links).items():
+            hits = [f for f in findings if f.startswith(path + ":")]
+            if len(hits) != int(refused):
                 want = "refused once" if refused else "allowed"
-                failures.append(f"FAIL: check-lane-inputs case {path}: want {want}")
+                failures.append(f"FAIL: check-lane-inputs case {path}: want {want}, found:")
+                failures += hits or ["nothing"]
+        if failures:
+            failures.append(f"If a lane rule or a file moved, change the case too.\n{ADVICE}")
         want = (
             f"crates/j/build.rs:2: names '{gates}', which reaches docs/design/fault-gates.json, "
             "and a change there skips the Rust lane"
@@ -339,11 +401,7 @@ def main() -> int:
     if findings:
         print("FAIL: a lane reads a file outside the paths that turn it on:", file=sys.stderr)
         print("\n".join(findings), file=sys.stderr)
-        print(
-            "Move the file under the crate, web/ or guide/, or give its path a rule and a self-test "
-            "case in scripts/ci-lanes.sh.",
-            file=sys.stderr,
-        )
+        print(ADVICE, file=sys.stderr)
         return 1
     print("Lane inputs stay inside their lanes.")
     return 0
