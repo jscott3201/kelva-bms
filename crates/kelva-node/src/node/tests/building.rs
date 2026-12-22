@@ -198,18 +198,23 @@ stale_after_seconds = 60
             );
             allowed += &format!(", \"{id}\"");
         }
+        let address = self.link.device_address();
+        let (interface, broadcast) = match address.ip().is_loopback() {
+            true => ("127.0.0.1", "127.0.0.1"),
+            false => ("192.0.2.1", "192.0.2.255"),
+        };
         let file = format!(
             r#"
 [network]
 id = "{network}"
-interface = "192.0.2.1"
+interface = "{interface}"
 port = 47808
-broadcast = "192.0.2.255"
+broadcast = "{broadcast}"
 
 [device]
 id = "{device}"
 instance = {DEVICE}
-address = "192.0.2.2:47808"
+address = "{address}"
 
 [[points]]
 id = "{fan}"

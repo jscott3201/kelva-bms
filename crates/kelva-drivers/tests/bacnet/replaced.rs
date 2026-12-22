@@ -1,12 +1,14 @@
 //! Another device in the place of the one that was configured, and what may be written then.
 
+use std::time::UNIX_EPOCH;
+
 use bacnet_encoding::npdu::NpduAddress;
 use kelva_base::id::DeviceId;
 use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
     CallError, Cause, DeviceIdentity, DeviceState, DownReason, NetworkState, Operation, Outcome,
-    ScanScope, Update, Updates, WriteBlocked,
+    ScanScope, StationAddress, Update, Updates, WriteBlocked,
 };
 
 use crate::support::{
@@ -461,6 +463,29 @@ async fn an_announcement_counts_only_from_the_configured_address_and_under_anoth
     bench.pass(2 * POLL).await;
     assert_eq!(bench.device().state, DeviceState::Online);
     assert_eq!(may_write(&bench), Ok(()));
+}
+
+/// Whoever holds the write half decides by this address whether anything may be sent there.
+#[tokio::test(start_paused = true)]
+async fn the_address_of_a_device_is_the_configured_one_whoever_answers_and_no_other_device_has_one()
+{
+    let bench = Bench::new(Limits::default());
+    // As it was configured. That the octets are those of an address on loopback makes it none.
+    let configured = Some(StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()));
+    let address = |bench: &Bench| bench.write.address_of(device_id());
+    assert_eq!(address(&bench), configured);
+    let another = DeviceId::mint(UNIX_EPOCH, [99; 10]).unwrap();
+    assert_eq!(bench.write.address_of(another), None);
+    assert_eq!(bench.link.sent_by_node().len(), 0);
+
+    let _device = bench.start_device(INSTANCE).await;
+    let _updates = bench.watch(&READ);
+    bench.settle().await;
+    assert_eq!(address(&bench), configured);
+    let _other = bench.start_device(INSTANCE + 1).await;
+    bench.pass(2 * POLL).await;
+    assert_eq!(bench.device().state, DeviceState::Replaced);
+    assert_eq!(address(&bench), configured);
 }
 
 #[tokio::test(start_paused = true)]

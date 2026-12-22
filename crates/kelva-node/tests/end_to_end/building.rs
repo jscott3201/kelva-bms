@@ -291,14 +291,14 @@ fn configuration(store: &Path, api: SocketAddr) -> Configuration {
         r#"
 [network]
 id = "{network}"
-interface = "192.0.2.1"
+interface = "127.0.0.1"
 port = 47808
-broadcast = "192.0.2.255"
+broadcast = "127.0.0.1"
 
 [device]
 id = "{device}"
 instance = {DEVICE}
-address = "192.0.2.2:47808"
+address = "127.0.0.2:47808"
 
 [[points]]
 id = "{fan}"

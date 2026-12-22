@@ -4,7 +4,6 @@
 //! is refused when it is read.
 
 use kelva_points::table::Quality;
-use kelva_runtime::continuity::{Break, Reason};
 use kelva_runtime::frame::{HoldCause, RunStart};
 
 /// A type whose cases have a word each.
@@ -69,9 +68,8 @@ codes!(HoldCause {
 codes!(RunStart {
     "load" = (RunStart::Load),
     "inputs_back" = (RunStart::InputsBack),
-    "frame_missed" = (RunStart::NotContinuous(Reason::Missed)),
-    "frame_late" = (RunStart::NotContinuous(Reason::Unplaced)),
-    "clock_step" = (RunStart::NotContinuous(Reason::Pending(Break::ClockStep))),
-    // No tracker gives this one: a frame that is continuous ends no run.
-    "not_continuous" = (RunStart::NotContinuous(Reason::Continuous)),
+    "frame_missed" = (RunStart::FrameMissed),
+    "frame_late" = (RunStart::FrameLate),
+    "clock_step" = (RunStart::ClockStep),
+    "not_continuous" = (RunStart::NotContinuous),
 });

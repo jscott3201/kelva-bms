@@ -124,6 +124,8 @@ codes! {
     LevelTableNotConfirmed = "level_table_not_confirmed", 409, "Nobody has confirmed the level table of the site";
     /// [`Refusal::PointNotAllowed`].
     PointNotAllowed = "point_not_allowed", 403, "The point is not one that may be written";
+    /// [`Refusal::NotOnLoopback`].
+    NotOnLoopback = "not_on_loopback", 403, "This version writes to devices on the loopback interface only";
     /// [`Refusal::LevelNotOffered`].
     LevelNotOffered = "level_not_offered", 403, "Nothing is written at this level";
     /// [`Refusal::WrongKind`].
@@ -185,6 +187,7 @@ impl From<Refusal> for Code {
             Refusal::KeyOfAnotherRequest => Self::KeyOfAnotherRequest,
             Refusal::LevelTableNotConfirmed => Self::LevelTableNotConfirmed,
             Refusal::PointNotAllowed => Self::PointNotAllowed,
+            Refusal::NotOnLoopback => Self::NotOnLoopback,
             Refusal::LevelNotOffered => Self::LevelNotOffered,
             Refusal::WrongKind => Self::WrongKind,
             Refusal::NotFinite => Self::NotFinite,

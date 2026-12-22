@@ -6,8 +6,8 @@ use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::Store;
 use kelva_drivers::contract::{
-    Levels, NotSent, Pending, ReleaseOrder, Report, Value, WriteBlocked, WriteHalf, WriteOrder,
-    WritePlace,
+    Levels, NotSent, Pending, ReleaseOrder, Report, StationAddress, Value, WriteBlocked, WriteHalf,
+    WriteOrder, WritePlace,
 };
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LevelTable};
 
@@ -58,6 +58,10 @@ impl WriteHalf for Nowhere {
 
     fn place_named(&self, _: &str) -> Result<WritePlace, NotSent> {
         Err(NotSent::NotOffered)
+    }
+
+    fn address_of(&self, _: DeviceId) -> Option<StationAddress> {
+        None
     }
 
     fn as_sent(&self, _: PointId, _: &Value) -> Result<Value, NotSent> {

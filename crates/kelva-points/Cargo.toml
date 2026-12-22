@@ -15,6 +15,7 @@ kelva-base = { path = "../kelva-base", features = ["store"] }
 kelva-drivers = { path = "../kelva-drivers" }
 rusqlite.workspace = true
 tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 bacnet-encoding.workspace = true

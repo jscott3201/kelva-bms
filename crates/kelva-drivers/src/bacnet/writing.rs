@@ -52,7 +52,8 @@ use super::gate::Passage;
 use super::network::{End, Network};
 use crate::contract::{
     CallError, Cause, DeviceUnit, Levels, NotSent, Operation, Outcome, Pending, ProtocolError,
-    ReleaseOrder, Report, Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
+    ReleaseOrder, Report, StationAddress, Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder,
+    WritePlace,
 };
 
 pub(super) struct Writer<T: TransportPort + 'static> {
@@ -140,6 +141,11 @@ impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
 
     fn place_named(&self, text: &str) -> Result<WritePlace, NotSent> {
         Ok(Spot::named(&self.network.board, text)?.place)
+    }
+
+    fn address_of(&self, device: DeviceId) -> Option<StationAddress> {
+        let settings = &self.network.board.settings;
+        (device == settings.device).then(|| settings.station.clone())
     }
 
     fn as_sent(&self, point: PointId, value: &Value) -> Result<Value, NotSent> {
