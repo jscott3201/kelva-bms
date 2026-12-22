@@ -18,7 +18,7 @@ use kelva_bench_device::{
 };
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
-    Cause, Driver, PointAddress, PointSource, ScanScope, StationAddress,
+    Cause, DeviceIdentity, Driver, PointAddress, PointSource, ScanScope, StationAddress,
 };
 use kelva_points::collection::Collector;
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
@@ -91,17 +91,21 @@ fn celsius() -> Accepts {
 
 impl Node {
     fn start() -> Self {
+        Self::start_on(InMemoryLink::new())
+    }
+
+    fn start_on(link: InMemoryLink) -> Self {
         let accepts = [celsius(), Accepts::Boolean, Accepts::Boolean];
         let addresses = READ.map(|point| {
             let object = point.object();
             let object_type = u16::try_from(object.object_type().to_raw()).unwrap();
             PointAddress::present_value(object_type, object.instance_number())
         });
-        Self::collecting(accepts.into_iter().zip(addresses).collect())
+        Self::collecting(link, accepts.into_iter().zip(addresses).collect())
     }
 
     /// A node that collects these points, with the ids from 1 on.
-    fn collecting(points: Vec<(Accepts, PointAddress)>) -> Self {
+    fn collecting(link: InMemoryLink, points: Vec<(Accepts, PointAddress)>) -> Self {
         let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_800_000_000));
         let (accepts, addresses): (Vec<_>, Vec<_>) = points.into_iter().unzip();
         let points = (1..).zip(accepts).map(|(number, accepts)| Point {
@@ -121,11 +125,10 @@ impl Node {
             device: DeviceSettings {
                 id: device,
                 instance: DeviceOptions::default().instance,
-                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+                address: StationAddress::Ip(link.device_address()),
             },
             limits: Limits::default(),
         };
-        let link = InMemoryLink::new();
         let port = link.clone();
         let driver = start_on(settings, clock.clock(), move || Ok(port.node_port())).unwrap();
         let sources = (1..).zip(addresses).map(|(number, address)| PointSource {
@@ -264,6 +267,33 @@ async fn points_are_ok_then_down_when_the_device_stops_and_ok_again_only_after_a
     assert_eq!(counts.downs, 3);
     let refused = (counts.outdated, counts.after_now, counts.unknown);
     assert_eq!(refused, (0, 0, 0));
+}
+
+/// The node writes to no such device yet (AIO-536), and reads it like any other. The address is one that no machine
+/// has (RFC 5737), and the link is in memory.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_is_not_on_loopback_is_read_and_found_by_a_scan() {
+    let link = InMemoryLink::new();
+    link.move_device("192.0.2.2:47808".parse().unwrap());
+    let node = Node::start_on(link);
+    let device = node.start_device(DeviceOptions::default()).await;
+    node.pass(SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
+    assert_eq!(node.temperature(), Some(13.0));
+    let written = PropertyValue::Real(21.5);
+    let changed = device.set_value(Simulated::SupplyAirTemperature, written);
+    changed.await.unwrap();
+    node.pass(10 * SECOND).await;
+    assert_eq!(node.temperature(), Some(21.5));
+
+    let scope = ScanScope::BacnetInstances(0..=4_194_302);
+    let scan = node.driver.read.scan(scope, Cause::Collection);
+    let (found, ()) = tokio::join!(scan, node.pass(5 * SECOND));
+    let found = found.unwrap();
+    assert_eq!(found.len(), 1);
+    let instance = DeviceOptions::default().instance;
+    assert_eq!(found[0].identity, Some(DeviceIdentity::Bacnet(instance)));
+    assert_eq!(node.qualities(), [Quality::Ok; 3]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -512,7 +542,7 @@ async fn a_number_passes_for_celsius_only_when_the_device_says_that_this_very_va
     // type, each for a point in degrees Celsius and for one that declares no unit.
     let addresses = [the_loop, default, vendors];
     let points = addresses.map(|address| [(celsius(), address), (plain(), address)]);
-    let node = Node::collecting(points.concat());
+    let node = Node::collecting(InMemoryLink::new(), points.concat());
     let device = node.start_device(DeviceOptions::default()).await;
     let object = |number| ObjectIdentifier::new(ObjectType::from_raw(number), 1).unwrap();
     let is = |number, property, value| {

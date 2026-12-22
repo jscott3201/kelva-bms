@@ -4,7 +4,6 @@ use kelva_base::id::EquipmentId;
 use kelva_faults::event::{AnswerEvent, Evaluated, StoredEvent};
 use kelva_faults::recorder::{Now, Status, Unknown};
 use kelva_points::sample::Value;
-use kelva_runtime::continuity::{Break, Reason};
 use kelva_runtime::frame::{
     Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
 };
@@ -457,10 +456,10 @@ impl From<RunStart> for RunCause {
         match cause {
             RunStart::Load => Self::Load,
             RunStart::InputsBack => Self::InputsBack,
-            RunStart::NotContinuous(Reason::Missed) => Self::FrameMissed,
-            RunStart::NotContinuous(Reason::Unplaced) => Self::FrameLate,
-            RunStart::NotContinuous(Reason::Pending(Break::ClockStep)) => Self::ClockStep,
-            RunStart::NotContinuous(Reason::Continuous) => Self::NotContinuous,
+            RunStart::FrameMissed => Self::FrameMissed,
+            RunStart::FrameLate => Self::FrameLate,
+            RunStart::ClockStep => Self::ClockStep,
+            RunStart::NotContinuous => Self::NotContinuous,
         }
     }
 }

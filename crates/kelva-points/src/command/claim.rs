@@ -400,6 +400,8 @@ pub enum Refusal {
     LevelTableNotConfirmed,
     /// The point is not on the list of those that may be written.
     PointNotAllowed,
+    /// The device of the point is not on the loopback interface. This version writes to no other device.
+    NotOnLoopback,
     /// The level cannot be written.
     LevelNotOffered,
     /// The value is of another kind than the point's.
@@ -463,10 +465,11 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
+        Self::NotOnLoopback,
         Self::LevelNotOffered,
         Self::WrongKind,
         Self::NotFinite,
@@ -499,6 +502,7 @@ impl Refusal {
             Self::KeyOfAnotherRequest => "key_of_another_request",
             Self::LevelTableNotConfirmed => "level_table_not_confirmed",
             Self::PointNotAllowed => "point_not_allowed",
+            Self::NotOnLoopback => "not_on_loopback",
             Self::LevelNotOffered => "level_not_offered",
             Self::WrongKind => "wrong_kind",
             Self::NotFinite => "not_finite",

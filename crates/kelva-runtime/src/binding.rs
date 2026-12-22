@@ -16,7 +16,7 @@ use kelva_points::point::{Accepts, Kind, Point, PointUnit};
 use kelva_points::table::LatestValues;
 use kelva_points::text::FieldText;
 
-use crate::period::Period;
+use crate::continuity::Grid;
 use crate::rule::{FaultRule, Port, Program};
 
 /// One input of a rule and the point that feeds it.
@@ -90,8 +90,11 @@ pub enum OutOfService {
 /// A rule with a point for each of its inputs, ready to run. It never changes.
 #[derive(Clone, Debug)]
 pub struct BoundRule {
+    /// The id of the rule, for the log.
+    pub(crate) id: String,
     pub(crate) program: Arc<Program>,
-    pub(crate) period: Period,
+    /// When its frames are due.
+    pub(crate) grid: Grid,
     /// See [`FaultRule::settling`].
     pub(crate) settling: Duration,
     /// In the order of the program's inputs.
@@ -161,8 +164,9 @@ impl FaultRule {
             });
         }
         Ok(BoundRule {
+            id: self.id().to_owned(),
             program: Arc::clone(program),
-            period: self.period(),
+            grid: self.grid(),
             settling: self.settling(),
             inputs,
         })

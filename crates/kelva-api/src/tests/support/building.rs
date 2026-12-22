@@ -168,7 +168,7 @@ impl Building {
             device: DeviceSettings {
                 id: device,
                 instance: DEVICE,
-                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+                address: StationAddress::Ip(self.link.device_address()),
             },
             limits: self.driver,
         };

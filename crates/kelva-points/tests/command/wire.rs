@@ -572,7 +572,16 @@ impl TransportPort for Cable {
         }
         let held = self.wire.slot(npdu).await;
         let now = self.wire.clock.now().monotonic();
-        let frame = self.wire.line().take(npdu, &held, now);
+        let frame = {
+            let mut line = self.wire.line();
+            let written = line.written.len();
+            let frame = line.take(npdu, &held, now);
+            if line.written.len() > written && mac[0] != 127 {
+                let wrong = format!("a write goes to {mac:?}, which is not on loopback");
+                line.wrong.push(wrong);
+            }
+            frame
+        };
         match frame {
             Some(frame) => self.port.send_unicast(&frame, mac).await,
             None => Ok(()),

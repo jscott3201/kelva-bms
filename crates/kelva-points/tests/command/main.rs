@@ -18,6 +18,7 @@ mod edited_ledger;
 mod known_orders;
 mod lost_devices;
 mod many_claims;
+mod off_loopback;
 mod on_its_way;
 mod refusals;
 mod slow_disk;

@@ -198,6 +198,7 @@ const COMMAND_POINT: Operation = Operation {
         Code::KeyOfAnotherRequest,
         Code::LevelTableNotConfirmed,
         Code::PointNotAllowed,
+        Code::NotOnLoopback,
         Code::LevelNotOffered,
         Code::WrongKind,
         Code::NotFinite,
@@ -248,7 +249,7 @@ const READ_CLAIM: Operation = Operation {
     path: "/api/v0/claims/{id}",
     effect: Effect::Read,
     summary: "Read what came of a command and how its claim stands now",
-    description: "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
+    description: "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. A claim whose device is not on loopback is not looked at until the node starts with the device on loopback again. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
     parameters: CLAIM_TAKES,
     media_type: "application/json",
     errors: &[
@@ -269,7 +270,7 @@ const RELEASE_CLAIM: Operation = Operation {
     path: "/api/v0/claims/{id}/release",
     effect: Effect::Change,
     summary: "Let a point go before the end of its claim",
-    description: "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
+    description: "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is, if the device is on loopback.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
     parameters: CLAIM_TAKES,
     media_type: "application/json",
     errors: &[
