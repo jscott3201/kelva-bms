@@ -7,8 +7,8 @@
 use kelva_points::sample::Value;
 use oce_api::{Engine, FrameSlots};
 
-use super::*;
-use crate::made_up_rule::{self, Block, Table};
+use crate::instance::*;
+use crate::tests::made_up_rule::{self, Block, Table};
 
 const PERIOD: Duration = Duration::from_secs(5);
 

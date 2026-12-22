@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::declared::POINT;
+use crate::tests::declared::POINT;
 
 /// Every change that there can be to one of these.
 fn changes(record: &Record) -> Vec<Change<'static>> {

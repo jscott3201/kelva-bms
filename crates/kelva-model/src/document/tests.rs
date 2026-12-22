@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::declared;
+use crate::tests::declared;
 
 /// The digest is that of another program: `printf '%s' '<the text>' | shasum -a 256`.
 #[test]

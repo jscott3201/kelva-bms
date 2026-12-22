@@ -442,5 +442,3 @@ fn is_out_of_service(input: &InputRecord) -> bool {
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod wrong_shape;
