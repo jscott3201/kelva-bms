@@ -12,6 +12,8 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered (a 
 
 **Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
 
+**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.10; importing them starts nothing (“Fault rule choices in a pack”). File packs are listed at v0.10 Sequences, where AIO-260 already was.
+
 ## Summary and recommendation
 
 Commissioning on a Kelva node is one job per site that ends in a handover the owner accepts in the node. Every step it uses is already designed in an accepted note; this note ties them into one job and adds four things: a point checkout that records the physical effect as well as the read-back, functional tests, a readiness board per piece of equipment, and the handover package. The recommended design, in seven points:
@@ -302,7 +304,40 @@ The first templates are generated from the library’s point dictionaries and ar
 - **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
 - **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends. A failed check names the line.
 - **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
-- **Carried between sites.** Templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts. There is no registry or market for them in the first release.
+- **Carried between sites.** Templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts. There is no registry or market for them in the first release. A pack can also carry fault rule choices, below.
+
+#### Fault rule choices in a pack
+
+A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951, at v0.10). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
+
+**What the part holds**, one row per rule and equipment class: the rule’s bundle id and content id, the suggested gate it ran with, named by its digest, and each tuned parameter with its unit, the card’s default and the value. The part has its own format, `kelva/fault-choices/v1`. A site that has tuned nothing, which is every site until a rule can be tuned there (AIO-950), exports choices only.
+
+**Read as hostile input**, by the pack’s one bounded reader (AIO-260): at most 1 MiB and 2,000 rows, 32 parameters a row, 200 characters for an id, a class or a unit and 500 for a reason. An unknown key, a repeated row or a part over a bound refuses the whole part with a typed error, before any row is looked at.
+
+**What never travels:** names of the site, its equipment or its people, device addresses, bindings, installation facts, waivers, a gate the site wrote itself, trial results, labels and cases. Those are answers about one building. A site-written rule does not travel either: it is a program and not a choice, so the export lists it as left out.
+
+- **Units tuned differently.** One class gets one row per rule. Where its units differ, the export shows each set of values with the number of units that run it, and the person picks one. Until they do, the row carries the rule with no tuned values.
+- **Reasons.** A tuning reason is free text and can name a person or a room, so it stays behind unless the person ticks that row after reading it.
+- **Preview.** The export shows exactly what the file will hold, and what it leaves out.
+
+**Importing starts nothing.** The node checks each row and puts it in one of these groups:
+
+| Group | When | What the person can do |
+| --- | --- | --- |
+| Matches | The rule is in this node’s library with the same content id, and each tuned parameter has the same unit and default on its card | Take it |
+| Card changed | The same content id, but the unit or the default of a tuned parameter differs. A card whose words alone changed is a match | Take the rule with the card’s defaults, or with the values after reading both. A value whose unit changed is refused and never converted: only the default is offered for it |
+| Logic differs | Another content id. An engine or library advance can change many at once | The same choice, for the group or per row. Each value is marked “tuned on other logic”, and the mark stays on its tuning record |
+| Not here | The rule, the class or the parameter is not on this node, or the value is not one that parameter may take | Nothing; listed with the reason |
+
+**What a value may be** is one check, the one tuning on this node makes (AIO-950): the type and unit of the card’s default, finite, and inside the range the card allows. The library’s cards give no range yet; until they do, the import says so beside each value.
+
+**The gate’s digest** is only compared. The same digest as this node’s suggested gate for the rule reads “same suggested gate here”, another one “the suggested gate has changed”. Neither records a gate.
+
+What the person takes becomes a selection for the one-step trial start ([fault-detection.md](fault-detection.md), “Enabling in bulk”), with the values as proposed tuning (“Site tuning” there). The start names each value and checks it again for each pair. A value the person took is in the deployment from its first frame, so the trial judges the tuned rule and not the default. The tuning record names the pack’s digest and the person who took it. Gates are recorded here, on this building, and every rule passes its own trial here.
+
+Exporting and importing this part need Fault work, and both are audited. Someone who holds only that right imports this part of a mixed pack; the rest is listed as not theirs to import. An agent may read an import’s preview and propose the set; it imports nothing.
+
+Tests the build owes: a round trip between two simulated sites; each group above, and one content id change over every row; two units of a class tuned differently; an export that holds no name, address, label or reason nobody ticked; a class this site lacks; a value of the wrong type, one that is not finite and one outside a range; a changed unit; a changed gate digest; each bound passed by one, an unknown key and a repeated row, refused with a typed error; an export from a site that tuned nothing; an import that starts nothing and records no gate; the same pack imported twice.
 
 ### Binding work
 
@@ -375,7 +410,7 @@ The package always carries the photos of its records and the balancing contracto
 
 The report is the package rendered for a person: a summary (what was commissioned, what is open), one table per equipment class, and the exceptions. It uses the operator workspace’s one report view (AIO-175), so it shows in the node and exports as JSON and CSV like every other report.
 
-Decided (owner, 2026-12-19, question 5): the package also carries the report as one self-contained HTML file that prints cleanly from any browser. An owner expects a document to file, and this gives one without PDF generation on the node, which stays with reports in FS-16 (Next). It is an addition to the operator workspace’s report view (which exports JSON whole, CSV per table and prints through a print style sheet), for the handover report alone, not a second report system.
+Decided (owner, 2026-12-19, question 5): the package also carries the report as one self-contained HTML file that prints cleanly from any browser. An owner expects a document to file, and this gives one without PDF generation on the node, which stays with reports in FS-16 (Next). It is an addition to the operator workspace’s report view (which exports JSON whole, CSV per table and prints through a print style sheet), not a second report system. The findings report has the same file from v0.8, and one renderer makes both ([operator-workspace.md](operator-workspace.md), “One report view”; owner, 2026-12-21, AIO-924).
 
 ### Acceptance
 
@@ -447,9 +482,9 @@ The release plan needs fault rules live in v0.5, so the model and binding screen
 | v0.7 Commission | Template apply with its exception list and bulk accept (classification review by equipment and naming rules arrive at v0.5 Watch, [device-onboarding.md](device-onboarding.md)); drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
 | v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
 | v0.7 Commission | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
-| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
+| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results; integrator template authoring and file packs, with fault rule choices (AIO-260, AIO-951) | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
-| v0.12 First release | Handover report and acceptance; integrator template authoring and file packs; the `kelva` tool complete | Package builder; the HTML report; `kelva preflight` |
+| v0.12 First release | Handover report and acceptance; the `kelva` tool complete | Package builder, with the handover report in the one HTML form; `kelva preflight` |
 
 ### Shared with the operator workspace (AIO-175)
 
