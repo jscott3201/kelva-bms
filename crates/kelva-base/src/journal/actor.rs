@@ -71,6 +71,12 @@ impl From<Who> for Actor {
     }
 }
 
+const PERSON: &str = "person";
+const AGENT: &str = "agent";
+const APPLICATION: &str = "application";
+const NODE_SERVICE: &str = "node_service";
+const AT_THE_DEVICE: &str = "at_the_device";
+
 const SIGNED_IN: &str = "signed_in";
 const GIVEN: &str = "given_by_caller";
 const OWN: &str = "own";
@@ -82,9 +88,9 @@ impl Actor {
         let (kind, id, name, known) = match &self.who {
             Who::Person { id, name } => {
                 let id = Some(id.to_string());
-                ("person", id, Some(name.as_str()), Some(SIGNED_IN))
+                (PERSON, id, Some(name.as_str()), Some(SIGNED_IN))
             }
-            Who::PersonAsNamed(name) => ("person", None, Some(name.as_str()), Some(GIVEN)),
+            Who::PersonAsNamed(name) => (PERSON, None, Some(name.as_str()), Some(GIVEN)),
             Who::Agent {
                 id,
                 name,
@@ -92,17 +98,17 @@ impl Actor {
             } => {
                 sponsor = person.map(|person| person.to_string());
                 let id = Some(id.to_string());
-                ("agent", id, Some(name.as_str()), Some(SIGNED_IN))
+                (AGENT, id, Some(name.as_str()), Some(SIGNED_IN))
             }
             Who::Application { id, name } => {
                 let id = Some(id.to_string());
-                ("application", id, Some(name.as_str()), Some(SIGNED_IN))
+                (APPLICATION, id, Some(name.as_str()), Some(SIGNED_IN))
             }
             Who::Service { service, id } => {
                 let id = Some(id.to_string());
-                ("node_service", id, Some(service.name()), Some(OWN))
+                (NODE_SERVICE, id, Some(service.name()), Some(OWN))
             }
-            Who::AtTheDevice => ("at_the_device", None, None, None),
+            Who::AtTheDevice => (AT_THE_DEVICE, None, None, None),
         };
         [
             kind.into(),
@@ -113,6 +119,41 @@ impl Actor {
             self.origin.as_ref().map(Mark::as_str).into(),
             known.into(),
         ]
+    }
+
+    /// The actor of these [columns](Self::columns). `None` when they are not those of any actor that this build knows.
+    pub(super) fn of_columns(columns: &[Value<'_>; 7]) -> Option<Self> {
+        let [kind, id, name, sponsor, session, origin, known] = columns.each_ref().map(Value::text);
+        let name = name.map(Name::new).transpose().ok()?;
+        let who = match (kind?, id, name, known) {
+            (PERSON, Some(id), Some(name), Some(SIGNED_IN)) => Who::Person {
+                id: id.parse().ok()?,
+                name,
+            },
+            (PERSON, None, Some(name), Some(GIVEN)) => Who::PersonAsNamed(name),
+            (AGENT, Some(id), Some(name), Some(SIGNED_IN)) => Who::Agent {
+                id: id.parse().ok()?,
+                name,
+                sponsor: sponsor.map(str::parse).transpose().ok()?,
+            },
+            (APPLICATION, Some(id), Some(name), Some(SIGNED_IN)) => Who::Application {
+                id: id.parse().ok()?,
+                name,
+            },
+            (NODE_SERVICE, Some(id), Some(name), Some(OWN)) => Who::Service {
+                service: NodeService::called(name.as_str())?,
+                id: id.parse().ok()?,
+            },
+            (AT_THE_DEVICE, None, None, None) => Who::AtTheDevice,
+            _ => return None,
+        };
+        let actor = Self {
+            who,
+            session: session.map(Mark::new).transpose().ok()?,
+            origin: origin.map(Mark::new).transpose().ok()?,
+        };
+        // Nothing of the columns is left out, such as a sponsor of somebody who is no agent.
+        (actor.columns() == *columns).then_some(actor)
     }
 }
 

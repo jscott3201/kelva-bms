@@ -32,6 +32,24 @@ pub(super) enum Value<'a> {
     Blob(&'a [u8]),
 }
 
+impl Value<'_> {
+    /// The number. `None` for anything else.
+    pub(super) const fn integer(&self) -> Option<i64> {
+        match self {
+            Self::Integer(number) => Some(*number),
+            Self::Missing | Self::Text(_) | Self::Blob(_) => None,
+        }
+    }
+
+    /// The text. `None` for anything else.
+    pub(super) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Missing | Self::Integer(_) | Self::Blob(_) => None,
+        }
+    }
+}
+
 impl From<i64> for Value<'_> {
     fn from(number: i64) -> Self {
         Self::Integer(number)

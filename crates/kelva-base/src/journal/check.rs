@@ -57,7 +57,7 @@ pub(super) const COLUMNS: [(&str, Holds); COVERED] = [
 ];
 
 /// The lowest number of an entry from this one on, by the primary key.
-const NEXT_ENTRY: &str =
+pub(super) const NEXT_ENTRY: &str =
     "SELECT sequence FROM base_journal WHERE sequence >= ? ORDER BY sequence LIMIT 1";
 
 /// The same of the side rows.
@@ -229,7 +229,11 @@ fn after_the_last(view: &Connection, next: i64) -> Result<Option<Broken>, NotRea
     Ok(left.map(|_| Broken { sequence, how }))
 }
 
-fn first_from(view: &Connection, question: &str, from: i64) -> rusqlite::Result<Option<i64>> {
+pub(super) fn first_from(
+    view: &Connection,
+    question: &str,
+    from: i64,
+) -> rusqlite::Result<Option<i64>> {
     let found = view.query_row(question, [from], |row| row.get(0));
     found.optional()
 }
@@ -297,6 +301,8 @@ pub(super) struct Stored<'a> {
     /// Its side rows, in the order in which the hash takes them.
     pub(super) others: Vec<Subject>,
     pub(super) hash: Digest,
+    /// How many bytes the hash covers.
+    pub(super) size: usize,
 }
 
 /// Reads entries by their numbers.
@@ -336,7 +342,8 @@ impl<'a> Entries<'a> {
         }
         let columns = columns_of(row)?;
         let others = others_of(&mut self.others, sequence)?;
-        let hash = Digest::of(&bytes::of(&columns, &others));
+        let bytes = bytes::of(&columns, &others);
+        let hash = Digest::of(&bytes);
         if row.get_ref(COVERED)? != ValueRef::Blob(hash.as_bytes()) {
             return Err(Damage::Altered.into());
         }
@@ -344,6 +351,7 @@ impl<'a> Entries<'a> {
             columns,
             others,
             hash,
+            size: bytes.len(),
         };
         Ok(Some(take(&entry)))
     }

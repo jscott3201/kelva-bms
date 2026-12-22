@@ -1,8 +1,10 @@
 //! What the journal has of the starts and the stops of the node.
 
 use std::future::pending;
+use std::num::NonZeroUsize;
 use std::time::UNIX_EPOCH;
 
+use kelva_base::journal::{PageEnd, Reader};
 use kelva_runtime::rule::engine_version;
 use serde_json::{Value as Json, json};
 use tokio::sync::{oneshot, watch};
@@ -180,6 +182,44 @@ async fn a_start_says_that_it_does_not_know_how_a_run_without_an_entry_ended() {
         let _ = building.start("first").await.node.stop().await;
         let runs = runs_before(&building);
         assert_eq!(runs.last(), Some(&json!({"ended": "not_known"})), "{does}");
+    }
+}
+
+/// Also in a store from before a journal had an id, and in one whose id somebody took away. Whoever reads gets every
+/// entry of the node, and hears of each start.
+#[tokio::test(start_paused = true)]
+async fn the_journal_keeps_the_id_of_its_first_start_and_gets_one_when_it_has_none() {
+    let id = |building: &Building| ask(building, "SELECT id FROM base_journal_identity");
+    for (does, is_kept) in [
+        ("", true),
+        ("DELETE FROM base_journal_identity", false),
+        ("DROP TABLE base_journal_identity", false),
+    ] {
+        let (building, node) = Building::with_node().await;
+        assert!(node.node.stop().await.is_in_order());
+        let first = id(&building);
+        let store = rusqlite::Connection::open(building.store()).unwrap();
+        store.execute_batch(does).unwrap();
+        drop(store);
+        let _ = building.start("first").await.node.stop().await;
+        let second = id(&building);
+        assert_eq!((first.len(), second.len()), (1, 1), "{does}");
+        assert_eq!(first == second, is_kept, "{does}");
+
+        let reader = Reader::open(&building.store()).unwrap();
+        let beginning = reader.beginning().unwrap();
+        assert_eq!(beginning.journal.to_string(), second[0]);
+        let page = reader.page(beginning, NonZeroUsize::MAX).unwrap();
+        let read = page.entries.iter();
+        let read = read.map(|entry| (entry.start, &*entry.kind, entry.is_first_of_start));
+        let expected = [
+            (Some(1), "node.process.started", true),
+            (Some(1), "node.process.stopped", false),
+            (Some(2), "node.process.started", true),
+            (Some(2), "node.process.stopped", false),
+        ];
+        assert_eq!(read.collect::<Vec<_>>(), expected);
+        assert_eq!(page.end, PageEnd::Newest);
     }
 }
 

@@ -29,14 +29,20 @@
 //! [`check_chain`] names the first number where the chain is broken, and [`export`] writes a range of the entries in a
 //! form from which somebody outside of the node can work out the hashes again.
 //!
+//! # Reading it
+//!
+//! A [`Reader`] gives the entries after a [`Cursor`], page by page. The cursor has the [id of the journal](journal_id), so
+//! that nobody goes on in another one by a number alone.
+//!
 //! # Nothing is deleted
 //!
 //! There is no limit on how long the journal gets, and nothing here deletes or changes a row.
 //!
 //! # The tables
 //!
-//! `base_journal` and `base_journal_subject` are an append-only log. `base_service` is an entity table: the id that
-//! this site has for each [part of the node that acts on its own](NodeService).
+//! `base_journal` and `base_journal_subject` are an append-only log. The other two are entity tables: `base_service` has
+//! the id that this site has for each [part of the node that acts on its own](NodeService), and
+//! `base_journal_identity` that of the journal.
 //!
 //! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "Shared types and the
 //! journal envelope", and the alarms and events note, `docs/design/alarms-events.md` (AIO-10), "The journal".
@@ -46,8 +52,11 @@ mod bytes;
 mod check;
 mod entry;
 mod export;
+mod identity;
+mod reader;
 mod service;
 mod stamp;
+mod stored;
 
 use std::error::Error;
 use std::fmt;
@@ -60,8 +69,11 @@ pub use self::entry::{
     Act, Cap, Entry, LONGEST_BODY, MOST_OTHERS, NotAnEntry, Outcome, PartKind, Subject,
 };
 pub use self::export::{Filter, Format, NotExported, export};
+pub use self::identity::{SHAPE as IDENTITY_SHAPE, journal_id};
+pub use self::reader::{Cursor, NoPage, Page, PageEnd, Reader};
 pub use self::service::{NodeService, SHAPE as SERVICE_SHAPE};
 pub use self::stamp::{NotAStart, Stamp, Stamps};
+pub use self::stored::StoredEntry;
 use crate::digest::Digest;
 use crate::store::{Shape, StoreError};
 

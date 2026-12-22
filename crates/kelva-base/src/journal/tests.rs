@@ -7,6 +7,7 @@ mod checking;
 mod entries;
 mod exporting;
 mod known;
+mod reading;
 mod trying_again;
 
 use std::fs;
@@ -31,7 +32,7 @@ const NOTES: Shape = Shape {
 };
 
 /// The tables of the journal, and the one of the record.
-const TABLES: [Shape; 4] = [SHAPE, SUBJECT_SHAPE, SERVICE_SHAPE, NOTES];
+const TABLES: [Shape; 5] = [SHAPE, SUBJECT_SHAPE, SERVICE_SHAPE, IDENTITY_SHAPE, NOTES];
 
 /// The id number `number` of its kind.
 fn id<K: Kind>(number: u8) -> Id<K> {
@@ -199,11 +200,29 @@ fn bare() -> Entry {
     Entry::of(act(&stamps, json!({}))).unwrap()
 }
 
-/// The store of a node that has ended, with these entries.
+/// The entry with the longest body, and with the most ids beside its subject, each as long as an id can be.
+fn largest() -> Entry {
+    let words = "x".repeat(LONGEST_BODY - r#"{"words":""}"#.len());
+    let part = |back| {
+        Subject::part(
+            id::<crate::id::kind::Point>(1),
+            u64::MAX - back,
+            PartKind::FaultEpisode,
+        )
+    };
+    let largest = altered(|act| {
+        act.body = json!({ "words": words });
+        act.others = (0..).take(MOST_OTHERS).map(part).collect();
+    });
+    largest.unwrap()
+}
+
+/// The store of a node that has ended, with these entries. The id of its journal has the number 9.
 fn stored(entries: &[Entry]) -> Folder {
     let folder = Folder::new();
     let (_store, mut writer) = open(&folder);
     let append_all = |change: &Transaction<'_>| -> Result<(), NotAppended> {
+        journal_id(change, id(9))?;
         for entry in entries {
             append(change, entry)?;
         }
@@ -229,19 +248,26 @@ const PAGE: usize = 4096;
 
 /// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.
 fn damage_page_of(folder: &Folder, number: i64) -> i64 {
-    let mut file = fs::read(folder.file()).unwrap();
+    let file = fs::read(folder.file()).unwrap();
     let page_of = |number: i64| {
         let words = format!("<{number}>");
-        let place = file
-            .windows(words.len())
-            .position(|it| it == words.as_bytes());
-        place.unwrap() / PAGE
+        // The page that was the whole table once still has what was on it.
+        let has_rows = |page: &[u8]| page[0] == 13;
+        let has_it = |page: &[u8]| page.windows(words.len()).any(|it| it == words.as_bytes());
+        let mut pages = file.chunks(PAGE);
+        pages.position(|page| has_rows(page) && has_it(page))
     };
-    let page = page_of(number);
-    let first = (1..=number).find(|it| page_of(*it) == page).unwrap();
+    let page = page_of(number).unwrap();
+    let first = (1..=number).find(|it| page_of(*it) == Some(page)).unwrap();
+    damage_page(folder, page);
+    first
+}
+
+/// Damages one page of the file. The first has the number 0.
+fn damage_page(folder: &Folder, page: usize) {
+    let mut file = fs::read(folder.file()).unwrap();
     file[page * PAGE..][..PAGE].fill(0xEE);
     fs::write(folder.file(), file).unwrap();
-    first
 }
 
 /// Does something to the store that no node does.

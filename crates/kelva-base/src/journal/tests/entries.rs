@@ -136,7 +136,7 @@ fn a_body_that_is_no_json_is_refused() {
 fn the_word_for_the_kind_of_an_id_never_changes() {
     let words = "site building space equipment equipment_group point proposed_fact node driver_network field_device \
                  program_record binding deployment person agent node_service outside_application grant token secret \
-                 draft schedule calendar claim alarm alarm_rule alarm_class fault_case work_item proposal demand_event";
+                 draft journal schedule calendar claim alarm alarm_rule alarm_class fault_case work_item proposal demand_event";
     let kinds = EntityKind::ALL.iter().map(|kind| {
         let id = crate::id::EntityId::mint(*kind, UNIX_EPOCH, [1; 10]).unwrap();
         Subject::of(id).kind().to_owned()
