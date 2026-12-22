@@ -260,7 +260,7 @@ The model changes in drafts and takes effect in published revisions.
 
 Publishing checks the whole model, not only the changes: every classified point has an accepted owner, no class is missing from the pack, no population has a retired member, no device is placed in a retired space, no two drafts changed the same row. A failed check blocks the publish and lists the rows. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
 
-A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later portfolio service would collect.
+A revision is immutable. The node keeps every revision’s change list, and stores the model section in parts of canonical JSON, with the section's digest over the list of parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). Two nodes holding the same digest hold the same model. Read as one document, those records are the revision document: the content of the export and the backup, and the thing a later portfolio service would collect.
 
 Undo is a new draft that reverses a revision’s changes. There are no branches in the first release.
 

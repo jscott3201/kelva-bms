@@ -83,6 +83,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | A person’s command to device write sent, 95th percentile | 1 s | 1 s | 1 s | Chosen | v0.8.1 Operate (AIO-401) |
 | Stop switch to every automation output withheld | 1 s | 1 s | 1 s | Chosen | v0.8.1 Operate (AIO-401) |
 | Sample to alarm on the event stream, 95th percentile | 2 s | 2 s | 2 s | Chosen | v0.8.1 Operate (AIO-401) |
+| One transaction's hold of the node store's write lock, never above | 50 ms | 50 ms | 50 ms | Chosen ([data-and-service-patterns.md](data-and-service-patterns.md), “One writer per crate, short transactions”) | v0.6 Command (AIO-400) |
 | Point read in the workspace, 95th percentile | 100 ms | 50 ms | 50 ms | Chosen | v0.6 Command (AIO-400) |
 | One year of one point as a chart | 2 s | 1 s | 1 s | Chosen | v0.6 Command (AIO-400), on generated history |
 | 24 hours raw of 10 series | 1 s | 0.5 s | 0.5 s | Chosen | v0.6 Command (AIO-400) |

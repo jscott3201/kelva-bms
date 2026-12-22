@@ -35,7 +35,10 @@ corrected.
 - One SQLite file, opened with the shared settings; a crate writes only its own tables, named
   `<crate>_<thing>`, `STRICT`, with no foreign key to another crate's table. Writes use
   `BEGIN IMMEDIATE`; a write transaction should hold the lock for at most 50 ms at the design load
-  (the design lead's budget, measured in AIO-110), and bulk work commits in chunks.
+  (the design lead's budget, measured in AIO-110 and AIO-1035), and bulk work commits in chunks.
+- From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
+  parts first, in chunks, then one short transaction writes the revision and the new head. Read a
+  section as records by id, never as one document (`configuration-identity.md`, "Site revisions").
 - The `id` column is `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE`
   inline on it (the shape check cannot see an automatic index). A ledger may key on
   `sequence INTEGER PRIMARY KEY` and keep its id in a column named for the kind.

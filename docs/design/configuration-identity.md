@@ -173,8 +173,19 @@ All site configuration shares one revision stream. The site model note’s draft
 
 - A **draft** is an open set of changes with an author and a title. One draft may touch several sections, for example a new device, its points, their meanings and their allow list entries.
 - A **site revision** is a published draft: a number that only goes up, the publisher, a summary, the node version and pin set it was checked against, and digests.
-- Each section has its own digest over its canonical JSON. The revision digest is the SHA-256 of the list of section digests. A binding can then cite the `model` digest it was decided against, and a schedule change does not move it.
+- Each section has its own digest, over the list of its parts (below). The revision digest is the SHA-256 of the list of section digests. A binding can then cite the `model` digest it was decided against, and a schedule change does not move it.
 - A revision is immutable. Undo is a new draft that reverses one. There are no branches in the first release.
+
+**How a section is stored** (design lead, 2026-12-22, AIO-1035, v0.3). One document for each section, as AIO-110 first builds it, is full at about 28,000 points, stores the whole section again for one changed name, and grows the time a publish holds the store's write lock with the size of the site. So a section is stored in parts:
+
+- **A part** holds the records whose minted id ends in the same two characters, so a section has at most 1,024 of them. Records without a minted id, such as settings, form one part of their own. A part is the canonical JSON of its records, ordered by kind and then by id, and is named by its SHA-256. An empty part does not exist.
+- **The section's digest** is the SHA-256 of the canonical list of its parts, each with its name and digest, in the order of the names. The same records always give the same digest, whatever the order they were entered in.
+- **A revision stores only the parts that changed.** The others are found through the revision before. The difference between two revisions reads only the parts that differ.
+- **A publish has two steps.** It first writes its new parts, in transactions of at most 1 MB each, and other writers get their turn between them. Then one short transaction writes the revision, the names of its changed parts, the journal entry and the new head. That one is atomic: a stop before it leaves the old revision in force. A part that no revision names is not a record. The next publish that needs it uses it, or the next start removes it.
+- **Checks.** A publish checks the list of parts of a section that it carries over, not their contents. A read checks each part it reads, and the daily check of the node store walks them all. A part that is missing or altered is reported by name and is never read as a shorter section.
+- **Bounds:** a record has at most 64 KiB, a part 1 MiB and a section 250,000 records. More is refused with a typed error that names the record or the section.
+
+A trial with made-up points on a cloud machine, not on the edge class: at 100,000 points a section is 31 MB and its largest part 41 KB. No transaction of the first step took more than 16 ms, and the second about 10 ms. A changed name stores about 29 KB there and about 2 KB at 5,000 points.
 
 The alternative is a stream per section. It keeps each note’s history separate, and it makes a change that spans sections impossible to publish or undo as one act. That is why one stream is recommended; it is owner question 2.
 
