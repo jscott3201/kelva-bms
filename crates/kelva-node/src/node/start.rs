@@ -50,11 +50,12 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 6] = [
+pub(super) const TABLES: [Shape; 7] = [
     start_counter::SHAPE,
     journal::SHAPE,
     journal::SUBJECT_SHAPE,
     journal::SERVICE_SHAPE,
+    journal::IDENTITY_SHAPE,
     EVENTS_SHAPE,
     LEDGER_SHAPE,
 ];

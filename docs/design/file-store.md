@@ -103,9 +103,9 @@ One image is made at a time and at most eight wait, so ten phones sending at onc
 
 ## Documents
 
-A document is a PDF of at most 50 MB whose first bytes are the PDF signature, or an image under the rules above. The node never parses a PDF, in the child process or anywhere else, because nothing it does needs what is inside.
+A document is a PDF of at most 50 MB whose first bytes are the PDF signature, or an image under the rules above. The node never parses a PDF, in the child process or anywhere else, because nothing it does needs what is inside. A person may use a page of a PDF as a floor plan picture: their browser draws it in a sealed frame, only the picture is uploaded, and the PDF is neither sent nor stored ([operator-workspace.md](operator-workspace.md), “A page of a PDF as the picture”).
 
-It is always sent as a download. The file name is built from the title: letters, digits, spaces, hyphens and underscores stay, everything else becomes an underscore, it is cut at 100 bytes, and the ending comes from the type the node recorded. Every file, images included, goes out with that recorded type, `nosniff`, a sandbox policy and `no-store`. The workspace never shows a PDF in its own pages, so a script inside it never runs in the node's origin. A person opens a PDF in their own reader, which the node cannot protect: the list says who added each document and when, and only a holder of the Equipment documents right adds one.
+It is always sent as a download. The file name is built from the title: letters, digits, spaces, hyphens and underscores stay, everything else becomes an underscore, it is cut at 100 bytes, and the ending comes from the type the node recorded. Every file, images included, goes out with that recorded type, `nosniff`, a sandbox policy and `no-store`. The workspace never shows a stored document in its own pages, so a script inside it never runs in the node's origin. A person opens a PDF in their own reader, which the node cannot protect: the list says who added each document and when, and only a holder of the Equipment documents right adds one.
 
 **Replacing** a document adds a new attachment and marks the old one replaced. The old one stays listed under it and can still be opened. A floor plan's image and the firm's logo are replaced the same way (“Images”). A photo on a record is never replaced.
 
@@ -214,7 +214,7 @@ Bundles and the package are built at v0.12. Until then a photo has no copy but t
 | Keeping the original beside the new image | The original holds the location and whatever else was hidden in it |
 | A multipart upload, as a web form sends | Any site can make a browser send one without asking the node first |
 | Copying each file to the archive target as it is stored | The owner allowed two pushes, sealed history and bundles. This would be a third, unencrypted, with photos of people and controllers' passwords in it, and out of reach of a removal |
-| Showing PDFs inside the workspace | It needs a parser of hostile files in the page, or the browser's reader in the node's origin. A phone already has a reader |
+| Showing stored PDFs inside the workspace | It needs a parser of hostile files in the page, or the browser's reader in the node's origin. A phone already has a reader. The sealed frame of the floor plan upload (AIO-1066) hands back one picture and is no document reader |
 | Deleting the oldest photos when full | The oldest are the handover evidence |
 | Never removing a signed photo | A site could not answer a person who asks for a picture of them to be deleted |
 

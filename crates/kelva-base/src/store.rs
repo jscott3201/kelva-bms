@@ -34,6 +34,7 @@
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
 mod files;
+mod reader;
 pub mod start;
 mod writer;
 
@@ -52,6 +53,7 @@ use rusqlite::{
 };
 
 use self::files::{FileNumber, Files, number_at, number_of};
+pub(crate) use self::reader::BoundReader;
 pub use self::writer::{ChangeError, Writer};
 
 /// How long a statement waits for another connection that is writing.

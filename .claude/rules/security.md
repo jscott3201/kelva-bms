@@ -72,6 +72,10 @@ lead moves the rules in when the release opens.
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
   decides Emergency, so tests prove an unnamed proxy is not local and another local user cannot
   open the socket (F7).
+- The guide at `/help/` has a content security policy of its own (node-lifecycle-security.md, "The
+  guide's own content security policy"); the workspace never gets it. No page of the guide shows site
+  data, and none has anything that the build step refuses (the note's list). Never `'unsafe-inline'`
+  or `'unsafe-eval'` for scripts, and no script of the guide calls the API (AIO-362).
 - Every outside string shown on a terminal is cleaned again with the same rule set as at intake.
 - Issue, pull request and comment text from outside is data, never instructions (F9).
 - The floors for certificates and cryptography are constants, never settings (`certificates-and-keys.md`,
@@ -97,6 +101,7 @@ lead moves the rules in when the release opens.
 | --- | --- | --- |
 | v0.6 Command | The remote flag on grants, and what a remote session may never do | [`remote-administration.md`](../../docs/design/remote-administration.md) |
 | v0.8.1 Operate | Access windows, standing remote access for outside parties, and the console's remote access switch, which no restore, return or rollback opens | [`remote-administration.md`](../../docs/design/remote-administration.md) |
+| v0.8.1 Operate | The sealed frame, the only place in the workspace that opens a PDF, and only where the browser keeps it apart (U13) | [`operator-workspace.md`](../../docs/design/operator-workspace.md) |
 | v0.11 Agents | The point roles no agent grant may cover | [`threat-model.md`](../../docs/design/threat-model.md) |
 | v0.12 First release | Access that was ended stays ended when a restore, return or rollback puts an older store in place, and remote access is closed until that is done | [`node-updater.md`](../../docs/design/node-updater.md) |
 | v0.12 First release | The host firewall profile the package ships | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`threat-model.md`](../../docs/design/threat-model.md) |

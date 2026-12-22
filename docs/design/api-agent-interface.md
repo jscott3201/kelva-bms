@@ -269,6 +269,7 @@ A `429` or `503` of this table always means that nothing was carried out. A stre
 | Route | Without sign-in | Why it is no operation | From |
 | --- | --- | --- | --- |
 | `/` and `/help/`, the workspace and the guide | Yes: files only, the same for everyone | Static files | v0.4 |
+| `/pdf-reader`, the sealed page that draws a page of a PDF ([operator-workspace.md](operator-workspace.md)) | Yes: one file, the same for everyone | A static file with a policy of its own | v0.8.1 |
 | Sign-in, the second factor and first boot | Yes, with the lockouts of sign-in | No principal exists yet | v0.4 |
 | `/healthz` | Yes, on the HTTPS listener only, not through the site link | Asked by machines that hold no credential | v0.4 |
 | `/.well-known/kelva/keys` | Yes | [site-link.md](site-link.md) | With the site link |
