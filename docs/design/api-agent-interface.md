@@ -140,7 +140,7 @@ Before sign-in a caller is an **address**: an IPv4 address, an IPv6 address on o
 - **Over HTTP/1.1** a body has a stated length. A request with `Transfer-Encoding` is refused with `length_required` and its connection closed, so a connection that stays open cannot be used to smuggle a second request. The wait for a head and the wait between requests are two timers of the node's own, since the library has one for both.
 - **Over HTTP/2** the host is `:authority`, and the door checks it as it checks `Host`; a `Host` field beside it must say the same.
 - **Every limit that hyper offers is set,** none is left at its default: the two windows, the frame size (16 KiB), the header table (4 KiB), the header list (16 KiB), the bytes waiting to be sent for one request (32 KiB), both reset limits, and extended CONNECT stays off. Over HTTP/1.1 they are the read buffer (16 KiB, which bounds the head; the library's own figure is 408 KiB) and the number of fields. What h2 has and hyper does not offer, such as the budget for very small data frames, stays as h2 sets it and is read again when either version moves.
-- **Connections that are dead.** Over HTTP/2 the node sends a ping every 20 s while a request is open, and closes the connection when no answer comes within 20 s. TCP gives up on bytes that nobody has acknowledged for 30 s. So the stream of a laptop that went to sleep leaves its place within a minute.
+- **Connections that are dead.** Over HTTP/2 the node sends a ping every 20 s and closes the connection when no answer comes within 40 s. A ping waits behind what is already on its way, about 19 s at the slowest rate allowed, so a shorter time would close a slow download. TCP gives up on bytes that nobody has acknowledged for 30 s. So the stream of a laptop that went to sleep leaves its place within about a minute.
 - **Floods.** After more than 100 requests in 10 s that the client reset, or made the node reset, the connection takes no new one (`GOAWAY`), and its open changes and streams finish. The node also counts the bytes a connection sends that belong to no request, such as pings and settings: more than 64 KiB in 10 s closes it. One byte for every 100 the node sent it is left out of that count, because a fast download is acknowledged in small frames. The library does not report these frames, so a small reader between TLS and the library counts them from their 9-byte heads.
 
 **What the node holds in all.** The API has 128 MB on the edge class ([performance-budget.md](performance-budget.md)). Each total below is chosen so that all of them full at once stay inside it. MB is a million bytes, as in the budget; KiB is 1,024 bytes.
@@ -161,38 +161,42 @@ Before sign-in a caller is an **address**: an IPv4 address, an IPv6 address on o
 | Files under way, 8 out and 8 in | 16 | 16 | 16 | Two pieces of 64 KiB | 2.1 MB |
 | **Sum** | **107 MB** | **231 MB** | **454 MB** |  | **107 MB** |
 
-The other 21 MB of the edge line are for the workspace's files, the agents' route and the tunnel of the site link, a guess.
+The TLS layer holds at most 32 KiB to send for a connection, set by the node, since the library's own figure is 64 KiB. The other 21 MB of the edge line are for the workspace's files, the agents' route and the tunnel of the site link, a guess.
 
 **Three things are not in this sum,** and each has its own bound:
 
 - **What a request becomes when it is read.** A body is decoded straight into its typed form, with a bound on every list, and never into a free tree of values. A read writes its answer row by row into the room it has reserved and keeps no list of rows beside it. The memory of a history query is a peak extra of the budget.
-- **The kernel's buffers.** They are outside the process but count against the memory limit of the service. Each connection has a fixed size: 128 KiB to send and 64 KiB to receive, of which Linux sets aside twice as much. That is 57 MB for the 144 sockets of the edge, a peak extra. The site link has one socket for all its connections.
-- **Password checks.** One runs at a time on the listeners and one on the console. Each takes 19 MiB (Argon2id, two passes, one lane), 40 MB for both, a peak extra. Addresses take turns in the queue, so one that sends a hundred guesses does not hold up the sign-in of another.
+- **The kernel's buffers.** They are outside the process and its resident memory but count against the memory limit of the service. Each connection has a fixed size: 128 KiB to send and 64 KiB to receive, of which Linux sets aside twice as much. That is 57 MB for the 144 sockets of the edge, a peak extra. The site link has one socket for all its connections.
+- **Password checks.** One runs at a time on the listeners and one on the console. Each takes 19 MiB (Argon2id, two passes, one lane), 40 MB for both, a peak extra. Addresses take turns in the queue, so one that sends a hundred guesses does not hold up the sign-in of another. A fresh sign-in stands in the same queue. The target for the bench is at most 250 ms a check on the reference box.
 
 **What one caller may hold:** 64 of the requests, 16 of them changes; 16 streams; 8 MB of the unread answers; 32 stored selections; and 50 requests a second, in bursts of up to 200, the workspace's files and releases aside. One address has at most 32 of the requests before sign-in. All that one caller may have open is fewer than the 100 requests of a connection, so there is always room on it for a release.
 
-**A release and a stop switch have a line of their own.** Once the head of a request is whole, the node knows its route and, from memory, its session or credential, before it reads the body. With a valid one, a release goes straight to this line and never counts as a request before sign-in. The node takes 64 at once and 8 for one caller; the reserved lane of [supervision-recovery.md](supervision-recovery.md) admits them all. One more than that waits in the place of an ordinary request of its caller. It is refused only when that caller has all 64 of those open too.
+**A release and a stop switch have a line of their own.** Once the head of a request is whole, the node knows its route and, from memory, its session or credential, before it reads the body. With a valid one, a release goes straight to this line and never counts as a request before sign-in. The node takes 64 at once and 8 for one caller; the reserved lane of [supervision-recovery.md](supervision-recovery.md) admits them all. One more than that waits in the place of an ordinary request of its caller. It is refused only when that caller has all 64 of those open too. Callers take turns, people first. The place is free when the release has been handed over to the command path, not when its answer has been read. The answer then counts with its caller's unread answers, where that caller's oldest one makes room for it.
+
+**A release needs no plan and has routes of its own:** one claim, or a list of at most 100 claims. The entry says that it is a release. `commands.commit` and `actions.commit` never carry one.
 
 **When a total is full, whoever holds the most gives way.** A newcomer who holds less gets the place; one who holds as much or more is refused with `node_busy`. Holding is counted for a caller, so ten sessions of one person count as one.
 
 | Total | What ends |
 | --- | --- |
 | Requests of signed-in callers | The newest read of the caller that holds the most. A change whose body is not whole yet counts as a read here |
-| Answers not read | A read first waits up to 5 s for room. Then the oldest answer that was ready 5 s ago and is still not taken whole, of the caller that holds the most |
+| Answers not read | A read first waits up to 5 s for room. Then the oldest answer that was ready 5 s ago and is still not taken whole, of the caller that holds the most, or, where there is none, the newest read still at work of the caller that holds the most |
 | Requests before sign-in | The oldest unfinished request of the address that holds the most, or of all where they hold the same. At its own 32, an address's oldest one |
-| Streams | A service's or an agent's newest one; when people hold them all, the newest one of the person with the most |
+| Streams | For a person, whatever they hold, a service's or an agent's newest one; when people hold them all, the newest one of the person with the most |
 | Stored selections | The oldest one that no stream uses, of the caller that holds the most |
 | Selections being read | None: one more waits its turn, and so does a caller's second one |
 | Files under way | The newest transfer of the caller with the most |
 
-**Changes leave room for reads,** because no rule takes a change away once its body is whole. They hold at most half of the requests: 96, 224 or 480. One more is refused with `node_busy`, after a change whose body is not whole has given way. The answer of a change is at most 64 KiB, and a longer result is read in pages, so all of them together hold at most 6.3 of the 24 MB on the edge. A caller's right is checked before the body is read. So a person who holds no more than others can load the list that a release needs, whatever the others do.
+**Changes leave room for reads,** because no rule takes a change away once its body is whole. They hold at most half of the requests: 96, 224 or 480. One more is refused with `node_busy`, after a change whose body is not whole has given way. The answer of a change is at most 64 KiB, and a longer result is read in pages, so all of them together hold at most 6.3 of the 24 MB on the edge. A plan counts as a read here, also one that is longer than 64 KiB, and an administer operation as a change. A caller's right is checked before the body is read. Callers take turns for the threads that read the store. So a person who holds less than another caller gets room for the list that a release needs, however many slow reads the others have at work.
 
 **A change is answered,** and these rules keep it so:
 
 - **It runs on a task of its own.** A connection that breaks loses the answer and never stops the change. The same `Idempotency-Key`, or the list of claims, tells afterwards what became of it.
+- **A place belongs to the work and not to the connection.** It is free when the task has ended, also when the connection broke or `outcome_unknown` was sent. That holds for reads on a blocking thread too. Only a release gives its place back sooner, when it has been handed over. So nobody can pile up work by dropping connections.
 - **Its connection stays.** No rule here takes or closes a connection with a change or a release under way until the answer has been taken, or 30 s after it was ready. Where a rule would close one, the connection takes no new request, everything else on it ends, and it closes after that answer.
 - **It is refused before it is carried out, or not at all.** Its answer has its room by then. One that turns out larger than its entry says is sent all the same, counted, and logged as a fault of the node.
 - **After 60 s** a change still at work is answered with `outcome_unknown`, and goes on.
+- **At a planned stop** no new change starts, and those at work get a set time to end. One that a stop or a crash cuts off is found by its key or its claim as unknown, never as refused and never as new. So the record that holds the key is written before the work starts.
 
 Over HTTP/2 an answer that is cut off is reset, and over HTTP/1.1 its connection is closed. The workspace then keeps the last values, greyed with their age, says that the node is busy, and asks again.
 
@@ -202,7 +206,7 @@ Over HTTP/2 an answer that is cut off is reset, and over HTTP/1.1 its connection
 - **On `/mcp`** all tools share one address, so the entry is that of the tool the call names, and the check is made for each call. `kelva_release` counts as a release.
 - **Not in this count:** a file of the workspace or the guide, which is sent from the one copy in the binary; a refusal, whose text is fixed (a connection that leaves 16 of them unread is closed); releases, the console, streams and files under way, which have lines of their own.
 - **How the node counts.** It hands an answer to the library in pieces of 16 KiB, each with an owner that lowers the count once the piece has gone to the TLS layer. At most 48 KiB of one answer is in the library at a time.
-- **How it ends one answer.** The library runs each HTTP/2 answer as a task on an executor the node supplies, so the node can drop that task alone. The library then resets that one request and frees what it held; the connection and the other requests on it go on. A small test program did this with a client that never opened its window, and with one that had taken part of the answer: both saw a reset and not a whole answer (hyper 1.13.1, h2 0.4.21).
+- **How it ends one answer.** The library runs each HTTP/2 answer as a task on an executor the node supplies, so the node can drop that task alone. The library then resets that one request and frees what it held; the connection and the other requests on it go on. The end is sent alone, after the last piece has gone to the TLS layer, so the task lives until then. A small test program did this with a client that never opened its window, and with one that had taken part of the answer: both saw a reset and not a whole answer. Without holding the end back, a short answer stayed in memory after the drop (hyper 1.13.1, h2 0.4.21).
 
 **Places for connections.** Of the 128 places on the edge, 96 are ordinary and 32 are entry places; the other classes keep the same shares.
 
@@ -215,18 +219,19 @@ Over HTTP/2 an answer that is cut off is reset, and over HTTP/1.1 its connection
 
 **Over HTTP/1.1** six open tabs use all the connections a browser has for one site. The workspace therefore ends the stream of a tab that is hidden, and ends that of the tab in use before it sends a release.
 
-**What can still keep a release off the network.** These are the ways known. **The console socket is the road in each of them,** except where the list says otherwise.
+**What can still keep a release off the network.** These are the ways known. **The console socket is the road in each of them,** except where the list says otherwise. It is there for somebody at the box, or signed in to it, who is in the console's group (`kelva-admin`) or is root.
 
 | What happens | How far the rules go |
 | --- | --- |
 | New connections from 32 or more addresses, in the time one handshake and one request take | A connection that is already open is not touched, and the workspace sends its release on it. One machine can hold many addresses, above all IPv6 ones on the same network |
 | The same flood from the person's own address, such as behind one shared address or a proxy | The rules cannot tell the two apart. Only a connection that has shown a session is safe |
 | The session has ended, and somebody locks the account by guessing, or fills the queue of password checks from the same address or from very many | An open session is not touched. A lockout made over the network does not hold at the console ([configuration-identity.md](configuration-identity.md)) |
-| The identity provider cannot be reached, and the account signs in only through it | The console cannot sign that account in either. Another person can, or who holds root stops the service, which releases every claim the automation holds |
+| The identity provider cannot be reached, and the account signs in only through it | A person with a linked local password can sign in at the console, while that password is within its limit, and so can the local administrator that every site has. Failing both, the recovery at the console makes one. Who holds root can also stop the service: that releases every claim, the operators' overrides too unless a person chooses to leave them |
 | Six windows visible at once over HTTP/1.1 | A tab in use ends its own stream first. A browser that cannot get a connection for a new page needs one window closed |
 | The network, the relay or a proxy is down or full, or the processor is busy with handshakes | Nothing in the API can help |
 | The listener's certificate has run out or is refused by the browser | Nothing in the API can help |
 | The service runtime is wedged | The console socket runs on the core runtime |
+| The node is stopped, for an update, a restore, a rollback or a restart | No road through Kelva until it runs again. The equipment's own controls are the road |
 
 **A file going out.** An operation that gives a file gives one that is finished: a bundle, an export or a capture is made by a job first. The answer states the length and the SHA-256 digest of the bytes sent, which for a controller file are the decrypted ones, and takes a range request bound to that digest, so a broken download carries on. It is bounded by the 256 KiB in every 30 s and ends after an hour; the client then asks for the rest. Two at once for one caller and eight for the node; when all eight are taken, the newest transfer of the caller with the most gives way. The right is checked at the start of every request, and a session that ends or a right that is lost ends the download.
 
@@ -249,7 +254,6 @@ Text that always fits in 64 KiB, such as a certificate chain, stays a field of a
 | `too_many_requests` | 429 | The caller's open requests or changes, or the caller's or the address's rate |
 | `answers_not_read` | 429 | The caller's 8 MB of unread answers |
 | `too_many_transfers` | 429 | The caller's two uploads or two downloads |
-| `too_many_selections` | 429 | The caller's 32 stored selections, all in use |
 | `too_many_streams` | 503 | The caller's or the node's streams |
 | `too_many_connections` | 503 | No place for the connection |
 | `node_busy` | 503 | A total of the node is full, or the overload limit of the supervision note is passed |
@@ -283,10 +287,10 @@ The node calls it itself, over its own listener, for `health.json` ([node-update
 | What | Who may | Which |
 | --- | --- | --- |
 | Reads of the box's state | Whoever can open the socket; the node records the operating system user that connects | `describe.site`, `parts.list`, `parts.get`, `node.diagnose`, and the reads behind `kelva console`: listeners, certificates, networks, the last health events, the state of an update, and `logs.read` without personal fields |
-| The other catalog operations whose entry is marked for the console | A person who has signed in on the socket, with the right the entry names | `parts.restart`, `parts.park`, `parts.unpark`, `node.restart`, a person's release, tripping a stop switch, the acts of an update, a restore, a rollback |
+| The other catalog operations whose entry is marked for the console | A person who has signed in on the socket, with the right the entry names | `parts.restart`, `parts.park`, `parts.unpark`, `node.restart`, the list of claims and one claim, the state of a point, a person's release, tripping a stop switch, the acts of an update, a restore, a rollback |
 | Acts that belong to the box alone, under `/console/` | Whoever can open the socket, which is the proof of presence of [configuration-identity.md](configuration-identity.md); where the act's own note asks for a sign-in too, that | The network part of first setup; a restore during first setup, when nobody can sign in yet; `recover`; `decommission`; the rotation of the data key, the recovery key, the node authority and the node signing key; the listener's certificate (`reissue`, `renew`, `source`); the remote access switch; `index-reset`; the updater's request to stop |
 
-A person signs in on the socket with a password and the second factor. The core checks them, one at a time, on a thread of its own. An account that signs in only through an identity provider cannot sign in there; who holds root can still stop the service, which releases every claim the automation holds. Another act joins the last row only by a change of this table. A request for `/console/` on any other door gets the answer of an unknown route.
+A person signs in on the socket with a password and the second factor. The core checks them, one at a time, on a thread of its own. An account that signs in only through an identity provider cannot sign in there; its person uses a linked local password there, or the local administrator does (“What can still keep a release off the network”). Another act joins the last row only by a change of this table. A request for `/console/` on any other door gets the answer of an unknown route.
 
 ### Errors an agent or a script can recover from
 
@@ -374,8 +378,9 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 
 | Change | Path | Who may finish it |
 | --- | --- | --- |
-| Command or release a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
-| Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. | Any holder of Invoke on that action; an agent only where the action’s definition gives it the commit road ([agent-tools.md](agent-tools.md), “Named actions”). |
+| Command a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
+| Release a point | One call and no plan: `claims.release` for one claim, or its form for a list of at most 100 claims. It has the line of its own of “How the node serves a request”. “Release every override on this air handler” is such a list. | Whoever command authority lets end the claim; an agent only its own, and it proposes the release of another writer's. |
+| Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. It never carries a release. | Any holder of Invoke on that action; an agent only where the action’s definition gives it the commit road ([agent-tools.md](agent-tools.md), “Named actions”). |
 | Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
 | Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. One exception for people: a person holding Connect own agent makes one sponsored agent for themselves at Observe ([agent-experience.md](agent-experience.md)). |

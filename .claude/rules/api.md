@@ -30,7 +30,8 @@ lead moves the rules in when the release opens.
   release, whose repeat changes nothing), `If-Match` on drafts, with the revision a
   row was read from, RFC 9457 errors with stable
   codes, refused, failed and unknown kept apart, device text in an untrusted envelope.
-- Changes are plan then commit with a sealed single-use plan token. Agents must plan.
+- Changes are plan then commit with a sealed single-use plan token. Agents must plan. A release needs no
+  plan and has routes of its own: `commands.commit` and `actions.commit` never carry one.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).
 - Settings operations (list, explain, change) come from the settings register
@@ -53,6 +54,8 @@ lead moves the rules in when the release opens.
   counted by person with all sessions together. Changes take at most half of the requests.
 - A change is refused before it is carried out, or it is answered: it runs on a task of its own, and no
   rule closes its connection before the answer is taken (30 s at most). After 60 s: `outcome_unknown`.
+- A place belongs to the work and not to the connection: it is free when the task has ended, also for a
+  read on a blocking thread.
 - Keep the way to a release open: a release and a stop switch have a line of their own, a new connection
   takes an entry place, where one address only pushes out its own, and one with a person's session goes
   before one without. The note lists what can still keep a release off the network: add to it, never hide.
