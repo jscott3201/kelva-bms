@@ -92,3 +92,12 @@ To keep a block out, put a comment with the reason on the line before it:
 themes, high contrast for the light theme, IBM Plex Sans and Mono) onto Starlight's variables, so the guide looks like the
 workspace it explains. The fonts in `src/fonts/` are under the SIL Open Font License
 (`src/fonts/OFL.txt`).
+
+The logo is three blocks, the controllers a building already has, and a blue chevron beside them, Kelva.
+`src/assets/` has it for a light and a dark ground, and an icon for each section in the sidebar.
+
+- Keep the space of one block clear around the logo, and show it at least 20 px high.
+- Do not recolour, turn or stretch it, or close the gap between the blocks and the chevron.
+- In a sentence the name is "Kelva".
+- These icons are for the guide. The workspace has line icons, because a filled square there marks an
+  alarm's priority.
