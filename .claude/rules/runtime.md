@@ -49,7 +49,7 @@ lead moves the rules in when the release opens.
   to the new engine's time, given with `sighted`); with `None`, no seed. Never seed from the
   point table. Report every accepted frame as accepted, a late one included, and make the next frame
   not continuous with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets
-  no `accept`. Never copy a tracker. Names as in `oce-cadence` at engine `837b7a63`.
+  no `accept`. Never copy a tracker. Names as in `oce-cadence`.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it, for a sequence
   too. An unknown flag passes and is journaled at first sight. Out of service passes with a mark
@@ -119,8 +119,9 @@ lead moves the rules in when the release opens.
   a closed ordered list, stored as intervals.
 - A library advance adds revisions. It never removes or stops an admitted revision or a running
   deployment.
-- A library rule's card, vectors and mutants are stored with its revision. Read starting severity,
-  timers and playbook from the card of the revision that ran.
+- A library rule's card and vectors are stored beside its revision, each file by its digest; the node gets
+  no mutants and no authoring source. A case names its card by digest: read starting severity, timers and
+  playbook from that card.
 - Rule logic, thresholds and vectors are library content: Kelva never edits them.
 
 ## Later releases, in their notes

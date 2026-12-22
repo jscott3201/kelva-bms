@@ -64,7 +64,8 @@ corrected.
 - Only `kelva-base` stamps an act (time, trust, start, boot, boot clock). A late entry keeps the stamp.
 - The node's own acts name a node service: a code from the closed list in `kelva-base`, with its `sv_`
   id in `base_service`.
-- Error and reason codes are snake_case words of one shared enumeration.
+- Error and reason codes are snake_case words of one shared enumeration, one word with no dot
+  (`setting_fixed_floor`). Only names have dots: a setting's key, a journal kind, an operation.
 
 ## A new crate's first pull request
 

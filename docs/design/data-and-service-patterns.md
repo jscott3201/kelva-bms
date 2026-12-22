@@ -51,7 +51,7 @@ Every table in the node is one of eight kinds, and the kind decides most of its 
 | Entity | A thing in the world or one a person creates | Minted prefix id | Only through a site revision (configured fields) | Never: retired, keeps its id | The publish that changed it | Site export and bundle | site, equipment, point, device, network, person, agent, grant, alarm class |
 | Content revision | An immutable version of a document | SHA-256 of canonical bytes, or a minted id where the content is assembled (binding revision `bn_`) | Never; a change is a new revision | Never | Its admission or save | Bundle; site export where the owning section is exported | site revision, program revision, binding revision, schedule and calendar revision, floor plan revision |
 | Operated record | A value people change in daily work, under a right | The entity it belongs to, plus a per-record revision number | Directly, by a person with the right; never moves a site revision | Never; each change keeps the earlier version | Every change | Export and bundle; `apply` never overwrites it unless named | schedule content, alarm rules and routes, recording policy, snoozes and exclusions, node-held defaults |
-| Ledger record | A state machine with an owner and an end | Minted prefix id | Only by named transitions | Never: ended with a cause | Every transition, in the same transaction | Bundle only | claim, alarm occurrence, fault case, deployment mode, work item, proposal, demand event, attachment |
+| Ledger record | A state machine with an owner and an end | Minted prefix id | Only by named transitions | Never: ended with a cause, which may be the end state itself | Every transition, in the same transaction | Bundle only | claim, alarm occurrence, fault case, deployment mode, work item, proposal, demand event, attachment |
 | Append-only log | Facts that happened | Sequence number, or parent id and ordinal | Never | Only by a retention rule a person writes | It is the journal, or is cited by a journal entry | Bundle; audit export | journal, deployment record, checkout record, discovery record, delivery attempt, case notes |
 | Queue | Work not yet done, with a cursor | Parent id and sequence | Consumed in order | Delivered items may be pruned; the attempt log stays | Outcome of each delivery | Bundle (a restore resumes) | outbox per destination, history `log_cursor`, reader cursors |
 | Derived | Computed from other tables | Its source’s keys | Rebuilt, never edited | Freely; rebuilt | No | Never | generated graph, class closure, rollups, applicability table, full-text index, resolved schedule targets |
@@ -230,6 +230,7 @@ AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit r
 
 - Each value begins with one byte: 0 when it is missing, and nothing follows; 1 when it is there. Then come its length in bytes, as an unsigned 64-bit number with the highest byte first, and its bytes.
 - An integer or a boolean is 8 bytes, signed, highest byte first. Text is its UTF-8 bytes, and a blob is as it is. The body is the stored text, never written out anew.
+- The hash covers the bytes of a value and not its column type, so an integer and a text of the same 8 bytes give the same hash. The node’s own check compares the types too, and so must a checker outside the node that reads the store itself. A checker of an export need not.
 - The number of side rows has the form of a length, with nothing before it.
 - The first entry has 32 zero bytes as its previous hash.
 
@@ -255,7 +256,7 @@ A test holds one entry with its known bytes and hash, because the checker outsid
   - **First start:** no start was counted before.
   - **Stopped:** the start before left its stop entry, whose sequence is named.
   - **Without notice:** the start before left its start entry and no stop entry. That is a kill, a loss of power, or a store that did not take the last entry, also where the process never learned that its start was stored.
-  - **Not known:** the journal cannot say. The start before has no start entry, because it was counted before there was a journal; or the store was restored since, and a bundle is copied from a running node.
+  - **Not known:** the journal cannot say. The start before has no start entry, because it was counted before there was a journal; or the store was restored since, which the restore records with a mark (AIO-115). A copy of a store file that somebody puts back by hand has no mark, and says “without notice” when the node ran at the time of the copy.
 - `node.process.stopped`, the last thing the node itself writes before it closes the store. It is there whenever the node came to its own end, also when a start failed after its number was counted. It is a step of its own, after every part has ended or was given up, with a limit of 10 s, because a part that was given up can hold the lock for 5 s and a dead disk never answers. Past the limit the log says so and the process ends. Its body has:
   - the cause, as a code and the part it concerns, with no free text: asked, a part ended, the start failed. A panic’s own text stays in the log, since it can quote a device and has no bound;
   - which parts were given up because they did not stop in time;
@@ -264,6 +265,17 @@ A test holds one entry with its known bytes and hash, because the checker outsid
 A part that was given up may still write until the process ends, so an entry of the same start can follow the stop entry. A core fault writes a stop entry too, with a cause of its own, in one change with its crash record and inside the 5 s in which it ends the process ([supervision-recovery.md](supervision-recovery.md); AIO-541).
 
 None of this says whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
+
+**Reading by cursor** (design lead, 2026-12-22, AIO-617). A cursor names the journal and a sequence number.
+
+- **The journal’s id** (`jn_`) is in `base_journal_identity`, a table of `kelva-base` with one row. It is minted in the change that raises the start counter, before the first entry of that start, when the journal has none. It is in the bundle and not in the site export. Whatever puts an older copy of the store in place mints a new one, since that copy gives numbers a second time: a restore, and the return or rollback of an update. Only the store that a restore displaced keeps its id when it comes back, because the restored one had its own. A cursor of another journal is refused, and so is one that is ahead of the last entry, and a read of a journal without an id.
+- **A damaged entry** is one that cannot be decoded, or whose own hash does not match its bytes. A number that is missing counts as one. A page ends before it and names the next number, and a read that begins at it is a typed error that says from which number on there is an entry again. The reader does not follow the chain from one entry to the next: that is the daily check (AIO-448).
+- **A replaced file.** Each page looks whether its file is still the one at the path, and is refused when it is not.
+- **The first entry of each start** that can be read has a mark, so a reader hears of every start. The look back for the start before is bounded, and an entry for which it finds none has the mark: a second mark for one start does no harm, a missing one does.
+
+**An entry that is lost.** A journaled fact that is no change of a record, such as a part’s state or a step of the clock, is not tried again when the store cannot take it. The log says so, and the next entry of that kind that is stored says how many before it were not.
+
+**The clock and the zone data.** Three more kinds by the service `node`: `node.clock.stepped`, `node.clock.trust_changed` and `node.zone_data.changed` ([units-locale-time.md](units-locale-time.md), “Clock trust and steps” and “Zone rules”).
 
 **Kinds as a surface.** Each kind’s body type generates its JSON Schema, and the gate checks the list in, as it does for the API catalog. A new or changed kind is then a visible diff with a changelog fragment, and the stream, webhooks and exports read the same shapes.
 
