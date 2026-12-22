@@ -40,8 +40,9 @@ lead moves the rules in when the release opens.
   Every change checks its writer's generation, so an abandoned writer cannot commit.
 - Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
   halfway, and never hold a lock across an await.
-- A core write that would raise authority fails with a typed busy error when the lock is taken;
-  a release goes ahead from memory.
+- A core write that would raise authority waits its turn in the store's queue, at most its own limit
+  (800 ms for its turn and the lock together), and then fails with a typed busy error; a release goes
+  ahead from memory.
 
 ## The registers
 
