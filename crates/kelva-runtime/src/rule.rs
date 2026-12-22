@@ -19,7 +19,7 @@ use open_control_library::Bundle;
 use serde::Deserialize;
 
 use self::card::Card;
-pub use self::identity::{ProgramIdentity, ProgramKey};
+pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
 use crate::period::Period;
 
 /// The output that every fault rule has, and that its answer comes from.
