@@ -31,9 +31,9 @@ use crate::tests::declared;
 const PERSON: &str = "Ada Example";
 
 /// A node with a site revision, in which `pt_1` is a fan and `pt_2` a pump.
-struct Site {
-    folder: Folder,
-    writer: Writer,
+pub(crate) struct Site {
+    pub(crate) folder: Folder,
+    pub(crate) writer: Writer,
     clock: SimulatedClock,
     stamps: Stamps,
 }
@@ -51,7 +51,7 @@ fn writer(folder: &Folder) -> Writer {
 }
 
 /// The id number `number` of its kind.
-fn id<K: Kind>(number: u8) -> Id<K> {
+pub(crate) fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 
@@ -92,10 +92,16 @@ fn point<'a>(key: &'a str, after: Option<&'a Fields>) -> RowChange<'a> {
 
 impl Site {
     fn new() -> Self {
-        let folder = Folder::new();
-        let mut writer = writer(&folder);
+        let mut site = Self::empty();
         let head = points(&[("pt_1", "Fan"), ("pt_2", "Pump")]);
-        publish_on(&mut writer, None, &[head]).unwrap();
+        publish_on(&mut site.writer, None, &[head]).unwrap();
+        site
+    }
+
+    /// A site without a revision.
+    pub(crate) fn empty() -> Self {
+        let folder = Folder::new();
+        let writer = writer(&folder);
         let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
         let boot = BootId::new("boot-1").unwrap();
         let stamps = Stamps::new(clock.clock(), boot, Some(7)).unwrap();
@@ -108,7 +114,7 @@ impl Site {
     }
 
     /// A person, now.
-    fn by(&self) -> By {
+    pub(crate) fn by(&self) -> By {
         let name = Name::new(PERSON).unwrap();
         By {
             actor: Actor {
@@ -140,12 +146,12 @@ impl Site {
     }
 
     /// Stores a step in a change of its own.
-    fn store(&mut self, step: &Prepared) -> Result<DraftRef, ChangeError<DraftRefused>> {
+    pub(crate) fn store(&mut self, step: &Prepared) -> Result<DraftRef, ChangeError<DraftRefused>> {
         self.writer.change(|change| step.store(change))
     }
 
     /// Opens the draft number `number`.
-    fn open(&mut self, number: u8) -> DraftRef {
+    pub(crate) fn open(&mut self, number: u8) -> DraftRef {
         let step = open(id(number), "Rename the fans", &self.by()).unwrap();
         self.store(&step).unwrap()
     }
@@ -195,12 +201,12 @@ impl Site {
         writer.read(|moment| take_back(moment, draft, ordinal, &by))
     }
 
-    fn take_back(&mut self, draft: DraftRef, ordinal: u64) -> DraftRef {
+    pub(crate) fn take_back(&mut self, draft: DraftRef, ordinal: u64) -> DraftRef {
         let step = self.taking_back(draft, ordinal).unwrap();
         self.store(&step).unwrap()
     }
 
-    fn discard(&mut self, draft: DraftRef) -> DraftRef {
+    pub(crate) fn discard(&mut self, draft: DraftRef) -> DraftRef {
         let step = discard(draft, &self.by()).unwrap();
         self.store(&step).unwrap()
     }
@@ -244,7 +250,7 @@ impl Site {
     }
 
     /// Everything that the drafts and the journal have, as text.
-    fn everything(&self) -> Vec<String> {
+    pub(crate) fn everything(&self) -> Vec<String> {
         let reader = Connection::open(self.folder.file()).unwrap();
         let of = |table: &str| {
             let sql = format!("SELECT * FROM {table}");
@@ -297,7 +303,7 @@ fn publish_as(change: &Transaction<'_>, draft: DraftRef) -> Result<(), DraftRefu
 }
 
 /// The refusal of a step of which nothing is stored.
-fn refused<T: Debug>(result: Result<T, ChangeError<DraftRefused>>) -> DraftRefused {
+pub(crate) fn refused<T: Debug>(result: Result<T, ChangeError<DraftRefused>>) -> DraftRefused {
     match result {
         Err(ChangeError::NotStored(refusal)) => refusal,
         other => panic!("{other:?} is no refusal"),
