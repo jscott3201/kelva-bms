@@ -28,7 +28,8 @@
 //!
 //! # Which start it was
 //!
-//! The store counts the [starts](start) of the node.
+//! The store counts the [starts](start) of the node. What happens in one belongs into the
+//! [journal](crate::journal).
 //!
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
@@ -522,4 +523,4 @@ impl fmt::Display for StoreError {
 impl Error for StoreError {}
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

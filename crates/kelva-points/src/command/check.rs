@@ -2,9 +2,11 @@
 
 use std::time::{Duration, SystemTime};
 
+use kelva_base::text::can_be_seen;
+
 use super::claim::{Refusal, Refused};
 use super::level::LevelTable;
-use super::request::{AskedEnd, DEFAULT_LEASE, LONGEST_LEASE, WriteRequest, can_be_seen};
+use super::request::{AskedEnd, DEFAULT_LEASE, LONGEST_LEASE, WriteRequest};
 use crate::point::{Accepts, Kind, Point, PointUnit, Scale};
 use crate::sample::Value;
 
@@ -34,7 +36,7 @@ pub(super) fn check(
     }
     check_value(request, point)?;
     let length = length(request.end, now)?;
-    if !can_be_seen(&request.reason) {
+    if !can_be_seen(request.reason.as_str()) {
         return Err(refused(Refusal::NoReason, "a write needs a reason"));
     }
     if request.reason.is_cut() {

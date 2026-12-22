@@ -5,7 +5,6 @@ use std::time::Duration;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
-use kelva_runtime::continuity::Reason;
 use kelva_runtime::frame::{Answer, HoldCause, InputRecord, Output, RunStart};
 use rusqlite::Connection;
 use rusqlite::types::Value as Cell;
@@ -165,9 +164,16 @@ fn a_fresh_run_while_the_rule_is_still_restarted_is_an_event_with_its_cause() {
         fan.clock.advance(PERIOD);
         frames.extend(fan.frames(2, false, false));
     }
-    // One frame is late, so it runs by itself and the next one starts fresh as well.
+    // One frame is late, so it runs by itself and the next one starts fresh as well. One is missed after it.
     fan.clock.advance(PERIOD / 2);
     frames.push(fan.frame(false, false));
+    fan.clock.advance(PERIOD / 2);
+    frames.extend(fan.frames(4, false, false));
+    // Another is late, and none is missed after it. So it is the late one that the next starts fresh for.
+    fan.clock.advance(PERIOD / 2);
+    fan.take(COMMAND, false, None);
+    fan.take(STATUS, false, None);
+    frames.extend(fan.instance.step(|| fan.clock.clock().now(), &fan.latest));
     fan.clock.advance(PERIOD / 2);
     frames.extend(fan.frames(4, false, false));
 
@@ -176,8 +182,8 @@ fn a_fresh_run_while_the_rule_is_still_restarted_is_an_event_with_its_cause() {
         .iter()
         .map(|event| (event.answer.clone(), event.run.number, event.run.cause))
         .collect();
-    let missed = RunStart::NotContinuous(Reason::Missed);
-    let late = RunStart::NotContinuous(Reason::Unplaced);
+    let missed = RunStart::FrameMissed;
+    let late = RunStart::FrameLate;
     assert_eq!(
         runs,
         [
@@ -187,6 +193,9 @@ fn a_fresh_run_while_the_rule_is_still_restarted_is_an_event_with_its_cause() {
             (RESTARTED, 5, late),
             (RESTARTED, 6, missed),
             (Answer::Clear, 6, missed),
+            (RESTARTED, 7, late),
+            (RESTARTED, 8, late),
+            (Answer::Clear, 8, late),
         ]
     );
     // The late frame was told when it really ran.

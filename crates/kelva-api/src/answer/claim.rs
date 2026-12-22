@@ -2,9 +2,9 @@
 
 use std::borrow::Cow;
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
 use kelva_points::command::{
-    BootId, Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
+    Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
 };
 use kelva_points::point::PointUnit;
 use kelva_points::sample::Value;

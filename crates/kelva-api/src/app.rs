@@ -5,13 +5,13 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_base::clock::{Clock, Moment};
+use kelva_base::clock::{BootId, Clock, Moment};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Monitor;
 use kelva_faults::store::StoreError;
-use kelva_points::command::{BootId, Commands};
+use kelva_points::command::Commands;
 use kelva_points::table::{LatestValues, Reading};
 use tokio::sync::{Mutex, Semaphore, watch};
 use tokio::task::spawn_blocking;

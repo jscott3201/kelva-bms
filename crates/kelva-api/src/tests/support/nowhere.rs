@@ -2,14 +2,14 @@
 
 use std::time::Duration;
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::Store;
 use kelva_drivers::contract::{
     Levels, NotSent, Pending, ReleaseOrder, Report, StationAddress, Value, WriteBlocked, WriteHalf,
     WriteOrder, WritePlace,
 };
-use kelva_points::command::{Boot, BootId, CommandPath, CommandSettings, Commands, LevelTable};
+use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LevelTable};
 
 use super::Folder;
 

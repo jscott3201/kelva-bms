@@ -12,8 +12,10 @@ publish.workspace = true
 [dependencies]
 kelva-base = { path = "../kelva-base" }
 kelva-points = { path = "../kelva-points" }
-# The engine that runs the programs. Only its facade: the other engine crates are not for a host.
+# The engine that runs the programs. Only its facade: the other engine crates are not for a host, with one
+# exception. `oce-cadence` is made for one: it says whether a frame follows the one before it.
 oce-api.workspace = true
+oce-cadence.workspace = true
 # The fault rules the runtime loads. scripts/check-pins.sh reads the library's engine pin from here.
 open-control-library.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
@@ -23,10 +25,14 @@ serde-saphyr = { version = "3.1.0", default-features = false, features = ["deser
 serde_json = "1.0.157"
 # The name of a program is the SHA-256 of its source. The engine uses the same version.
 sha2 = "0.10.9"
+# The log. Without the default features: they add the macros for functions, which nothing here uses.
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# To read what the log says. With the features that the node has.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 
 [lints]
 workspace = true

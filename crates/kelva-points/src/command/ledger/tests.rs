@@ -9,13 +9,13 @@ use std::path::PathBuf;
 use std::slice::from_ref;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::store::Writer as StoreWriter;
 
 use super::*;
 use crate::command::claim::{
-    Answered, Attempt, BootId, ClaimState, EndCause, Ending, Failed, Hold, Made, Refusal, Refused,
-    Sent, Slot, UnderWay,
+    Answered, Attempt, ClaimState, EndCause, Ending, Failed, Hold, Made, Refusal, Refused, Sent,
+    Slot, UnderWay,
 };
 use crate::command::level::Level;
 use crate::command::request::{AskedEnd, PersonName, WriteRequest, Writer};
