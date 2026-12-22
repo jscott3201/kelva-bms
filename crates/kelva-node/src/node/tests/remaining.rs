@@ -204,7 +204,8 @@ async fn a_claim_that_is_over_is_listed_when_the_store_does_not_know_that() {
     let began = Instant::now();
     let stopped = node.node.stop().await;
     let took = began.elapsed();
-    assert!(180 * SECOND <= took && took < 200 * SECOND, "{took:?}");
+    // The rest of the time of command authority is for the end of the path.
+    assert!(180 * SECOND <= took && took < 182 * SECOND, "{took:?}");
     assert_eq!(building.slot(FAN).await, None);
     let [claim] = left(&stopped) else {
         panic!("{:?}", stopped.claims);
