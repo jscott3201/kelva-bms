@@ -13,10 +13,10 @@ use kelva_points::text::FieldText;
 use oce_api::{Engine, ExecutionMode, FrameSlots};
 use serde_json::Value as Json;
 
-use super::{FaultRule, RuleError};
 use crate::binding::InputBinding;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
+use crate::rule::{FaultRule, RuleError};
 
 /// The rule of the library with this id, which no node can load. `outputs` are those beside `yFault`.
 fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {

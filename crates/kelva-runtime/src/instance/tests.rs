@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod wrong_shape;
+
 use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -11,7 +13,7 @@ use kelva_points::sample::Value;
 use proptest::prelude::*;
 
 use super::*;
-use crate::made_up_rule::Table;
+use crate::tests::made_up_rule::Table;
 
 const PERIOD: Duration = Duration::from_secs(5);
 
@@ -488,15 +490,16 @@ fn a_loss_that_the_host_reports_is_not_forgotten_when_the_next_frames_are_held()
 #[test]
 fn a_late_frame_gives_no_answer_even_when_the_rule_has_no_delay() {
     let table = Table::new();
-    let program = crate::made_up_rule::program(
+    let program = crate::tests::made_up_rule::program(
         &[("high", "Reals.GreaterThreshold", &[("t", 0.1)])],
         &[("x", "high.u"), ("high.y", "yFault")],
     );
     let card = "---\nseverity: 3\n---\n";
-    let rule = crate::made_up_rule::load(&program, crate::made_up_rule::VECTORS, card, &[]);
+    let rule =
+        crate::tests::made_up_rule::load(&program, crate::tests::made_up_rule::VECTORS, card, &[]);
     let bound = rule
         .unwrap()
-        .bind([crate::made_up_rule::binding()], &table.latest);
+        .bind([crate::tests::made_up_rule::binding()], &table.latest);
     let mut instance = Instance::start(bound.unwrap(), table.now());
     assert_eq!(frame(&mut instance, &table, HIGH).answer, Answer::Fault);
 

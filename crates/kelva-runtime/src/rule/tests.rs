@@ -2,10 +2,12 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod other_bundles;
+
 use serde_json::json;
 
 use super::*;
-use crate::made_up_rule::{self, CARD, DESCRIPTIONS, VECTORS, graph, load};
+use crate::tests::made_up_rule::{self, CARD, DESCRIPTIONS, VECTORS, graph, load};
 
 #[test]
 fn the_engine_builds_the_very_program_that_the_card_was_verified_for() {
