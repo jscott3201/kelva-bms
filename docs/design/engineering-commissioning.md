@@ -190,7 +190,7 @@ The checkout record (`ck_`) is the test write record of AIO-185, extended. One r
 | Point and device | Point id; the device’s instance, vendor, model, firmware and object id at the time |
 | Who and where | The person who wrote and the witness on site (or one person doing both), the time, and each session’s origin (local or remote, per AIO-17) |
 | Write | Values, read-backs, release verified, priority array before and after |
-| Physical effect | Not required, judged by feedback (with the samples), or attested (with the observation, note and photo id) |
+| Physical effect | Not required, judged by feedback (with the samples), or attested (with the observation and note) |
 | Verdict | Passed, failed with reason, stopped |
 | Job | The commissioning job it belongs to, if any |
 
@@ -200,7 +200,11 @@ The checkout record (`ck_`) is the test write record of AIO-185, extended. One r
 | Who and where | The person, the delivering session's origin (always local), the time received, and for a late reading the time typed |
 | Values | The node's and the instrument's, each with its unit and time; whether the node's came from a fresh read or from history; the instrument and its calibration date |
 | Judgement | The tolerance used, the difference, and passed, failed, or could not measure with its reason |
-| Extras | The note and photo id, and the idempotency key |
+| Extras | The note, and the idempotency key |
+
+A photo is an attachment that names the record, never a field of it, so either record is whole without one ([file-store.md](file-store.md)). The run's id is made when the run starts, so a photo taken during a step has a record to name.
+
+**When a run's record is sealed.** At the later of two moments: the release of its last step, and the close of every observation window still open. A step whose feedback judgement failed opens one for 2 minutes, which closes early when the observation arrives, so an earlier step can hold the record open as well as the last one. Until then the run shows “finishing” and its verdict is the one the feedback gave, failed, so nothing is qualified early. A restart of the node inside the window seals the record as it stands. A sealed record never changes: a later observation or photo is added beside it. A sign-off covers the records and files the node received before it.
 
 Each check writes the journal kind `checkout.sensor_checked` in the same transaction, with the point, the verdict, whether it is late and whether it became current.
 
@@ -365,7 +369,7 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
 | Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local account that has no link to a provider, accounts, providers and group rows an outside party made in the owner's name confirmed, each company set before the site was owner-held confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17, AIO-984 |
 
-The package never holds secrets, the recovery key or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
+The package always carries the photos of its records and the balancing contractor's report. It lists the documents on the equipment in scope by digest, and carries them too when the person building it asks for that ([file-store.md](file-store.md)). It never holds secrets, the recovery key, controller files or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
 
 ### The report
 
@@ -385,7 +389,7 @@ Acceptance blocks nothing and unlocks nothing in control. Beside an existing BMS
 
 ### Balancing
 
-Decided (owner, 2026-12-19, question 6): no balancing workflow in the first release. Test and balance contractors use their own instruments and tools. The node accepts their report as an attached file in the package, with its digest, and the design airflows they set land in the site model as per-unit values through a draft.
+Decided (owner, 2026-12-19, question 6): no balancing workflow in the first release. Test and balance contractors use their own instruments and tools. The node accepts their report as a document attached to the job ([file-store.md](file-store.md)), which the package always carries, with its digest, and the design airflows they set land in the site model as per-unit values through a draft.
 
 ## The kelva command line tool
 
