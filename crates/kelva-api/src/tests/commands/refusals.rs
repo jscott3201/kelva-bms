@@ -430,7 +430,8 @@ async fn a_disk_that_fails_lets_nothing_be_sent_and_the_same_key_works_afterward
     let failed = node.command(FAN, "b", &turn(true)).await;
     check(&failed, Refusal::StorageFailed);
     assert_eq!(failed.header("retry-after"), Some("60"));
-    // Nobody has altered a table, so none is named.
+    // The triggers are another shape too. The table is not named, because the error comes when the change is
+    // committed: by then no statement and no row has failed.
     assert_eq!(
         failed.json()["detail"],
         "The ledger cannot store it or look for its key, so nothing was sent."
