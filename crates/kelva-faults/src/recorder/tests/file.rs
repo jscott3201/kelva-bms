@@ -162,6 +162,25 @@ fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
     assert_eq!(stored(&folder).len(), 4);
 }
 
+/// The recorder only stores at first. When nobody knows whether it did, it looks first whether the event is there.
+#[test]
+fn an_event_waits_and_the_table_is_named_when_somebody_alters_it_while_the_node_runs() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let mut recorder = recorder(&folder);
+    let frame = each_an_event(&mut fan, 1).pop().unwrap();
+    let change = recorder.changes.take(frame).unwrap();
+    recorder.keep(change);
+    let alters = "ALTER TABLE faults_event RENAME COLUMN session TO meeting";
+    other(&folder).execute_batch(alters).unwrap();
+    for may_be_stored in [false, true] {
+        recorder.waiting[0].may_be_stored = may_be_stored;
+        let altered = StoreError::OtherShape("faults_event");
+        assert_eq!(recorder.store_next(), Some(Err(altered)));
+        assert_eq!(recorder.waiting.len(), 1);
+    }
+}
+
 #[test]
 fn a_gap_of_which_nobody_knows_is_not_told_again_by_the_next_one() {
     let folder = Folder::new();

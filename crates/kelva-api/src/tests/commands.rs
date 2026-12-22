@@ -294,18 +294,27 @@ async fn while_the_ledger_cannot_be_read_only_claims_that_are_over_cannot() {
     drop(hanging);
     assert_eq!(node.look_up(&over).await["id"], over["id"]);
 
-    let gone = "ALTER TABLE points_claim RENAME TO elsewhere";
-    building.sqlite().execute(gone, []).unwrap();
-    for answer in [
-        node.api.get(&path_of(&over)).await,
-        node.release(&over).await,
+    // The name of a table of another shape is the node's own. Nothing else of the inside is told, and no name when
+    // the table is gone.
+    for (does, is_named) in [
+        ("ALTER TABLE points_claim RENAME TO elsewhere", true),
+        ("DROP TABLE elsewhere", false),
     ] {
-        assert_eq!(
-            (answer.status, &*answer.code()),
-            (503, "claims_unavailable")
-        );
-        let said = answer.json().to_string();
-        assert!(!said.contains("points_claim"), "{said}");
+        building.sqlite().execute(does, []).unwrap();
+        for answer in [
+            node.api.get(&path_of(&over)).await,
+            node.release(&over).await,
+        ] {
+            assert_eq!(
+                (answer.status, &*answer.code()),
+                (503, "claims_unavailable")
+            );
+            let said = answer.json().to_string();
+            assert_eq!(said.contains("The table points_claim "), is_named, "{said}");
+            for word in ["elsewhere", "no such", "SELECT", "sqlite"] {
+                assert!(!said.contains(word), "{word} in {said}");
+            }
+        }
     }
     assert_eq!(node.look_up(&open).await["state"], json!({"is": "applied"}));
 }

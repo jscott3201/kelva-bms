@@ -9,7 +9,7 @@ use kelva_points::text::FieldText;
 use proptest::collection::vec;
 use proptest::prelude::*;
 
-use crate::support::{BOOT, SECOND, STALE_AFTER, TEMPERATURE, Table, id, point, polled, start};
+use crate::support::{SECOND, STALE_AFTER, START, TEMPERATURE, Table, id, point, polled, start};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -162,7 +162,7 @@ fn a_sample_from_before_the_table_was_made_is_refused() {
     let clock = SimulatedClock::starting_at(start());
     let before = clock.clock().now();
     clock.advance(SECOND);
-    let intake = Intake::new([point(1, TEMPERATURE)], clock.clock(), BOOT).unwrap();
+    let intake = Intake::new([point(1, TEMPERATURE)], clock.clock(), START).unwrap();
     let observation = polled(Value::Number(13.0), before);
     assert_eq!(
         intake.take(id(1), observation),
@@ -215,7 +215,7 @@ fn samples_at_one_civil_time_are_kept_apart_by_one_counter_for_all_points() {
     let sequences: Vec<_> = stamps.iter().map(|stamp| stamp.sequence).collect();
     assert_eq!(sequences, [1, 2, 3, 4]);
     for stamp in stamps {
-        assert_eq!((stamp.time, stamp.boot), (start(), BOOT));
+        assert_eq!((stamp.time, stamp.start), (start(), START));
     }
 }
 

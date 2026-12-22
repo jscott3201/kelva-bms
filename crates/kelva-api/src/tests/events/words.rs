@@ -16,7 +16,7 @@ use serde_json::{Value as Json, json};
 
 use super::stored;
 use crate::answer::fault::{FaultEvent, RuleAnswer};
-use crate::answer::recording::{EventLog, StoreTrouble};
+use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::tests::document::check_schema;
 use crate::tests::support::*;
 
@@ -235,23 +235,33 @@ fn a_rule_tells_how_its_recording_goes() {
         last_error: None,
         file_is_gone: true,
     };
-    for (error, word) in [
-        (StoreError::Busy, "busy"),
-        (StoreError::Full, "disk_full"),
-        (StoreError::ReadOnly, "read_only"),
-        (StoreError::Gone, "gone"),
-        (StoreError::OtherShape, "wrong_file"),
-        (StoreError::NoTable, "wrong_file"),
-        (StoreError::Setting("journal_mode"), "failed"),
+    for (error, word, table) in [
+        (StoreError::Busy, "busy", None),
+        (StoreError::Full, "disk_full", None),
+        (StoreError::ReadOnly, "read_only", None),
+        (StoreError::Gone, "gone", None),
+        (
+            StoreError::OtherShape("faults_event"),
+            "wrong_file",
+            Some("faults_event"),
+        ),
+        (StoreError::OtherProgram, "wrong_file", None),
+        (StoreError::NoTable, "wrong_file", None),
+        (StoreError::Setting("journal_mode"), "failed", None),
         (
             StoreError::Unreadable {
                 sequence: 5,
                 column: "inputs",
             },
             "failed",
+            None,
         ),
         // Its words are for the log of the node.
-        (StoreError::Sqlite("no such table: x".to_owned()), "failed"),
+        (
+            StoreError::Sqlite("no such table: x".to_owned()),
+            "failed",
+            None,
+        ),
     ] {
         let at = start() + PERIOD * 2;
         status.last_error = Some(WriteError { error, at });
@@ -273,7 +283,11 @@ fn a_rule_tells_how_its_recording_goes() {
                     "frames_dropped": 1,
                     "frames_refused": 2,
                     "file_is_gone": true,
-                    "last_error": {"cause": word, "at": "2027-01-15T08:00:10.000000Z"},
+                    "last_error": {
+                        "cause": word,
+                        "table": table,
+                        "at": "2027-01-15T08:00:10.000000Z",
+                    },
                 },
             })
         );
@@ -446,9 +460,12 @@ fn the_events_are_all_stored_only_when_nothing_is_wrong_with_any_recording() {
     let all: Vec<_> = bad.iter().chain(&bad).collect();
     assert_eq!(log(None, &all), not_all_stored([4, 6, 8], true));
 
-    let unavailable = json!({"is": "unavailable", "cause": "busy"});
-    assert_eq!(log(Some(StoreTrouble::Busy), &[&well]), unavailable);
-    assert_eq!(log(Some(StoreTrouble::Busy), &all), unavailable);
+    let unavailable = json!({"is": "unavailable", "cause": "busy", "table": null});
+    assert_eq!(log(Some(StoreCause::Busy.into()), &[&well]), unavailable);
+    assert_eq!(log(Some(StoreCause::Busy.into()), &all), unavailable);
+    let altered = StoreTrouble::from(&StoreError::OtherShape("faults_event"));
+    let unavailable = json!({"is": "unavailable", "cause": "wrong_file", "table": "faults_event"});
+    assert_eq!(log(Some(altered), &[&well]), unavailable);
 }
 
 #[test]

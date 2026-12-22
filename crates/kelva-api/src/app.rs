@@ -19,7 +19,7 @@ use tokio::time::timeout;
 
 use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer};
 use crate::answer::point::{PointAnswer, PointPage};
-use crate::answer::recording::{EventLog, StoreTrouble};
+use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::changes::Changes;
 use crate::event_id::EventId;
 use crate::limits::Limits;
@@ -240,8 +240,8 @@ impl EventStore {
             }
             Ok(Ok(Err(error))) => Err(NoAnswer::Trouble((&error).into())),
             // The question panicked.
-            Ok(Err(_)) => Err(NoAnswer::Trouble(StoreTrouble::Failed)),
-            Err(_) => Err(NoAnswer::Trouble(StoreTrouble::TookTooLong)),
+            Ok(Err(_)) => Err(NoAnswer::Trouble(StoreCause::Failed.into())),
+            Err(_) => Err(NoAnswer::Trouble(StoreCause::TookTooLong.into())),
         }
     }
 
@@ -262,28 +262,16 @@ impl From<NoAnswer> for StoreTrouble {
         match no_answer {
             NoAnswer::Trouble(trouble) => trouble,
             // For a question that is not for this event.
-            NoAnswer::Unreadable(_) => Self::Failed,
+            NoAnswer::Unreadable(_) => StoreCause::Failed.into(),
         }
     }
 }
 
 impl From<NoAnswer> for Problem {
     fn from(no_answer: NoAnswer) -> Self {
-        let trouble = match no_answer {
-            NoAnswer::Unreadable(sequence) => return Self::unreadable_event(sequence),
-            NoAnswer::Trouble(trouble) => trouble,
-        };
-        let why = match trouble {
-            StoreTrouble::Busy => "Something else keeps the file of the events busy.",
-            StoreTrouble::DiskFull => "The disk with the events is full.",
-            StoreTrouble::ReadOnly => "The file of the events may not be written to.",
-            StoreTrouble::Gone => "The file of the events is no longer at its place.",
-            StoreTrouble::WrongFile => {
-                "The file of the events is not one of this version of the node."
-            }
-            StoreTrouble::TookTooLong => "The store of the events did not answer in time.",
-            StoreTrouble::Failed => "The store of the events failed.",
-        };
-        Self::new(Code::EventsUnavailable, why)
+        match no_answer {
+            NoAnswer::Unreadable(sequence) => Self::unreadable_event(sequence),
+            NoAnswer::Trouble(trouble) => Self::new(Code::EventsUnavailable, trouble.words()),
+        }
     }
 }

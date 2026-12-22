@@ -333,7 +333,7 @@ async fn a_ledger_from_before_the_count_is_refused_and_nothing_is_sent() {
     drop(file);
 
     let refused = site.start_node_with(settings(boot("first", false))).await;
-    let shape = StartRefused::Ledger(LedgerError::Store(StoreError::OtherShape));
+    let shape = StartRefused::Ledger(LedgerError::Store(StoreError::OtherShape("points_claim")));
     assert_eq!(refused.err(), Some(shape));
     assert_eq!(site.sent(), sent);
     let [row] = &site.rows()[..] else {

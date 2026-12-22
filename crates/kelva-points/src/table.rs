@@ -120,7 +120,7 @@
 //! # One table for one start of the node
 //!
 //! The sequence numbers begin at 1 in every table, so a second table in one start of the node would
-//! give a second sample the same boot counter and sequence number. The set of points, their ranges
+//! give a second sample the same start and sequence number. The set of points, their ranges
 //! and their stale-after times are fixed when the table is made. Changing them while the node runs
 //! comes with v0.3, as methods of the [`Intake`].
 //!
@@ -160,7 +160,7 @@ pub struct LatestValues(Arc<Table>);
 #[derive(Debug)]
 struct Table {
     clock: Clock,
-    boot: u64,
+    start: u64,
     /// The sequence number given last. A writer holds it through its whole change; a reader never
     /// takes it.
     sequence: Mutex<u64>,
@@ -248,9 +248,9 @@ impl Intake {
     /// Makes the table for `points`. An enabled point starts as never read and a disabled one as
     /// disabled; nothing is carried over from an earlier run.
     ///
-    /// Make one table for one start of the node. `boot` is the count of those starts, and goes into
-    /// every [`ReceiveStamp`]. It must be a new number at every start, because the sequence numbers
-    /// begin again.
+    /// Make one table for one start of the node. `start` is the number of that start, which the node store
+    /// [gives](kelva_base::store::start::raise), and goes into every [`ReceiveStamp`]. It must be a new number
+    /// at every start, because the sequence numbers begin again.
     ///
     /// `clock` is the clock that every [`Moment`] given to this intake is read from.
     ///
@@ -260,7 +260,7 @@ impl Intake {
     pub fn new(
         points: impl IntoIterator<Item = Point>,
         clock: Clock,
-        boot: u64,
+        start: u64,
     ) -> Result<Self, InvalidPoint> {
         let enabled_at = clock.now().monotonic();
         let mut slots = BTreeMap::new();
@@ -279,7 +279,7 @@ impl Intake {
         }
         Ok(Self(Arc::new(Table {
             clock,
-            boot,
+            start,
             sequence: Mutex::new(0),
             slots,
         })))
@@ -339,7 +339,7 @@ impl Intake {
         let arrival = Arrival {
             stamp: ReceiveStamp {
                 time: observation.arrived.civil(),
-                boot: self.0.boot,
+                start: self.0.start,
                 sequence: *sequence,
             },
             received,
