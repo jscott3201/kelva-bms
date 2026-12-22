@@ -20,7 +20,8 @@ use tracing::error;
 use super::journal::{Journal, Stopped};
 use super::supervisor::Change;
 
-/// How many changes wait for the store: each part can fall silent and move again four times while the disk hangs.
+/// How many changes wait for the store. A part has one entry a minute, so there is room for some minutes of a disk that
+/// hangs, also when every part keeps changing.
 const ROOM: usize = 64;
 
 /// A change that waits for the store.
@@ -28,6 +29,8 @@ struct Waiting {
     /// When it was.
     stamp: Stamp,
     change: Change,
+    /// How many of the part before it were [held back](super::supervisor).
+    held_back: u64,
     /// How many found no room since the one before it.
     no_room_before: u64,
 }
@@ -88,13 +91,14 @@ impl Entries {
     }
 
     /// Takes a change that happens now. It never waits.
-    pub(super) fn put(&mut self, change: Change) {
+    pub(super) fn put(&mut self, change: Change, held_back: u64) {
         let Some(stamps) = &self.stamps else {
             return;
         };
         let waiting = Waiting {
             stamp: stamps.now(),
             change,
+            held_back,
             no_room_before: self.no_room,
         };
         let (part, after) = (change.part, change.after);
@@ -155,10 +159,12 @@ impl Keeper {
         let Waiting {
             stamp,
             change,
+            held_back,
             no_room_before,
         } = waiting;
         self.missing += no_room_before;
-        match self.journal.part_changed(stamp, change, self.missing) {
+        let missing = self.missing;
+        match self.journal.part_changed(stamp, change, held_back, missing) {
             Ok(()) => self.missing = 0,
             Err(error) => {
                 self.missing += 1;
@@ -170,4 +176,4 @@ impl Keeper {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

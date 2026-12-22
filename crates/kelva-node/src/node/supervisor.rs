@@ -20,12 +20,15 @@
 //! # What is told of a change
 //!
 //! Every change of a state has one line in the log, with its cause. Those that belong to no ordinary start or stop of
-//! the node have an [entry in the journal](super::entries) too. When a part ends without being asked, the line says so in
-//! words, because only the log has the text of the cause.
+//! the node have an [entry in the journal](super::entries) too, but for a part that keeps changing, which has [one a
+//! minute](pace). When a part ends without being asked, the line says so in words, because only the log has the text of
+//! the cause.
 //!
 //! # When it ends itself
 //!
 //! Nobody would see a part that hangs. So its end counts like that of a part, and the node stops.
+
+mod pace;
 
 use std::io;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -38,6 +41,7 @@ use kelva_base::supervision::{ChildSpec, ChildState, Heartbeat, Pulse};
 use tokio::sync::watch;
 use tracing::{error, info};
 
+use self::pace::Pace;
 use super::Part;
 use super::entries::Entries;
 use super::journal::Journal;
@@ -85,6 +89,7 @@ pub(super) struct Change {
 /// The supervisor. Its thread ends when this is dropped.
 pub(super) struct Supervisor {
     children: Arc<Mutex<Children>>,
+    clock: Clock,
     /// Nothing is ever sent. The thread hears that it is gone.
     _stop: Sender<()>,
     /// Nothing is ever sent here either. The thread has the other end, for as long as it runs.
@@ -104,18 +109,19 @@ impl Supervisor {
         }));
         let (stop, stopped) = channel::<()>();
         let (is_there, looks) = watch::channel(());
-        let watched = Arc::clone(&children);
+        let (watched, by_clock) = (Arc::clone(&children), clock.clone());
         let look = move || {
             // It goes when the thread ends, also by a panic.
             let _is_there = is_there;
             while stopped.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
-                lock(&watched).look(clock.now().monotonic());
+                lock(&watched).look(by_clock.now().monotonic());
             }
         };
         let name = "kelva-watch".to_owned();
         thread::Builder::new().name(name).spawn(look)?;
         Ok(Self {
             children,
+            clock,
             _stop: stop,
             looks,
         })
@@ -159,7 +165,8 @@ impl Supervisor {
     ///
     /// Gives the state from before.
     pub(super) fn ended(&self, part: Part) -> Option<ChildState> {
-        lock(&self.children).ended(part)
+        let now = self.clock.now().monotonic();
+        lock(&self.children).ended(part, now)
     }
 
     /// Lets the changes from now on have their entries in this journal.
@@ -170,10 +177,9 @@ impl Supervisor {
     }
 
     /// Takes away what stores the entries, for the end of the journal. `None` when there is no journal. No change after
-    /// this has an entry.
+    /// this has an entry, and neither has one that is held back now. The log says how many those are.
     pub(super) fn take_entries(&self) -> Option<Entries> {
-        let mut children = lock(&self.children);
-        children.entries.take_if(|entries| entries.has_journal())
+        lock(&self.children).take_entries()
     }
 }
 
@@ -193,6 +199,7 @@ struct Child {
     before: ChildState,
     /// Whether it ended without being asked.
     has_ended: bool,
+    pace: Pace,
 }
 
 /// Every part that was started.
@@ -213,6 +220,7 @@ impl Children {
             pulses: Vec::new(),
             before: ChildState::Starting,
             has_ended: false,
+            pace: Pace::default(),
         });
     }
 
@@ -241,15 +249,19 @@ impl Children {
                 continue;
             };
             let is_silent = silence >= child.spec.stall_limit;
-            let (after, cause) = match (child.state, is_silent) {
-                (ChildState::Running, true) => (ChildState::Stalled, Cause::Silent),
-                (ChildState::Stalled, false) => (ChildState::Running, Cause::MovedAgain),
-                _ => continue,
+            let change = match (child.state, is_silent) {
+                (ChildState::Running, true) => Some((ChildState::Stalled, Cause::Silent)),
+                (ChildState::Stalled, false) => Some((ChildState::Running, Cause::MovedAgain)),
+                _ => None,
             };
-            let change = child.go(after, cause);
-            tell(change);
-            if let Some(entries) = &mut self.entries {
-                entries.put(change);
+            let change = change.map(|(after, cause)| child.go(after, cause));
+            if let Some(change) = change {
+                tell(change);
+            }
+            if let (Some((change, held_back)), Some(entries)) =
+                (child.pace.look(change, now), &mut self.entries)
+            {
+                entries.put(change, held_back);
             }
         }
     }
@@ -262,7 +274,7 @@ impl Children {
         }
     }
 
-    fn ended(&mut self, part: Part) -> Option<ChildState> {
+    fn ended(&mut self, part: Part, now: MonotonicTime) -> Option<ChildState> {
         let child = self.list.iter_mut().find(|child| child.part == part)?;
         if child.has_ended {
             return Some(child.before);
@@ -273,10 +285,22 @@ impl Children {
             child.state = child.before;
         }
         let change = child.go(ChildState::Stopping, Cause::EndedUnasked);
+        let held_back = child.pace.at_once(change, now);
         if let Some(entries) = &mut self.entries {
-            entries.put(change);
+            entries.put(change, held_back);
         }
         Some(change.before)
+    }
+
+    fn take_entries(&mut self) -> Option<Entries> {
+        let entries = self.entries.take_if(|entries| entries.has_journal())?;
+        for Child { part, pace, .. } in &self.list {
+            let held_back = pace.held_back();
+            if held_back > 0 {
+                info!(%part, held_back, "the last changes of a part have no entry in the journal");
+            }
+        }
+        Some(entries)
     }
 }
 

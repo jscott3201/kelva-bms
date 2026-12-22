@@ -50,7 +50,8 @@
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
 //! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The log
-//! says so, and the [journal](kelva_base::journal) has it. Nothing is stopped or started for that yet.
+//! says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that one
+//! has one entry a minute. Nothing is stopped or started for that yet.
 //!
 //! When the supervisor itself ends, nobody would see that, so the node has to be stopped then as when a part ends.
 //!

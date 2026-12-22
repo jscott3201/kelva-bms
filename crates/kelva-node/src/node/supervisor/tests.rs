@@ -17,6 +17,8 @@ use crate::node::specs;
 use crate::node::tests::building::{Building, Folder, Log, SECOND, boot, until};
 use crate::node::tests::recording::{changes, last, runs_before};
 
+mod keeps_changing;
+
 /// Parts that only a test marks for, and the clock that their looks go by.
 struct Watched {
     children: Children,
@@ -157,8 +159,9 @@ fn a_stalled_part_that_ends_was_stalled_before_also_when_its_stop_finds_that() {
     let stopping = (ChildState::Stopping, Cause::NodeStops);
     watched.children.go(Part::Driver, stopping.0, stopping.1);
     // The second time it is as before.
+    let now = watched.clock.clock().now().monotonic();
     for _ in 0..2 {
-        let before = watched.children.ended(Part::Driver);
+        let before = watched.children.ended(Part::Driver, now);
         assert_eq!(before, Some(ChildState::Stalled));
     }
 }
@@ -194,7 +197,7 @@ async fn a_task_that_blocks_its_worker_and_one_that_waits_for_a_lock_for_good_ar
     drop(go_on);
 }
 
-/// A change at each look, and a store that takes none of them. Each try would wait for the whole time of the store.
+/// An entry at each look, and a store that takes none of them. Each try would wait for the whole time of the store.
 #[test]
 fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let log = Log::new();
@@ -225,7 +228,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
         if number % 2 == 1 {
             heartbeat.mark();
         }
-        watched.look_after(SECOND);
+        watched.look_after(60 * SECOND);
     }
     let entries = watched.children.entries.take().unwrap();
     let last = journal::Stopped::of(journal::Cause::Asked, &[], None);

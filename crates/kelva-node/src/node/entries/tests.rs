@@ -44,16 +44,27 @@ fn waiting(journal: &Journal, part: Part) -> Waiting {
     Waiting {
         stamp: journal.stamps().now(),
         change: stalled(part),
+        held_back: 0,
         no_room_before: 0,
     }
 }
 
-fn last() -> Stopped {
+pub fn last() -> Stopped {
     Stopped::of(journal::Cause::Asked, &[], None)
 }
 
+/// One whose queue is full. Its thread has no journal yet, so nothing leaves the queue.
+pub fn without_room(folder: &Folder) -> Entries {
+    let mut all = Entries::start().unwrap();
+    all.stamps = Some(journal(folder).stamps());
+    for _ in 0..ROOM {
+        all.put(stalled(Part::Scan), 0);
+    }
+    all
+}
+
 /// The kind, whether it is late, and the body of each entry after that of the start.
-fn entries(folder: &Folder) -> Vec<(String, bool, Json)> {
+pub fn entries(folder: &Folder) -> Vec<(String, bool, Json)> {
     let store = rusqlite::Connection::open(folder.store()).unwrap();
     let rows =
         "SELECT kind, recorded_late, body FROM base_journal WHERE sequence > 1 ORDER BY sequence";
@@ -81,7 +92,7 @@ fn told(folder: &Folder) -> Vec<(String, u64)> {
 }
 
 /// Waits until the journal has so many changes.
-fn until_stored(folder: &Folder, count: usize) {
+pub fn until_stored(folder: &Folder, count: usize) {
     let began = Instant::now();
     while told(folder).len() < count {
         assert!(began.elapsed() < Duration::from_secs(30), "not stored");
@@ -127,12 +138,12 @@ fn a_change_without_room_is_counted_in_the_next_entry() {
     let mut all = Entries::start().unwrap();
     all.stamps = Some(journal.stamps());
     for _ in 0..ROOM + 3 {
-        all.put(stalled(Part::Driver));
+        all.put(stalled(Part::Driver), 0);
     }
     all.keep(journal);
     until_stored(&folder, ROOM);
     for (count, part) in (1..).zip([Part::Api, Part::Scan]) {
-        all.put(stalled(part));
+        all.put(stalled(part), 0);
         until_stored(&folder, ROOM + count);
     }
     assert_eq!(all.stop(last()), Ok(()));
@@ -150,7 +161,7 @@ fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
     let mut all = Entries::start().unwrap();
     all.stamps = Some(journal(&folder).stamps());
     for _ in 0..=ROOM {
-        all.put(stalled(Part::Driver));
+        all.put(stalled(Part::Driver), 0);
     }
     // The thread gets no journal any more, and ends.
     all.hand_over = channel().0;
@@ -159,7 +170,7 @@ fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
         assert!(began.elapsed() < Duration::from_secs(30));
         thread::sleep(Duration::from_millis(1));
     }
-    all.put(stalled(Part::Api));
+    all.put(stalled(Part::Api), 0);
     let expected = [
         "ERROR too many changes wait, and the journal misses this one part=driver after=stalled",
         "ERROR nobody stores the changes any more, and the journal misses this one part=API after=stalled",
@@ -177,7 +188,7 @@ fn what_waits_at_the_stop_after_one_more_try_is_counted_and_the_stop_is_the_last
     let mut all = Entries::start().unwrap();
     all.stamps = Some(journal.stamps());
     for part in PARTS {
-        all.put(stalled(part));
+        all.put(stalled(part), 0);
     }
     // As when the stop begins before the thread has got to the first of them.
     all.is_ending.store(true, Ordering::Release);
@@ -210,12 +221,16 @@ fn a_change_with_every_field_at_its_longest_is_stored() {
         cause: supervisor::Cause::EndedUnasked,
     };
     let stamp = journal.stamps().now();
-    assert_eq!(journal.part_changed(stamp, change, u64::MAX), Ok(()));
+    assert_eq!(
+        journal.part_changed(stamp, change, u64::MAX, u64::MAX),
+        Ok(())
+    );
     let expected = json!({
         "part": "command_authority",
         "before": "stopped_by_a_person",
         "after": "stopped_by_a_person",
         "cause": "ended_unasked",
+        "held_back": u64::MAX,
         "not_stored_before": u64::MAX,
     });
     let expected = ("node.part.changed".to_owned(), true, expected);
