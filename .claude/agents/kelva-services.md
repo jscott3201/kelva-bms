@@ -20,7 +20,7 @@ two of you may run at once on different crates.
 
 ## Your paths
 
-- You own `crates/kelva-alarms`, `crates/kelva-energy` (from v0.10), `crates/kelva-history` and
+- You own `crates/kelva-alarms`, `crates/kelva-energy` (from v0.11.1), `crates/kelva-history` and
   `crates/kelva-schedules`.
 - You may add a dependency your crates need to the root `Cargo.toml` and `Cargo.lock`.
 - Fault cases belong to `kelva-control` (`crates/kelva-faults`); schedule writes go through
