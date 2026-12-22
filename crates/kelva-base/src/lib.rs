@@ -8,7 +8,8 @@
 //!    the count of the node's starts. It is there with the feature `store`.
 //! 4. [`digest`] and [`site_revision`]: what names content that never changes, and how a record cites
 //!    the site configuration it relied on. The site revisions themselves are in `kelva-model`.
-//! 5. `journal`: the one append-only record of what happened on the node and who did it, to which each crate
+//! 5. [`text`]: which characters of a text from outside are unsafe, and which cannot be seen.
+//! 6. `journal`: the one append-only record of what happened on the node and who did it, to which each crate
 //!    appends in its own changes. No crate does yet: the start and the stop of the node come first (AIO-611). It
 //!    is there with the feature `store` too.
 //!
@@ -26,3 +27,4 @@ pub mod journal;
 pub mod site_revision;
 #[cfg(feature = "store")]
 pub mod store;
+pub mod text;

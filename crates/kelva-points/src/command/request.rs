@@ -5,6 +5,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use kelva_base::id::{ClaimId, PointId};
+use kelva_base::text::can_be_seen;
 
 use super::level::Level;
 use crate::point::PointUnit;
@@ -106,7 +107,7 @@ impl PersonName {
     /// break, or when it does not fit in [`FieldText::MAX_LEN`] bytes.
     pub fn new(raw: &str) -> Result<Self, NotAName> {
         let name = FieldText::new(raw.trim());
-        if raw.contains(char::is_control) || !can_be_seen(&name) || name.is_cut() {
+        if raw.contains(char::is_control) || !can_be_seen(name.as_str()) || name.is_cut() {
             return Err(NotAName);
         }
         Ok(Self(name))
@@ -162,25 +163,6 @@ impl RequestKey {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-}
-
-/// Whether `text` has a character that shows something by itself.
-pub(super) fn can_be_seen(text: &FieldText) -> bool {
-    let is_blank = |ch: char| {
-        ch.is_whitespace()
-            || matches!(
-                ch,
-                // What stands for a character that was replaced.
-                char::REPLACEMENT_CHARACTER
-                // Soft hyphen, joiners, fillers and blanks of several scripts, and variation selectors.
-                | '\u{AD}' | '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
-                | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{206F}'
-                | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
-                // Controls of shorthand and music, and the block that Unicode keeps for such characters.
-                | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}'
-            )
-    };
-    !text.as_str().chars().all(is_blank)
 }
 
 /// Whether `raw` has 1 to `longest` characters and every one is visible ASCII.
