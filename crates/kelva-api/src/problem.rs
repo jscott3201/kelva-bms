@@ -506,6 +506,10 @@ pub(crate) fn words(why: &Refused) -> Cow<'_, str> {
             let words = "the ledger cannot store it or look for its key, so nothing was sent";
             match why.altered_table {
                 Some(table) => format!("{words}: {}", altered(table)).into(),
+                None if why.try_again_in.is_some() => {
+                    "the node store was busy with other changes for too long, so nothing was sent"
+                        .into()
+                }
                 None => words.into(),
             }
         }

@@ -242,11 +242,8 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
         // Nothing new is made meanwhile, and whoever asks need not wait for long.
         let asked = Instant::now();
         let answer = commands.write(request(COUNT + 1, AskedEnd::Default)).await;
-        let code = refused_with(&answer.outcome);
-        assert!(
-            ["storage_failed", "storage_not_known"].contains(&code),
-            "{code}"
-        );
+        // It is known not to be stored: it did not get its turn or the lock.
+        assert_eq!(refused_with(&answer.outcome), "storage_failed");
         assert!(asked.elapsed() < 2 * SECOND);
         assert!(slots.held.lock().unwrap().is_empty());
 

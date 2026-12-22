@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
-use kelva_base::store::{Store, StoreError};
+use kelva_base::store::Store;
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -204,9 +204,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let started = Journal::start(&store, watched.clock.clock(), boot("first"));
     let (_, mut journal) = started.unwrap();
     let time_of_a_try = SECOND / 4;
-    let writer = &mut journal.writer;
-    let shorter = writer.read(|store| store.busy_timeout(time_of_a_try).map_err(StoreError::from));
-    shorter.unwrap();
+    journal.writer.wait_at_most(time_of_a_try);
     let mut entries = Entries::start().unwrap();
     entries.keep(journal);
     watched.children.entries = Some(entries);
