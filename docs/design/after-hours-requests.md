@@ -3,7 +3,7 @@
 Status: the owner answered all four owner questions on 2026-12-21, each as recommended. Design only:
 nothing here is built or measured, and every number is a starting value. Issue AIO-159,
 milestone v0.8 Operate. It settles the points that [api-agent-interface.md](api-agent-interface.md),
-"Two kinds of request type", listed as open. What is not marked as the owner's is the design lead's
+"Kinds of request type", listed as open. What is not marked as the owner's is the design lead's
 call.
 
 ## Summary
@@ -159,8 +159,9 @@ The occupant reference is text the app chooses, so no limit rests on it alone.
 | Start limit | 5 minutes | 1 to 15 minutes | None: the cause is `could_not_start` |
 
 A request is also refused with `request.end_in_past`, `request.after_grant`, `request.not_offered` (the
-space or the type), `request.reference_invalid`, `request.clock_untrusted`, or the code of the command
-authority check that failed.
+space or the type), `request.reference_invalid`, `request.clock_untrusted`, `request.value_unknown` (an
+adjustment whose value beneath is stale, bad or missing, so its bound cannot be measured), or the code
+of the command authority check that failed.
 
 The limits are site settings in the Command and safety group; a request type may set a lower value,
 never a higher one.
@@ -182,7 +183,7 @@ the end of the grant it is sent under.
 
 | Who | May end |
 | --- | --- |
-| The app that submitted it | Its own requests, inside its own spaces. Another app's request is refused for scope |
+| The app that submitted it | Its own requests, inside its own spaces. Another app's request is answered like an id that does not exist |
 | An operator or above, with Invoke on operator actions | Any request, or at once every running and waiting request that holds a chosen point, with a reason. The app hears "ended by staff", never who |
 | An agent, or a token marked as an agent's | None. No agent submits, cancels or ends a request, for every request type and whatever the grant says, and the node offers no proposal for it either. So no Request claim ever stands behind an agent, and Stop agents has none to release |
 
@@ -279,7 +280,8 @@ cancelled Saturday would run and be billed, and a booked one would never come on
 - **A request the store never heard of is answered as lost.** The node records the span between the
   store's last commit and the swap, and keeps every span it knows. An id carries the time it was made
   (it is a ULID), so a status read or a cancel for an unknown id made in a span gets
-  `request.lost_in_restore` with the span, to any caller, and says nothing about the request. A later
+  `request.lost_in_restore` with the span, to any caller, and says nothing about the request. So does an
+  id made in a span that exists and is not the caller's to read. A later
   restore of a still older store loses the earlier span's record, but its own span covers that one.
 - **The app asks again.** It hears of the ended requests by event and finds the lost ones by reading
   what it holds. A new call needs a new key for a request that ended `restored`; the key of a lost
@@ -332,6 +334,8 @@ Every end that command authority defines for a Request claim has one cause here:
 | --- | --- |
 | `reached_end` | The end asked for, also when a confirmed loss of time brought the deadline closer |
 | `cancelled` | The app that sent it, or for a request staff sent, a person |
+| `superseded` | An adjustment only: a later adjustment on the same point took its place, or an opposite one turned it off. The app is told no more than that, also when both were its own; staff see which request did it |
+| `value_moved` | An adjustment only: the value beneath moved, such as at a schedule boundary, and what the adjustment wrote is now outside its bound. The point returns to the value beneath |
 | `ended_by_staff` | A person ends the request, or releases or takes over the Request claim |
 | `stop_automation` | Stop automation is tripped, by a person or a restricted start, or is tripped when a booking starts |
 | `could_not_start` | A check refused at the start, a write failed, a point was not confirmed inside the start limit, or a restart found that the write never landed. Carries the code |
@@ -359,7 +363,7 @@ should not cost a month of them. A booking whose start comes before the acceptan
 `no_longer_offered`. The plan of the publish names the requests it ends and the first booking that
 needs the list accepted, and a person with the right may accept it in the same publish.
 
-The status read, the events of AIO-960 and the after-hours use records of
+The status read, the events of [occupant-services.md](occupant-services.md) and the after-hours use records of
 [schedules-calendars.md](schedules-calendars.md) all read these lists, so they cannot disagree.
 
 Every accept, refusal, cancel, start and end is an audit record. It names the sender and the request id.
@@ -421,7 +425,7 @@ copied into the audit trail, which is kept for the node's life (owner, 2026-12-2
 - An operator override over a running request that ends before it, and one that ends after it.
 - An outside value on a virtual array; another writer in a stronger slot: `held_back`, then in control.
 - A controller restart that clears the slot: nothing is written again and the app hears.
-- App B cancelling app A's request; each row of the access table, with one request waiting and one
+- App B cancelling app A's request, and an id that does not exist: the same answer; each row of the access table, with one request waiting and one
   running; a Security administrator who disables an app is offered no way to end its requests.
 - An agent whose grant names the request type, and a token marked as an agent's: submit, cancel and
   end are each refused, with Stop agents tripped and not.
