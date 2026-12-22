@@ -1,0 +1,147 @@
+//! The stream of revisions, over files on the disk.
+
+mod altered;
+mod lock_time;
+mod publishing;
+mod storage;
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use kelva_base::clock::Clock;
+use kelva_base::store::{ChangeError, Store, Writer};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::declared;
+
+/// An empty folder that is gone when the test ends.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let number = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = format!("kelva-model-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        // One that a killed test of an earlier process with this number left behind.
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("node.db")
+    }
+
+    fn log(&self) -> PathBuf {
+        self.0.join("node.db-wal")
+    }
+
+    /// What the disk holds when the node is killed now, with only the first bytes of the log.
+    fn as_after_a_kill(&self, log: u64) -> Self {
+        let left = Self::new();
+        fs::copy(self.file(), left.file()).unwrap();
+        fs::copy(self.log(), left.log()).unwrap();
+        let file = fs::File::options().write(true).open(left.log()).unwrap();
+        file.set_len(log).unwrap();
+        left
+    }
+
+    fn length_of_log(&self) -> u64 {
+        fs::metadata(self.log()).unwrap().len()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn writer(folder: &Folder) -> Writer {
+    Store::open(&folder.file())
+        .unwrap()
+        .writer(&SHAPES)
+        .unwrap()
+}
+
+/// Somebody with another program for the same file.
+fn by_hand(folder: &Folder, does: &str) {
+    let other = Connection::open(folder.file()).unwrap();
+    other.execute_batch(does).unwrap();
+}
+
+fn build() -> Build {
+    let pins = [("engine", "2fc24871"), ("library", "37b6f1f4")];
+    let pins = pins.map(|(name, pin)| (name.to_owned(), pin.to_owned()));
+    Build {
+        node_version: "0.2.0".to_owned(),
+        pins: pins.into(),
+    }
+}
+
+/// The content of a section, with one of the records for the tests or of the node.
+fn content(section: Section, document: &Value) -> SectionDocument {
+    let records = if document.get("point").is_some() {
+        declared::RECORDS
+    } else {
+        crate::record::RECORDS
+    };
+    SectionDocument::of(records, section, document).unwrap()
+}
+
+/// The `drivers` section with one point of this name.
+fn point(name: &str) -> SectionDocument {
+    let document = json!({ "point": { "pt_1": { "name": name } } });
+    content(Section::Drivers, &document)
+}
+
+/// The `access` section with one grant of this right.
+fn grant(right: &str) -> SectionDocument {
+    let document = json!({ "grant": { "gt_1": { "right": right } } });
+    content(Section::Access, &document)
+}
+
+/// Publishes `sections` on `base`, in a change of its own.
+fn publish_on(
+    writer: &mut Writer,
+    base: Option<u64>,
+    sections: &[SectionDocument],
+) -> Result<Digests, ChangeError<NotPublished>> {
+    let checked_by = build();
+    let publication = Publication {
+        base,
+        at: Clock::system().now(),
+        publisher: "J. Meyer",
+        summary: "Supply fan renamed",
+        checked_by: &checked_by,
+        sections,
+    };
+    writer.change(|change| publish(change, &publication))
+}
+
+/// The refusal of a change of which nothing is stored.
+fn refused(refusal: NotPublished) -> Result<Digests, ChangeError<NotPublished>> {
+    Err(ChangeError::NotStored(refusal))
+}
+
+fn head_of(writer: &mut Writer) -> Result<Option<Revision>, Unreadable> {
+    writer.read(head)
+}
+
+fn read_of(writer: &mut Writer, revision: u64) -> Result<Revision, Unreadable> {
+    writer.read(|moment| read(moment, revision))
+}
+
+/// A site with three revisions: a point, then a grant, then another name for the point.
+fn site() -> (Folder, Writer) {
+    let folder = Folder::new();
+    let mut writer = writer(&folder);
+    publish_on(&mut writer, None, &[point("Fan")]).unwrap();
+    publish_on(&mut writer, Some(1), &[grant("read")]).unwrap();
+    publish_on(&mut writer, Some(2), &[point("Supply fan")]).unwrap();
+    (folder, writer)
+}

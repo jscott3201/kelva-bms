@@ -7,6 +7,10 @@
 path rule that leads to no file. A note that is added or renamed therefore cannot drop out of the
 index, and a rule cannot keep pointing at a note that moved.
 
+It also refuses a path rule over 12 KiB. An agent loads every rule whose paths match before it has
+read a line of the note, so a rule holds what binds the code that is there or about to be, and the
+detail of a later release waits in its note.
+
 It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket
 targets with spaces are not checked. Links in fenced code and in inline code are quoted text, not
 links.
@@ -26,6 +30,8 @@ LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 # Fenced code and inline code are quoted text, not links. A fence closes on the same run of marks.
 FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1", re.S | re.M)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
+# The most bytes one path rule may hold.
+RULE_LIMIT = 12 * 1024
 
 
 def targets(text: str) -> list[str]:
@@ -60,6 +66,13 @@ def problems(root: Path) -> list[str]:
                 linked.add(path)
             if not path.exists():
                 found.append(f"{source.relative_to(root)}: the link to {target} leads to no file")
+    for rule in rules:
+        size = rule.stat().st_size
+        if size > RULE_LIMIT:
+            found.append(
+                f"{rule.relative_to(root)}: {size} bytes, over the limit of {RULE_LIMIT}; "
+                "leave the detail of a later release in its note"
+            )
     for note in notes:
         if note != index and note.resolve() not in linked:
             found.append(f"docs/design/{note.name}: the design index does not link this note")
@@ -88,11 +101,20 @@ def self_test() -> None:
             "Source: [a](../../docs/design/a.md), [old](../../docs/design/old.md).\n",
             encoding="utf-8",
         )
+        (rules / "full.md").write_text("x" * RULE_LIMIT, encoding="utf-8")
+        (rules / "long.md").write_text("x" * (RULE_LIMIT + 1), encoding="utf-8")
+        # Fewer characters than the limit, and more bytes: the limit counts bytes.
+        wide = "\u00e9" * (RULE_LIMIT // 2 + 1)
+        (rules / "wide.md").write_text(wide, encoding="utf-8")
         expected = [
             "docs/design/README.md: the link to gone.md leads to no file",
             "docs/design/a.md: the link to c.md leads to no file",
             "docs/design/latin.md: cannot be read (UnicodeDecodeError)",
             ".claude/rules/x.md: the link to ../../docs/design/old.md leads to no file",
+            f".claude/rules/long.md: {RULE_LIMIT + 1} bytes, over the limit of {RULE_LIMIT}; "
+            "leave the detail of a later release in its note",
+            f".claude/rules/wide.md: {RULE_LIMIT + 2} bytes, over the limit of {RULE_LIMIT}; "
+            "leave the detail of a later release in its note",
             "docs/design/b.md: the design index does not link this note",
             "docs/design/latin.md: the design index does not link this note",
         ]
@@ -100,6 +122,8 @@ def self_test() -> None:
         if got != expected:
             sys.exit("check-design-index self-test failed:\n  got " + "\n      ".join(got))
         (design / "latin.md").unlink()
+        (rules / "long.md").unlink()
+        (rules / "wide.md").unlink()
         (design / "README.md").write_text("[A](a.md) and [B](b.md)\n", encoding="utf-8")
         (design / "a.md").write_text("See [b](b.md#part).\n", encoding="utf-8")
         (rules / "x.md").write_text("Source: [a](../../docs/design/a.md).\n", encoding="utf-8")
@@ -112,8 +136,8 @@ def main() -> None:
     found = problems(Path(__file__).resolve().parent.parent)
     if found:
         print("\n".join(found), file=sys.stderr)
-        sys.exit(f"The design index or a link into the notes is broken ({len(found)} found).")
-    print("Design index and links into the notes hold.")
+        sys.exit(f"The design index, a link into the notes or a path rule is broken ({len(found)} found).")
+    print("Design index, links into the notes and the size of the path rules hold.")
 
 
 if __name__ == "__main__":

@@ -14,8 +14,9 @@ wins: tell the lead so this file is corrected.
 
 - One shape: network, device, point. One supervised tokio task per network.
 - The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half
-  (apply, release, inspect). Only command authority holds the write half; a driver never offers a
-  write that goes around it.
+  (apply, release, inspect, one one-shot call per device action of the rights register's list, and the
+  engineering write). Device actions and engineering writes are off until enabled for the device.
+  Only command authority holds the write half; a driver never offers a write that goes around it.
 - Write models: slotted (BACnet, Haystack: write at the slot, inspect returns every slot, the
   relinquish default and each slot's writer where reported), virtual array (OPC UA, readable KNX,
   Modbus once its writes are built, Sparkplug, MQTT with a state topic, a BACnet property with no
@@ -27,9 +28,10 @@ wins: tell the lead so this file is corrected.
   cannot meet the freshness it asks for.
 - Conversion and units happen at the binding in `kelva-points`, never in a driver.
 - Import is scan, record, review, enable. Only enabled points are collected. Device profiles are
-  schema-checked text and required for Modbus. A person starts a scan; an agent only proposes a
-  scan plan for a person to approve. A device row may carry a physical place; a BACnet point row
-  may name the Trend Log that logs it, proposed from the inventory and accepted by a person
+  schema-checked text and required for Modbus. A person with Capture starts a scan; an agent only
+  proposes a scan plan for a person to approve. Accepting a device and enabling a point are drafted
+  changes that need Publish, and a point is collected from the publish that enables it. A device row
+  may carry a physical place; a BACnet point row may name the Trend Log that logs it, proposed from the inventory and accepted by a person
   (`device-onboarding.md`).
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
   per-device subscription budget. Never write COV_Increment.
@@ -46,7 +48,8 @@ wins: tell the lead so this file is corrected.
   device answers at the address, every point is down and every write is refused, a person's included.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
-  scans, no configuration writes outside device actions enabled per device, duplicate sources flagged.
+  scans, no configuration writes outside device actions and engineering writes, both off unless enabled
+  for that device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
 - Modbus in v0.11.1 is TCP and read only ([`driver-binding.md`](../../docs/design/driver-binding.md),
   "Modbus"): write model "none", no write half; the stack's write calls are disallowed methods, only

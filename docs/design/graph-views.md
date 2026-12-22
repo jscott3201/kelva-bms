@@ -110,11 +110,11 @@ tick path, so live values need no engine change. How the node reads them:
   slower. The values go on a bounded queue that keeps only the newest set, so a slow reader never
   delays a frame.
 - **Only while someone looks.** It reads only while a canvas is subscribed. A subscription ends
-  when its stream closes, when the stream misses its heartbeats, and after a lifetime limit
-  (proposed one hour), which the page renews while it is open.
-- **Capped and shed first.** A node-wide cap limits how many instances are read live at once
-  (proposed 32, a box setting of the Supervision and resources group, `settings-and-rights.md`).
-  Live reads sit with graph builds in the last overload group of `supervision-recovery.md`, and a
+  when its stream closes, when the stream misses its heartbeats, and after a lifetime limit of an
+  hour, which the page renews while it is open.
+- **Capped and shed first.** A node-wide cap limits how many instances are read live at once ("Limits"
+  below).
+  Live reads sit with graph builds in the overload group of API reads in `supervision-recovery.md`, and a
   scan thread over its budget stops them before it sheds any instance.
 
 ### The fault case "Why" tab
@@ -122,14 +122,28 @@ tick path, so live values need no engine change. How the node reads them:
 A fault rule is a block graph with typed inputs bound to site points. The "Why" tab draws the rule
 as it stood in the frame that opened the case. The values come from a record, never from a live read:
 
-1. **The runtime takes the snapshot.** On the rule instance's scan thread, after accept, in the
-   frame where the fault output goes from false to true, the runtime reads every output connector of
-   the instance with `watch` and attaches the values to the answer it hands to the fault service.
-2. **The fault service keeps it.** It stores the snapshot in the case evidence beside the inputs
-   and declared outputs it already keeps (`fault-detection.md`, "Evidence").
+1. **The runtime takes the snapshot while one is wanted.** Each fault rule instance carries a "snapshot
+   wanted" mark, set at its start. While it is set, in every accepted frame whose fault output is true,
+   the instance's scan thread reads every output connector with `watch` after accept and attaches the
+   values to the outputs it hands to the fault service. It keeps none itself. The mark lives in memory,
+   so every start of the instance sets it again, a node restart included.
+2. **The fault service picks the frame.** The frame that counts is the first one the service answers
+   Fault for in an episode, not the one where the output rose: the output can be true while a gate is
+   unmet or the rule has just restarted, and the answer is then "not evaluated" (`fault-detection.md`,
+   "Three answers per frame"). The service drops the values of every other frame, stores that frame's
+   snapshot in the case evidence beside the inputs and declared outputs, and clears the mark. It sets
+   the mark again when the episode ends. A dropout in an episode therefore never makes a second
+   snapshot, and one episode never has two (AIO-909). Whether an episode has its snapshot is read from
+   the case record, never from the mark: when an instance starts while its episode is still open and
+   that episode has one, the service drops what the first frames carry and clears the mark again. An
+   episode whose first Fault answer came without values, because the node restarted or the mark had not
+   reached the scan thread again yet, takes the next Fault answer that has them, and the snapshot says
+   how long after the first answer it was taken.
 3. **It is bounded.** One snapshot per episode, at most 64 KiB each; the largest library rule
    (83 blocks) needs a few kilobytes. A case keeps at most 16: the opening episode's and the 15 most
-   recent. A later episode that joins the case adds its own and pushes out the oldest but the first.
+   recent. A later episode that joins the case adds its own, and the oldest but the first is removed.
+   That limit is a stated retention rule, and the removal is an entry of the case's log that names the
+   episode (`data-and-service-patterns.md`, rule 2; AIO-910).
 4. **It draws its own program.** The tab draws the graph of the program key recorded on the case,
    not the rule's current revision.
 5. **Older cases show none.** A case opened before the snapshot existed (AIO-878) shows the rule's
@@ -188,10 +202,11 @@ The layout record also holds named frames, notes and a fold that draws a frame a
 2026-12-21, question 3). All of these sit outside the program key and the content id. Saving them
 makes no new revision and starts no new shadow period, and a fold is only a view, never a composite.
 
-The layout record is a sixth node-store record beside the program (`sequence-deployment.md`, "What
+The layout record is a node-store record beside the program (`sequence-deployment.md`, "What
 the node stores"): positions by block name, the viewport, frames, notes and folds, kept per program
-revision. It is presentation, outside site revisions, so the site directory does not carry it. The
-bundle carries it with the rest of the store, and the layout number covers it with the store. A new
+revision. It is presentation, outside site revisions. Its kind is therefore operated record with two
+stated exceptions: the bundle carries it and the site directory does not, and only the last save is
+kept (AIO-910). The layout number covers it with the rest of the store. A new
 revision copies the layout of the one it came from by block name; a block with no position is laid
 out automatically. It is bounded: at most 1,000 positions, 64 frames and 64 notes; each frame name
 and note is `FieldText`, at most 256 bytes. Each save is a journal entry, and it needs the Edit
@@ -217,7 +232,30 @@ A replay run is sealed off from the running site:
   takes the draft binding the engineer picks or proposes; an input with no history in the window is
   refused before the run starts.
 - **The same input gate.** Every frame, a forced one too, passes the shared input gate byte for
-  byte, so a forced input is a sample of quality ok marked forced in the run's record.
+  byte, so a forced input is a sample of quality ok marked forced in the run's trace.
+- **Never evidence.** A canvas run's trace lives in memory for the caller that asked for it and is then
+  dropped: no record, no journal entry but the start and the end of the job. Site evidence
+  comes only from the unforced replay of `sequence-deployment.md` (“Evidence levels”), so a forced run can
+  never reach the promotion policy or a rule's trial (AIO-906).
+- **One at a time, and never in a queue.** A canvas run is a job (`agent-tools.md`, “Long work is a
+  job”) and holds the node's one canvas slot from its start until its trace is dropped, so at most one
+  such trace is in memory. A second caller, or one that comes while a run for site evidence is being
+  computed, is refused with `replay.busy`, which says since when, and whose run it is if the caller may
+  read its subject. Its owner frees it by closing the run; a person with Run replay may cancel it, which
+  on a finished run drops the trace and frees the slot at once. A run for site evidence has no canvas
+  slot: it waits as a queued job while another run is being computed, and its trace goes to its record.
+- **Kept while somebody reads it.** The run is computed as a whole and the scrub reads the finished
+  trace. Setting, changing or lifting a forced input computes the window again in the same slot and
+  replaces the trace. The trace is dropped when the caller closes the run, when their sign-in or grant
+  ends, or 15 minutes after the last read of it, an open page that nobody scrubs included. That replaces
+  the 24 hours other job results are kept. A caller that lost its connection finds the run again by its
+  job id within that time, and a caller with no page, such as the `kelva` tool or an agent, reads and
+  closes it by the same id and the same rule.
+- **Paused only by the node.** Under overload a run being computed is paused and new ones are refused
+  (`supervision-recovery.md`). A paused run keeps its slot and its job says so; its deadline goes on,
+  and a run that reaches it ends as failed with `deadline`. There is no pause for a person.
+- **A restart ends it.** The run and its trace are gone, nothing resumes it, and the next start closes
+  its job as failed with `node_restarted`.
 
 The fallback once considered, the node stepping frames itself and calling `watch`, is dropped:
 replay must use the input gate exactly, so AIO-883 waits for the engine (below).
@@ -228,11 +266,31 @@ The share-a-value form (AIO-296) and the event action form (AIO-63) generate pro
 result page has "Open as blocks", which shows the generated graph in live mode. It also has "Copy to
 site program", which makes an editable site program that records what it was derived from (owner,
 2026-12-21, question 5). The copy goes through admission, shadow and promotion like any site
-program, and the form's own program runs until the copy replaces it. Promoting the copy retires the
-form's program in the same promotion, and the form's page then shows "replaced by" with a link and
-offers no edits, so two programs never write one output. "Open as blocks" and the copy both use the
+program, and the form's own program runs until the copy replaces it. Promoting the copy replaces the
+form's program as a new revision replaces an old one (`sequence-deployment.md`, "Promote to active"):
+the claim moves in one step, the form's program drops to shadow for the soak period as the warm
+rollback, and it retires after that. A shadow holds no claim, so two programs never write one output
+(AIO-913). From the promotion on the form's page shows "replaced by" with a link and offers no edits;
+a rollback gives them back. "Open as blocks" and the copy both use the
 authoring text the form emitted, the same text admission checked. The share-a-value form itself has no design
 note yet; AIO-296 owes one, and this note settles only these two actions on its result page.
+
+## Limits
+
+Each is a row of the settings register (`settings-and-rights.md`): a box setting of the Supervision
+and resources group, or a fixed floor that the register shows and no one changes (AIO-912). The
+figures are starting values for the bench to confirm.
+
+| Limit | Kind | Default | Bounds | Safer direction |
+| --- | --- | --- | --- | --- |
+| Instances read live at once | Box setting | 32 | 0 to 128 | Lower |
+| Frames in one replay run | Box setting | 100,000 | 1,000 to 600,000, a little over a year at one a minute | Lower |
+| Trace of one replay run | Box setting | 64 MiB | 1 to 256 MiB | Lower |
+| Replay runs computed at once; canvas runs whose trace is held | Fixed floor | 1; 1 | | |
+| Life of a canvas run's trace after its last read | Fixed floor | 15 minutes | | |
+| Life of a live subscription before it is renewed | Fixed floor | 1 hour | | |
+| Snapshot of one episode; snapshots in one case | Fixed floor | 64 KiB; 16 | | |
+| Layout record: positions, frames, notes, each name or note | Fixed floor | 1,000; 64; 64; 256 bytes | | |
 
 ## Rights
 

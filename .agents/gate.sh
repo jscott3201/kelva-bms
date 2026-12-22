@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # The gate: the single source of the build, lint and test commands. Every one that CI runs is a part
 # of this script, so a green local run and a green CI run execute the same commands. Beside it, the
-# workflows only install the tools, publish the coverage reports, and run scripts/ci-lanes.sh and
-# scripts/ci-ok.sh, which choose the lanes and decide CI OK, and the ARM64 run's check of the commit it
-# tests.
+# workflows only install the tools, publish the coverage reports, and run scripts/ci-lanes.sh,
+# scripts/check-profiles.py --digest and scripts/ci-ok.sh, which choose the lanes, name the Rust caches
+# and decide CI OK, and the ARM64 run's check of the commit it tests.
 #
 #   bash .agents/gate.sh            every part
-#   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,
-#                                   changelog fragments, CI lane, CI OK, bench containment, crate
-#                                   graph, npm licence and coverage table rules, the design index;
-#                                   needs no toolchain and no network
+#   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
+#                                   and the keys of the Rust caches, changelog fragments, CI lane,
+#                                   CI OK, bench containment, crate graph, npm licence and coverage
+#                                   table rules, the design index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,

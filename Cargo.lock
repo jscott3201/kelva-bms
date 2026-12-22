@@ -754,6 +754,7 @@ dependencies = [
  "proptest",
  "rusqlite",
  "rustix",
+ "sha2",
 ]
 
 [[package]]
@@ -819,6 +820,13 @@ version = "0.1.0"
 [[package]]
 name = "kelva-model"
 version = "0.1.0"
+dependencies = [
+ "kelva-base",
+ "proptest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "kelva-node"

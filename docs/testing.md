@@ -202,8 +202,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   (`kelva-base` is never built there without `store`).
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
-  the index, a note or a path rule in `.claude/rules/` that leads to no file. Hygiene runs it
-  after its own cases.
+  the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a
+  path rule over 12 KiB. Hygiene runs it after its own cases.
 - **Profiles.** [`scripts/check-profiles.py`](../scripts/check-profiles.py) reads the root
   `Cargo.toml` and refuses build profiles that would ship a build the tests do not stand for, one
   rule per function; its header lists them. Hygiene runs it after its own cases.
@@ -224,16 +224,25 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   release builds beside their check builds, so a warm run compiles only the workspace's own crates
   in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
-  toolchain and lockfile; it never caches the workspace's own crates. Each Rust job's key also
-  names the root `Cargo.toml`, which rust-cache does not hash itself, so a profile change there
-  saves a new cache instead of restoring the old one as a full match. The cost, accepted: any edit
-  to the root `Cargo.toml`, a new workspace dependency included, is a full cold miss on both Rust
-  jobs, with no partial restore, taking about 6 minutes for lint against its 20-minute timeout and
-  about 9 for test against its 30. Only runs on `development`
-  save caches (each merge, in its own run, and the gate's daily run). A pull request or a push to
-  `main` restores `development`'s cache and saves nothing, so new branches start warm and neither
-  can evict `development`'s entries from the repository's 10 GB, seven-day cache. The web job
-  caches npm's download cache.
+  toolchain, lockfile and the crates' own manifests; it never caches the workspace's own crates. It
+  does not hash the root `Cargo.toml`, so each Rust job's key also names a digest of the build
+  profiles there (`scripts/check-profiles.py --digest`). The same script, in hygiene, refuses a job
+  that uses the action without this key, because GitHub reports no error for a key that is empty.
+  - A changed profile restores no cache of the old one, which would count as a full match. Both Rust
+    jobs then start cold, about 6 minutes for lint against its 20-minute timeout and about 9 for test
+    against its 30.
+  - A dependency that a crate gains or loses, or a new version of one, changes the lockfile. The jobs
+    then restore the newest cache of the same profiles and build what is missing from it. rust-cache
+    first drops from it what was built more than a week ago.
+  - A feature that the root `Cargo.toml` turns on for a dependency changes neither, unless it brings
+    in another crate. The old cache then counts as a full match and is not saved again, so every run
+    builds what the feature changed until the lockfile or a crate's manifest changes. That costs time
+    and is never a wrong build: cargo builds a dependency again when its features differ.
+
+  Only runs on `development` save caches (each merge, in its own run, and the gate's daily run). A
+  pull request or a push to `main` restores `development`'s cache and saves nothing, so new branches
+  start warm and neither can evict `development`'s entries from the repository's 10 GB, seven-day
+  cache. The web job caches npm's download cache.
 - **Tools.** nextest, cargo-deny and cargo-llvm-cov are installed as pinned prebuilt binaries, not
   compiled.
 - **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):

@@ -29,8 +29,8 @@ and the remote test-write witness could be met from home.
   an owner administrator opens, unless the site turns on standing remote access for outside
   parties (off by default) and an owner administrator flags that party's grant.
 - **Seen where every session is seen.** Remote sessions and windows are recorded in the audit trail
-  and listed on the administration page. A banner, a remote access switch and a remote sign-in
-  event exist as site settings, off by default.
+  and listed on the administration page. A banner and a remote sign-in
+  event exist as site settings, off by default, and a switch at the console closes all remote access.
 - **Kelva's own toolbox grows** so that outside tools are rarely needed, and **BACnet routing
   sessions** let a technician's PC on site reach the field through the node, fenced and audited.
   Remote tunnels for outside tools follow the first release.
@@ -227,9 +227,9 @@ every session is.
 - The idle limit and the window's end time close a forgotten remote session.
 - A site may turn on, as settings: a banner in every local session naming who is in remotely and
   until when; a remote access switch at the console that ends every remote session and refuses new
-  ones (a `kelva` console command over the console socket, never an API operation, so no session
-  can turn it on or off); and remote access event kinds (listed under "Site settings") for its event routes.
-  All three are off by default.
+  ones while it is closed (a `kelva` console command over the console socket, never an API operation,
+  so no session can close or open it); and remote access event kinds (listed under
+  "Site settings") for its event routes. The banner and the event kinds are off by default, and the switch is open.
 
 ## The remote ceiling
 
@@ -311,7 +311,11 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 ### Toolbox engineering mode (v0.7 Diagnose and v0.7.1 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)). The device actions not listed here (time sync, reinitialize, communication control, acknowledging on a controller and a field schedule write) run outside engineering mode and need only their own right (AIO-899).
+
+**Off until enabled for the device** (design lead, 2026-12-22, AIO-895). An act of items 1, 4 and 5 that changes a device is off by default, as every device action is. An Administrator enables engineering writes per network or device, and at a site with a BMS for one device at a time, in the Device actions settings group. The right and the mode do not replace that: without it the write is refused with `device.engineering_write_off`, which names the device and the setting. Reading a File object changes nothing and needs only the right and the mode. An engineering write names a device's property, not a point, so it needs no allow list entry. Where that property is one that a point of the site carries, the point's allow list entry, its limits and the claim rules hold as well, so the mode is never a way round them.
+
+The items:
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time, except the properties a device action owns, such as a
@@ -359,7 +363,7 @@ This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept
 read-only: the read-only tools stay as they are, and engineering mode is a separate class whose
 every act is a command authority action. A maker's proprietary programming that needs writes
 outside these operations is not offered through the node in v1: read-only routing lets a maker's
-tool look, and every change goes through engineering mode.
+tool look, and a change goes through engineering mode or a device action's own right.
 
 ### BACnet routing sessions
 
@@ -470,7 +474,7 @@ rules are added:
   One routing session exists at a time, local or tunnel. A tunnel ends at the first of: the
   window's end, its own length (the routing session length, 8 hours by default), the person's grant
   ending, an early close by them or by an Administrator, no BACnet traffic from the tool for the
-  remote idle limit, the tunnel setting turned off, remote access switched off at the console, or a
+  remote idle limit, the tunnel setting turned off, the remote access switch closed at the console, or a
   node restart. Nothing reopens it by itself.
 - **Only on a remote interface.** The port is a B/IP UDP port bound to the address of one interface
   whose role is remote (road `host-vpn`). It is never opened on a management, field, service or
@@ -518,8 +522,8 @@ registered tool alone, so the port still broadcasts nothing on the remote link.
 
 Every control above is a site setting with the owner's answers as defaults, in the "Remote access"
 group of the settings register ([settings-and-rights.md](settings-and-rights.md), AIO-548). That
-note owns the mechanics: changing one needs Administrator; a looser change also needs a fresh
-sign-in and a written reason; agents change none. The shipped Cedar forbid rule
+note owns the mechanics: changing one needs Administrator; every change needs a fresh
+sign-in and a written reason, since the group is a safety group; agents change none. The shipped Cedar forbid rule
 `setting.remote_cannot_widen` refuses, from a remote session, a change that widens remote reach,
 and only that: a setting the register marks as widening remote reach, such as those marked below,
 moved in its looser direction. The mark lives in the register, and any owning note may set it: certificates-and-keys.md
@@ -527,6 +531,27 @@ marks every looser change in its group, adding a trust anchor included. Other lo
 changed remotely under the register's usual rules. A remote range change from a remote session is
 refused as a fixed floor (`setting.fixed_floor`,
 case 48 of settings-and-rights.md).
+
+**Direction, scope and home of the rows below** (design lead, 2026-12-22, AIO-915). The safer
+direction of every row is the one that gives less reach from outside: off, shorter, fewer, required
+before waived, refused before allowed, local before remote. A range list, an interface role, a network
+number and a port have no order and declare "none". In four rows "off" is not the safer side: the
+banner and the event kinds are safer when on, the local witness for disruptive device actions is safer
+the more actions it covers, and the console switch is safer closed. The switch says "closed" and
+"open", never "on" and "off", which people read both ways.
+Every row is a site setting at site scope only, with two exceptions that no API operation changes: the
+interface roles, in the node settings file, and the remote access switch, which is box state in the
+store that only the `kelva` console command sets. Whoever administers the box may use that command, it
+is an entry of the audit trail, and a bundle neither carries the switch nor restores it.
+
+**No store that takes another's place opens it** (design lead, 2026-12-22, AIO-915). When one store
+replaces another of the same site on a box, by an update, a restore, a return or a rollback, it takes
+over the switch as the replaced store had it, written before the store is moved into place, and closed
+if the replaced store cannot be read ([node-updater.md](node-updater.md), "Remote access stays closed").
+A restore on a clean box, a copy included, starts with the switch closed, whatever the site had before,
+and the restore screen says so; [configuration-identity.md](configuration-identity.md), "Restore", says
+what counts as clean. Only the console command opens it. A first install is no restore and starts with
+it open.
 
 | Setting | Default | Range or choices |
 | --- | --- | --- |
@@ -543,7 +568,7 @@ case 48 of settings-and-rights.md).
 | Passkeys when reached by name (widens remote reach) | On | On or off |
 | Remote session banner | Off | On or off |
 | Remote access events | Off | Per kind: sign-in, window opened, window ended, standing outside access turned on or off, flag set on an outside grant |
-| Remote access switch at the console (turning it off while on widens remote reach) | Off | On or off |
+| Remote access switch at the console (opening it widens remote reach) | Open; closed after a restore on a clean box | Closed or open |
 | Local witness for disruptive device actions (widens remote reach) | Off | Off, or per action |
 | Local witness for remote test writes (widens remote reach) | Required | Required, or waived per point class for setpoints and modes |
 | Remote stop switch reset (widens remote reach) | Any Administrator, fresh second factor | Per party: allowed, with a local witness, refused |
