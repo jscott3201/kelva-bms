@@ -41,8 +41,9 @@ lead moves the rules in when the release opens.
   store cannot take is logged, not tried again, and counted in the next one. The look and a stop never wait for
   the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
-  with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock: not earlier than
-  the build date and the newest entry of an earlier boot, and with no step over 2 s. No service decides on its own.
+  with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock: the chip's own
+  time is within 5 s of the system clock and not earlier than the build date (the commit's time) and the newest
+  entry of an earlier boot, with no step over 2 s. No service decides on its own.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. A service fault restarts the service in place; past its limit it is parked and the core
   runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
