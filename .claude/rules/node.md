@@ -82,17 +82,31 @@ note or a later decision, the note wins: tell the lead so this file is corrected
 - Sign-in: local accounts plus an optional identity provider (OIDC). The fixed roles are Viewer,
   Analyst, Owner, Operator, Technician, Engineer, Administrator, Auditor and Security administrator;
   site-defined roles from the rights register join them in the first release. End access only cuts
-  access and never enables or grants. No act or `access` publish may leave the site without a local
-  Administrator who can sign in; check and act are one store transaction. Nobody changes their own
-  outside-party mark. An "owner administrator" is an Administrator marked as the site's own, not
+  access and never enables or grants. Before the site is owner-held, no act or `access` publish may
+  leave it without a local Administrator who can sign in with no provider link; check and act are one
+  store transaction. Nobody changes their own outside-party mark. An "owner administrator" is an Administrator marked as the site's own, not
   the Owner role. A site is owner-held from the first sign-in of one, for good: a lockout, a disable or
   a restore never undoes it. From then only an owner administrator changes a mark, makes an account
   marked as the site's own, gives such a person Administer access, End access, End outside access or
   Accept handover, resets the sign-in of one who holds them, adds, changes or removes an identity
   provider marked as the site's own, or gives an outside party back what the owner's side ended (a new
   or renewed grant, token or window included; a restore on the same box keeps it ended); anyone else is
-  refused with `access.needs_owner_administrator`. No act by an outside party leaves the site without
-  an owner administrator (`access.last_owner_administrator`).
+  refused with `access.needs_owner_administrator`. On an owner-held site no act by an
+  outside party leaves it without an owner administrator who can sign in by any road, a provider
+  included, and no act by anyone takes the last one who can sign in with a password and no provider
+  link (`access.last_owner_administrator`). An outside party's account counts in neither test.
+- Provider groups (v0.12): a row gives a role only if that role holds none of the rights the register
+  gives to the Administrator alone, site-defined roles included, checked over the whole `access`
+  section at every publish (`access.not_by_group`). Claims are bounded before they are read, and a list
+  over a bound gives no role. A row carries no remote flag, mark or company, and never gives back what
+  was ended, a copied role included. On an owner-held site, rows of the owner's provider are an owner administrator's.
+- A linked local password and a group role stop at the provider sign-in limit (a setting, 30 days,
+  1 to 90). Only the person links their own account, and nobody unlinks their own. An account of
+  the site's own never links to an outside party's provider; an owner administrator may mark a person
+  from the owner's provider as an outside party.
+- An owner administrator is "vouched for" by a `kelva-node recover` code at the box, or through another
+  who is; never by first setup, an outside party or themself, and a restore never gives it.
+  Remove signed evidence is the one right that needs it (`configuration-identity.md`).
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and

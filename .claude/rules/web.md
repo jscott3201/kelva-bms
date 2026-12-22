@@ -96,6 +96,10 @@ decision, the note wins: tell the lead so this file is corrected.
   `/help/`, to its guide page or the nearest guide section (AIO-612).
 - Units, locale and clock format are personal settings on the node. Layout choices (rail, simple or
   detailed, theme) stay in the browser under the person's id until v0.8, then on the node (AIO-484).
+- Occupants (v0.8) is an Operations tab after Schedules with two lists, Requests and Comfort calls. Ending
+  a request shows the node's plan first, which says whether the air keeps running for others. The
+  occupant reference and caller text show only with the right to them. Request types are edited on
+  their own page in Settings (`occupant-services.md`).
 - Phones use the same responsive workspace, installable, with no offline building data. A phone keeps
   only the person's own unsent observations, instrument readings, notes and photos, sent once with
   the time typed and the time received. Commands, test writes, releases, acknowledgements,

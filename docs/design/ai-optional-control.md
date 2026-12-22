@@ -40,7 +40,7 @@ Each capability is complete in the AI off column. The AI on column is the same c
 | Setpoints and schedules | Manual edits within limits | Proposed or bounded automatic adjustments |
 | Optimization (reset, demand limiting) | Standard reset and limiting sequences from the library | Supervisory tuning of the parameters those sequences expose |
 | Reports | Templated reports and exports | Narrative summaries |
-| Occupant requests | Bounded request actions sent by a tenant app through the API, or by staff on an occupant’s behalf through the same operations (their page is AIO-962) | Conversational intake routed to the same bounded actions |
+| Occupant requests | Bounded request actions sent by a tenant app through the API, or by staff on an occupant’s behalf through the same operations (the Occupants tab, [occupant-services.md](occupant-services.md)) | Conversational intake routed to the same bounded actions |
 
 The test for any new feature: describe its AI off behavior first. If there is none, the feature is not ready to design.
 
