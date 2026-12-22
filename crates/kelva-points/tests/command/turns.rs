@@ -9,11 +9,11 @@
 //! then: its end was decided since the last call for its slot, or a device was lost since, or the longest wait
 //! between two calls is over.
 //!
-//! A release whose claim is over needs nothing of the device: the node answers it before its next call there.
-//! Whether it did cannot be known here until whoever asked has run, and that may be after the call has begun. So
-//! such a release does not count as waiting at the first call that finds it here. It does from the second one on:
-//! by then its answer is overdue. One whose claim is open counts at once, also while the write of that is under
-//! way.
+//! The node answers some releases without a turn: those of a claim that is over, or whose end is decided already.
+//! Nobody here knows of an answer until whoever asked has run, and the next call may begin before that. So a release
+//! that a call finds here may be answered. If the call after it finds the same one, it is not, and it has waited,
+//! whatever has become of its claim. Two that were answered, one after the other, are not one that waits: this goes
+//! by the release, and not by the kind.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -201,7 +201,6 @@ impl State {
         open: &[Claim],
         may: impl Fn(&str) -> May,
     ) -> Vec<String> {
-        let all_open: BTreeSet<_> = open.iter().map(|claim| claim.id).collect();
         let open = open.iter().filter_map(|claim| {
             let hold = claim.hold.as_ref()?;
             (claim.state != ClaimState::Pending).then_some((claim, hold.place.as_str()))
@@ -222,12 +221,16 @@ impl State {
         self.releases
             .retain(|release| !release.is_over.load(Ordering::Relaxed));
         let had = self.kind_of(released, &open);
-        let waited: Vec<_> = self.kinds.keys().copied().collect();
+        let mut waited: BTreeSet<_> = self.kinds.keys().copied().collect();
+        if !self.releases.iter().any(|release| release.is_seen) {
+            // Those of the last call are answered, and the ones that are here now came after it.
+            waited.remove(&Kind::First);
+        }
         // A call that belongs to a write keeps nobody waiting.
         let turn = u32::from(!is_of_a_write);
 
         let mut wrong = self.claims_wait(place, turn, now, &open, may);
-        self.releases_wait(released, turn, &all_open);
+        self.releases_wait(released, turn);
         // It may have been the turn of one that is to end.
         let maybe = had.unwrap_or(Kind::End);
         self.kinds.retain(|kind, _| *kind != maybe);
@@ -276,15 +279,14 @@ impl State {
         is_to_end.then_some(Kind::End)
     }
 
-    /// Counts a `turn` for every release that is not answered. One of a claim that is not among those that are
-    /// `open` counts only if it was here at the last call too.
-    fn releases_wait(&mut self, released: Option<ClaimId>, turn: u32, open: &BTreeSet<ClaimId>) {
+    /// Counts a `turn` for every release that is here.
+    fn releases_wait(&mut self, released: Option<ClaimId>, turn: u32) {
         let mut longest = None;
         for release in &mut self.releases {
-            let was_seen = std::mem::replace(&mut release.is_seen, true);
+            release.is_seen = true;
             if Some(release.claim) == released {
                 release.turns = 0;
-            } else if was_seen || open.contains(&release.claim) {
+            } else {
                 release.turns += turn;
                 longest = longest.max(Some(release.turns));
             }
@@ -357,6 +359,6 @@ fn a_release_without_an_answer_is_seen_to_wait_also_when_its_claim_is_over() {
         look: true,
     };
     let read = || turns.state().begins("a slot", None, now, &[], may);
-    assert!(read().is_empty() && read().is_empty());
+    assert!(read().is_empty());
     assert_eq!(read(), ["Read has two turns in a row, and First waits"]);
 }
