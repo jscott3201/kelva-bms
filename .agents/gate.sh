@@ -8,14 +8,16 @@
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
-#                                   CI OK, bench containment, crate graph, npm licence and coverage
-#                                   table rules, the design index; needs no toolchain and no network
+#                                   CI OK, bench containment, crate graph, shipped build, npm
+#                                   licence and coverage table rules, the design index; needs no
+#                                   toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
-#                                   rustdoc, cargo-deny (check builds), then the node and the
-#                                   `kelva` tool each built alone in the release profile with
-#                                   warnings denied
+#                                   no read of a clock around the node's clock port, rustdoc,
+#                                   cargo-deny (check builds), then the node and the `kelva` tool
+#                                   each built alone in the release profile with warnings denied,
+#                                   and without the clock that a test steps
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
@@ -52,6 +54,7 @@ hygiene() {
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
+  python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
   python3 scripts/check-design-index.py
@@ -74,13 +77,27 @@ rust_lint() {
     echo "gate: cargo check -p $crate"
     CARGO_BUILD_WARNINGS=deny cargo check --locked -p "$crate"
   done
+  # What a site runs reads time through the clock port alone (kelva_base::clock). The lint that finds
+  # the other reads is off in the workspace, because a test may read any clock. So this pass leaves
+  # out the tests, and the bench. A read that has to stay says why at its place, and one that says so
+  # without need fails too (docs/testing.md, "Clock reads").
+  cargo clippy --workspace --exclude 'kelva-bench-*' --lib --bins --all-features --locked -- \
+    -D warnings -D clippy::disallowed_methods
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
   cargo deny --locked check
   # The binaries a site runs, in the profile it runs them in: overflow checks on (Cargo.toml). A
   # warning only this profile shows fails here; cargo caps the lints of non-path dependencies.
   # One build each: together, cargo would unify features and build the tool with the store.
-  RUSTFLAGS='-D warnings' cargo build --release --locked -p kelva-node
-  RUSTFLAGS='-D warnings' cargo build --release --locked -p kelva-cli
+  release_build kelva-node kelva-node
+  release_build kelva-cli kelva
+}
+
+# release_build <crate> <binary>: builds it, and gives cargo's own account of that build to the check that
+# the clock in it cannot be stepped.
+release_build() {
+  RUSTFLAGS='-D warnings' cargo build --release --locked -p "$1" \
+    --message-format=json-render-diagnostics |
+    python3 scripts/check-shipped-build.py "$2"
 }
 
 rust_test() {
@@ -192,6 +209,10 @@ case "$mode" in
       echo "As root: the node's process tests started the node as user 65534, and its refusal of root was tested."
     else
       echo "Not root: the node's refusal of root was not tested (docs/testing.md)."
+    fi
+    # On Linux the test itself says whether it ran: it depends on what the system allows.
+    if [ "$(uname -s)" != Linux ]; then
+      echo "Not Linux: that the node reads the boot clock was not tested (docs/testing.md)."
     fi ;;
 esac
 echo "Gate OK ($mode)."

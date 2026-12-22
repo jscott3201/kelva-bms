@@ -10,3 +10,26 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# What reads a clock of the operating system: the standard library, and the crates that the node names. The
+# node reads time through its clock port alone (`kelva_base::clock`). The lint is off in the workspace, for
+# the tests, and a pass of its own in the gate turns it on for the libraries and binaries of `crates/`
+# (docs/testing.md, "Clock reads"). `bench/crates/kelva-bench-clock/tests/clock/direct_reads.rs` holds a read
+# of each path, so a new path comes with one there.
+#
+# Clippy warns of a path that it does not find in a crate. The two of `rustix` are only there with the feature
+# `time`, which not every crate turns on.
+disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "std::time::Instant::elapsed", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "std::time::SystemTime::now", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "std::time::SystemTime::elapsed", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "tokio::time::Instant::now", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "tokio::time::Instant::elapsed", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "bacnet_transport::runtime_clock::now", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "bacnet_transport::runtime_clock::tokio_clock", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "jiff::Timestamp::now", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "jiff::ZonedDateTime::now", reason = "read the clock port, `kelva_base::clock`" },
+  { path = "rustix::time::clock_gettime", reason = "read the clock port, `kelva_base::clock`", allow-invalid = true },
+  { path = "rustix::time::clock_gettime_dynamic", reason = "read the clock port, `kelva_base::clock`", allow-invalid = true },
+]
