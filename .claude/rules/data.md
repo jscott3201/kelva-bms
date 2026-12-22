@@ -52,6 +52,10 @@ corrected.
 - A write that raises authority goes to equipment only if its change is stored. A release, an
   expiry or a stop never waits for storage: it goes ahead from memory and is recorded when
   storage returns (pattern 10).
+- A journal body has at most 16,384 bytes and an entry at most 1,024 side subjects; more is refused with
+  the change. A kind that lowers authority has only bounded fields, so its entry always fits (AIO-611).
+- The node's own acts name a node service: a code from the closed list in `kelva-base`, with its `sv_`
+  id in `base_service`.
 - Error and reason codes are snake_case words of one shared enumeration.
 
 ## A new crate's first pull request

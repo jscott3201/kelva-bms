@@ -106,7 +106,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 
 Check before minting: `ao`, `cj`, `jb`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`, `at`, `vw`, `te`, `ah`, `oq`, `co`, `cc`, `es` and `im` collide with no registered prefix today.
 
-**Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The alarms note calls the journal table `event`; under the store conventions below it is `base_journal`. Both go to the docs sweep, not a decision.
+**Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The journal's table is `base_journal`, as the store conventions below ask; the alarms note called it `event` until 2026-12-22. The first goes to the docs sweep, not a decision.
 
 ## Node store conventions
 
@@ -192,9 +192,10 @@ A handful of types cross every crate. Most exist already; three are missing and 
 | `Id<K>`, `EntityId`, the register | Minted ids, typed by kind | `kelva-base` | Merged (PR 11) |
 | `Clock`, `Moment` | A monotonic and a civil time read together | `kelva-base` | Merged (PR 16) |
 | Start counter | Which start of the node a record belongs to: orders records and restarts across the node’s life | `kelva-base` | AIO-457. Used by the journal (`start`), history receive stamps and the API’s sample field. Until it lands, the node uses time of day as a stand-in; the field now called `boot` is renamed when it does. Older passages that call it the “boot counter” (`histories.md`, `driver-binding.md`, the `points.md` rule) are renamed by the AIO-449 sweep |
-| `BootId` | Which run of the operating system’s boot clock a monotonic time belongs to | `kelva_points::command::BootId`; `kelva-node` reads the operating system’s id | Merged. The claim ledger stores deadlines beside it (`made_in_boot`, `ends_in_boot`), so a lease stays valid across a node restart in the same boot. Never folded into the start counter, which would void every lease at every restart |
+| `BootId` | Which run of the operating system’s boot clock a monotonic time belongs to | `kelva-base`, beside the clock, from AIO-611 on (`kelva_points::command::BootId` until then); `kelva-node` reads the operating system’s id | Merged; moves with AIO-611, because the journal stores it. The claim ledger stores deadlines beside it (`made_in_boot`, `ends_in_boot`), so a lease stays valid across a node restart in the same boot. Never folded into the start counter, which would void every lease at every restart |
 | `Digest` | A SHA-256, stored as 32 bytes, printed as hex | `kelva-base` | Proposed: the hash chain needs it. `ProgramKey` (runtime, merged) wraps it |
-| `Actor` | Who acted: principal id, display name at the time, sponsor for an agent, session or token, origin, and whether the name was signed in or only given by the caller (the build lead’s answers, D7) | `kelva-base` | Proposed, with AIO-79 |
+| `Actor` | Who acted: principal id, display name at the time, sponsor for an agent, session or token, origin, and how the name is known: signed in, only given by the caller (the build lead’s answers, D7), or the node’s own. The id is missing only for a person whose name the caller gave and for “at the device, actor unknown” | `kelva-base` | AIO-611 |
+| Node service (`sv_`) | A part of the node that acts on its own, such as the node itself at a start: a code from one closed list in `kelva-base`, and the id this site gave it (“Who acts when nobody asked”) | `kelva-base` | AIO-611 |
 | `SiteRevisionRef` | A site revision number and the digest of the section relied on | `kelva-base` | Proposed: cited by bindings, history epochs, the stream and the journal |
 | Driver `Sample`, `Value`, `DeviceText` | What a device sent, unjudged | `kelva-drivers` | Merged (AIO-68) |
 | `Observation`, `Value`, `Quality`, `DeviceFlags`, `FieldText` | The node’s judged value, quality kept apart from the device’s flags | `kelva-points` | Merged (PR 22); the collection code converts driver samples into it |
@@ -205,13 +206,15 @@ The split between the driver’s `Value` and the point layer’s `Value` is deli
 
 ### One journal envelope
 
-AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit record, which the owner decided is the same table, with more. Built from AIO-79 alone, the journal could not answer the audit questions. The merged envelope, proposed for AIO-79:
+AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit record, which the owner decided is the same table, with more. Built from AIO-79 alone, the journal could not answer the audit questions. The merged envelope, which AIO-611 builds:
 
 | Field | From | Note |
 | --- | --- | --- |
 | `sequence` | Both | One sequence for the node, assigned inside the writer’s transaction |
-| `previous_hash`, `hash` | Both | SHA-256 over the stored bytes of every other field, so a body schema changed in place before 1.0 leaves old entries verifiable. A store conversion from the first real site never rewrites entries: it appends one entry that names the layouts converted from and to, and the chain runs on through it |
+| `previous_hash`, `hash` | Both | SHA-256 over the stored bytes of every other field, `previous_hash` and the entry’s `base_journal_subject` rows included (“What the hash covers”), so a body schema changed in place before 1.0 leaves old entries verifiable. A store conversion from the first real site never rewrites entries: it appends one entry that names the layouts converted from and to, and the chain runs on through it |
 | `at_utc_us` | Both | The node’s civil time when the act happened. Order is by `sequence`, never by time. An act recorded late (a release made from memory while storage failed) gets a later `sequence`, keeps the time it happened and is marked as recorded late |
+| `recorded_late` | AIO-17 | Whether the entry was stored after its act and not with it. `at_utc_us`, `boot_ns` and `clock_trusted` are then those of the act |
+| `clock_trusted` | Alarm handling | Whether the node’s clock was trusted at `at_utc_us`. The one clock trust gate (AIO-83) answers, never the caller; until it exists every entry says no, as the claim ledger does |
 | `start`, `boot`, `boot_ns` | AIO-17 | The start counter, the boot id and the boot-clock reading, so a gap or a clock step is measurable |
 | `source_utc_us` | AIO-79 | The device’s or sender’s own time, where there is one; never used for order |
 | `kind` | AIO-79 | `<crate>.<thing>.<what happened>`, such as `points.claim.placed`, from a closed list per crate |
@@ -219,9 +222,22 @@ AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit r
 | Actor fields | Both, widened | The `Actor` type above |
 | `subject` and `base_journal_subject` rows | Both | The main reference in the entry (an id, or a parent id and ordinal such as `fc_…/3`, stored as text with its kind), and every other id it touched in a side table, so “everything about `eq_…`” is an indexed read |
 | `outcome`, `reason` | AIO-17 | For acts that can be refused: applied, shadowed, refused, failed, unknown, with the stable reason code |
-| `body` | Both | JSON, one schema per kind, capped in size (proposed 16 KB); a bigger record is stored by its owner and cited by id |
+| `body` | Both | JSON, one schema per kind, of at most 16,384 bytes as stored; a bigger record is stored by its owner and cited by id. The group id of a bulk act is in the body of the kinds that have one |
 
 **How a crate appends.** The append function takes the caller’s open `BEGIN IMMEDIATE` transaction, reads the last sequence and hash under the write lock, and writes the entry. The change and its entry commit together or not at all. Because the whole file has one writer at a time, the chain needs no lock of its own, even with a connection per crate.
+
+**What the hash covers.** Every column of the entry but `hash`, in the order of the table, then the number of its `base_journal_subject` rows and each of them, ordered by the text of the id. Every value goes in with its length, and a missing one differs from an empty one, so no two entries give the same bytes. The module header writes the bytes down and a test holds one entry with its known hash, because the checker outside the node has to work out the same. The first entry has 32 zero bytes as its previous hash. An id is in the side table once for an entry, and the main subject is not repeated there.
+
+**The caps** (design lead, 2026-12-22). A body over 16,384 bytes, or more than 1,024 side subjects, is refused with a typed error, and the change it belongs to is given up with it. Both are fixed floors and not settings. An act that touches more, such as a publish, names the record that lists them. A refusal must never keep equipment held: the kinds that lower authority (a release, an expiry, a stop) have only fields of bounded size, and a test stores each of those kinds with every field at its longest.
+
+**Who acts when nobody asked** (design lead, 2026-12-22). A node service has an `sv_` id like every principal. The table `base_service` in `kelva-base` holds one row for each: its id and its code. It is an entity table with no configured field, so no site revision carries it: it is in the bundle and not in the site export. The codes are one closed list in `kelva-base`, with the display name of each; the issue that builds a service adds its row, as with the prefix register. The id is minted in the transaction of the service’s first entry, never changes and is never deleted. The first code is `node`, for the node’s own process.
+
+**The start and the stop of the node** (design lead, 2026-12-22). Two kinds, both by the service `node`, which is also their subject:
+
+- `node.process.started`, in the transaction that raises the start counter. Its body has the version of the node and of the engine, and how the run before ended: there was none, it stopped (with the sequence of that entry), or it stopped without notice.
+- `node.process.stopped`, the last thing the node itself writes before it closes the store. It is there whenever the node came to its own end, also when a start failed after its number was counted. Its body has the cause (asked, a part ended, the start failed; a later issue adds its own), which parts were given up because they did not stop in time, and how many claims were left. A part that was given up may still write until the process ends, so an entry of the same start can follow this one.
+
+“Stopped without notice” therefore means a kill, a loss of power, or a store that could not take the last entry. It says nothing about whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
 
 **Kinds as a surface.** Each kind’s body type generates its JSON Schema, and the gate checks the list in, as it does for the API catalog. A new or changed kind is then a visible diff with a changelog fragment, and the stream, webhooks and exports read the same shapes.
 
@@ -338,7 +354,7 @@ Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is
 | D4 | One writer at a time in the whole file: a long transaction in any crate delays a person’s override | 50 ms lock budget at design load; bulk work in chunks; measure publish lock time and claim commit latency | AIO-110, AIO-180, budget boundary runs (B7) | v0.2 to v0.6 |
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
 | D6 | Records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-159 (`oq_`), AIO-224 (`vw_`), AIO-227 (`fp_`), AIO-985 (`jb_`), the commissioning issues (`cj_`, `ck_`, `sk_`, `tr_`), the notification issues (`ds_`, `ro_`), AIO-925 (`te_`), AIO-926 (`ah_`), AIO-979 (`at_`), AIO-984 (`co_`), AIO-325 (`cc_`), AIO-1002 (`es_`), AIO-1003 (`im_`) | As each is built |
-| D7 | Wording: “node-local id” for program and deployment; journal table called `event` | `pg_`, `dp_`; `base_journal` | Docs sweep | Any time |
+| D7 | Wording: “node-local id” for program and deployment; journal table called `event` (done 2026-12-22) | `pg_`, `dp_`; `base_journal` | Docs sweep | Any time |
 | D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.7.1 (AIO-286), v0.11 (AIO-205) |
 | D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.7.1, beside AIO-285 and AIO-286 | v0.7.1 |
 | D10 | Kelva has ten case states, the ontology six plus verified | Mapping table with an exhaustive match and a test | AIO-210 | v0.5.1 |

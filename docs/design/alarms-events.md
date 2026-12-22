@@ -336,13 +336,13 @@ The service is Rust, in the `kelva-alarms` crate, inside the one node binary, an
 | `shelf` | Who, why, until when; also out of service records |
 | `alarm_class`, `route_step`, `destination` | Classes, routes and where messages go |
 | `outbox`, `delivery_attempt` | The per-destination queues and their history |
-| `event` | The journal, owned by `kelva-base` (AIO-79) and listed here because the alarm service writes to it and reads it |
+| `base_journal` | The journal, owned by `kelva-base` (AIO-79) and listed here because the alarm service writes to it and reads it |
 
 Current alarm state is also held in memory for evaluation, and is written before any notification is queued.
 
 ### The journal
 
-The journal is one append-only table for the whole node. Each entry has a sequence number, the node’s time, the source’s time where there is one, a subject id, an actor, a kind and a small body. Each entry carries a hash of the entry before it, so a removed or altered entry is detectable. This is the audit design the regulated-compliance decision asks for; no compliance claim is made.
+The journal is one append-only table for the whole node. Each entry has a sequence number, the node’s time, the source’s time where there is one, a subject id, an actor, a kind and a small body; [data-and-service-patterns.md](data-and-service-patterns.md), “One journal envelope”, has every field. Each entry carries a hash of the entry before it, so a removed or altered entry is detectable. This is the audit design the regulated-compliance decision asks for; no compliance claim is made.
 
 The journal lives in the bottom crate, and every crate appends its own entries in the same transaction as the record they describe (decided, AIO-79). The alarm service writes alarm transitions, acknowledgements, notes, shelving, rule changes, route changes and deliveries, and reads the rest like any other reader. Command claims, model publishes and deployment promotions are journaled by the crates that own them, so nothing is copied and there is still one source of truth per fact. Readers follow the journal’s one sequence number, so nothing is missed after a restart or a slow reader.
 

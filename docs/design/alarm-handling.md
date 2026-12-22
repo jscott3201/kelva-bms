@@ -515,7 +515,7 @@ Every alarm workflow in this note runs with AI off; agents add proposals and pro
 
 ### What the journal holds
 
-Each entry carries the sequence number, the node’s time and whether the node clock was trusted, the source’s time where there is one, the subject, the actor, the origin (local or routed), the right used, the reason or note, a group id for bulk acts, and the values before and after for any change.
+Each entry carries the sequence number, the node’s time and whether the node clock was trusted, the source’s time where there is one, the subject, the actor, the origin (local or routed), the right used, the reason or note, in its body a group id for bulk acts, and the values before and after for any change.
 
 | Entry kinds | Written when |
 | --- | --- |
