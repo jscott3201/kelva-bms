@@ -40,15 +40,17 @@ wins: tell the lead so this file is corrected.
 ## Budget runs
 
 - Three hardware classes (edge, industrial PC, server), each with a design load and a budget table
-  in the note. The edge class binds: a 4 GB, 64 GB eMMC box must carry 5,000 points, 100 devices,
-  2,000 fault rules and 200 sequences inside 1 GB resident memory and 1 GB of logical writes a day.
+  in the note. The edge class binds: a box with 8 GB of memory and 64 GB of eMMC or SSD must carry
+  5,000 points, 100 devices, 2,000 fault rules and 200 sequences inside 1 GB resident memory and
+  1 GB of logical writes a day.
 - Each milestone tag needs a recorded run that meets the rows due by then. A failed row is a
   finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
   attached.
-- Until the pilot hardware (AIO-21), runs use containers held to a class's cores and memory and
-  cloud virtual machines; they never claim flash wear, eMMC startup, Arm core timing or heat,
-  except on the owner's 8 GB stand-in board, booted from an SSD or eMMC, never a microSD card. The
-  stand-in never claims device flash wear.
+- The edge stand-in is an arm64 cloud virtual machine with 4 vCPU and 8 GB (owner, 2026-12-22), and a
+  container held to 4 cores and 8 GB for repeats. A run on either never claims flash wear, eMMC
+  startup, Arm core timing, commit time on eMMC or heat. Those come from the edge reference box: a
+  Compute Module 5 with 8 GB and 64 GB of eMMC, or an 8 GB Raspberry Pi 5 booted from an SSD, never
+  from a microSD card. 4 GB is recorded once by the boundary search and is never a gate.
 - Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
   files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per

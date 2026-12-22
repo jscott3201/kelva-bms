@@ -41,7 +41,7 @@ box.
 | The assistant's secrets sit outside the node's key store, readable only by its own service, encrypted at rest | [threat-model.md](threat-model.md), F8 |
 | Off site, every road rides one QUIC tunnel to a blind relay | [site-link.md](site-link.md) |
 | One updater outside the node installs signed builds side by side, switches and returns them, and writes unit drop-ins the node cannot | [node-updater.md](node-updater.md) |
-| The edge class floor is 4 GB of memory, and the node's own peak is 1.5 GB | [performance-budget.md](performance-budget.md) |
+| The edge class floor is 8 GB of memory, and the node's own peak is 1.5 GB | [performance-budget.md](performance-budget.md) |
 
 ## No QUIC between the assistant and the node
 

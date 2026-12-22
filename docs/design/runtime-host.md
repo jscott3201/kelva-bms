@@ -402,7 +402,7 @@ Scheduling stops. Each instance is captured after its last frame, one at a time,
 
 ## Resource limits on ARM
 
-No hardware has been chosen (AIO-21). This section assumes a 64-bit ARM board with four cores, 2 to 8 GB of memory and eMMC or SSD storage, running Linux, and it sets rules that hold on that class and on a server. None of the figures below was measured on ARM hardware.
+The edge hardware is a Compute Module 5 with 8 GB of memory and 64 GB of eMMC, or an equal or better box (owner, 2026-12-22, AIO-21; [performance-budget.md](performance-budget.md)). This section was written before that choice, for a 64-bit ARM board with four cores, 2 to 8 GB of memory and eMMC or SSD storage, running Linux. Its rules hold on the chosen board and on a server. None of the figures below was measured on ARM hardware.
 
 ### What is known
 
@@ -531,7 +531,7 @@ The two engine items were filed on 2026-12-19 after the owner’s approval. The 
 
 - [Engine #1243](https://github.com/jscott3201/open-control-engine/issues/1243), filed: observations for memory per instance, snapshot size and snapshot cost on 64-bit ARM, and a readable footprint.
 - [Engine #1244](https://github.com/jscott3201/open-control-engine/issues/1244), filed: documentation of classes that depend on absolute model time.
-- AIO: a measurement pass on the chosen board once AIO-21 names it (frame time tail, memory, snapshot size, start-up time).
+- AIO: a measurement pass on the edge reference box (AIO-200) (frame time tail, memory, snapshot size, start-up time).
 - AIO: implementation issues for `kelva-runtime`, cut in AIO-20.
 
 ## Follow-up after the engine’s review (2026-12-19)
@@ -540,7 +540,7 @@ The engine side reviewed both new issues (OCE-1223 is GitHub #1243, OCE-1224 is 
 
 **No footprint method yet.** #1243 keeps only the published byte figures: a loaded engine, one child engine, snapshot length and allocations per capture. A way for a host to read an engine’s footprint becomes a separate design-note-first issue in the engine’s 0.19.0 facade pass (engine #1252; it was planned for 0.14.0). The host is not designed against such a method. For the memory budget it uses what exists today: the load-retained and load-peak byte columns in the engine’s benchmarks and the test census of the bytes a child engine adds beside the shared graph, plus its own one-time measurement per program revision.
 
-**No ARM timing from the engine for now.** Byte counts are the same on any 64-bit target and are published first. Frame timing on ARM waits for target hardware, because the hosted ARM runner is a shared virtual machine and would not represent a device. The measurement pass on the chosen board (after AIO-21) is therefore the only source of ARM timing, and the processor budget stays a rule without numbers until then.
+**No ARM timing from the engine for now.** Byte counts are the same on any 64-bit target and are published first. Frame timing on ARM waits for target hardware, because the hosted ARM runner is a shared virtual machine and would not represent a device. The measurement pass on the edge reference box (AIO-200) is therefore the only source of ARM timing, and the processor budget stays a rule without numbers until then.
 
 **Time base by class kind.** The engine will add a per-class catalog field with three kinds, design note first. The class lists below were read from class names and are not yet verified per implementation.
 
