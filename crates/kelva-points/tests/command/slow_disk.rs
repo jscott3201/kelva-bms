@@ -249,7 +249,7 @@ fn asks_all_the_time(commands: &Commands) -> Arc<Mutex<Vec<Instant>>> {
     let answers: Arc<Mutex<Vec<Instant>>> = Arc::default();
     let (commands, notes) = (commands.clone(), Arc::clone(&answers));
     tokio::spawn(async move {
-        for number in 0.. {
+        for number in 0..u32::MAX {
             let request = WriteRequest {
                 point: id(COUNT + 1),
                 ..set(&format!("more-{number}"), 21.0)
