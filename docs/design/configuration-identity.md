@@ -209,7 +209,7 @@ The alternative is a stream per section. It keeps each note’s history separate
 | Round trip | Export then apply changes nothing. The gate tests this on every schema |
 | Schema-checked | Each file kind has a published JSON Schema generated from the node’s own types, so an editor can check a file before the node sees it |
 | Ids inside | A file’s name is a readable slug with a short id suffix, such as `ahu-3.eq_01jx2k.json`. The name carries no meaning; the id is read from the content |
-| Grouped for review | One file per equipment with its point meanings, one per device with its points, one per deployment, one each for the level table, roles and grants |
+| Grouped for review | One file per equipment with its point meanings, one per device with its points, one per deployment, one per pattern of blocks ([engineering-workflows.md](engineering-workflows.md), “Palette and patterns”), one each for the level table, roles and grants |
 | No secrets | A secret appears only as its `se_` id. The directory is safe to push to a shared repository |
 | Self-describing | A manifest names the format, the node version, the pin set, the base revision and every section digest |
 

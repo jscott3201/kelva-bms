@@ -102,6 +102,7 @@ Versions have no dates. Each ships when its work is proven.
 | v0.8.1 Operate | What an operator needs to run the building day to day without an integrator |
 | v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person; on-call rotas, web push and the morning brief |
 | v0.10 Sequences | Control sequences in shadow, then active, with rollback |
+| v0.10.1 Engineer | The drawn sequence editor with replay, and the tools around it: compare two versions, test, and roll out unit by unit |
 | v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
 | v0.11.2 Harden | Certificates, passkeys, secrets sealed to the box's TPM and the audit export |

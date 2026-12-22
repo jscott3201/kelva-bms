@@ -141,6 +141,7 @@ Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands f
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | Commissioning as one job per site that ends in a handover the owner accepts: point checkout, functional tests, a readiness board and the handover package |
 | [A field device from discovery to running](device-onboarding.md) | AIO-871 | One path for a field device in thirteen stages, each ending in a record the node already keeps; the computed onboarding strip, the guided "Add a device" flow, classification from v0.5.1, and point tagging with AI off and AI on with the agent's five tools |
 | [Graph views across the workspace](graph-views.md) | AIO-258 | One graph component with edit, live, diff and replay modes; only a program is edited on it, every other graph is generated and read-only, and no canvas writes to equipment; the fault case "Why" tab and the point lineage tab |
+| [Engineering workflows](engineering-workflows.md) | AIO-1067 | The work around the drawing, from written sequence to daily use: values for each unit, commissioning findings closed only after a retest, checks on a drawing, the written sequence, two revisions compared, replay kept as a test, patterns, one confirmation rolled out unit by unit, the logic sheet, the trend review |
 
 Also read: [Alarm handling](alarm-handling.md) for the alarm pages,
 [notifications and escalation](notifications-escalation.md) for web push, and the
@@ -213,14 +214,16 @@ Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Har
 release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
 minor numbers because the store layout may change only at a minor version once a site is installed.
 The notes were converted the same day: every line that says when something ships carries today's name.
-A line that records what was decided, amended or first planned keeps the name it had then. Read one
-of those this way:
+A line that records what was decided, amended or first planned keeps the name it had then. Later that
+day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were amended with it. Read
+a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |
 | v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
 | v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
 | v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.14 Tenants (occupant requests, after-hours use, tenant records), or v0.15 Integrate (the Haystack and Brick view, settings profiles) |
+| v0.10 Sequences, for the drawn editor, replay on the canvas, “Open as blocks” and “How it is meant to run” | v0.10.1 Engineer |
 | v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
 | v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
 | v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.15 Integrate |

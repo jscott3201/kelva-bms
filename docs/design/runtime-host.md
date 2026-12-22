@@ -660,6 +660,10 @@ Two reads of internal connector values join the scan thread, both with `Engine::
 
 Replay runs on its own standalone engine on a worker thread, never on a scan thread.
 
+### Amendment from engineering-workflows.md (AIO-1067, 2026-12-22)
+
+**A unit value is an input with no point.** The frame builder takes it from the site revision in force, with quality ok and no age, so no staleness rule applies to it. A publish that changes one takes effect at a frame boundary for every deployment that reads it, and the deployment's record says so. A missing value refuses the start; a running deployment never loses one, since the publish that would take it away is refused (AIO-1077).
+
 ## Sources, and what was not checked
 
 Read for this note, in `open-control-engine` at `a6f44d6f`: the host responsibilities, complete-frame contract, execution profile, state compatibility, architecture, benchmarks and roadmap documents, the facade’s public surface, and open issues #1190, #1239, #1241 and #1028. Also the accepted command authority and sequence deployment notes, the platform outline, and the boundary proposed by the driver binding thread.

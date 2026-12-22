@@ -127,6 +127,10 @@ The reads and acts here are operations of the one API catalog like any other, ma
 
 **Tests the build owes.** A move on a clock change day; two rows that overlap by one day; a vacant suite on a leased floor; shares of 100.00 % and 100.01 %; a retired space with an open row; a correction to a past day before, during and after a restart; a revision, its difference and its export hold no tenant; an export with and without the right; an agent whose sponsor holds both rights is refused; a single act on a list that changed; a save while the schedule service is down, one over the record limit, and a crash between the save and its marks; an erased name after a restore; a name with control characters, and an import one row over the limit.
 
+### Values for each unit
+
+A number that a program needs and that differs from unit to unit, such as a box’s design airflow, is a row on the equipment: a name, a value with its unit and limits, a source, and proposed or accepted like every fact, an accepted one also confirmed or assumed. It changes through a draft and a publish, whose plan lists each running deployment that reads it with the old and new number. A publish that would take away a value that a deployment in shadow or active reads is refused. At most 64 on one unit. The rules are in [engineering-workflows.md](engineering-workflows.md), “Values for each unit” (AIO-1069, v0.10; added 2026-12-22).
+
 ### Derived points
 
 Some inputs are not a sensor. The library’s dictionaries hold 185 point rows, and 51 of them use an `oco:` class. Most of those are derived values such as `oco:Max_Zone_Damper_Position`: the highest damper position across every zone an air handler serves. The ontology describes the calculation. The host has to perform it.
@@ -276,6 +280,7 @@ Before a publish goes through, the node works out what it touches:
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
 - **Saved views, alarm rules and schedules** that name a retired entity. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, and `kelva-node` wires the two. If the answer does not come, the publish is refused, never let through unasked.
+- **Unit values** that a running deployment reads, with the old and new number; one taken away while it is read blocks the publish (“Values for each unit” above).
 - **Open tenancies** on a space or meter the revision retires, which block it (“Tenants” above).
 
 The list is shown to the publisher. Nothing in it is fixed up automatically.
