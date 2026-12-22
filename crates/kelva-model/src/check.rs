@@ -1,4 +1,4 @@
-//! Whether a site configuration can be published, and what about it nobody can tell yet.
+//! What is wrong with a site configuration as a whole, and what about it nobody can tell yet.
 //!
 //! It is always checked as a whole, however little a draft changes: what a draft leaves alone can lead to something
 //! that the draft takes away. There are two passes:
@@ -18,6 +18,17 @@
 //! Types, needed fields, where an id leads and what is true of the whole site are checked here and nowhere else. The
 //! declarations are looked at again, because not every row comes out of a draft: one of the head can be older than the
 //! declaration that the node has now.
+//!
+//! # What it does not say
+//!
+//! A site configuration without a finding is not yet one that can be published:
+//!
+//! - **Rules that are not here yet.** What an agent may hold, that nobody gives more than they hold, that a grant of the
+//!   Write right has a level ceiling, that a grant to an outside party has an end, and that somebody is left who
+//!   administers access. Each comes with the issue that brings its records or the list of the rights.
+//! - **How much there is.** A section has at most [`MAX_BYTES`](crate::canonical::MAX_BYTES) and
+//!   [`MAX_VALUES`](crate::canonical::MAX_VALUES). Neither a draft nor this check counts a whole section. Its
+//!   [document](crate::document) does, so a site can be right here and still have none.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,7 +37,7 @@ use std::iter::once;
 use crate::record::{GRANT, Presence, Record};
 use crate::rows::{Fields, Records, RowId};
 use crate::section::Section;
-use crate::value::{KeyType, Says, visible};
+use crate::value::{KeyType, Says, cut, name, visible};
 
 /// The first of many, and how many more there are. Whoever is told of a thousand has enough to do with a hundred, and
 /// one wrong name can be in every row of a site.
@@ -60,6 +71,15 @@ impl<T> Listed<T> {
 }
 
 impl<T> Listed<T> {
+    /// Adds one more. It is made only when there is room for it on the list.
+    pub(crate) fn add(&mut self, item: impl FnOnce() -> T) {
+        if self.first.len() < Self::MOST {
+            self.first.push(item());
+        } else {
+            self.more += 1;
+        }
+    }
+
     /// Adds those of another list, and what that one has left out.
     pub(crate) fn append(&mut self, other: Self) {
         self.extend(other.first);
@@ -79,16 +99,17 @@ impl<T> Default for Listed<T> {
 impl<T> Extend<T> for Listed<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
         for item in items {
-            if self.first.len() < Self::MOST {
-                self.first.push(item);
-            } else {
-                self.more += 1;
-            }
+            self.add(|| item);
         }
     }
 }
 
 /// A field of a row, or the row itself.
+///
+/// The names in it are for somebody to read. One that is longer than a name can be, [`LONGEST_TEXT`] bytes, is cut there
+/// and ends in the number of its bytes, as in `aaa... (3500000 bytes)`. No row is found by that.
+///
+/// [`LONGEST_TEXT`]: crate::value::LONGEST_TEXT
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     /// The row.
@@ -157,26 +178,35 @@ struct Site<'a> {
     sections: &'a BTreeMap<Section, Records>,
 }
 
+/// Whether the draft changes the row of this record that is found by this key. It is asked for every finding, also for
+/// one that is only counted.
+type IsDrafted<'a> = &'a dyn Fn(&str, &str) -> bool;
+
+/// Which row it is, by the name of its record and what it is found by, and which field of it.
+type At<'a> = (&'a str, &'a str, Option<&'a str>);
+
 /// What was found, in the rows that the draft changes and in the others.
 struct Findings<'a> {
-    is_drafted: &'a dyn Fn(&RowId) -> bool,
+    is_drafted: IsDrafted<'a>,
     drafted: Listed<Finding>,
     others: Listed<Finding>,
 }
 
 impl Findings<'_> {
-    fn add(&mut self, place: Place, problem: Problem) {
-        let is_drafted = (self.is_drafted)(&place.row);
+    /// Copies a name only for a finding that is listed. One row can have as many as a section has room for, and a key
+    /// that is nearly as long as the section.
+    fn add(&mut self, at: At<'_>, problem: Problem) {
+        let is_drafted = (self.is_drafted)(at.0, at.1);
         let list = if is_drafted {
             &mut self.drafted
         } else {
             &mut self.others
         };
-        list.extend([Finding {
-            place,
+        list.add(|| Finding {
+            place: place(at),
             problem,
             is_drafted,
-        }]);
+        });
     }
 }
 
@@ -192,7 +222,7 @@ const RULES: &[Rule] = &[a_grant_gives_a_role_or_a_right, everything_leads_somew
 pub(crate) fn check(
     declared: &[Record],
     sections: &BTreeMap<Section, Records>,
-    is_drafted: &dyn Fn(&RowId) -> bool,
+    is_drafted: IsDrafted<'_>,
 ) -> Listed<Finding> {
     let site = Site { declared, sections };
     let mut findings = Findings {
@@ -228,19 +258,19 @@ pub(crate) fn not_checked<'a>(
             Ok(Says::AWord) => false,
             Ok(Says::ItIsRight | Says::Key(..)) | Err(_) => true,
         };
-        (!is_checked).then(|| place(record.name, key, field))
+        (!is_checked).then(|| place((record.name, key, field)))
     })
 }
 
 fn each_row_is_as_declared(site: &Site<'_>, findings: &mut Findings<'_>) {
     for (record, name, key, fields) in site.rows() {
         let Some(record) = record else {
-            findings.add(place(name, key, None), Problem::NoSuchRecord);
+            findings.add((name, key, None), Problem::NoSuchRecord);
             continue;
         };
         for (field, says) in said(record, key, fields) {
             if let Err(problem) = says {
-                findings.add(place(name, key, field), problem);
+                findings.add((name, key, field), problem);
             }
         }
     }
@@ -257,7 +287,7 @@ fn a_grant_gives_a_role_or_a_right(site: &Site<'_>, findings: &mut Findings<'_>)
             [false, false] => Problem::NoRoleOrRight,
             _ => continue,
         };
-        findings.add(place(name, key, None), problem);
+        findings.add((name, key, None), problem);
     }
 }
 
@@ -274,7 +304,7 @@ fn everything_leads_somewhere(site: &Site<'_>, findings: &mut Findings<'_>) {
                 Ok(Says::ItIsRight | Says::AWord) | Err(_) => true,
             };
             if !is_there {
-                findings.add(place(name, key, field), Problem::LeadsNowhere);
+                findings.add((name, key, field), Problem::LeadsNowhere);
             }
         }
     }
@@ -334,19 +364,21 @@ fn is_there(fields: &Fields, name: &str) -> bool {
     fields.get(name).is_some_and(|value| !value.is_null())
 }
 
-fn place(record: &str, key: &str, field: Option<&str>) -> Place {
+fn place((record, key, field): At<'_>) -> Place {
     Place {
         row: RowId {
-            record: record.to_owned(),
-            key: key.to_owned(),
+            record: cut(record),
+            key: cut(key),
         },
-        field: field.map(str::to_owned),
+        field: field.map(cut),
     }
 }
 
+/// The key is in quotation marks, and so is the name of a record that is no word. Whatever stands in them, nobody takes
+/// it for a part of the sentence.
 impl fmt::Display for RowId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", visible(&self.record), visible(&self.key))
+        write!(f, "{} \"{}\"", name(&self.record), visible(&self.key))
     }
 }
 
@@ -355,7 +387,7 @@ impl fmt::Display for Place {
         self.row.fmt(f)?;
         self.field
             .as_ref()
-            .map_or(Ok(()), |field| write!(f, ", {}", visible(field)))
+            .map_or(Ok(()), |field| write!(f, ", {}", name(field)))
     }
 }
 

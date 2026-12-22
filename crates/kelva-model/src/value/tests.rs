@@ -88,6 +88,7 @@ fn a_row_is_found_by_what_its_record_says() {
     );
     let id = Says::Id(EntityKind::Point, &point);
     let grant = text_id::<kind::Grant>(1);
+    let (longest, too_long) = ("n".repeat(LONGEST_TEXT), "n".repeat(LONGEST_TEXT + 1));
     for (key_type, key, expected) in [
         (own, &*point, Ok(Says::ItIsRight)),
         (of, &point, Ok(id)),
@@ -96,7 +97,41 @@ fn a_row_is_found_by_what_its_record_says() {
         (of, "", Err(Problem::WrongType)),
         (KeyType::Name, "Operator 2", Ok(Says::ItIsRight)),
         (KeyType::Name, "", Err(Problem::WrongType)),
+        (KeyType::Name, "Operator\n2", Err(Problem::WrongType)),
+        (KeyType::Name, "Oper\u{202e}ator", Err(Problem::WrongType)),
+        (KeyType::Name, &longest, Ok(Says::ItIsRight)),
+        (KeyType::Name, &too_long, Err(Problem::WrongType)),
     ] {
         assert_eq!(key_type.of(key), expected, "{key_type:?}: {key}");
     }
+}
+
+/// Not what a person writes in their own script: that is what they have to recognise.
+#[test]
+fn only_what_nobody_can_see_or_what_ends_a_quotation_is_spelled_out() {
+    for (text, shown) in [
+        ("AHU 1 «Zuluft» Tür", "AHU 1 «Zuluft» Tür"),
+        ("e\u{301} नि", "e\u{301} नि"),
+        ("a\"b\\c", r#"a\"b\\c"#),
+        ("a\tb\r\n", r"a\tb\r\n"),
+        ("a\u{0}b\u{7}", r"a\u{0}b\u{7}"),
+        ("a\u{ad}\u{200c}\u{200d}b", r"a\u{ad}\u{200c}\u{200d}b"),
+        (
+            "\u{115f}\u{3164}\u{2800}\u{a0}",
+            r"\u{115f}\u{3164}\u{2800}\u{a0}",
+        ),
+        ("\u{202e}\u{2066}\u{feff}", r"\u{202e}\u{2066}\u{feff}"),
+    ] {
+        assert_eq!(visible(text), shown);
+    }
+    assert_eq!(name("level_ceiling"), "level_ceiling");
+    assert_eq!(name("Level ceiling"), "\"Level ceiling\"");
+}
+
+#[test]
+fn only_a_name_that_is_longer_than_any_can_be_is_cut() {
+    let longest = "n".repeat(LONGEST_TEXT);
+    assert_eq!(cut(&longest), longest);
+    let cut = cut(&format!("{longest}n"));
+    assert_eq!(cut, format!("{longest}... ({} bytes)", LONGEST_TEXT + 1));
 }

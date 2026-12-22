@@ -76,7 +76,7 @@ use std::fmt;
 use kelva_base::id::EntityKind;
 
 use crate::section::Section;
-use crate::value::{KeyType, ValueType};
+use crate::value::{KeyType, ValueType, visible};
 
 /// A kind of record of the site configuration.
 ///
@@ -354,10 +354,10 @@ impl Record {
 /// The most characters of an undeclared name that an error repeats.
 const LONGEST_SHOWN: usize = 64;
 
-/// A name that nobody declared, for an error: cut, and with every character that cannot be seen spelled out.
+/// A name that nobody declared, for an error: cut, and as [`visible`] shows it.
 pub(crate) fn shown(name: &str) -> String {
-    let start = name.chars().take(LONGEST_SHOWN);
-    start.flat_map(char::escape_debug).collect()
+    let start: String = name.chars().take(LONGEST_SHOWN).collect();
+    visible(&start)
 }
 
 /// Why a field may not be changed in this way.

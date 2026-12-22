@@ -132,17 +132,43 @@ fn scope(value: &Value) -> Result<Says<'_>, Problem> {
     }
 }
 
-/// `text` for somebody to read, with every [unsafe](is_unsafe) character spelled out.
+/// `text` for somebody to read, to stand in quotation marks. This is the one way in which the crate shows what somebody
+/// else wrote.
+///
+/// Every character is spelled out that is [unsafe](is_unsafe) or that [nobody can see](can_be_seen), but for the space,
+/// and so are the quotation mark and the backslash. A mark that belongs to the letter before it stays.
 pub(crate) fn visible(text: &str) -> String {
+    let is_plain = |ch: char| {
+        let can_be_seen = can_be_seen(ch.encode_utf8(&mut [0; 4]));
+        ch == ' ' || can_be_seen && !is_unsafe(ch) && !matches!(ch, '"' | '\\')
+    };
     let mut shown = String::with_capacity(text.len());
     for ch in text.chars() {
-        if is_unsafe(ch) {
-            shown.extend(ch.escape_unicode());
-        } else {
+        if is_plain(ch) {
             shown.push(ch);
+        } else {
+            shown.extend(ch.escape_default());
         }
     }
     shown
+}
+
+/// The name of a record or a field for somebody to read: a word as it is, and everything else in quotation marks.
+pub(crate) fn name(text: &str) -> String {
+    if is_word(text) {
+        text.to_owned()
+    } else {
+        format!("\"{}\"", visible(text))
+    }
+}
+
+/// `text`, cut when it is longer than [`LONGEST_TEXT`], with the number of its bytes behind it then.
+pub(crate) fn cut(text: &str) -> String {
+    if text.len() <= LONGEST_TEXT {
+        return text.to_owned();
+    }
+    let start = &text[..text.floor_char_boundary(LONGEST_TEXT)];
+    format!("{start}... ({} bytes)", text.len())
 }
 
 /// Whether `text` is one line of at most `longest` bytes that shows something and hides nothing.
