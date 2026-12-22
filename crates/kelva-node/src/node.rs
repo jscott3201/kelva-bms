@@ -5,8 +5,9 @@
 //!
 //! # The order of the start
 //!
-//! 1. The [store](Part::Store) is locked against a second node and opened, and the table of the fault events in
-//!    it. When its path turns out to lead elsewhere then, it is locked there too.
+//! 1. The [store](Part::Store) is locked against a second node and opened. When its path turns out to lead
+//!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
+//!    and the store [counts this start](kelva_base::store::start). Then the table of the fault events is opened.
 //! 2. The [driver](Part::Driver). It opens its link and asks nothing.
 //! 3. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
 //!    driver in its hand. So nothing can be written to a device before the ledger is open.
@@ -62,7 +63,8 @@ use std::io;
 use std::net::SocketAddr;
 
 use kelva_base::clock::Clock;
-use kelva_base::store::StoreError;
+use kelva_base::store::start::NotRaised;
+use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::{Driver, WatchRefused};
 use kelva_faults::recorder;
@@ -262,8 +264,11 @@ pub enum StartFailed {
     Asked,
     /// The store cannot be locked, or another node has it.
     Lock(NotLocked),
-    /// The store cannot be opened.
+    /// The store cannot be opened, or a table in it is not as this node makes it.
     Store(StoreError),
+    /// The store has not counted this start, or nobody knows whether it has. Without a number of its own the node
+    /// does not run. The next start goes on from what is on the disk then.
+    NotCounted(ChangeError<NotRaised>),
     /// The fault events in the store cannot be opened.
     Events(kelva_faults::store::StoreError),
     /// The driver does not take its settings.
@@ -292,6 +297,7 @@ impl fmt::Display for StartFailed {
             Self::Asked => f.write_str("the node was told to stop before it was up"),
             Self::Lock(error) => error.fmt(f),
             Self::Store(error) => write!(f, "the store cannot be opened: {error}"),
+            Self::NotCounted(error) => write!(f, "this start cannot be counted: {error}"),
             Self::Events(error) => {
                 write!(f, "the fault events in the store cannot be opened: {error}")
             }

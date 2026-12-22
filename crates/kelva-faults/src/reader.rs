@@ -29,7 +29,7 @@ use std::path::Path;
 use rusqlite::{Connection, Params, Transaction, params};
 
 use crate::event::StoredEvent;
-use crate::store::{self, COLUMNS, StoreError};
+use crate::store::{self, COLUMNS, SHAPE, StoreError};
 
 /// Reads the events while a recorder writes them, and changes nothing. Neither waits for the other.
 ///
@@ -126,12 +126,16 @@ fn events(
     which: &str,
     parameters: impl Params,
 ) -> Result<(Vec<StoredEvent>, Option<StoreError>), StoreError> {
-    let mut statement = moment.prepare(&format!("SELECT {COLUMNS} FROM faults_event {which}"))?;
-    let mut rows = statement.query(parameters)?;
+    let why = |error| store::why(moment, error);
+    let statement = moment.prepare(&format!("SELECT {COLUMNS} FROM faults_event {which}"));
+    let mut statement = statement.map_err(why)?;
+    let mut rows = statement.query(parameters).map_err(why)?;
     let mut events = Vec::new();
-    while let Some(row) = rows.next()? {
+    while let Some(row) = rows.next().map_err(why)? {
         match store::read(row) {
             Ok(event) => events.push(event),
+            // The row may be as the node wrote it. Whoever went on after it would never get the event.
+            Err(_) if SHAPE.is_altered(moment) => return Err(StoreError::OtherShape(SHAPE.name)),
             Err(error) => return Ok((events, Some(error))),
         }
     }

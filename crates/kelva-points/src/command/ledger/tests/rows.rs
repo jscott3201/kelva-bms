@@ -370,6 +370,7 @@ fn any_claim() -> impl Strategy<Value = Claim> {
                 rule,
                 text,
                 try_again_in: None,
+                altered_table: None,
             });
             (refused, ClaimState::Refused)
         }),

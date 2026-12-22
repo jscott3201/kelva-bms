@@ -3,17 +3,18 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use kelva_api::{State, WatchedRule, serve};
 use kelva_base::clock::Clock;
-use kelva_base::store::Store;
+use kelva_base::store::{Shape, Store, start as start_counter};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Recorder;
+use kelva_faults::store::SHAPE as EVENTS_SHAPE;
 use kelva_points::collection::Collector;
-use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands};
+use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
 use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
@@ -40,6 +41,10 @@ const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 /// How many connections wait at the port until the API takes them.
 const BACKLOG: u32 = 128;
+
+/// Every table that a running node has in the store. When the node begins to open those of another crate, they
+/// belong in here too.
+pub(super) const TABLES: [Shape; 3] = [start_counter::SHAPE, EVENTS_SHAPE, LEDGER_SHAPE];
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
@@ -78,6 +83,12 @@ where
     let another = move || StoreLock::take_another(&path, &held);
     let another = on_disk(Part::Store, another).await?;
     parts.locks.extend(another.map_err(StartFailed::Lock)?);
+
+    // No other node can have the store now, and nothing of this one uses it yet.
+    go_on(asked)?;
+    let counted = store.clone();
+    let start = on_disk(Part::Store, move || count_this_start(&counted)).await??;
+    info!(start, "this start has its number");
     started(Part::Store);
 
     go_on(asked)?;
@@ -123,7 +134,7 @@ where
 
     // The driver reads from here on, and the command path may ask it for what the ledger holds from before.
     let points = configuration.points().iter().map(|it| it.point.clone());
-    let intake = Intake::new(points, clock.clone(), count_of_starts(&clock));
+    let intake = Intake::new(points, clock.clone(), start);
     let intake = intake.map_err(StartFailed::Point)?;
     let latest = intake.latest_values();
     let sources = configuration.points().iter().map(|it| it.source.clone());
@@ -235,11 +246,16 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
     allowed.cloned().collect()
 }
 
-/// A number that is higher at each start. Nothing counts the starts yet, so this is the time of day in milliseconds.
-/// It is another one at each start also when the clock was set back, and only its order is wrong then.
-fn count_of_starts(clock: &Clock) -> u64 {
-    let since = clock.now().civil().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
+/// Gives the number of this start, which is higher than that of every start before it.
+///
+/// Every table is looked at before anything is written, so a store with a table of another shape is left as it was.
+/// The number is this start's only once it is stored: without that the next start could get the same one.
+fn count_this_start(store: &Store) -> Result<u64, StartFailed> {
+    store.check(&TABLES).map_err(StartFailed::Store)?;
+    let writer = store.writer(&[start_counter::SHAPE]);
+    let mut writer = writer.map_err(StartFailed::Store)?;
+    let counted = writer.change(start_counter::raise);
+    counted.map_err(StartFailed::NotCounted)
 }
 
 /// Says what the ledger holds from before, and what of it needs a person.

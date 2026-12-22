@@ -12,7 +12,7 @@ use tokio::time::{Instant, advance, sleep, sleep_until, timeout};
 
 use super::going_on::{ids, missed, with_many_events};
 use super::shown;
-use crate::answer::recording::StoreTrouble;
+use crate::answer::recording::StoreCause;
 use crate::limits::Limits;
 use crate::tests::support::*;
 
@@ -22,7 +22,7 @@ pub(super) fn two_ticks() -> Duration {
 }
 
 fn unavailable(cause: &str) -> Json {
-    json!({"is": "unavailable", "cause": cause})
+    json!({"is": "unavailable", "cause": cause, "table": null})
 }
 
 /// The next message with this name, whatever comes before it.
@@ -265,8 +265,8 @@ async fn an_id_that_nobody_knows_is_found_out_when_the_store_is_back() {
 #[tokio::test(start_paused = true)]
 async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time() {
     for (cause, after) in [
-        (StoreTrouble::Failed, Duration::ZERO),
-        (StoreTrouble::TookTooLong, Limits::default().store_time),
+        (StoreCause::Failed, Duration::ZERO),
+        (StoreCause::TookTooLong, Limits::default().store_time),
     ] {
         let mut site = Site::new();
         site.until_clear();
@@ -276,8 +276,8 @@ async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time(
         let expected = Instant::now() + Duration::from_millis(500) + after;
         let mut hanging = api.app.events.hang().await;
         sleep(Duration::from_secs(1)).await;
-        if cause == StoreTrouble::Failed {
-            let gone = "ALTER TABLE faults_event RENAME TO away";
+        if cause == StoreCause::Failed {
+            let gone = "DROP TABLE faults_event";
             site.sqlite().execute(gone, []).unwrap();
             sleep(Duration::from_secs(5)).await;
             drop(hanging);
@@ -290,7 +290,7 @@ async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time(
         let mut log = api.app.news.log.clone();
         let log = log.wait_for(|log| log.trouble.is_some()).await.unwrap();
         let trouble = log.trouble.unwrap();
-        assert_eq!(trouble.cause, cause);
+        assert_eq!(trouble.cause, cause.into());
         assert!(expected.elapsed() > Duration::from_secs(5));
         // As exact as a timer is.
         let first = expected.checked_sub(Duration::from_millis(10)).unwrap();
@@ -362,7 +362,7 @@ async fn a_store_that_is_in_trouble_again_right_after_a_reset_is_told_at_the_nex
 
         let mut hanging = None;
         if cause == "failed" {
-            let gone = "ALTER TABLE faults_event RENAME TO away";
+            let gone = "DROP TABLE faults_event";
             site.sqlite().execute(gone, []).unwrap();
         } else {
             hanging = Some(api.app.events.hang().await);
@@ -389,7 +389,9 @@ async fn a_store_that_is_broken_is_no_reason_to_have_no_stream() {
     sleep(Duration::from_secs(2)).await;
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
     let snapshot = follower.expect("snapshot").await;
-    assert_eq!(snapshot["event_log"], unavailable("failed"));
+    // The table is there by another name, and with the index of the node's.
+    let altered = json!({"is": "unavailable", "cause": "wrong_file", "table": "faults_event"});
+    assert_eq!(snapshot["event_log"], altered);
     assert_eq!(snapshot["last_events"], Json::Null);
     site.take(COUNTER, Value::Number(1.0));
     follower.expect("changes").await;

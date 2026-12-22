@@ -7,6 +7,7 @@ use kelva_bench_device::Point as Simulated;
 use kelva_drivers::bacnet::NetworkSettings;
 use kelva_points::command::{ClaimState, EndCause, Outcome, Sent};
 use kelva_points::sample::Value;
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
@@ -215,6 +216,54 @@ async fn a_claim_that_is_over_is_listed_when_the_store_does_not_know_that() {
     assert!(stopped.is_in_order(), "{stopped:?}");
     let ledger = building.ledger();
     assert_eq!(ledger, ["over - - replaced_by_another_writer"]);
+}
+
+/// Somebody altered the ledger while the node ran. The log names the table, a stop lets go of the values all the same,
+/// and the next start is refused.
+#[tokio::test(start_paused = true)]
+async fn a_stop_releases_the_values_when_the_table_of_the_claims_was_altered() {
+    let log = Log::new();
+    let (building, mut node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    store.execute_batch(alters).unwrap();
+    drop(store);
+    // The node finds out when it has something to store.
+    let off = json!({"kind": "boolean", "boolean": false});
+    let (status, refused) = node.api.command(fan(), off).await;
+    assert_eq!((status, &refused["code"]), (503, &json!("storage_failed")));
+    node.run_for(5).await;
+    let told = log.with("the ledger cannot store");
+    assert!(told[0].contains("the table points_claim "), "{told:?}");
+    let stopped = node.node.stop().await;
+    assert_eq!(building.slot(FAN).await, None);
+    let claims = stopped.claims.as_ref().unwrap();
+    assert_eq!((claims.on_the_equipment(), claims.not_recorded()), (0, 1));
+    drop(stopped);
+    let not_started = building.try_start("first").await.err().unwrap();
+    let words = not_started.to_string();
+    assert!(words.contains("the table points_claim "), "{words}");
+}
+
+/// The same with a device that does not answer. The value stays, and only the last lines say where: no node starts with
+/// this store, and one with a new store does not know of it.
+#[tokio::test(start_paused = true)]
+async fn a_stop_names_what_it_left_when_the_table_was_altered_and_the_device_is_silent() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    store.execute(alters, []).unwrap();
+    building.device.stop_answering();
+    let stopped = node.node.stop().await;
+    assert_eq!(stopped.claims.as_ref().unwrap().on_the_equipment(), 1);
+    let told = log.with("a claim is not released");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(&fan().to_string()), "{told:?}");
+    building.device.resume_answering();
+    assert_eq!(building.slot(FAN).await, Some(ON));
 }
 
 /// The store is gone, so the command is refused and nothing is sent for it. The store does not know of it either, and

@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod building;
+mod counting;
 mod order;
 mod releasing;
 mod remaining;

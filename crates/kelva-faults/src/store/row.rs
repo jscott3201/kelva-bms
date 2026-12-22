@@ -13,8 +13,8 @@ use rusqlite::types::FromSql;
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde::{Deserialize, Serialize};
 
-use super::StoreError;
 use super::code::Code;
+use super::{StoreError, why};
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject};
 
 /// What [`read`] needs in a row.
@@ -29,7 +29,7 @@ pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<(),
     let said = Said::from(&event.answer);
     let inputs: Vec<StoredInput> = event.inputs.iter().map(StoredInput::from).collect();
     let outputs: Vec<StoredOutput> = event.outputs.iter().map(StoredOutput::from).collect();
-    connection.execute(
+    let stored = connection.execute(
         "INSERT INTO faults_event (
             session, rule, equipment, program_key, content_id, engine_version, answer, reason,
             not_running, held_input, held_cause, engine_message, run_number, run_cause,
@@ -73,7 +73,8 @@ pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<(),
             ":frames_lost": count(event.lost.frames),
             ":events_lost": count(event.lost.events),
         },
-    )?;
+    );
+    stored.map_err(|error| why(connection, error))?;
     Ok(())
 }
 
@@ -90,7 +91,8 @@ pub(crate) fn is_the_last(
             params![event.subject.rule, event.subject.equipment.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()?;
+        .optional()
+        .map_err(|error| why(connection, error))?;
     Ok(last == Some((count(event.session), nanos(event.due))))
 }
 

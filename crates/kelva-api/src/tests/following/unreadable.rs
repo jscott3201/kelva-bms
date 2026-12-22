@@ -249,7 +249,7 @@ async fn a_damaged_part_of_the_file_keeps_no_later_event_from_anybody() {
     // One that has to read through it is told so, and hears of everything else.
     let mut stuck = Tap::open(&api, Some("0")).await;
     stuck.expect("snapshot").await;
-    let unavailable = json!({"is": "unavailable", "cause": "failed"});
+    let unavailable = json!({"is": "unavailable", "cause": "failed", "table": null});
     let told = next_of(&mut stuck, "event_log").await;
     assert_eq!(told.data["event_log"], unavailable);
 
