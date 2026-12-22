@@ -42,7 +42,8 @@ what Kelva does now, not why it was designed that way.
 11. **No site data.** A page is the same on every node: nothing from a site, its devices or its people
     gets onto it, and no script of it reads the API. The guide shares its address with the workspace,
     so this is a security rule (`docs/design/node-lifecycle-security.md`, "The guide's own content
-    security policy").
+    security policy"). For the same reason a page has no `<style>`, no frame, no video, and nothing
+    loaded from another address. The build will refuse them once the node serves the guide (AIO-362).
 
 A page is written when its feature lands, in the same pull request, never ahead of it.
 

@@ -151,7 +151,8 @@ TLS on the HTTPS listener is version 1.3 only by default, with hybrid post-quant
 
 The workspace is served under rules the operator workspace note (AIO-175) relies on:
 
-- **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; the page cannot be framed by another site. HSTS is sent on every response. The guide has a policy of its own (below).
+- **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; no page of the node can be framed at all (`frame-ancestors 'none'`). HSTS is sent on every response. The guide has a policy of its own (below).
+- **Opener policy:** every answer outside `/help/` has `Cross-Origin-Opener-Policy: same-origin`, and no answer under `/help/` has it. So the workspace and a page of the guide never hold each other's window, whichever opened the other.
 - **Session cookie:** `__Host-` prefixed, `Secure`, `HttpOnly`, `SameSite=Strict`, holding only the opaque session id (AIO-17). The workspace keeps no token in browser storage.
 - **Uploads:** images (floor plans, photos) are raster only (PNG, JPEG, WebP, at most 8 MB and 8,000 px a side), and the node decodes each in the limited child process and keeps only the image it wrote itself; SVG and anything else are refused. A PDF (at most 50 MB) is kept as it came, never parsed, and always sent as a download. An upload is one raw `application/octet-stream` body with a stated length, never a form ([file-store.md](file-store.md)).
 - **Stop switch reset:** with node administration, behind the Administrator right and a fresh sign-in, never in the header.
@@ -167,16 +168,41 @@ The guide at `/help/` cannot run under the workspace's policy. Its search is Web
 | `style-src` | `'self'` | Style sheets from the node only |
 | `style-src-attr` | `'unsafe-inline'` | Colours of code samples and indents of the page's contents |
 | `img-src` | `'self' data:` | Small icons inside the style sheets |
-| `font-src`, `connect-src`, `worker-src` | `'self'` | Fonts, and the search's index and worker |
-| `base-uri`, `form-action`, `frame-ancestors` | `'none'` | No other site can frame a page, and no page posts a form or moves its own base address |
+| `font-src`, `worker-src` | `'self'` | Fonts, and the search's worker |
+| `connect-src` | `https://<host>/help/pagefind/`, with the port where it is not 443; `'self'` on an IPv6 address | The search's own folder, and nothing else of the node |
+| `base-uri`, `form-action`, `frame-ancestors` | `'none'` | Nobody can frame a page, and no page posts a form or moves its own base address |
 
 - **Never `'unsafe-inline'` or `'unsafe-eval'` for scripts.** The guide has the workspace's origin, so a script that runs in it acts with the reader's session. `'wasm-unsafe-eval'` lets WebAssembly compile and does not let text run as JavaScript.
-- **No page of the guide shows site data.** The guide is fixed when the binary is built and is the same on every node. No text from the site, its devices, its people or its agents gets onto a page of it, and no script of it reads the API. The policy cannot hold this line, because `connect-src 'self'` covers the API too, so the review of each guide change does. A generated page (the API and settings reference, AIO-359) is made from the repository at build time. A page that needs the site's own values belongs in the workspace.
-- **The build makes the list of hashes.** The step that embeds the guide reads every built page, the not-found page included, and embeds the hashes beside the files. Nobody keeps the list by hand.
-- **What the policy would refuse fails that step.** It names the page and what it found: an event handler attribute (`onclick` and its like), a `javascript:` address, a `<style>` element, or a script, style sheet, image, font or frame from another address. An update of the generator then cannot break a page that no browser test opens.
+- **No script of the guide can call the API directly,** because `connect-src` names the search's own folder. Nothing under `/help/pagefind/` redirects, since a browser no longer looks at the path after a redirect. The opener policy above closes the way round it, through a window of the workspace. A script can still make the browser send a GET, as an image or a link does. It cannot read the answer, and a GET changes nothing.
+- **On an IPv6 address the API stays within reach.** Browsers never match a source that names one, and the search would find nothing. So the node sends `'self'` there, and a script of the guide could then call the API.
+- **`<host>` comes from the node, never from the request.** The door's check of `Host` holds on the network listener as it does on the loopback API: a request is served only when its host is one of the names and addresses in the node's certificate. The header is made from the entry that matched. A wildcard in a site's own certificate matches a host for the door, but gives no entry to write, so the node sends `'self'` there too. A named proxy passes the browser's `Host` on unchanged.
+- **What the guide still shares with the workspace is the browser's storage.** A script of the guide could read or change a person's unsent input and the files that the workspace's service worker keeps. No token and no building data is there. The service worker therefore checks each kept file before it uses it ([operator-workspace.md](operator-workspace.md), “Phone layout for the technician”). For unsent input nothing does, and that stays open.
+- **No page of the guide shows site data.** The guide is fixed when the binary is built and is the same on every node. No text from the site, its devices, its people or its agents gets onto a page of it, and no script of it reads the API. A generated page (the API and settings reference, AIO-359) is made from the repository at build time. A page that needs the site's own values belongs in the workspace. Two tests hold this: the build step refuses a script that contains `/api/`, and the browser test fails when a page asks for anything outside `/help/`.
+- **One header.** Every answer has exactly one policy. With two, a browser enforces both and the search stops. The not-found page and the script of the search's worker have the guide's.
 - **The node sends the policy as a header,** because `frame-ancestors` has no effect in a `meta` element. The copy of the guide on GitHub Pages does not get it: that copy has an origin of its own and no session to protect.
+- **`/help` redirects to `/help/`.**
 
-The tests that AIO-362 owes, against a node: in a browser, every page of the guide and its not-found page load without a violation and a search finds a result; an inline script that is not in the list does not run; `/` has the workspace's policy and `/help/` has this one. The search is also tried in Firefox and Safari, by hand once where no job runs them, because it depends on `'wasm-unsafe-eval'`. The policy was tried on 2026-12-22 on the built guide of 9 pages in Chromium only: no violation, and the search worked. Under the workspace's policy the search found nothing.
+**The build step.** A script in `scripts/`, with the HTML parser of Python's standard library, reads every built page, the not-found page included, and writes one file that the binary embeds beside the guide: the SHA-256 hash of each inline script, whatever its `type`, over the text with LF line ends, as a browser counts it. One list serves all pages. The gate and the release build both run it, and nobody keeps the list by hand. It fails, naming the page, on:
+
+- an event handler attribute (`onclick` and its like), a `javascript:` address, or a `<style>` element;
+- any `<iframe>`, `<frame>`, `<object>`, `<embed>`, `<audio>`, `<video>`, `<form>`, `<base>` or `<link rel="manifest">`;
+- any `<meta http-equiv>` that sets a policy or a refresh;
+- a script, style sheet, image, font, preload, prefetch or preconnect whose address is not under `/help/` (a relative one counts from its file), also inside style sheets and `style` attributes; `data:` is allowed for images only;
+- a script of the guide, inline or in a file, that contains `/api/`;
+- more than 40 hashes (9 today).
+
+Links that a person follows may go anywhere. An address outside `/help/` has to fail here because the node answers it with the workspace's entry page and no error. An update of the generator then cannot break a page that no browser test opens. The generator's fetching ahead is off (`prefetch: false` in `guide/astro.config.mjs`): Firefox refuses it under this policy each time the pointer rests on a link, and the policy is not widened for it.
+
+**The tests that AIO-362 owes, in a browser against a node.** AIO-362 brings the repository's first browser job, a part of the gate with Chromium and Firefox. The workspace's suite (S4, AIO-412) joins it at v0.5 Watch.
+
+- Every page of the guide and its not-found page load without a violation. A search finds a result on a name, on an IPv4 address and on an IPv6 address.
+- The test also rests on a link, opens the narrow menu, changes the theme and copies a code block.
+- An inline script that is not in the list does not run. A call of the API from a page of the guide is refused, on a name and on an IPv4 address.
+- Neither the workspace nor the guide can reach the other's window.
+- `/` has the workspace's policy and `/help/` has this one, each once.
+- Safari: the same by hand, once, with the result on the issue.
+
+**Tried on 2026-12-22** on the built guide of 9 pages and a throwaway server: the policy with `connect-src 'self'` in Chromium and Firefox, without a violation apart from the fetching ahead; and the source with a path and the opener policy in both, with the results above. Under the workspace's policy the search found nothing. Not tried: Safari, phones, HTTPS, a service worker and a real node.
 
 ### The network exposure statement
 
