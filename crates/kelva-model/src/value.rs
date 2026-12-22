@@ -132,15 +132,22 @@ fn scope(value: &Value) -> Result<Says<'_>, Problem> {
     }
 }
 
-/// `text` for somebody to read, to stand in quotation marks. This is the one way in which the crate shows what somebody
-/// else wrote.
-///
-/// Every character is spelled out that is [unsafe](is_unsafe) or that [nobody can see](can_be_seen), but for the space,
-/// and so are the quotation mark and the backslash. A mark that belongs to the letter before it stays.
+/// `text` for somebody to read, to stand in quotation marks: as [`spelled_out`] shows it, and with the quotation mark and
+/// the backslash spelled out as well.
 pub(crate) fn visible(text: &str) -> String {
+    spelled_out(text, &['"', '\\'])
+}
+
+/// `text` for somebody to read, with every character spelled out that is [unsafe](is_unsafe) or that
+/// [nobody can see](can_be_seen), but for the space, and with these as well. A mark that belongs to the letter before it
+/// stays.
+///
+/// This is the one way in which the crate shows what somebody else wrote. A canonical text needs none beside the hidden
+/// ones: it has its own quotation marks, and those that stand inside of them have a backslash before them.
+pub(crate) fn spelled_out(text: &str, these: &[char]) -> String {
     let is_plain = |ch: char| {
         let can_be_seen = can_be_seen(ch.encode_utf8(&mut [0; 4]));
-        ch == ' ' || can_be_seen && !is_unsafe(ch) && !matches!(ch, '"' | '\\')
+        ch == ' ' || can_be_seen && !is_unsafe(ch) && !these.contains(&ch)
     };
     let mut shown = String::with_capacity(text.len());
     for ch in text.chars() {

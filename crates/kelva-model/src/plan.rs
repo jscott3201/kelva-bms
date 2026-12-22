@@ -30,7 +30,9 @@
 //! [Another open draft](OtherDrafts) that changes the same row is named in the plan. It blocks nothing: the first one that
 //! is published wins, and the plan of the other shows then that the row is another.
 
+mod compared;
 mod others;
+mod shown;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -80,7 +82,8 @@ pub struct PlanToken {
     pub head: Option<HeadRef>,
 }
 
-/// What a draft would do. Its debug form shows neither the title nor what a row says.
+/// What a draft would do. As text it is a difference that a person can read. Its debug form shows neither the title nor
+/// what a row says.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Plan {
     /// What names it.

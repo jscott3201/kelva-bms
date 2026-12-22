@@ -86,6 +86,7 @@ async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Bui
         "before": "running",
         "after": "stopping",
         "cause": "ended_unasked",
+        "held_back": 0,
         "not_stored_before": 0,
     });
     assert_eq!(changes(&building), [changed]);
