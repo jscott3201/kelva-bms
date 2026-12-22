@@ -22,13 +22,15 @@ not apply.
   device replaced by another with the same address.
 - **Restart.** A crash between recording an intent and acting on it; boot with claims, cases or
   schedules in flight; a snapshot older than its limit.
-- **Time.** Tokio's paused clock, never a real sleep. A case that is stepped is written as rows with
-  `kelva_base::cases`. Whatever stores a monotonic time needs a row with `restart()` and one with
-  `power_returns()`: the stored time means something after the first and nothing after the second.
-  Monotonic time for ages and periods, UTC for records; daylight saving transitions, leap days and a
-  clock that jumps. From AIO-405 on, also lost time: the wall clock goes forward an hour and the
-  monotonic clock does not, once with a trusted clock on both sides (leases get shorter) and once
-  without (they do not).
+- **Time.** Never a real sleep. Code reads the node's clock: step a `SimulatedClock`, and Tokio's paused
+  clock by the same amount where the code also waits. A case that is stepped is written as rows with
+  `kelva_base::cases`. Whatever stores a monotonic time is tested across a restart of the program and
+  one of the machine, in rows `restart()` and `power_returns()`: the stored time means something after
+  the first and nothing after the second. Rows do not reach the command path, so its tests do both by
+  hand, with the same `BootId` and then with another. Monotonic time for ages and periods, UTC for
+  records; daylight saving transitions, leap days and a clock that jumps. From AIO-405 on, also lost
+  time: the wall clock goes forward an hour and the monotonic clock does not, once with a trusted clock
+  on both sides (leases get shorter) and once without (they do not).
 - **Concurrency.** No lock held across an await; cancellation of a task midway; two writers to the
   same point.
 - **Limits.** The first value past every cap and page size; a full disk or queue.

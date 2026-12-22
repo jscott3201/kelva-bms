@@ -43,9 +43,14 @@ with its date, so that the lead can check it on its issue.
    hostile input is bounded.
 5. **Buildable:** no vague bound, missing unit, missing failure case or setting without a default. For a
    state or a timer, walk through a restart, a lost connection and two people at once.
-6. **Ids and case numbers:** no prefix of the prefix register stands for two kinds. The index check holds
-   that each cited case of the threat model exists once. Whether the case says what the citing passage
-   claims is yours to read.
+6. **Ids and case numbers.** A record that the note adds, and that something outside its crate names, has a
+   prefix or is named by its digest or by its parent's id (`data-and-service-patterns.md`, "Identity"). No
+   prefix stands for two kinds, counting the register (`configuration-identity.md`, "The prefix register")
+   and the ones that "Identity" proposes. No number stands for two acceptance cases of
+   `settings-and-rights.md`, and nothing checks that. The index check refuses a number that two cases of
+   the threat model have, and a citation of a case that does not exist, but only in the forms that its
+   header lists. A citation in any other form, and whether a case says what the citing passage claims, are
+   yours to read.
 7. **Hygiene:** the standing rules on links, names and standard text hold. The index check runs in the
    pull request's `CI OK`: say whether it is green on the commit you covered.
 
