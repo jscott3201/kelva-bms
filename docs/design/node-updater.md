@@ -279,8 +279,6 @@ settings"; AIO-915):
   files, can finish a swap after a power cut and never put an open switch where a closed one was.
 - The build that wrote the replaced store reads it, since that store may have a newer layout than the incoming build
   knows. If even that build cannot read it, the switch is closed.
-- The same step handles standing remote access for outside parties. A rollback leaves the setting off and no outside
-  grant with a flag, as a restore does. A return keeps the setting on, and a flag, only where the replaced store has it too.
 - A return that closes a switch for that reason raises a High node alarm that says so and names the console command that opens it,
   so that a person who ran the update from afar knows why they are out.
 - A restore on a clean box starts with it closed ([configuration-identity.md](configuration-identity.md), "Restore").

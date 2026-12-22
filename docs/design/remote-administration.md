@@ -185,7 +185,8 @@ session (`setting_remote_cannot_widen`):
 
 **An update is no way round this** (design lead, 2026-12-22). Where an update lets an outside party's flagged grant do
 more with something that the running build already has, through a built-in role, a site-defined role or a right that
-the grant holds, accepting it widens that grant. The preflight lists those grants, and then:
+the grant holds, accepting it widens that grant. A grant whose flag has ended does not count. The preflight lists the
+grants that do, and then:
 
 - In a remote session the accept is refused to everyone (`setting_remote_cannot_widen`).
 - In a local session only an owner administrator may accept it (`access_needs_owner_administrator`), so an outside
@@ -195,11 +196,6 @@ the grant holds, accepting it widens that grant. The preflight lists those grant
 
 The refusal names the grants. An update that lets no flagged grant do more is not held up, and none of this lets an
 update in by itself: any difference in who may do what makes the result "not all same", and a person accepts it.
-
-**Going back is not refused,** because a bad build must never hold a site. A person's rollback leaves
-the setting off and every outside grant without its flag, as a restore does. After an automatic return the setting is
-on, and a grant has its flag, only where that is so in both stores. The step that takes over the remote access switch
-does this ([`node-updater.md`](node-updater.md), "Remote access stays closed").
 
 Before the site is owner-held nobody can turn standing access on.
 
