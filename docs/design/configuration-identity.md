@@ -102,7 +102,7 @@ A later entity takes a prefix from its own note and registers it here. Two thing
 - **Names are labels.** A name can change at any time in one action. Two siblings with the same name are allowed and flagged, never refused.
 - **Addresses are attributes.** A BACnet object identifier, a device instance or a Modbus register belongs to the point’s address row. Re-addressing changes no id.
 - **One id in every surface.** The API, the event stream, the text files, the history store and the audit trail all use the same id. A URL may accept a name for convenience, and the node resolves it to the id before anything is stored.
-- **Which records get an id.** Immutable content is named by its SHA-256. Anything another crate, the API, a URL, an export or the journal names gets a prefix, registered by the issue that builds it. A row reached only through its parent is keyed by the parent id and an ordinal, and a surrogate integer key never leaves its crate. The rule, and the seventeen prefixes it proposes for records the notes name without one, are in [Data schema and service patterns](data-and-service-patterns.md#identity) (accepted 2026-12-19).
+- **Which records get an id.** Immutable content is named by its SHA-256. Anything another crate, the API, a URL, an export or the journal names gets a prefix, registered by the issue that builds it. A row reached only through its parent is keyed by the parent id and an ordinal, and a surrogate integer key never leaves its crate. The rule, and the nineteen prefixes it proposes for records the notes name without one, are in [Data schema and service patterns](data-and-service-patterns.md#identity) (accepted 2026-12-19).
 
 ### Cases a name-based system gets wrong
 
