@@ -22,7 +22,7 @@ lead moves the rules in when the release opens.
 - A sample carries value, quality (ok, stale, bad, down, disabled, never read), device flags,
   source time, monotonic age, via and reason. A point is "never read" until its first sample, or
   "down" once its device does not answer.
-  Source time is the node's receive time with the boot counter and a sequence number: the time the
+  Source time is the node's receive time with the start counter and a sequence number: the time the
   answer arrived, from the clock port. The device's own time is for logs only. "Fault" is a device
   flag and a fault rule's answer, never a quality.
 - A driver hands over a plain sample that its contract defines. This crate converts and checks it,

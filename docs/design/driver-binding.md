@@ -255,7 +255,7 @@ For every enabled point the point table holds the latest sample:
 | value | Typed by the point’s kind, in the point’s unit |
 | quality | ok, stale, bad, down, disabled or never read. “Fault” is kept for fault rules and cases (AIO-16) |
 | flags | What the device says about the value: in alarm, fault, overridden, out of service |
-| source time | The node’s receive time, with the boot counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
+| source time | The node’s receive time, with the start counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
 | age | From the node’s monotonic clock, so a clock change cannot make an old value look fresh |
 | via | First read, notification, poll, check read, or read-back after a command. The last is what the driver read after a write, and it says nothing about how often the point is collected; the panel, history and the audit show it in those words (design lead, 2026-12-22, AIO-920) |
 | reason | Why the quality is not ok, in the driver’s words |
@@ -343,7 +343,7 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | Rule | Detail |
 | --- | --- |
 | The host never calls or subscribes to a driver | It samples the latest-value table at the start of each frame. There is no queue from a driver to the engine thread |
-| What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, boot counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
+| What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, start counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
 | Who decides what | This layer decides when a point is stale and reports it. The host decides what a sequence or rule sees for an input that is not ok. The driver layer never substitutes a value |
 | What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. A fault rule input offers hold only. The binding also carries the two settings for device flags (fault: hold by default; out of service: pass by default). The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
 | Maximum age | A binding may tighten the point’s limit and never loosen it. A freshness no class can meet is refused when the binding is made |
@@ -593,7 +593,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 1. pt\_ ids are minted at import; enable is a flag (DF4; AIO-109, AIO-201).
 2. Three point source kinds in one id space: field, published (AIO-194) and writable node-held (AIO-165). Host outputs and host-provided inputs are published points (boundary items; DF13).
 3. The quality state is “bad” with its cause; “fault” is kept for fault rules and cases; flags stay apart from quality (DF6, DF9; AIO-179).
-4. Each sample carries the node’s receive time, the boot counter and a sequence number; device time is for logs only (DF10; AIO-118).
+4. Each sample carries the node’s receive time, the start counter and a sequence number; device time is for logs only (DF10; AIO-118).
 5. Readers that judge state re-read the latest-value table after a stream overflow and record the gap (DF15; AIO-81, AIO-179).
 6. Stored numbers tied to a point are in the point’s unit; display units only at the edge (DF11).
 7. The binding range narrows the point range and never widens it; the host’s gate is the one gate (DF7).

@@ -336,7 +336,7 @@ The service is Rust, in the `kelva-alarms` crate, inside the one node binary, an
 | `shelf` | Who, why, until when; also out of service records |
 | `alarm_class`, `route_step`, `destination` | Classes, routes and where messages go |
 | `outbox`, `delivery_attempt` | The per-destination queues and their history |
-| `base_journal` | The journal, owned by `kelva-base` (AIO-79) and listed here because the alarm service writes to it and reads it |
+| `base_journal` | The journal, owned by `kelva-base` (AIO-611) and listed here because the alarm service writes to it and reads it |
 
 Current alarm state is also held in memory for evaluation, and is written before any notification is queued.
 

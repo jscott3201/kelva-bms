@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Accepted by the owner on 2026-12-19. Design only: nothing here is built or measured.
 
-**Since acceptance.** The branches this note cites (AIO-68, AIO-70) have merged, and the shared store opener it proposes is now in `kelva-base` behind the feature `store` (kelva pull request 38). Where a sentence below says “on the branch”, “in progress” or “moves to `kelva-base`”, read it as done. The build lead’s review of 20 December corrected this file against the built code: the primary id convention, the start counter and the boot id, the error codes, the value of a point and the clock rule. The proposals marked “Proposed” below (the identity rule, the 50 ms lock budget, the journal envelope, the 16 KB body cap and the others) are adopted as the design lead’s call and change by pull request; D14 is decided.
+**Since acceptance.** The branches this note cites (AIO-68, AIO-70) have merged, and the shared store opener it proposes is now in `kelva-base` behind the feature `store` (kelva pull request 38). Where a sentence below says “on the branch”, “in progress” or “moves to `kelva-base`”, read it as done. The build lead’s review of 20 December corrected this file against the built code: the primary id convention, the start counter and the boot id, the error codes, the value of a point and the clock rule. The proposals marked “Proposed” below (the identity rule, the 50 ms lock budget, the journal envelope, the caps of a journal entry and the others) are adopted as the design lead’s call and change by pull request; D14 is decided.
 
 ## Summary and recommendation
 
@@ -185,18 +185,18 @@ Ids are never deleted, so a reference can only dangle through a bug. A record pa
 
 ## Shared types and the journal envelope
 
-A handful of types cross every crate. Most exist already; three are missing and belong in `kelva-base` because the journal needs them, so they come with AIO-79 rather than as a widening of that crate.
+A handful of types cross every crate. Most exist already; the rest belong in `kelva-base` because the journal needs them, and come with the issue that the table names.
 
 | Type | What it carries | Home | State |
 | --- | --- | --- | --- |
 | `Id<K>`, `EntityId`, the register | Minted ids, typed by kind | `kelva-base` | Merged (PR 11) |
 | `Clock`, `Moment` | A monotonic and a civil time read together | `kelva-base` | Merged (PR 16) |
-| Start counter | Which start of the node a record belongs to: orders records and restarts across the node’s life | `kelva-base` | AIO-457. Used by the journal (`start`), history receive stamps and the API’s sample field. Until it lands, the node uses time of day as a stand-in; the field now called `boot` is renamed when it does. Older passages that call it the “boot counter” (`histories.md`, `driver-binding.md`, the `points.md` rule) are renamed by the AIO-449 sweep |
+| Start counter | Which start of the node a record belongs to: orders records and restarts across the node’s life | `kelva-base` | AIO-457. Used by the journal (`start`), history receive stamps and the API’s sample field. Until it lands, the node uses time of day as a stand-in; the field now called `boot` is renamed when it does |
 | `BootId` | Which run of the operating system’s boot clock a monotonic time belongs to | `kelva-base`, beside the clock, from AIO-611 on (`kelva_points::command::BootId` until then); `kelva-node` reads the operating system’s id | Merged; moves with AIO-611, because the journal stores it. The claim ledger stores deadlines beside it (`made_in_boot`, `ends_in_boot`), so a lease stays valid across a node restart in the same boot. Never folded into the start counter, which would void every lease at every restart |
-| `Digest` | A SHA-256, stored as 32 bytes, printed as hex | `kelva-base` | Proposed: the hash chain needs it. `ProgramKey` (runtime, merged) wraps it |
+| `Digest` | A SHA-256, stored as 32 bytes, printed as hex | `kelva-base` | AIO-110; the hash chain uses it. `ProgramKey` (runtime, merged) wraps it |
 | `Actor` | Who acted: principal id, display name at the time, sponsor for an agent, session or token, origin, and how the name is known: signed in, only given by the caller (the build lead’s answers, D7), or the node’s own. The id is missing only for a person whose name the caller gave and for “at the device, actor unknown” | `kelva-base` | AIO-611 |
 | Node service (`sv_`) | A part of the node that acts on its own, such as the node itself at a start: a code from one closed list in `kelva-base`, and the id this site gave it (“Who acts when nobody asked”) | `kelva-base` | AIO-611 |
-| `SiteRevisionRef` | A site revision number and the digest of the section relied on | `kelva-base` | Proposed: cited by bindings, history epochs, the stream and the journal |
+| `SiteRevisionRef` | A site revision number and the digest of the section relied on | `kelva-base` | AIO-110; cited by bindings, history epochs, the stream and the journal |
 | Driver `Sample`, `Value`, `DeviceText` | What a device sent, unjudged | `kelva-drivers` | Merged (AIO-68) |
 | `Observation`, `Value`, `Quality`, `DeviceFlags`, `FieldText` | The node’s judged value, quality kept apart from the device’s flags | `kelva-points` | Merged (PR 22); the collection code converts driver samples into it |
 | Unit register (`Unit`, `Scale`) | QUDT code, difference flag, engine spelling, protocol codes | `kelva-points` | One unit merged; the register as accepted in the units note |
@@ -212,32 +212,58 @@ AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit r
 | --- | --- | --- |
 | `sequence` | Both | One sequence for the node, assigned inside the writer’s transaction |
 | `previous_hash`, `hash` | Both | SHA-256 over the stored bytes of every other field, `previous_hash` and the entry’s `base_journal_subject` rows included (“What the hash covers”), so a body schema changed in place before 1.0 leaves old entries verifiable. A store conversion from the first real site never rewrites entries: it appends one entry that names the layouts converted from and to, and the chain runs on through it |
-| `at_utc_us` | Both | The node’s civil time when the act happened. Order is by `sequence`, never by time. An act recorded late (a release made from memory while storage failed) gets a later `sequence`, keeps the time it happened and is marked as recorded late |
-| `recorded_late` | AIO-17 | Whether the entry was stored after its act and not with it. `at_utc_us`, `boot_ns` and `clock_trusted` are then those of the act |
+| `at_utc_us` | Both | The node’s civil time when the act happened. Order is by `sequence`, never by time. An act recorded late (a release made from memory while storage failed) gets a later `sequence`, keeps the time it happened and is marked as recorded late (“The stamp of an act”) |
+| `recorded_late` | AIO-17 | Whether the entry was stored after its act and not with it |
 | `clock_trusted` | Alarm handling | Whether the node’s clock was trusted at `at_utc_us`. The one clock trust gate (AIO-83) answers, never the caller; until it exists every entry says no, as the claim ledger does |
 | `start`, `boot`, `boot_ns` | AIO-17 | The start counter, the boot id and the boot-clock reading, so a gap or a clock step is measurable |
 | `source_utc_us` | AIO-79 | The device’s or sender’s own time, where there is one; never used for order |
 | `kind` | AIO-79 | `<crate>.<thing>.<what happened>`, such as `points.claim.placed`, from a closed list per crate |
-| `operation` | AIO-17 | The API catalog name when a call caused it; empty for the node’s own acts |
-| Actor fields | Both, widened | The `Actor` type above |
-| `subject` and `base_journal_subject` rows | Both | The main reference in the entry (an id, or a parent id and ordinal such as `fc_…/3`, stored as text with its kind), and every other id it touched in a side table, so “everything about `eq_…`” is an indexed read |
+| `operation` | AIO-17 | The API catalog name when a call caused it; missing for the node’s own acts |
+| `actor_kind`, `actor`, `actor_name`, `actor_sponsor`, `actor_session`, `actor_origin`, `actor_known` | Both, widened | The `Actor` type above: its kind (person, agent, application, node service, or at the device and unknown), its id, its display name at the time, the sponsor, the session or token, where the call came from, and how the name is known |
+| `subject`, `subject_kind` and the `base_journal_subject` rows | Both | The main reference in the entry (an id, or a parent id and ordinal such as `fc_…/3`, stored as text with its kind), and every other id it touched in a side table, so “everything about `eq_…`” is an indexed read |
 | `outcome`, `reason` | AIO-17 | For acts that can be refused: applied, shadowed, refused, failed, unknown, with the stable reason code |
 | `body` | Both | JSON, one schema per kind, of at most 16,384 bytes as stored; a bigger record is stored by its owner and cited by id. The group id of a bulk act is in the body of the kinds that have one |
 
 **How a crate appends.** The append function takes the caller’s open `BEGIN IMMEDIATE` transaction, reads the last sequence and hash under the write lock, and writes the entry. The change and its entry commit together or not at all. Because the whole file has one writer at a time, the chain needs no lock of its own, even with a connection per crate.
 
-**What the hash covers.** Every column of the entry but `hash`, in the order of the table, then the number of its `base_journal_subject` rows and each of them, ordered by the text of the id. Every value goes in with its length, and a missing one differs from an empty one, so no two entries give the same bytes. The module header writes the bytes down and a test holds one entry with its known hash, because the checker outside the node has to work out the same. The first entry has 32 zero bytes as its previous hash. An id is in the side table once for an entry, and the main subject is not repeated there.
+**What the hash covers.** SHA-256 over these columns of the entry, in this order: `sequence`, `previous_hash`, `at_utc_us`, `recorded_late`, `clock_trusted`, `start`, `boot`, `boot_ns`, `source_utc_us`, `kind`, `operation`, `actor_kind`, `actor`, `actor_name`, `actor_sponsor`, `actor_session`, `actor_origin`, `actor_known`, `subject`, `subject_kind`, `outcome`, `reason`, `body`. Then come the number of its `base_journal_subject` rows and each row’s id and kind, ordered by the bytes of the id. An id is there once for an entry, and the main subject is not repeated. The bytes are:
 
-**The caps** (design lead, 2026-12-22). A body over 16,384 bytes, or more than 1,024 side subjects, is refused with a typed error, and the change it belongs to is given up with it. Both are fixed floors and not settings. An act that touches more, such as a publish, names the record that lists them. A refusal must never keep equipment held: the kinds that lower authority (a release, an expiry, a stop) have only fields of bounded size, and a test stores each of those kinds with every field at its longest.
+- Each value begins with one byte: 0 when it is missing, and nothing follows; 1 when it is there. Then come its length in bytes, as an unsigned 64-bit number with the highest byte first, and its bytes.
+- An integer or a boolean is 8 bytes, signed, highest byte first. Text is its UTF-8 bytes, and a blob is as it is. The body is the stored text, never written out anew.
+- The number of side rows has the form of a length, with nothing before it.
+- The first entry has 32 zero bytes as its previous hash.
 
-**Who acts when nobody asked** (design lead, 2026-12-22). A node service has an `sv_` id like every principal. The table `base_service` in `kelva-base` holds one row for each: its id and its code. It is an entity table with no configured field, so no site revision carries it: it is in the bundle and not in the site export. The codes are one closed list in `kelva-base`, with the display name of each; the issue that builds a service adds its row, as with the prefix register. The id is minted in the transaction of the service’s first entry, never changes and is never deleted. The first code is `node`, for the node’s own process.
+A test holds one entry with its known bytes and hash, because the checker outside the node has to work out the same. An export therefore carries the body as the stored text. An entry is hashed over the columns of the layout in which it was written: a later conversion that adds a column changes no old hash, and the conversion’s own entry says from where on the new columns count.
+
+**What may be missing.** `source_utc_us`, `operation`, `actor_sponsor`, `actor_session` and `actor_origin` where there is none. `actor` for a person whose name the caller gave. `actor`, `actor_name` and `actor_known` for “at the device, actor unknown”. `outcome` for a fact that nobody could refuse, and `reason` where the outcome has none. `start` for an entry that a `kelva` step writes while no node runs. Nothing else is ever missing, and none of these is written as an empty text.
+
+**The stamp of an act** (design lead, 2026-12-22). `at_utc_us`, `clock_trusted`, `start`, `boot` and `boot_ns` are one stamp, taken when the act happens, and only `kelva-base` makes one. An act that goes ahead from memory keeps its stamp with the change that waits, so there are never more late entries than changes waiting, and each crate states its bound (for the ledger, one for each claim it holds). They wait in memory only and so always belong to the start that stores them. What was not stored when the process ended is lost, and what the next start does about a claim is an act of its own.
+
+**A second try after “not known”.** Whoever tries a change again looks first, in the same transaction, whether it is there already, and then appends nothing.
+
+**The caps** (design lead, 2026-12-22). A body has at most 16,384 bytes, and an entry at most 1,024 side subjects. Both are fixed floors and not settings. They are checked when the entry is built, before any transaction begins. More is refused with a typed error that is not a storage error, and only the change it belongs to is given up; other changes that wait go on. An act that touches more, such as a publish, names the record that lists them.
+
+**A cap never keeps equipment held.** A kind that lowers authority (a release, an expiry, a stop) has only fields of bounded size, names a small fixed number of side subjects and holds no list. An act that ends many claims writes one entry for each of them, and one for itself with the counts; the group id in their bodies joins them. A test stores each such kind with every field and every side subject at its longest. If such an entry is refused all the same, the release still goes to the equipment, as when storage fails, and the log says so.
+
+**Indexes.** The side table by id, and `base_journal` by `subject` and by `kind`, each with the `sequence`. A start finds the entries of the start before it by `kind`, so it does not walk the journal while it holds the lock.
+
+**Who acts when nobody asked** (design lead, 2026-12-22). A node service has an `sv_` id like every principal. The table `base_service` in `kelva-base` holds one row for each: its id and its code. It is an entity table with no configured field, so no site revision carries it: it is in the bundle and not in the site export. The codes are one closed list in `kelva-base`, with the display name of each; the issue that builds a service adds its row, as with the prefix register. The code has a unique index and no `CHECK` with the list, unlike other enumerations, since each new service would otherwise change the table. The id is minted in the transaction of the service’s first entry and is kept in memory only once that is stored. It never changes and is never deleted, and a copy or a restore of the store keeps it. The first code is `node`, for the node’s own process.
 
 **The start and the stop of the node** (design lead, 2026-12-22). Two kinds, both by the service `node`, which is also their subject:
 
-- `node.process.started`, in the transaction that raises the start counter. Its body has the version of the node and of the engine, and how the run before ended: there was none, it stopped (with the sequence of that entry), or it stopped without notice.
-- `node.process.stopped`, the last thing the node itself writes before it closes the store. It is there whenever the node came to its own end, also when a start failed after its number was counted. Its body has the cause (asked, a part ended, the start failed; a later issue adds its own), which parts were given up because they did not stop in time, and how many claims were left. A part that was given up may still write until the process ends, so an entry of the same start can follow this one.
+- `node.process.started`, in the transaction that raises the start counter. If it is not stored, or nobody knows whether it was, the node does not start, just as when its number cannot be stored. Its body has the version of the node and of the engine, and how the run before ended:
+  - **First start:** no start was counted before.
+  - **Stopped:** the start before left its stop entry, whose sequence is named.
+  - **Without notice:** the start before left its start entry and no stop entry. That is a kill, a loss of power, or a store that did not take the last entry, also where the process never learned that its start was stored.
+  - **Not known:** the journal cannot say. The start before has no start entry, because it was counted before there was a journal; or the store was restored since, and a bundle is copied from a running node.
+- `node.process.stopped`, the last thing the node itself writes before it closes the store. It is there whenever the node came to its own end, also when a start failed after its number was counted. It is a step of its own, after every part has ended or was given up, with a limit of 10 s, because a part that was given up can hold the lock for 5 s and a dead disk never answers. Past the limit the log says so and the process ends. Its body has:
+  - the cause, as a code and the part it concerns, with no free text: asked, a part ended, the start failed. A panic’s own text stays in the log, since it can quote a device and has no bound;
+  - which parts were given up because they did not stop in time;
+  - how many claims may still be on the equipment, those that could not be read included, and how many ends the store does not have. Both are “not known” when the start failed before the ledger was open.
 
-“Stopped without notice” therefore means a kill, a loss of power, or a store that could not take the last entry. It says nothing about whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
+A part that was given up may still write until the process ends, so an entry of the same start can follow the stop entry. A core fault writes a stop entry too, with a cause of its own, in one change with its crash record and inside the 5 s in which it ends the process ([supervision-recovery.md](supervision-recovery.md); AIO-541).
+
+None of this says whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
 
 **Kinds as a surface.** Each kind’s body type generates its JSON Schema, and the gate checks the list in, as it does for the API catalog. A new or changed kind is then a visible diff with a changelog fragment, and the stream, webhooks and exports read the same shapes.
 

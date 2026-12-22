@@ -53,8 +53,11 @@ corrected.
 - A write that raises authority goes to equipment only if its change is stored. A release, an
   expiry or a stop never waits for storage: it goes ahead from memory and is recorded when
   storage returns (pattern 10).
-- A journal body has at most 16,384 bytes and an entry at most 1,024 side subjects; more is refused with
-  the change. A kind that lowers authority has only bounded fields, so its entry always fits (AIO-611).
+- A journal body has at most 16,384 bytes and an entry at most 1,024 side subjects, checked before the
+  transaction; more is refused with its change, and that is not a storage error. A kind that lowers
+  authority has only bounded fields and no list: many ended claims are one entry each. If its entry is
+  refused all the same, the release still goes to the equipment (AIO-611).
+- Only `kelva-base` stamps an act (time, trust, start, boot, boot clock). A late entry keeps the stamp.
 - The node's own acts name a node service: a code from the closed list in `kelva-base`, with its `sv_`
   id in `base_service`.
 - Error and reason codes are snake_case words of one shared enumeration.
@@ -64,7 +67,7 @@ corrected.
 - The `//!` header names the design note and lists the crate's record kinds.
 - Ports (the clock, the store, a sibling's trait) are taken at construction; no global state. The
   clock port decides ages, deadlines and leases; runtime timers only wait.
-- Once the journal exists (AIO-79), every change someone else must see writes a journal kind with
+- Once the journal exists (AIO-611), every change someone else must see writes a journal kind with
   a schema.
 - Every queue has a cap and a dropped count; every input is bounded before it is parsed.
 - Tests on a simulated clock cover restart, a clock step, a full queue, a store of another shape and,
