@@ -17,6 +17,8 @@ store = ["dep:rusqlite"]
 
 [dependencies]
 rusqlite = { workspace = true, optional = true }
+# The digest that names content. The engine uses the same version.
+sha2 = "0.10.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The monotonic clock that counts while the system is suspended, which std does not read.
