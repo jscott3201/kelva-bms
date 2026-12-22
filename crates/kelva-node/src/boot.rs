@@ -80,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_the_machine_does_not_name_has_the_time_of_the_node_s_clock_in_its_name() {
+    fn where_the_machine_names_no_run_the_name_has_the_time_that_the_clock_tells() {
         let clock =
             SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_nanos(1_234_567)).clock();
         let run = boot(Path::new("/nowhere/boot_id"), &clock).unwrap();
