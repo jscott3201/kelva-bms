@@ -78,6 +78,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `bn_` `dp_` | Binding, deployment | This note, for sequence deployment (AIO-31) |
 | `us_` `ag_` `sv_` `ap_` | Person, agent, node service, outside application | This note |
 | `gt_` `tk_` `se_` | Grant, token, secret | This note |
+| `rl_` | Site-defined role. A built-in role has none: it is named by its code | This note (AIO-559) |
 | `dr_` | Draft | This note |
 | `jn_` | Journal: which one a cursor belongs to. An older copy of the store that is put in place (a restore, the return or rollback of an update) gets a new id | Data and service patterns (AIO-617) |
 | `pg_` | Program record | Sequence deployment (AIO-31) |
@@ -568,6 +569,13 @@ Every right, including those other notes name, is declared once in the rights re
 ### Starter roles
 
 Nine built-in roles ship: six read from the first eleven personas and the roles the accepted notes already name, and Security administrator, Owner and Analyst, added after the persona reviews (owner, 2026-12-21). They are fixed and readable. Site-defined roles, composed from the rights register, join them in the first release (owner, 2026-12-20, changing the timing of question 9; [settings-and-rights.md](settings-and-rights.md)).
+
+**Built-in roles are part of the software** (design lead, 2026-12-22, on the build lead's question in AIO-723). They come with the build, generated from the rights register, and are never rows of the `access` section, so nobody can edit or empty one and the first setup can grant `administrator` on an empty store. Four things follow:
+
+- **How a grant names a role.** By the code of a built-in role, such as `administrator`, or by the id of a site-defined one (`rl_`). The two forms cannot be mistaken for each other, so a site's role never takes the place of a built-in one, also not of one that a later build adds. A rename of a site-defined role changes no grant. Validate refuses a code that this build does not have and an id that the revision does not hold. A group row names a role the same way.
+- **An update can change what a built-in role holds,** without a site revision. So the preflight of an update lists what each built-in role gains and loses. A change among the rights that the running build already has makes the result “not all same”, so a person reads and accepts it and no automatic update brings it in. A right that is new in the build is listed and does not count. The journal entry of the update carries the same list.
+- **What somebody could do on a past day** follows from the site revision of that day and the build that ran, which the journal names at each start.
+- **Until site-defined roles ship** (AIO-559), publish refuses every row of `role`, so none is stored before the checks on it exist.
 
 The rights register's “Held by role” column is the authority; this table summarises it, and where they differ the register wins (AIO-841).
 

@@ -243,7 +243,8 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 
 The fixed roles still ship. From `v0.11.2`, before the first release, a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
 
-- A site-defined role is a named set of rights from the register, built as a Cedar action group.
+- A site-defined role is a named set of rights from the register, built as a Cedar action group. It is a row with an id of its own (`rl_`), and a grant names that id. The built-in roles come with the build and are not rows ([configuration-identity.md](configuration-identity.md), “Starter roles”).
+- Its name is a label for people and decides nothing. So that nobody is misled by it, the name holds only characters that can be seen and single spaces between words, has no space at either end, and is refused when it looks like the name of a built-in role or of another role on the site: the comparison ignores case and uses Unicode's rule for characters that look alike (UTS #39). Every screen and every explanation says whether a role is built in or the site's own (design lead, 2026-12-22).
 - It never holds a by-name right (Emergency level, Until released, Shelve Critical). A publish-time check refuses a role that names one.
 - A role assigned to an agent never holds a right whose agent column says never; the same check refuses it.
 - It is never wider than Administrator, and nobody creates or edits a role wider than their own rights.

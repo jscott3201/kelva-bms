@@ -56,7 +56,8 @@ lead moves the rules in when the release opens.
   `kelva-base` and physical units named by unit-register key.
 - Rights: every right is declared once in the rights register, with whether an agent may ever
   hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
-  role never holds a by-name right, and editing a role you hold is refused.
+  role never holds a by-name right, and editing a role you hold is refused. The built-in roles come with the
+  build and are never rows: a grant names one by its code, and a site-defined role by its id (`rl_`).
 
 ## Logs
 

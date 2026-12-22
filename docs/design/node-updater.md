@@ -174,7 +174,9 @@ failed versions unless the request carries `retry_failed`. Unpacking:
 **Preflight.** The updater starts the new build in check mode, as `kelva`, in a transient unit with the node's
 sandbox, on copies of the store and of the history SQLite file the check makes for itself, so a broken conversion of either shows before the node stops. It captures the check's output into its own directory
 and keeps a preflight record binding the release digest, the running build, the store's published head revision as
-the check reported it, and the output's digest. The node shows that output to a person. A `switch` is accepted only
+the check reported it, and the output's digest. The node shows that output to a person. The output also
+lists what each built-in role gains and loses; a change among the rights that the running build has counts as not
+"same" ([`configuration-identity.md`](configuration-identity.md), "Starter roles"). A `switch` is accepted only
 against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
 with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
