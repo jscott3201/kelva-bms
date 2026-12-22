@@ -1,31 +1,35 @@
 #!/usr/bin/env python3
-"""Refuse a file that only tests use where the coverage of its crate counts it as code.
+"""Refuse a file that only tests use when it has none of the places that this repository takes for tests.
 
     python3 scripts/check-test-modules.py    check its own cases, then this repository (gate hygiene)
 
-The coverage tool leaves out a file in a folder named tests and a file named tests.rs. In another place
-such a file counts, and the numbers of its crate are not those of its own code (docs/testing.md,
-"Coverage"). So this looks at each `mod name;` that only tests have, and refuses it when its file has
-another place than those two, also one of the few others that the tool leaves out, such as more_tests.rs:
+Those places are a folder named tests and the name tests.rs, and the coverage tool leaves both out. In most
+others such a file counts, and the numbers of its crate are not those of its own code (docs/testing.md,
+"Coverage"). So this looks at each `mod name;` that only tests have, and at the file that it means:
 
-- one under a cfg that nothing but a test turns on: cfg(test), cfg(all(test, unix)). One that a build can
-  turn on, such as cfg(any(test, feature = "x")), passes;
+- one under a cfg that nothing but a test turns on: cfg(test), cfg(all(test, unix));
 - one inside a module, or in a file, that only tests have. The file of a module inside `mod tests` lies in
-  tests/ by itself, so this finds a #[path] that leads out of there. A file that the crate has too passes.
+  tests/ by itself, so this finds a #[path] that leads out of there;
+- one that a cfg_attr with a path gives another file in a test, or in every build but a test;
+- a file that says #![cfg(test)] of itself.
 
-A file that says #![cfg(test)] of itself is refused in the same way. So is a `mod name;` of the tests whose
-file is not found, because nobody could say where it counts. It reads what git tracks and new files that git
-does not ignore.
+A file that a build has too passes, and a bench or an example is no build. What a feature can turn on passes
+as well, cfg(any(test, feature = "x")), and it counts: three files of kelva-base do, under simulated-clock. A
+`mod` line of the tests whose file is not found is refused, because nobody could say where it counts. It
+reads what git tracks and new files that git does not ignore.
 
-It does not see a file that an include! takes in, a `mod` line or a cfg that a macro writes, and a cfg inside
-a cfg_attr. It takes each cfg for itself and every condition but `test` as one that can be on or off, so it
-passes two that only together leave nothing but tests. Nor does it look for the reverse, code of the crate in
-a folder named tests, which no coverage counts.
+It does not see:
+
+- a file that an include! takes in, and what a macro writes, a cfg_select! too;
+- a cfg inside a cfg_attr, and two cfgs that only together leave nothing but tests: each is taken for itself,
+  and every condition but `test`, `true` and `false` as one that can be on or off;
+- a file with nothing in it but items that are each under a cfg(test);
+- a #[path] on a `mod name { ... }`, which moves the files of the modules in it;
+- the reverse, code of the crate in a folder named tests, which no coverage counts.
 """
 
 from __future__ import annotations
 
-import itertools
 import os
 import re
 import subprocess
@@ -34,36 +38,22 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
+from rust_text import blanked
+
 ROOT = Path(__file__).resolve().parent.parent
-# A comment, or what can hold a quote or a bracket that means nothing: a raw string, a string, a character. A
-# block comment can hold others, so only its beginning is here.
-PIECE = re.compile(
-    r"""//[^\n]*|/\*|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:\\.[^']*|[^\\'])'""", re.DOTALL
-)
-BLOCK_EDGE = re.compile(r"/\*|\*/")
 # The beginning of an attribute, a module, or the end of whatever an attribute stands on.
 TOKEN = re.compile(r"#\s*(!?)\s*\[|\bmod\s+(?:r#)?(\w+)\s*([;{])|[{};]")
 CFG = re.compile(r"\s*cfg\s*\((.*)\)\s*", re.DOTALL)
-PATH = re.compile(r'\s*path\s*=\s*r?#*"([^"]*)"')
-
-
-def blanked(text: str) -> str:
-    """The source with its comments, strings and characters as spaces, so that all else stays in its place."""
-    code, at = [], 0
-    while piece := PIECE.search(text, at):
-        end, depth = piece.end(), int(piece[0] == "/*")
-        while depth and (edge := BLOCK_EDGE.search(text, end)):
-            end, depth = edge.end(), depth + (1 if edge[0] == "/*" else -1)
-        code += [text[at : piece.start()], re.sub(r"[^\n]", " ", text[piece.start() : end])]
-        at = end
-    return "".join(code) + text[at:]
+# A path, with the condition of the cfg_attr that it is in. Its file stands behind, and only in the text itself.
+PATH = re.compile(r"\s*(?:cfg_attr\s*\((.*),\s*)?path\s*=", re.DOTALL)
+STRING = re.compile(r'\s*r?#*"([^"]*)"')
 
 
 def values(words: list[str], test: bool) -> set[bool]:
     """What the condition at the front of `words` can be, with `test` as given. Takes it off."""
     word = words.pop(0)
     if words[:1] != ["("]:
-        return {test} if word == "test" else {True, False}
+        return {"test": {test}, "true": {True}, "false": {False}}.get(word, {True, False})
     words.pop(0)
     parts = []
     while words[0] != ")":
@@ -72,15 +62,16 @@ def values(words: list[str], test: bool) -> set[bool]:
     if word == "not":
         return {not value for value in parts[0]}
     if word in ("all", "any"):
-        return {(all if word == "all" else any)(row) for row in itertools.product(*parts)}
+        # One part decides, false for all and true for any, or every part is the other.
+        for_all, for_one = (True, False) if word == "all" else (False, True)
+        can = {for_all} if all(for_all in part for part in parts) else set()
+        return can | {for_one} if any(for_one in part for part in parts) else can
     return {True, False}
 
 
-def only_in_tests(attribute: str) -> bool:
-    """Whether this is a cfg that nothing but a test turns on."""
-    if not (condition := CFG.fullmatch(attribute)):
-        return False
-    words = re.findall(r"\w+|[()]", condition[1])
+def only_in_tests(condition: str) -> bool:
+    """Whether nothing but a test turns the condition on that the text begins with."""
+    words = re.findall(r"\w+|[()]", condition)
     return True in values(words[:], test=True) and True not in values(words, test=False)
 
 
@@ -92,72 +83,91 @@ def end_of_attribute(code: str, at: int) -> int:
     return at - 1
 
 
-def is_left_out(name: str) -> bool:
-    """Whether the file has a place that no coverage counts."""
+def is_for_tests(name: str) -> bool:
+    """Whether the file has one of the two places."""
     *folders, file = PurePosixPath(name).parts
     return "tests" in folders or file == "tests.rs"
 
 
-def modules(name: str, text: str) -> Iterator[tuple[int, bool, list[str]]]:
-    """Each `mod name;` of a file: its line, whether only tests have it, and the files that it can mean.
-
-    A file that says #![cfg(test)] comes as such a line that means the file itself.
-    """
-    code = blanked(text)
+def files_of(name: str, opened: tuple[str, ...], module: str, path: str | None) -> list[str]:
+    """Where the file of a module can be, inside the modules `opened` of the file `name`: the first that is there."""
     folder, stem = PurePosixPath(name).parent, PurePosixPath(name).stem
     # A module of lib.rs lies beside it, one of rule.rs in rule/. The root of a binary, src/bin/tool.rs, looks
     # like rule.rs and has its modules beside it, and so has a file that a #[path] names.
-    homes = [folder] if stem in ("lib", "main", "mod") else [folder / stem, folder]
+    homes = [folder] if stem in ("lib", "main", "mod") or (path and not opened) else [folder / stem, folder]
+    ends = [path] if path else [f"{module}.rs", f"{module}/mod.rs"]
+    return [os.path.normpath(home.joinpath(*opened, end)) for home in homes for end in ends]
+
+
+def modules(name: str, text: str) -> Iterator[tuple[int, bool, list[list[str]]]]:
+    """Each `mod name;` of a file: its line, whether only tests have it so, and where each of its files can be.
+
+    It has more than one file when a cfg_attr has a path, and comes twice when only some of them are for tests.
+    A file that says #![cfg(test)] comes as such a line that means the file itself.
+    """
+    code = blanked(text)
     # The blocks around the place, the file first: the modules that are open, and whether only tests have it.
-    around: list[tuple[tuple[str, ...], bool]] = [((), is_left_out(name))]
-    for_tests, path, at = False, None, 0
+    around: list[tuple[tuple[str, ...], bool]] = [((), is_for_tests(name))]
+    # What the attributes say of the next item: the path, and each other one with its condition.
+    for_tests, own, others, at = False, None, [], 0
     while token := TOKEN.search(code, at):
         at = token.end()
         line = code.count("\n", 0, token.start()) + 1
         opened, inherited = around[-1]
         if token[1] is not None:
             end = end_of_attribute(code, at)
-            if only_in_tests(code[at:end]):
+            cfg, path = CFG.fullmatch(code[at:end]), PATH.match(code[at:end])
+            if cfg and only_in_tests(cfg[1]):
                 if token[1]:
                     around[-1] = (opened, True)
                     if len(around) == 1:
-                        yield line, True, [name]
+                        yield line, True, [[name]]
                 else:
                     for_tests = True
-            elif named := PATH.match(text, at, end):
-                path = named[1]
+            elif path and (file := STRING.match(text, at + path.end())):
+                if path[1] is None:
+                    own = file[1]
+                else:
+                    others.append((file[1], path[1]))
             at = end
             continue
         only = inherited or for_tests
         if token[3] == ";":
-            ends = [path] if path else [f"{token[2]}.rs", f"{token[2]}/mod.rs"]
-            places = [folder] if path and not opened else homes
-            files = [place.joinpath(*opened, end) for place in places for end in ends]
-            yield line, only, [os.path.normpath(file) for file in files]
+            found = [(path, only or only_in_tests(condition)) for path, condition in others]
+            # Its own file is for tests alone too when every build but a test has another.
+            found.append((own, only or any(only_in_tests(f"not({condition})") for _, condition in others)))
+            for in_tests in (True, False):
+                files = [files_of(name, opened, token[2], path) for path, those in found if those == in_tests]
+                if files:
+                    yield line, in_tests, files
         elif token[0].endswith("{"):
             around.append((opened + ((token[2],) if token[2] else ()), only))
         elif token[0] == "}" and len(around) > 1:
             around.pop()
-        for_tests, path = False, None
+        for_tests, own, others = False, None, []
 
 
-def refused(sources: dict[str, str]) -> list[str]:
-    """What is wrong with the modules of these source files, given by their names."""
+def refused(sources: dict[str, str]) -> tuple[list[str], list[str]]:
+    """The modules of these source files, by name, that have another place, and those that have no file."""
     in_tests, in_a_build = [], set()
     for name, text in sources.items():
-        for line, only, files in modules(name, text):
-            file = next((file for file in files if file in sources), None)
+        # What a bench or an example takes in is not the crate's own for that.
+        is_a_build = not {"benches", "examples"} & set(PurePosixPath(name).parts[:-1])
+        for line, only, places in modules(name, text):
+            files = [next((file for file in place if file in sources), None) for place in places]
             if only:
-                in_tests.append((name, line, file, files))
-            else:
-                in_a_build.add(file)
-    found = []
-    for name, line, file, files in in_tests:
-        if file is None:
-            found.append(f"{name}:{line}: only tests have this module, and there is no {' or '.join(files)}")
-        elif not is_left_out(file) and (file == name or file not in in_a_build):
-            found.append(f"{name}:{line}: only tests use {file}")
-    return found
+                in_tests.append((name, line, [file for file in files if file], places))
+            elif is_a_build:
+                in_a_build.update(files)
+    misplaced, not_found = [], []
+    for name, line, files, places in in_tests:
+        if not files:
+            looked = " or ".join(file for place in places for file in place)
+            not_found.append(f"{name}:{line}: only tests have this module, and there is no {looked}")
+        for file in files:
+            if not is_for_tests(file) and (file == name or file not in in_a_build):
+                misplaced.append(f"{name}:{line}: only tests use {file}")
+    return misplaced, not_found
 
 
 def sources_of(root: Path, environment: dict[str, str] | None = None) -> dict[str, str]:
@@ -193,9 +203,17 @@ CASES: dict[str, Case] = {
     ),
     "not_the_opposite_of_tests": (LIB, "#[cfg(not(not(test)))]\nmod a;", {"src/a.rs": ""}, (2, "src/a.rs")),
     "a_cfg_beside_another": (LIB, "#[cfg(test)]\n#[cfg(unix)]\nmod a;", {"src/a.rs": ""}, (3, "src/a.rs")),
+    "tests_or_never": (LIB, "#[cfg(any(test, false, not(true)))]\nmod a;", {"src/a.rs": ""}, (2, "src/a.rs")),
     "every_build_but_a_test": (LIB, "#[cfg(not(test))]\nmod a;", {"src/a.rs": ""}, None),
     "nothing_at_all": (LIB, "#[cfg(any())]\nmod a;", {"src/a.rs": ""}, None),
     "what_a_build_can_turn_on": (LIB, '#[cfg(any(test, feature = "x"))]\nmod a;', {"src/a.rs": ""}, None),
+    "one_of_many_things": (
+        LIB,
+        f"#[cfg(any({', '.join(f'x{number}' for number in range(40))}, test))]\nmod a;",
+        {"src/a.rs": ""},
+        None,
+    ),
+    "a_word_for_the_documentation": (LIB, "#[doc(cfg(test))]\nmod a;", {"src/a.rs": ""}, None),
     "a_feature_with_the_name_of_tests": (LIB, '#[cfg(feature = "test")]\nmod a;', {"src/a.rs": ""}, None),
     "a_condition_with_brackets_of_its_own": (LIB, "#[cfg(version(test))]\nmod a;", {"src/a.rs": ""}, None),
     "text_about_it": (
@@ -203,18 +221,6 @@ CASES: dict[str, Case] = {
         '// #[cfg(test)]\n/* /* */ #[cfg(test)] */\n#[doc = "#[cfg(test)]"]\n#[doc = r"#[cfg(test)]"]\nmod a;',
         {"src/a.rs": ""},
         None,
-    ),
-    "one_after_a_quote_in_a_character": (
-        LIB,
-        "const Q: char = '\"';\n#[cfg(test)]\nmod a;\nconst R: char = '\"';",
-        {"src/a.rs": ""},
-        (3, "src/a.rs"),
-    ),
-    "one_after_a_quote_in_a_raw_string": (
-        LIB,
-        'const Q: &str = r#"a " b"#;\n#[cfg(test)]\nmod a;\nconst R: &str = "";',
-        {"src/a.rs": ""},
-        (3, "src/a.rs"),
     ),
     "a_cfg_on_the_item_before": (
         LIB,
@@ -276,6 +282,18 @@ CASES: dict[str, Case] = {
     ),
     "a_name_that_is_a_keyword": (LIB, "#[cfg(test)]\nmod r#type;", {"src/type.rs": ""}, (2, "src/type.rs")),
     "a_path": (RULE, '#[cfg(test)]\n#[path = "b/c.rs"]\nmod a;', {"src/b/c.rs": ""}, (3, "src/b/c.rs")),
+    "a_path_counts_from_the_folder_of_the_file": (
+        RULE,
+        '#[cfg(test)]\n#[path = "b/c.rs"]\nmod a;',
+        {"src/b/c.rs": "", "src/rule/b/c.rs": ""},
+        (3, "src/b/c.rs"),
+    ),
+    "a_path_with_a_comment_in_it": (
+        LIB,
+        '#[cfg(test)]\n#[path /* */ = "b.rs"]\nmod a;',
+        {"src/b.rs": ""},
+        (3, "src/b.rs"),
+    ),
     "a_path_into_tests": (RULE, '#[cfg(test)]\n#[path = "tests/c.rs"]\nmod a;', {"src/tests/c.rs": ""}, None),
     "a_path_in_a_module_in_the_same_file": (
         RULE,
@@ -295,6 +313,37 @@ CASES: dict[str, Case] = {
         {"src/a.rs": ""},
         (2, "src/a.rs"),
     ),
+    "another_path_in_a_test": (
+        LIB,
+        '#[cfg_attr(test, allow(x), path = "b.rs")]\nmod a;',
+        {"src/a.rs": "", "src/b.rs": ""},
+        (2, "src/b.rs"),
+    ),
+    "another_path_in_every_build_but_a_test": (
+        LIB,
+        '#[cfg_attr(not(test), path = "b.rs")]\nmod a;',
+        {"src/a.rs": "", "src/b.rs": ""},
+        (2, "src/a.rs"),
+    ),
+    "a_path_for_a_test_and_one_for_a_build": (
+        LIB,
+        '#[cfg_attr(test, path = "b.rs")]\n#[cfg_attr(not(test), path = "c.rs")]\nmod a;',
+        {"src/b.rs": "", "src/c.rs": ""},
+        (3, "src/b.rs"),
+    ),
+    "another_path_on_the_module_before": (
+        LIB,
+        '#[cfg_attr(not(test), path = "c.rs")]\nmod tests;\nmod a;',
+        {"src/tests.rs": "", "src/c.rs": "", "src/a.rs": ""},
+        None,
+    ),
+    "a_path_into_tests_on_one_system": (
+        LIB,
+        '#[cfg(test)]\n#[cfg_attr(unix, path = "tests/unix.rs")]\nmod a;',
+        {"src/tests/unix.rs": ""},
+        None,
+    ),
+    "an_attribute_without_a_path_in_a_test": (LIB, "#[cfg_attr(test, allow(x))]\nmod a;", {"src/a.rs": ""}, None),
     "a_module_of_an_integration_test": (MAIN, "mod a;", {"tests/it/a.rs": ""}, None),
     "code_that_only_an_integration_test_has": (
         MAIN,
@@ -307,6 +356,24 @@ CASES: dict[str, Case] = {
         '#[path = "../../src/a.rs"]\nmod a;',
         {"src/a.rs": "", LIB: "mod a;"},
         None,
+    ),
+    "code_that_the_crate_has_on_one_system": (
+        MAIN,
+        '#[path = "../../src/b.rs"]\nmod a;',
+        {"src/a.rs": "", "src/b.rs": "", LIB: '#[cfg_attr(unix, path = "b.rs")]\nmod a;'},
+        None,
+    ),
+    "tests_that_a_bench_has_too": (
+        LIB,
+        "#[cfg(test)]\nmod a;",
+        {"src/a.rs": "", "benches/scan.rs": '#[path = "../src/a.rs"]\nmod a;'},
+        (2, "src/a.rs"),
+    ),
+    "tests_that_an_example_has_too": (
+        LIB,
+        "#[cfg(test)]\nmod a;",
+        {"src/a.rs": "", "examples/demo.rs": '#[path = "../src/a.rs"]\nmod a;'},
+        (2, "src/a.rs"),
     ),
     "a_file_that_says_it_of_itself": ("src/a.rs", "//! It.\n#![cfg(test)]", {LIB: "mod a;"}, (2, "src/a.rs")),
     "tests_that_say_it_of_themselves": ("src/tests.rs", "#![cfg(test)]", {LIB: "mod tests;"}, None),
@@ -322,9 +389,9 @@ def failures_of_the_cases() -> list[str]:
 
     for case, (name, text, others, want) in CASES.items():
         said = [] if want is None else [f"{name}:{want[0]}: only tests use {want[1]}"]
-        expect(case, refused({name: text, **others}), said)
+        expect(case, refused({name: text, **others}), (said, []))
     said = "src/lib.rs:2: only tests have this module, and there is no src/a.rs or src/a/mod.rs"
-    expect("a_file_that_is_not_there", refused({LIB: "#[cfg(test)]\nmod a;\nmod b;"}), [said])
+    expect("a_file_that_is_not_there", refused({LIB: "#[cfg(test)]\nmod a;\nmod b;"}), ([], [said]))
 
     with tempfile.TemporaryDirectory() as folder:
         # The caller's git settings, ignore file and repository have no say in the case.
@@ -349,13 +416,24 @@ def main() -> None:
     sources = sources_of(ROOT)
     if not sources:
         sys.exit("FAIL: git lists no Rust file, so nothing was checked")
-    if found := refused(sources):
-        sys.exit(
-            "FAIL: a file that only tests use counts as code in the coverage of its crate:\n"
-            + "\n".join(found)
+    misplaced, not_found = refused(sources)
+    if misplaced:
+        print(
+            "FAIL: a file that only tests use has none of the places that this repository takes for tests:\n"
+            + "\n".join(misplaced)
             + "\nPut it in a folder named tests, as a module of the tests that use it, or of the crate's own"
-            + " src/tests.rs when several do (docs/testing.md, Coverage)."
+            + " src/tests.rs when several do (docs/testing.md, Coverage).",
+            file=sys.stderr,
         )
+    if not_found:
+        print(
+            "FAIL: this check finds no file for a module that only tests have:\n"
+            + "\n".join(not_found)
+            + "\nDeclare it in a way that the check can follow. Its header names what it does not see.",
+            file=sys.stderr,
+        )
+    if misplaced or not_found:
+        sys.exit(1)
     print("Every file that only tests use has a place that no coverage counts.")
 
 

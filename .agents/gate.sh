@@ -56,6 +56,7 @@ hygiene() {
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
+  python3 scripts/rust_text.py
   python3 scripts/check-clock-exceptions.py
   python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
