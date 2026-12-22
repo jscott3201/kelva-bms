@@ -13,29 +13,29 @@ use crate::draft::{LARGEST_CALL, MOST_IN_A_CALL};
 /// head that moved also the sections of the older head that the draft touches, where they are other ones.
 ///
 /// It keeps the whole process inside of the 250 MB that a node has for one plan or publish. Measured in release builds, each
-/// in a process of its own that plans once and then publishes, as the most resident memory of three runs. A process that
-/// does nothing has 6 MB.
+/// in a process of its own that plans once and then publishes, as the most resident memory of ten runs and rounded up to
+/// 5 MB. A process that does nothing has 6 MB.
 ///
 /// | What is planned and published | MB |
 /// | --- | --- |
-/// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 131 |
-/// | 24,000 edited points on a head with 27,000 points and what they mean | 152 |
-/// | The same on a head that has moved | 158 |
-/// | The heaviest new rows, as many as there can be | 160 |
-/// | The heaviest two heads that a publish compares | 193 |
-/// | The heaviest head with the most edits beside it | 220 |
-/// | The heaviest edited rows, as many as there can be | 230 |
+/// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 135 |
+/// | 24,000 edited points on a head with 27,000 points and what they mean | 155 |
+/// | The same on a head that has moved | 165 |
+/// | The heaviest new rows, as many as there can be | 170 |
+/// | The heaviest two heads that a publish compares | 200 |
+/// | The heaviest head with the most edits beside it | 230 |
+/// | The heaviest edited rows, as many as there can be | 240 |
 ///
 /// Rows that are not right can be heavier for their length, and nothing is published of them:
 ///
 /// | What is planned, with findings | MB |
 /// | --- | --- |
-/// | The most changes, each with as many small values as fit | 209 |
-/// | New rows of lists that have just grown | 209 |
-/// | New rows with the longest keys | 220 |
-/// | The heaviest head with the heaviest changes beside it | 222 |
-/// | The heaviest new rows on a site without a revision | 225 |
+/// | The most changes, each with as many small values as fit | 210 |
+/// | New rows of lists that have just grown | 210 |
+/// | The heaviest head with the heaviest changes beside it | 225 |
 /// | The heaviest edited rows, which are in memory three times | 225 |
+/// | The heaviest new rows on a site without a revision | 230 |
+/// | New rows with the longest keys | 235 |
 ///
 /// This is on macOS. There the process grows by 14 to 19 MB with each further plan and publish: the allocator keeps large
 /// blocks that are free, to use them again, and nothing of an older plan is left. On Linux with glibc all of these take
