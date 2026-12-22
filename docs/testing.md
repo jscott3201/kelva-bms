@@ -72,6 +72,13 @@ hide: timing, ordering or a shared resource is wrong.
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
   that binary. A fixture that two binaries of one crate need lives in a folder of its own under
   `tests/`, which each binary includes with `#[path]`, as `kelva-node`'s `tests/node_user/`.
+- **A module that only tests use.** Helpers, made-up data and more tests stand in a folder named `tests`
+  inside `src/`, beside the code they test: `src/rule/tests/other_bundles.rs` is a module of `rule::tests`.
+  One that the tests of several modules use is a module of the crate's own `src/tests.rs`, as
+  `kelva-runtime`'s `src/tests/made_up_rule.rs`. A folder named `tests` and the name `tests.rs` are the two
+  places that this repository takes for tests, and the coverage leaves both out ("Coverage" below). Hygiene
+  refuses another one with [`scripts/check-test-modules.py`](../scripts/check-test-modules.py), whose header
+  says what it does not see.
 - **Running one crate.** While working, run the crate you touch (`cargo nextest run -p <crate>`),
   and a single test with a filter. The whole gate runs at the end of each
   stage, on the last commit you wrote.
@@ -198,10 +205,12 @@ To read the table:
 
 - **A crate measured alone can stand lower than in the daily table.** There, a line counts as reached
   when a test of any crate reaches it. Alone, only the crate's own tests run.
-- **Some test code counts.** Folders named `tests/`, `examples/` or `benches/` are left out, and so are
-  files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Any other file that only tests use counts as the
-  crate's code, and so does a test module inside a source file. That can move a crate's numbers either
-  way: because of such files `kelva-runtime` stands a little higher and `kelva-faults` a little lower.
+- **A file that only tests can have does not count as the crate's code.** The tool leaves out folders named
+  `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
+  such a file to two of these places ("Keeping tests fast and independent" above).
+- **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
+  on for a build too. `kelva-base` has three of these, for the tests of other crates, under
+  `any(test, feature = "simulated-clock")`: `src/cases.rs`, `src/cases/utc.rs` and `src/clock/simulated.rs`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.

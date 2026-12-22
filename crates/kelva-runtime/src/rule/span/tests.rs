@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use super::*;
-use crate::made_up_rule::{Block, VECTORS, load, program};
 use crate::rule::FaultRule;
+use crate::tests::made_up_rule::{Block, VECTORS, load, program};
 
 const HIGH: Block = ("high", "Reals.GreaterThreshold", &[("t", 0.1)]);
 const CARD: &str = "---\nseverity: 3\n---\n";

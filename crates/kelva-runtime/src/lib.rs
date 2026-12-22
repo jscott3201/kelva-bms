@@ -31,4 +31,4 @@ pub mod scan;
 pub mod sink;
 
 #[cfg(test)]
-mod made_up_rule;
+mod tests;

@@ -383,6 +383,4 @@ impl Error for RuleError {
 }
 
 #[cfg(test)]
-mod other_bundles;
-#[cfg(test)]
 mod tests;
