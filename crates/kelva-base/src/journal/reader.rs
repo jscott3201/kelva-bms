@@ -348,7 +348,7 @@ pub enum NoPage {
         broken: Broken,
         /// The place from which to go on. The [next number](Cursor::next_sequence) of it is the first after the damaged
         /// one from which on there is an entry again. None of those between the two is there. When no later entry is
-        /// found, it is the one right after the damaged one.
+        /// found, or the rows of the table are out of order there, it is the one right after the damaged one.
         go_on: Cursor,
     },
 }
