@@ -148,7 +148,7 @@ impl fmt::Display for Broken {
 /// An entry that somebody alters after the check has passed it is found by the next check.
 ///
 /// The check reads each entry by its number. Whether the indexes fit the tables, whether every row is in its place, and
-/// whether each value is of a type that its table allows is a question for SQLite's own `PRAGMA integrity_check`.
+/// whether the number of each side row is one at all is a question for SQLite's own `PRAGMA integrity_check`.
 ///
 /// # Errors
 ///

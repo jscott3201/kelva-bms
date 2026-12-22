@@ -9,6 +9,7 @@ mod exporting;
 mod known;
 mod trying_again;
 
+use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::types::ValueRef;
@@ -215,6 +216,32 @@ fn stored(entries: &[Entry]) -> Folder {
 /// Five entries. The first, the middle and the last one have everything, and two side rows each.
 fn five() -> Folder {
     stored(&[full(), bare(), full(), bare(), full()])
+}
+
+/// A hundred entries on several pages. Each says its number as `<number>`.
+fn a_hundred() -> Folder {
+    let entries: Vec<Entry> = (1..=100).map(|it| entry(&format!("<{it}>"))).collect();
+    stored(&entries)
+}
+
+/// The bytes of a page of the file.
+const PAGE: usize = 4096;
+
+/// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.
+fn damage_page_of(folder: &Folder, number: i64) -> i64 {
+    let mut file = fs::read(folder.file()).unwrap();
+    let page_of = |number: i64| {
+        let words = format!("<{number}>");
+        let place = file
+            .windows(words.len())
+            .position(|it| it == words.as_bytes());
+        place.unwrap() / PAGE
+    };
+    let page = page_of(number);
+    let first = (1..=number).find(|it| page_of(*it) == page).unwrap();
+    file[page * PAGE..][..PAGE].fill(0xEE);
+    fs::write(folder.file(), file).unwrap();
+    first
 }
 
 /// Does something to the store that no node does.

@@ -78,6 +78,18 @@ const REST: &str = "\
 (:principal IS NULL OR actor = :principal) AND (:operation IS NULL OR operation = :operation) \
 AND (:from IS NULL OR at_utc_us >= :from) AND (:until IS NULL OR at_utc_us < :until)";
 
+/// The entry `:first` alone. SQLite looks at no row after it, which can be on a damaged page. It names the entity
+/// because every value that is given needs a place.
+const ITS_OWN_ROW: &str = "base_journal WHERE sequence = :first AND :entity IS :entity";
+
+/// Asks for the lowest number from `:first` to `:last` among those of `found_in`, if [`REST`] holds for it.
+fn question(found_in: &str) -> String {
+    format!(
+        "SELECT sequence FROM {found_in} AND sequence BETWEEN :first AND :last AND {REST} \
+         ORDER BY sequence LIMIT 1"
+    )
+}
+
 impl Filter {
     /// Each asks for the lowest number from `:first` to `:last` that this takes, among those that one index finds.
     pub(super) fn questions(&self) -> Vec<String> {
@@ -89,13 +101,7 @@ impl Filter {
                 "base_journal_subject AS other JOIN base_journal USING (sequence) WHERE other.subject = :entity",
             ],
         };
-        let question = |found_in: &&str| {
-            format!(
-                "SELECT sequence FROM {found_in} AND sequence BETWEEN :first AND :last AND {REST} \
-                 ORDER BY sequence LIMIT 1"
-            )
-        };
-        found_in.iter().map(question).collect()
+        found_in.iter().map(|it| question(it)).collect()
     }
 
     /// Whether nothing is asked for but the numbers, so that none between the first and the last is left out.
@@ -119,14 +125,13 @@ impl Filter {
         *subject == entity.id().into() || others.any(|other| other.id() == entity.id())
     }
 
-    /// The answer to one of the [`questions`](Self::questions).
-    fn next(
+    /// The answer of SQLite to a [`question`].
+    fn ask(
         &self,
-        reader: &Connection,
         question: &mut Statement<'_>,
         first: i64,
         last: i64,
-    ) -> Result<Option<i64>, NotExported> {
+    ) -> rusqlite::Result<Option<i64>> {
         let values = named_params! {
             ":first": first,
             ":last": last,
@@ -136,11 +141,49 @@ impl Filter {
             ":from": self.from.map(micros),
             ":until": self.until.map(micros),
         };
-        let found = question.query_row(values, |row| row.get(0)).optional();
-        match found.map_err(|error| named(reader, error, first, last))? {
+        question.query_row(values, |row| row.get(0)).optional()
+    }
+
+    /// The answer to one of the [`questions`](Self::questions).
+    fn next(
+        &self,
+        reader: &Connection,
+        question: &mut Statement<'_>,
+        first: i64,
+        last: i64,
+    ) -> Result<Option<i64>, NotExported> {
+        match self.ask(question, first, last) {
             // The number is that of the row to which the index leads. One from before would be found again and again.
-            Some(number) if !(first..=last).contains(&number) => Err(NotExported::Index),
-            found => Ok(found),
+            Ok(Some(number)) if !(first..=last).contains(&number) => Err(NotExported::Index),
+            Ok(found) => Ok(found),
+            Err(error) if is_of_a_page(&error) => self.next_one_by_one(reader, first, last),
+            Err(error) => Err(NotExported::Store(why(reader, error))),
+        }
+    }
+
+    /// The same without a question, which ends at a damaged page before it has an answer. The page can be behind `last`,
+    /// or one of an index. So each entry is read by its number, up to the first that is damaged. A good one that this
+    /// takes should have been the answer, and is not passed over.
+    fn next_one_by_one(
+        &self,
+        reader: &Connection,
+        first: i64,
+        last: i64,
+    ) -> Result<Option<i64>, NotExported> {
+        let store = |error| NotExported::Store(why(reader, error));
+        let mut entries = Entries::of(reader).map_err(store)?;
+        let mut its_own = reader.prepare(&question(ITS_OWN_ROW)).map_err(store)?;
+        for sequence in first.max(1)..=last {
+            let is_about = read(reader, &mut entries, sequence, |entry| self.is_about(entry))?;
+            let taken = self.ask(&mut its_own, sequence, sequence);
+            if is_about && taken.map_err(store)?.is_some() {
+                return Err(NotExported::Index);
+            }
+        }
+        match self.entity {
+            // The index has a damaged page, so nobody knows whether it had every entry before.
+            Some(_) => Err(NotExported::Index),
+            None => Ok(None),
         }
     }
 }
@@ -158,13 +201,16 @@ impl Filter {
 /// # What it leaves out
 ///
 /// When `filter` has only numbers, or nothing, no number is passed over from the first (1 or more) to the last. The
-/// export [ends](NotExported::Damaged) at one that has no entry, also when it is the last.
+/// export [ends](NotExported::Damaged) at one that has no entry, also when it is the last. When the last is above the
+/// newest entry it ends at the newest, and does not say whether others were cut off behind that.
 ///
 /// By anything else the numbers have gaps, and the export does not say whether an entry that it left out was removed, or
-/// altered so that the filter did not find it. A [check](super::check_chain) of the whole chain says so. It does not
-/// look at the index by which the entries of an [entity](Filter::entity) are found, and one that is not in there is left
-/// out as well. SQLite's own `PRAGMA integrity_check` finds that, and also a row that is out of its place in a table and
-/// a value of a type that the table does not allow.
+/// altered so that the filter did not find it, unless it comes upon one while it looks for a damaged page. A
+/// [check](super::check_chain) of the whole chain says so.
+///
+/// Two things only SQLite's own `PRAGMA integrity_check` finds. An entry that is not in the index by which those of an
+/// [entity](Filter::entity) are found is left out. And when a row is out of its place at the end of the table, every
+/// export can end before the newest entry without an error, also one by numbers alone.
 ///
 /// # Errors
 ///
@@ -250,20 +296,6 @@ fn read<T>(
         Ok(broken) => NotExported::Damaged(broken),
         Err(error) => NotExported::Store(error),
     })
-}
-
-/// Why the next number from `first` to `last` was not found. A page of the file that is damaged ends the search before
-/// it has a number, so the first entry that cannot be read is looked for one by one then. When each can be, the page is
-/// one of an index.
-fn named(reader: &Connection, error: rusqlite::Error, first: i64, last: i64) -> NotExported {
-    if is_of_a_page(&error)
-        && let Ok(mut entries) = Entries::of(reader)
-    {
-        let mut numbers = first.max(1)..=last;
-        let damaged = numbers.find_map(|it| read(reader, &mut entries, it, |_| ()).err());
-        return damaged.unwrap_or(NotExported::Index);
-    }
-    NotExported::Store(why(reader, error))
 }
 
 impl Format {
@@ -366,12 +398,13 @@ impl Serialize for Other<'_> {
 pub enum NotExported {
     /// The store did not let it go on.
     Store(StoreError),
-    /// The next entry is damaged. It was not written, and neither was any after it. Whoever wants those asks for them
-    /// from the number after it on.
+    /// An entry is damaged. Every entry before it that was asked for is written, and none after it. Whoever wants those
+    /// asks for them from the number after it on. When the newest entry is on a damaged page and the export was to begin
+    /// after it, the number is the one that was asked for.
     Damaged(Broken),
     /// An index of the journal does not fit its table: it led to an entry that was not asked for, or a page of it is
-    /// damaged. No entry is known to be, and an export by numbers alone does not need it. SQLite's own
-    /// `PRAGMA integrity_check` says which index it is.
+    /// damaged. No entry is known to be, and an export by numbers alone does not need the index. SQLite's own
+    /// `PRAGMA integrity_check` says which one it is.
     Index,
     /// Whoever gets the export takes no more, such as a full disk or a connection that is gone.
     Writer(io::Error),

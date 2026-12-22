@@ -1,7 +1,6 @@
 //! That a check finds whatever was altered, removed or added, and names the first number of it.
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -305,9 +304,9 @@ fn a_value_that_only_changed_its_type_is_found() {
 /// The disk gives other bytes back than were written to it.
 #[test]
 fn a_damaged_page_of_the_file_names_the_first_entry_on_it() {
-    let entries: Vec<Entry> = (1..=100).map(|it| entry(&format!("<{it}>"))).collect();
+    let whole = a_hundred();
     for damaged in [1, 50, 100] {
-        let folder = stored(&entries);
+        let folder = whole.as_after_a_kill();
         let first = damage_page_of(&folder, damaged);
         let expected = broken(first, Damage::Unreadable);
         let checked = check(&folder);
@@ -343,24 +342,6 @@ fn a_damaged_page_of_the_file_names_the_first_entry_on_it() {
             );
         }
     }
-}
-
-/// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.
-fn damage_page_of(folder: &Folder, number: i64) -> i64 {
-    const PAGE: usize = 4096;
-    let mut file = fs::read(folder.file()).unwrap();
-    let page_of = |number: i64| {
-        let words = format!("<{number}>");
-        let place = file
-            .windows(words.len())
-            .position(|it| it == words.as_bytes());
-        place.unwrap() / PAGE
-    };
-    let page = page_of(number);
-    let first = (1..=number).find(|it| page_of(*it) == page).unwrap();
-    file[page * PAGE..][..PAGE].fill(0xEE);
-    fs::write(folder.file(), file).unwrap();
-    first
 }
 
 /// A table of another version of the node has no damaged entries. It is another table.

@@ -441,8 +441,8 @@ fn an_index_that_leads_to_an_entry_that_was_not_asked_for_ends_the_export() {
     let equipment = Subject::of(id::<kind::Equipment>(2));
     for (entity, last, record, altered, before) in [
         // The record has the number that the index is sorted by, and then that of the row.
-        // Back to one before, from which it would come here again and again.
-        (&point, None, vec![5, 5], vec![5, 2], vec!["1", "3"]),
+        // Back to one before that is about the same thing, from which it would come here again and again.
+        (&point, None, vec![5, 5], vec![5, 3], vec!["1", "3"]),
         // Past the last one that is asked for.
         (&point, Some(4), vec![3, 3], vec![3, 5], vec!["1"]),
         // To one about another thing.
@@ -472,31 +472,138 @@ fn an_index_that_leads_to_an_entry_that_was_not_asked_for_ends_the_export() {
     }
 }
 
-#[test]
-fn a_damaged_page_of_an_index_is_told_from_a_damaged_entry() {
-    let folder = stored(&vec![bare(); 300]);
-    let device = Subject::of(id::<kind::Device>(3));
+/// The page with this number, from 0 on, among those of the index that have entries about `device` is damaged.
+fn damage_page_of_the_index(folder: &Folder, device: &Subject, number: usize) {
     let mut file = fs::read(folder.file()).unwrap();
-    let mut damaged = 0;
-    for page in file.chunks_mut(4096) {
-        let has_it = |page: &[u8]| {
-            let mut places = page.windows(device.id().len());
-            places.any(|it| it == device.id().as_bytes())
-        };
+    let has_it = |page: &&mut [u8]| {
+        let mut places = page.windows(device.id().len());
         // A page with records of an index begins with this.
-        if page[0] == 0x0A && has_it(page) {
-            page.fill(0xEE);
-            damaged += 1;
+        page[0] == 0x0A && places.any(|it| it == device.id().as_bytes())
+    };
+    let mut pages = file.chunks_mut(PAGE).filter(has_it);
+    pages.nth(number).unwrap().fill(0xEE);
+    fs::write(folder.file(), file).unwrap();
+}
+
+/// Whoever goes on after a damaged entry relies on every one before it that was asked for.
+#[test]
+fn a_damaged_page_of_an_index_does_not_lead_past_a_good_entry_to_a_damaged_one() {
+    let device = Subject::of(id::<kind::Device>(3));
+    let folder = stored(&vec![bare(); 300]);
+    damage_page_of_the_index(&folder, &device, 1);
+    assert_eq!(numbers(&folder, &Filter::default()).len(), 300);
+    for altered in [None, Some(250)] {
+        if let Some(altered) = altered {
+            let does = "UPDATE base_journal SET reason = 'x' WHERE sequence =";
+            drop(tamper(&folder, &format!("{does} {altered}")));
+        }
+        let by_device = taking(|it| it.entity = Some(device.clone()));
+        let (taken, done) = ended(&folder, &by_device);
+        assert!(matches!(done, Err(NotExported::Index)), "{done:?}");
+        let before: Vec<String> = (1..=taken.len()).map(|it| it.to_string()).collect();
+        assert_eq!(taken, before);
+        assert!((50..200).contains(&taken.len()), "{}", taken.len());
+        // Nor is it a good end when no more than these were asked for.
+        let last = Some(taken.len() as u64);
+        let (again, done) = ended(&folder, &Filter { last, ..by_device });
+        assert!(matches!(done, Err(NotExported::Index)), "{done:?}");
+        assert_eq!(again, taken);
+    }
+    // None before the damaged one is by this operation, so none of them is left out.
+    let by_both = taking(|it| {
+        it.entity = Some(device.clone());
+        it.operation = Some("points.command".to_owned());
+    });
+    let (taken, done) = ended(&folder, &by_both);
+    let expected = Broken {
+        sequence: 250,
+        how: Damage::Altered,
+    };
+    assert!(
+        matches!(done, Err(NotExported::Damaged(broken)) if broken == expected),
+        "{done:?}"
+    );
+    assert_eq!(taken, Vec::<String>::new());
+}
+
+/// The first entry is about something else. So it is not one that the index should have had for the device.
+#[test]
+fn a_damaged_entry_is_named_when_none_before_it_was_asked_for() {
+    let device = Subject::of(id::<kind::Device>(3));
+    let another = altered(|act| act.subject = Subject::of(id::<kind::Point>(1))).unwrap();
+    let folder = stored(&[another, bare(), bare()]);
+    let does = "UPDATE base_journal SET reason = 'x' WHERE sequence = 2";
+    drop(tamper(&folder, does));
+    damage_page_of_the_index(&folder, &device, 0);
+    let (taken, done) = ended(&folder, &taking(|it| it.entity = Some(device)));
+    let expected = Broken {
+        sequence: 2,
+        how: Damage::Altered,
+    };
+    assert!(
+        matches!(done, Err(NotExported::Damaged(broken)) if broken == expected),
+        "{done:?}"
+    );
+    assert_eq!(taken, Vec::<String>::new());
+}
+
+/// Somebody asks for what comes before the entry that a check has named. The search for the next one meets the damaged
+/// page, and none was asked for that is on it.
+#[test]
+fn an_export_that_ends_before_a_damaged_page_has_all_that_was_asked_for() {
+    let whole = a_hundred();
+    let nobody: PersonId = id(77);
+    for damaged in [50, 100] {
+        let folder = whole.as_after_a_kill();
+        let good = damage_page_of(&folder, damaged) - 1;
+        assert!(good > 10, "{good}");
+        for (last, filter, expected) in [
+            (good, Filter::default(), good),
+            (good - 1, Filter::default(), good - 1),
+            (good, taking(|it| it.from = Some(UNIX_EPOCH)), good),
+            (good, taking(|it| it.principal = Some(nobody.into())), 0),
+            (
+                good,
+                taking(|it| it.operation = Some("points.command".to_owned())),
+                0,
+            ),
+        ] {
+            let last = Some(last.unsigned_abs());
+            let filter = Filter { last, ..filter };
+            let expected: Vec<i64> = (1..=expected).collect();
+            assert_eq!(numbers(&folder, &filter), expected, "{filter:?}");
         }
     }
-    assert!(damaged > 1, "{damaged}");
-    fs::write(folder.file(), file).unwrap();
+}
 
-    let by_device = taking(|it| it.entity = Some(device.clone()));
-    let (taken, done) = ended(&folder, &by_device);
-    assert!(matches!(done, Err(NotExported::Index)), "{done:?}");
-    assert_eq!(taken, Vec::<String>::new());
-    assert_eq!(numbers(&folder, &Filter::default()).len(), 300);
+/// None of them is by this person, and each is read on the way to the damaged page.
+#[test]
+fn a_search_that_meets_a_damaged_page_names_a_missing_entry_before_it() {
+    let folder = a_hundred();
+    drop(tamper(
+        &folder,
+        "DELETE FROM base_journal WHERE sequence = 20",
+    ));
+    let unreadable = damage_page_of(&folder, 50);
+    let nobody: PersonId = id(77);
+    for (first, sequence, how) in [
+        (1, 20, Damage::Missing),
+        (21, unreadable, Damage::Unreadable),
+    ] {
+        let filter = Filter {
+            first: Some(first),
+            last: Some(unreadable.unsigned_abs()),
+            principal: Some(nobody.into()),
+            ..Filter::default()
+        };
+        let (taken, done) = ended(&folder, &filter);
+        let expected = Broken { sequence, how };
+        assert!(
+            matches!(done, Err(NotExported::Damaged(broken)) if broken == expected),
+            "{done:?}"
+        );
+        assert_eq!(taken, Vec::<String>::new());
+    }
 }
 
 #[test]
