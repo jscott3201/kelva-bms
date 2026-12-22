@@ -12,7 +12,8 @@ use std::time::Duration;
 use kelva_base::clock::Clock;
 use rustix::time::{ClockId, clock_gettime};
 
-/// Set for the run in the namespace.
+/// Set for the run in the namespace, by `env` there. Whoever starts it may drop the environment, as some versions of
+/// `sudo` do whatever they are told, and a run that did not know where it is would start itself again without end.
 const INSIDE: &str = "KELVA_IN_A_TIME_NAMESPACE";
 
 /// What the run in the namespace says first. Without it there was none.
@@ -22,12 +23,14 @@ const BEGUN: &str = "in a time namespace";
 const BOOT: u64 = 100 * 24 * 3600;
 const MONOTONIC: u64 = 24 * 3600;
 
-/// The ways to get one: as a user who may make a user namespace, and as root where `sudo` asks for no password. The
-/// second keeps the environment, for `INSIDE` and for a run that measures coverage.
+/// The ways to get one: as a user who may make a user namespace, and as root where `sudo` asks for no password.
 const WAYS: [&[&str]; 2] = [
     &["unshare", "--user", "--map-root-user"],
-    &["sudo", "-n", "--preserve-env", "unshare"],
+    &["sudo", "-n", "unshare"],
 ];
+
+/// Where a run that measures coverage puts what it counts.
+const COUNTS: &str = "LLVM_PROFILE_FILE";
 
 #[test]
 fn the_port_reads_the_clock_that_counts_a_suspend() {
@@ -42,10 +45,11 @@ fn the_port_reads_the_clock_that_counts_a_suspend() {
             .args(["--time", "--fork"])
             .args(["--boottime", &BOOT.to_string()])
             .args(["--monotonic", &MONOTONIC.to_string()])
+            .args(["env", &format!("{INSIDE}=1")])
+            .args(env::var(COUNTS).map(|file| format!("{COUNTS}={file}")))
             .arg(env::current_exe().unwrap())
             .args(["--exact", "--nocapture"])
             .arg("time_namespace::the_port_reads_the_clock_that_counts_a_suspend")
-            .env(INSIDE, "1")
             .output();
         let (is_good, said) = match output {
             Ok(output) => (
