@@ -80,6 +80,14 @@ impl<T> Listed<T> {
         }
     }
 
+    /// The same number of other ones.
+    pub(crate) fn map<U>(&self, item: impl FnMut(&T) -> U) -> Listed<U> {
+        Listed {
+            first: self.first.iter().map(item).collect(),
+            more: self.more,
+        }
+    }
+
     /// Adds those of another list, and what that one has left out.
     pub(crate) fn append(&mut self, other: Self) {
         self.extend(other.first);
@@ -382,15 +390,28 @@ impl fmt::Display for RowId {
 
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.row.fmt(f)?;
-        self.field
-            .as_ref()
-            .map_or(Ok(()), |field| write!(f, ", {}", name(field)))
+        f.write_str(&self.shown(""))
+    }
+}
+
+impl Place {
+    /// As text, with `known_as` right behind the row.
+    pub(crate) fn shown(&self, known_as: &str) -> String {
+        let field = self.field.as_ref();
+        let field = field.map_or_else(String::new, |field| format!(", {}", name(field)));
+        format!("{}{known_as}{field}", self.row)
     }
 }
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.shown(""))
+    }
+}
+
+impl Finding {
+    /// As text, with `known_as` right behind the row.
+    pub(crate) fn shown(&self, known_as: &str) -> String {
         let what = match self.problem {
             Problem::NoSuchRecord => "there is no such record",
             Problem::NoSuchField => "a revision has no such field",
@@ -404,11 +425,13 @@ impl fmt::Display for Finding {
             Problem::RoleAndRight => "it names a role and a right, and gives only one of them",
             Problem::NoRoleOrRight => "it names neither a role nor a right",
         };
-        write!(f, "{}: {what} ({})", self.place, self.problem.code())?;
-        if self.is_drafted {
-            return Ok(());
-        }
-        f.write_str(", in a row of the head that the draft does not change")
+        let whose = if self.is_drafted {
+            ""
+        } else {
+            ", in a row of the head that the draft does not change"
+        };
+        let place = self.place.shown(known_as);
+        format!("{place}: {what} ({}){whose}", self.problem.code())
     }
 }
 
