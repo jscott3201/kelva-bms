@@ -33,7 +33,8 @@ lead moves the rules in when the release opens.
   tables only through `Writer::change`, and a change of which it says "not known" sends nothing.
 - The node journal is append-only and hash-chained, and lives in the bottom crate, `kelva-base`
   (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
-  service writes alarm entries and reads the rest by sequence number, with no copies.
+  service writes alarm entries and reads the rest by sequence number, with no copies. A cursor names the
+  journal (`jn_`) and a number; a page ends before a damaged or missing entry (AIO-617).
 - A service never runs its own code inside a store transaction: it hands the writer a prepared
   change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
   Every change checks its writer's generation, so an abandoned writer cannot commit.
@@ -68,8 +69,10 @@ lead moves the rules in when the release opens.
 - Nothing waits on the log: the queue is bounded and lossy and counts drops; over the daily write
   share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
   hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
-- Field text never goes into a message: templates plus classed fields. Values that may carry a
-  secret (URLs, request lines, error chains, exchange records) use self-redacting types.
+- Field text never goes into a message: templates plus classed fields. Credentials, tokens and
+  a person's name, telephone number and addresses are in the two wrapper types of `kelva-base`, which print a
+  marker; the gate limits who may make the raw call. Values that
+  may carry a secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
 - Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
   extend it. `auth` records and personal fields need Read audit as well as Read logs.

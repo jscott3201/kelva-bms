@@ -51,7 +51,7 @@ every kind of type. A refused submit has no request event, since the answer to t
 - **A person or an agent with Read** on the space receives all of them for that space.
 - **Another app's id** is answered like an id that does not exist, for a status read and a cancel,
   for `oq_` and `cc_` alike. An id made in a span the node recorded as lost in a restore gets
-  `request.lost_in_restore` whether or not the caller could have read it, so that answer tells
+  `request_lost_in_restore` whether or not the caller could have read it, so that answer tells
   nothing either.
 - **What never leaves.** No event holds the occupant reference, a person's name, caller text or a
   note, and neither does the journal entry behind it, the audit trail or the log. "Ended by staff" is
@@ -146,9 +146,9 @@ The snapshot of a value that is stale, missing or out of use says so and holds n
 - **An accepted adjustment** creates one. The type names the kind it stands for: "Too warm" is a "too
   hot" call.
 - **A refused adjustment** creates one when somebody was uncomfortable and got nothing: refused with
-  `request.not_offered`, `request.clock_untrusted` or `request.value_unknown`, by the stop switch, or by
+  `request_not_offered`, `request_clock_untrusted` or `request_value_unknown`, by the stop switch, or by
   a check of command authority other than the right and the scope. No other refusal does: a space
-  outside the grant, a bad reference, a missing or reused key, `request.rate` or a malformed call.
+  outside the grant, a bad reference, a missing or reused key, `request_rate` or a malformed call.
 - **An after-hours request** creates none.
 - **A report** is a comfort call and nothing else.
 
@@ -178,12 +178,12 @@ into the site's records.
 
 - Submitting answers with the call id and "logged", never "on its way". The status read takes the call
   id and answers open, or resolved with the outcome.
-- A kind the type does not offer is refused with `request.kind_not_offered`. A field the operation does
+- A kind the type does not offer is refused with `request_kind_not_offered`. A field the operation does
   not know, a text among them, makes the call malformed, and it is refused whole.
 - It is accepted while Stop automation is tripped, while the clock is not trusted and whatever the
   schedule says, because it moves nothing.
 - It takes an `Idempotency-Key` like every submit. The API's cancel is refused for a report with
-  `request.not_cancellable`: what was said stays said, and staff resolve it.
+  `request_not_cancellable`: what was said stays said, and staff resolve it.
 - **No free text.** The app sends a kind and nothing the occupant typed (owner, 2026-12-21, AIO-961).
 - **It is not an emergency line.** The app gets one fixed sentence with the type's wording, which
   the site cannot change: "This does not reach anyone at once. In an emergency call" and the site's
@@ -197,7 +197,7 @@ into the site's records.
 | `occupants.emergency_number` | None | 3 to 20 characters: digits, spaces, `+`, `-`, `(` and `)` | Command and safety |
 | `occupants.caller_text_retention` | 1 year | 30 days to 2 years; longer is the looser side | Access and sessions |
 
-**Floods.** Past a rate a report is refused with `request.rate` and the wait. A type may set lower
+**Floods.** Past a rate a report is refused with `request_rate` and the wait. A type may set lower
 rates, never higher ones. The hours are counted on the boot clock, so they hold while the wall clock
 is not trusted. The calls of refused adjustments have a count of their own with the same limits, so
 they use up nobody's reports; past it none is written. Staff see open calls grouped by space and

@@ -101,7 +101,7 @@ The node returns data and stable codes, not sentences, so a client can word them
 
 ### Exports
 
-CSV and JSON exports have one fixed format whatever the locale: a full stop for the decimal, no thousands separator, UTF-8, RFC 3339 times with their offset plus a UTC column, the unit in each column header and the zone and zone data version in the file’s header lines. A file that a script reads must not change shape with the reader’s language. A text cell (not a numeric column) that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe, because device text reaches exports and a spreadsheet would run it as a formula. A spreadsheet export formatted for a locale is later work.
+CSV and JSON exports have one fixed format whatever the locale: a full stop for the decimal, no thousands separator, UTF-8, RFC 3339 times with their offset plus a UTC column, the unit in each column header and the zone and zone data version in the file’s header lines. A file that a script reads must not change shape with the reader’s language. A text cell (not a numeric column) that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe, because device text reaches exports and a spreadsheet would run it as a formula. That protects only a file that is split at commas. In many countries a spreadsheet splits a CSV at `;` when a person opens it, and a name such as `Ann;=HYPERLINK(1)` becomes a formula whatever stands in front of it. So the CSV is for programs, and a person who wants a table gets a spreadsheet file with typed cells (design lead, 2026-12-22; AIO-698 builds the first). Formatting it for a locale is later work.
 
 ### The guide, the CLI and the terminal screens
 
@@ -129,7 +129,9 @@ One zone database answers for the whole node, and its version is recorded in eve
 
 - **Which is newer** is decided by the IANA release name (`2026f`) each source declares. An operating-system copy that declares no version counts as older than the bundled copy.
 - **The operating system’s zone files are parsed input:** each is bounded in size before it is read, and if it fails to parse the node falls back to the bundled copy, never to UTC, and journals it.
-- **A change of the rules version between starts** is journaled with both versions, because it can move schedule transitions.
+- **One source for every zone.** When the bundled copy takes over, it does so for all zones, never for one alone. It also answers when both declare the same release, and when the newer copy of the operating system has no file for the site’s zone and the bundled copy has one. That last case is real: Debian and Ubuntu ship old names such as `US/Central` in a package of their own that is often not installed, while `tzdata.zi` still lists them, so only the zone’s own file counts, and the missing file is the reason in the entry. Otherwise an update of the operating system could take a working zone away (AIO-1038).
+- **A change of the source or the version between starts** is journaled with both, because it can move schedule transitions. The kind is `node.zone_data.changed`; the first start of a store writes it with nothing before. A file of the operating system that was refused is a reason of this entry or, when nothing changed, a warning in the log.
+- **The site’s zone** comes from an optional key of the node file until the head revision has it (AIO-1029), and from then on a start never puts the file’s zone over a person’s. The key is `time_zone` in the section `[site]`. The name has to be spelled exactly, capitals too; an old name is accepted and kept as written; `right/…`, `posix/…`, `posixrules`, `localtime` and `Factory` are refused. The name is checked against the data in use, after the choice above, and one that it does not have is a finding of the file, also when an older copy of the operating system has it. Without one the node uses UTC and says so at the start. One function answers for everybody (AIO-1038).
 - **A change of the site’s zone** moves every schedule, so it is an authority-class change: it is journaled like one and schedule claims are resolved again at once. Leases are unaffected, since they run on the boot clock.
 
 The workspace never uses the browser’s own zone data for a time it shows. A browser may carry older rules than the node, and the screen would then disagree with the schedule that runs the building. The node sends the UTC offset (or the transitions within the window a chart shows) with each response, and the browser’s `Intl` formats only the digits and words. Abbreviations come from the node too, with the offset on hover, since “CST” names more than one zone.
@@ -164,7 +166,25 @@ The risk is shrinking anyway. TAI−UTC has been 37 s since 1 January 2017, IERS
 
 ### Clock trust and steps
 
-Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from the operating system’s sync state; chrony with authenticated time (NTS) where the source offers it; a backward step over 2 seconds is a recorded clock event; sequence numbers, not wall times, order records. What an untrusted clock, a restart or a suspend does to schedules, leases and claims is in [command-authority.md](command-authority.md) (“Leases across a restart”, “Which clock a lease runs on” and “Fail-safe: what an output does when something is lost”): within one boot the boot clock decides, so a suspend the operating system makes counts down leases and delays by the time away.
+Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from the operating system’s sync state; chrony with authenticated time (NTS) where the source offers it; a step over 2 seconds either way is a recorded clock event; sequence numbers, not wall times, order records. What an untrusted clock, a restart or a suspend does to schedules, leases and claims is in [command-authority.md](command-authority.md) (“Leases across a restart”, “Which clock a lease runs on” and “Fail-safe: what an output does when something is lost”): within one boot the boot clock decides, so a suspend the operating system makes counts down leases and delays by the time away.
+
+**When the clock is trusted** (design lead, 2026-12-22, AIO-83). One state for the node, with its reason. Any one of three is enough:
+
+1. **Synchronised.** The kernel says so and gives a maximum error of at most 5 s. The kernel adds 500 µs of possible error for each second without an update, and systemd-timesyncd polls as rarely as every 2,048 s, so a bound of 1 s would drop trust before every poll. 5 s is also the root distance that timesyncd accepts by default.
+2. **Kept.** It was synchronised in this boot, at most 7 days ago by the boot clock, and has not stepped by more than 2 s since. A clock that runs free drifts by a minute at most in that time.
+3. **Battery-backed clock.** Linux set the system clock from one at this boot (`hctosys` is 1), and the time was then not earlier than the node’s build date and not earlier than the newest entry that an earlier boot left in the journal. It has no upper limit, since an outage can be long. It counts until the first synchronisation of the boot, from when the first two decide, and a step of more than 2 s ends it.
+
+**What follows for a site without a time server.** A box with a battery-backed clock that never synchronises stays trusted, because its schedules would otherwise stop after a week. A box that loses its server is untrusted after 7 days, and a reboot makes it trusted again if it has a battery-backed clock. A clock that somebody sets by hand by more than 2 s is untrusted until it synchronises or the box reboots.
+
+**A restart of the process alone** does not begin again. `node.clock.trust_changed` is also written when only the reason changes, and holds the last synchronisation on the boot clock. So the newest one of this boot says what held, and the two clocks in its envelope show a step since then.
+
+**For lost time** the gate keeps the newest pair of readings taken while the clock was synchronised, not merely trusted ([runtime-host.md](runtime-host.md), “Lost time”).
+
+A system that cannot say whether its clock is synchronised, such as a developer’s Mac, is untrusted at once, with no wait. chrony needs `rtcsync` in its settings: without it the kernel never hears that the clock is synchronised.
+
+**The wait after a boot** lasts until the first trusted clock, at most 2 minutes ([command-authority.md](command-authority.md), “Leases across a restart”).
+
+**What is written.** `node.clock.stepped` has the amount, the direction and a reason; `node.clock.trust_changed` has both states and the reason. There is at most one entry of each a minute, and the next one says how many were held back and, for steps, their sum.
 
 ### A paused virtual machine (AIO-361)
 

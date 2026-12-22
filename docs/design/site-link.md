@@ -41,7 +41,7 @@ rules.
 | Requirements L1 to L7 | [threat-model.md](threat-model.md), section 6 |
 | Origin remote, road `site-link`; the remote flag on grants; access windows for outside parties | [remote-administration.md](remote-administration.md) |
 | History off the node is a manifest cursor and a fetch by digest | [histories.md](histories.md) |
-| The event stream resumes from the node's one journal by sequence number | [api-agent-interface.md](api-agent-interface.md) |
+| The event stream resumes from the node's one journal by the journal's id and a sequence number | [api-agent-interface.md](api-agent-interface.md) |
 | Agent writes carry a lease of at most 60 minutes, released by the node when not renewed | command-authority.md, Leases |
 | `/mcp` admits agent principals only; remote calls need the remote flag | [agent-experience.md](agent-experience.md) |
 | The key register (`ky_`), the Manage certificates right, the safety group "Certificates and cryptography", trust anchors by purpose | [certificates-and-keys.md](certificates-and-keys.md) |
@@ -192,7 +192,7 @@ the node pushes to (decided 2026-12-20, owner question 1). One API, one set of r
 | Data | Read through the link as | Resumes by |
 | --- | --- | --- |
 | Live values | The event stream or `kelva_watch` | Snapshot, then changes since the cursor |
-| Alarms, cases, claims, deployments, audit | The event stream from the journal | Last sequence number seen |
+| Alarms, cases, claims, deployments, audit | The event stream from the journal | The journal’s id and the last sequence number seen |
 | History | The sealed-file manifest after a cursor; each file by digest | Manifest cursor; a half-fetched file restarts by byte range |
 | Site model, settings, reports | Ordinary read operations | Revision numbers |
 | Node log | `logs.read` by cursor and `logs.tail` on the event stream ([logging.md](logging.md)) | The log store's cursor |

@@ -395,7 +395,7 @@ Administrator, every change audited. They are per node, kept in the store, and n
 site export or a settings profile, so a profile cannot carry `candidate` onto a stable site (AIO-842). Where the
 Remote update apply setting of [remote-administration.md](remote-administration.md) is "local only", a remote
 change to channel, get automatically or apply automatically is refused too, with
-`setting.remote_update_not_allowed`, since those decide what the node will apply. Moving back to stable, or turning either automatic setting off, only narrows what the node applies and is allowed remotely:
+`setting_remote_update_not_allowed`, since those decide what the node will apply. Moving back to stable, or turning either automatic setting off, only narrows what the node applies and is allowed remotely:
 
 | Setting | Values | Default |
 | --- | --- | --- |

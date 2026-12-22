@@ -31,7 +31,7 @@ Certificates get easy when a person makes three choices once and the tools carry
 | Every chain must reach an anchor already trusted for its purpose; adding trust is local only (same note; [remote-administration.md](remote-administration.md)) | Applied to every source below; adding an ACME server counts as adding trust |
 | Batch and CA interchange archive enrolment at v0.15; network enrolment after the first release (question 7) | Unchanged. The renewal round makes the batch path quicker |
 | Certificates and cryptography is a safety group with fixed floors ([settings-and-rights.md](settings-and-rights.md)) | A crypto profile is only a set of values for that group |
-| No inbound path from the internet ([threat-model.md](threat-model.md), A5 and L1) | Rules out `tls-alpn-01` from a hosted server |
+| No inbound path from the internet ([threat-model.md](threat-model.md), L1 and its adversary `K5`) | Rules out `tls-alpn-01` from a hosted server |
 | No plain HTTP (fixed floor) | Rules out `http-01` |
 | Terminal screens: plain twin, no equipment writes, 80 by 24, field text cleaned again ([terminal-screens.md](terminal-screens.md)) | Every screen here follows them. Rule 1 needs no change for this note: the setup step records pending choices and makes no key, anchor or secret |
 | Releases signed with Sigstore and checked by `kelva-updater`, which holds none of the node's keys or certificates ([node-updater.md](node-updater.md)) | Certificates never touch the updater |
@@ -49,17 +49,17 @@ Each purpose in the key register names one **certificate source**, and one renew
 | Automated enrolment annex server (after the first release) | BACnet/SC | As the server answers | Once, to add the server and its API key locally |
 | A person, by hand (after the first release) | `sc hub peer`: an enrolled peer's trusted key digests on a hosted SC network ([sc-integration-hub.md](sc-integration-hub.md)) | Never: no renewal loop. The peer's own authority renews its leaf, and a person adds the new digest before the old one ends | Every change, locally to add |
 
-**Changing a source.** A purpose always has a source. Removing the ACME server a purpose uses is refused with `certificate.source_in_use` unless the same act names the new source. A change of source is a reachability change under the confirm window, so a bad change reverts. Moving to a source that is already trusted (the node authority, or an ACME server already added) is allowed remotely with a fresh second factor; moving to one that adds trust is local only. A failed renewal never falls back to another source by itself.
+**Changing a source.** A purpose always has a source. Removing the ACME server a purpose uses is refused with `certificate_source_in_use` unless the same act names the new source. A change of source is a reachability change under the confirm window, so a bad change reverts. Moving to a source that is already trusted (the node authority, or an ACME server already added) is allowed remotely with a fresh second factor; moving to one that adds trust is local only. A failed renewal never falls back to another source by itself.
 
 **Renewal waits for a trusted clock**, as every certificate check does ([certificates-and-keys.md](certificates-and-keys.md), "Clock").
 
 ## ACME for the listener
 
-**Adding a server.** An Administrator, at the console or on the site network, gives the server's directory URL; the anchor its certificates chain to (already trusted for the listener, or added in the same local act); the identifiers to order, chosen from the names and addresses the node owns (the person picks what the server will accept, so an order is not refused for a local name); an external account binding key, required, held as a secret under Manage secrets (an add without one is refused with `certificate.acme_eab_required`, so a spoofer on the site network needs an account the CA's operator issued); and an optional ACME profile name. Adding a server is marked as widening remote reach, so a remote add is refused with `setting.remote_cannot_widen` ([settings-and-rights.md](settings-and-rights.md), case 71).
+**Adding a server.** An Administrator, at the console or on the site network, gives the server's directory URL; the anchor its certificates chain to (already trusted for the listener, or added in the same local act); the identifiers to order, chosen from the names and addresses the node owns (the person picks what the server will accept, so an order is not refused for a local name); an external account binding key, required, held as a secret under Manage secrets (an add without one is refused with `certificate_acme_eab_required`, so a spoofer on the site network needs an account the CA's operator issued); and an optional ACME profile name. Adding a server is marked as widening remote reach, so a remote add is refused with `setting_remote_cannot_widen` ([settings-and-rights.md](settings-and-rights.md), case 71).
 
 **Which servers.** Only a server that reaches the node on the site network, because the challenge is a connection in to the node and nothing comes in from the internet. That is an online CA the site already runs, or one an integrator sets up on a small box at the site with its issuing CA signed by `kelva authority`'s root (the guide shows how). The guide also requires a per-account allow list of names on that CA, because of threat H15 below. A hosted server waits for the DNS challenge or device attestation, after the first release.
 
-**Port.** `tls-alpn-01` is checked on port 443 (RFC 8737). A node whose listener is on another port cannot use this source, and the add is refused with `certificate.acme_port`.
+**Port.** `tls-alpn-01` is checked on port 443 (RFC 8737). A node whose listener is on another port cannot use this source, and the add is refused with `certificate_acme_port`.
 
 **The account key.** A new key register purpose, `acme account`: ECDSA P-256, because ACME's request signatures have no post-quantum algorithm yet. It is stored like every key, under the data key. It signs ACME requests only, never a certificate. An Administrator rotates it by an ACME key change (RFC 8555, section 7.3.5); it is dropped when the server is removed.
 
@@ -130,7 +130,7 @@ Manage certificates covers adding and removing an ACME server, changing a purpos
 
 | Act | Remote | Site network | Console |
 | --- | --- | --- | --- |
-| Add an ACME server (adds trust) | No: `setting.remote_cannot_widen` (case 71) | Yes, with a reason | Yes |
+| Add an ACME server (adds trust) | No: `setting_remote_cannot_widen` (case 71) | Yes, with a reason | Yes |
 | Change a purpose's source to one already trusted | Yes, with a fresh second factor, under the confirm window | Yes | Yes |
 | Remove an ACME server | Only in the same act as a new source for every purpose that uses it (case 72) | Same | Same |
 | Renew now | Yes, with a fresh second factor, rate limited | Yes | Yes |
@@ -143,7 +143,7 @@ Rows for [threat-model.md](threat-model.md):
 
 | Row | Threat | Mitigation |
 | --- | --- | --- |
-| H15 | Another account holder at a site-local ACME CA without per-account name limits, who can also answer for the node's name on the site network (ARP or DNS spoofing, adversary A2), passes `tls-alpn-01` and gets a certificate for the node's names that browsers trusting that CA accept | The node refuses a site ACME server without an external account binding key, so a spoofer needs an account the CA's operator issued; the guide requires a per-account name allow list on the CA; device attestation is the later fix. This is the residual, within owner answer 1 (an opt-in, local act) |
+| H15 | Another account holder at a site-local ACME CA without per-account name limits, who can also answer for the node's name on the site network (ARP or DNS spoofing, adversary K2), passes `tls-alpn-01` and gets a certificate for the node's names that browsers trusting that CA accept | The node refuses a site ACME server without an external account binding key, so a spoofer needs an account the CA's operator issued; the guide requires a per-account name allow list on the CA; device attestation is the later fix. This is the residual, within owner answer 1 (an opt-in, local act) |
 | H16 | A hostile or compromised ACME server turns the client inward (signed requests to controllers), stalls it or floods it | Egress guard, same-origin URLs, no redirects, authorization and poll caps, clamped `Retry-After`, size and time bounds (test S6 extended) |
 | H17 | One laptop holds many sites' roots, and the `kelva` binary on it updates itself from the internet: a compromised release can copy every site key unlocked in a round and send it on the next connection | The control is release verification as `releases-and-channels.md` says. One root and passphrase per site limits a round to one site. Offline signing protects only against capture over the network during the round, not against a compromised binary. A hardware token for roots after the first release |
 | H4, extended | A site's listener issuing CA, pushed to phones by the trust kit, is not name-constrained, so its holder can intercept any site for those phones | Kit warning; name constraints offered at `kelva authority init` |
@@ -152,7 +152,7 @@ Rows for [threat-model.md](threat-model.md):
 
 ## Testing
 
-- A site ACME server added without an external account binding key is refused (`certificate.acme_eab_required`).
+- A site ACME server added without an external account binding key is refused (`certificate_acme_eab_required`).
 - ACME against a test server in the bench: a server that floods, stalls, sends a chain for other names or to an untrusted anchor, a life past the ceiling, URLs on another origin or a private address, a redirect, more authorizations than identifiers, an order that never leaves processing, a `Retry-After` of 0 or of a year; each ends in a typed refusal with the old certificate kept. A renewal window in the past renews at once.
 - `tls-alpn-01`: the challenge certificate is served only for `acme-tls/1` and only while an order is open; a restart mid-order polls once, then finishes or abandons. A listener not on port 443 refuses the add.
 - Origin: remote add refused (case 71); removing a source in use without a replacement refused (case 72); a bad source change reverts at the end of the confirm window.
