@@ -144,7 +144,8 @@ A security team that watches many products reads advisories with tools, and a si
 - **One source, two forms.** Each advisory is one short text file in the repository: affected versions, fixed version,
   severity, what is wrong, what to do until then, credits. The release tooling writes both the readable text of the
   GitHub security advisory and a CSAF file from it, so the two cannot differ. The id is the GitHub advisory's id. The
-  source is merged with the fix or after it, never before, because the fix itself is what makes it public.
+  source is merged with the fix or after it, never before, because the fix itself is what makes it public. The release
+  workflow stops when an id in the `security` field has no `advisory` entry.
 - **Format.** CSAF 2.0 (ISO/IEC 20153:2025). CSAF 2.1 became a Committee Specification on 2026-11-09; AIO-969 checks
   which of the two the common tools read before it is built. A file that does not pass the format's schema and its
   mandatory tests is not published.
