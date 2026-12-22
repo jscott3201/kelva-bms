@@ -460,7 +460,8 @@ impl Texts {
     pub(crate) fn weight(&self) -> usize {
         let texts = self.0.values().flat_map(|it| [&it.read, &it.after]);
         let texts = texts.flatten().map(|text| load::weight(text));
-        self.0.len() * load::ROW + texts.sum::<usize>()
+        let rows = self.0.keys().map(|row| load::beside_the_fields(&row.key));
+        rows.chain(texts).sum()
     }
 
     /// Each row as it is to be.

@@ -1,9 +1,16 @@
+import { Logo } from "./Logo";
+
 /** The workspace shell. It is a placeholder until the API exists. */
 export function App() {
   return (
-    <main>
-      <h1>Kelva</h1>
-      <p>The site node workspace. Nothing is connected yet.</p>
-    </main>
+    <>
+      <header>
+        <Logo />
+      </header>
+      <main>
+        <h1>Site node workspace</h1>
+        <p>Nothing is connected yet.</p>
+      </main>
+    </>
   );
 }

@@ -100,8 +100,10 @@ workspace it explains. The fonts in `src/fonts/` are under the SIL Open Font Lic
 
 The logo is three blocks, the controllers a building already has, and a blue chevron beside them, Kelva.
 `src/assets/` has it for a light and a dark ground, and an icon for each section in the sidebar. The icons
-for the browser's tab are `public/favicon.svg` and `public/favicon.ico`, and the banners of the
-repository's README are in `docs/images/`.
+for the browser's tab are `public/favicon.svg` and `public/favicon.ico`; `web/public/` has the same two
+for the workspace, whose header draws the logo itself (`web/src/Logo.tsx`). `docs/images/` has the banners of
+the repository's README and `link-preview.png`, the picture for a shared link, which is set by hand in the
+repository's settings on GitHub once the repository is public.
 
 - Keep the space of one block clear around the logo, and show it at least 20 px high. The minimum does not
   apply inside a picture that scales as a whole, such as the README's banner.

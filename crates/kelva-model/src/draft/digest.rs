@@ -29,7 +29,7 @@ const COLUMNS: [&str; 12] = [
 
 /// The digest of every change of the draft in their order, those that were taken back too.
 ///
-/// It is the SHA-256 of a JSON list in its [canonical](crate::canonical) form, however long that is. Each change is an
+/// It is the SHA-256 of a JSON list in its [canonical] form, however long that is. Each change is an
 /// object with what the store has in each [column](COLUMNS), under the name of the column: a number, or the text as a
 /// text, also where that is JSON itself. So nothing that stands in one column can pass for what is in another. A column
 /// without a value is left out. A draft without a change has the digest of `[]`.
@@ -40,6 +40,10 @@ const COLUMNS: [&str; 12] = [
 ///
 /// [`DraftRefused::Altered`] for something that the node does not write there, as [`size`] and a [read](super::changes)
 /// find it. That a value is another one than before, only the comparison of two digests tells.
+///
+/// A change from June of the year 2255 or later is refused as well, although nobody has altered it: its microseconds are
+/// more than the [largest number](canonical::LARGEST_NUMBER) that has a canonical form. Today only a wrong clock gives such
+/// a time.
 pub(crate) fn digest(moment: &Transaction<'_>, id: DraftId) -> Result<Digest, DraftRefused> {
     size(moment, id)?;
     let sql = format!(

@@ -106,7 +106,8 @@ lead moves the rules in when the release opens.
 
 - Operator overrides have an end date (default 4 hours, ceiling 7 days); "until released" is a
   separate right.
-- Two stop switches: one for agents, one for all automation.
+- Two stop switches: one for agents, one for all automation. From v0.6 (AIO-1094) a trip is in `health.json` before the
+  person gets the answer, and a start counts a switch as tripped when the store or that file says so.
 - Automation and agent output commands need a device-side fallback or a safe-to-hold flag, and an
   on-site test write before automation may command a point. People are exempt from both.
 - The Emergency level is used only from the site (site network or console), never by an agent.
