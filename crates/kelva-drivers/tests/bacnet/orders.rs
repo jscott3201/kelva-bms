@@ -5,6 +5,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::id::ClaimId;
 use kelva_bench_device::{Point, SimulatedDevice};
+use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
     DeviceUnit, Pending, ReleaseOrder, Updates, Value, WriteOrder, WritePlace,
 };
@@ -17,7 +18,12 @@ pub const CELSIUS: DeviceUnit = DeviceUnit::Bacnet(62);
 /// A bench that collects the setpoint as point 1, the fan command as point 2 and the temperature as point
 /// 3, each read once.
 pub async fn collecting() -> (Bench, SimulatedDevice, Updates) {
-    let (bench, device) = Bench::with_device().await;
+    collecting_with(Limits::default()).await
+}
+
+/// The same with these limits of the driver.
+pub async fn collecting_with(limits: Limits) -> (Bench, SimulatedDevice, Updates) {
+    let (bench, device) = Bench::with_limits(limits).await;
     let points = [
         SETPOINT,
         Point::SupplyFanCommand,

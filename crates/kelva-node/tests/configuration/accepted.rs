@@ -7,6 +7,7 @@ use bacnet_types::enums::ObjectType;
 use kelva_api::COMMANDS_PER_MINUTE;
 use kelva_base::clock::Clock;
 use kelva_base::id::PointId;
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{PointAddress, StationAddress};
 use kelva_points::command::{LevelTable, PersonName};
@@ -288,6 +289,7 @@ fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
         configuration.port(),
         configuration.network().clone(),
         Clock::system(),
+        Heartbeat::default(),
     )
     .unwrap();
     let sources = configuration.points().iter().map(|it| it.source.clone());

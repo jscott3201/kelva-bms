@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::PointId;
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{
     self, BacnetError, DeviceText, DeviceUnit, Down, DownReason, Flags, ProtocolError, ReadProblem,
     Sample, Update, Updates,
@@ -54,7 +55,7 @@ impl Table {
         let intake = Intake::new([point], clock.clock(), 1).unwrap();
         Self {
             latest: intake.latest_values(),
-            collector: Collector::new(intake.clone()),
+            collector: Collector::new(intake.clone(), Heartbeat::default()),
             clock,
             intake,
         }

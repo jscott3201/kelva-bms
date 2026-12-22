@@ -17,10 +17,13 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert!(!site.fan_is_held().await);
 
-    let parts = |words: &str| -> Vec<String> {
+    let parts = |words: &str, end: &str| -> Vec<String> {
         let lines = node.lines_with(words).into_iter();
         let part = |line: &str| line.split_once(words).unwrap().1.to_owned();
-        lines.map(part).collect()
+        let parts = lines.map(part);
+        parts
+            .filter_map(|part| Some(part.strip_suffix(end)?.to_owned()))
+            .collect()
     };
     let started = [
         "store",
@@ -31,7 +34,9 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "scan thread",
         "API",
     ];
-    assert_eq!(parts("INFO started part="), started);
+    let changed = "INFO a part has changed part=";
+    let to_running = " before=starting after=running cause=\"started\"";
+    assert_eq!(parts(changed, to_running), started);
     let stopped = [
         "API",
         "scan thread",
@@ -42,7 +47,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "journal",
         "store",
     ];
-    assert_eq!(parts("INFO stopped part="), stopped);
+    assert_eq!(parts("INFO stopped part=", ""), stopped);
     let last = node.log.last().unwrap();
     assert!(
         last.ends_with("INFO the node has stopped claims_left=0"),

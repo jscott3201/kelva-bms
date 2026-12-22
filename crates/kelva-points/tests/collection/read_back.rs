@@ -10,6 +10,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
@@ -101,7 +102,10 @@ impl Node {
         };
         let link = InMemoryLink::new();
         let port = link.clone();
-        let driver = start_on(settings, clock.clock(), move || Ok(port.node_port())).unwrap();
+        let driver = start_on(settings, clock.clock(), Heartbeat::default(), move || {
+            Ok(port.node_port())
+        })
+        .unwrap();
         let device = SimulatedDevice::start_on(&link, DeviceOptions::default())
             .await
             .unwrap();
@@ -117,7 +121,7 @@ impl Node {
             clock,
             link,
             latest,
-            collector: Collector::new(intake),
+            collector: Collector::new(intake, Heartbeat::default()),
             driver,
             updates,
             device,
