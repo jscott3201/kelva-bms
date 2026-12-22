@@ -178,7 +178,7 @@ session (`setting.remote_cannot_widen`):
    the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
    handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
-6. From v0.12, setting up, marking, changing or removing the owner's identity provider, as
+6. From v0.12, setting up, marking, changing or removing the owner's identity provider or its group rows, as
    [configuration-identity.md](configuration-identity.md), "Outside parties and handover", says, and
    never from a remote session. Before the site is owner-held, that section lets an outside party
    set it up.
@@ -274,8 +274,11 @@ Decided 2026-12-20 (owner question 7): a node may trust up to four OpenID Connec
 marked owner or outside party. Accounts still link by issuer and subject, never email. A person
 from an outside issuer is an outside party, so the dated grant and the outside-party rules for
 remote work apply to them without anyone remembering to mark it. An integrator's staff then sign in to every site with their
-company identity, and a departed engineer is cut off at their company's provider for every site at
-once.
+company identity, and an engineer disabled there can start no new session through the provider at any
+site. A session already open runs to its limits, and a linked local password and a role from a
+provider group stop within the provider sign-in limit, 30 days by default. End access cuts all of
+them at once on the node where it is used, and on no other ([configuration-identity.md](configuration-identity.md), "When a person is disabled at
+the provider").
 
 ## Stronger sign-in
 
