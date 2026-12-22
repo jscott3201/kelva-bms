@@ -202,6 +202,7 @@ token marked as an agent's.
 | Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
 | A test write, an observation, a sensor check, a commissioning run, the "in commissioning" mark, a sign-off | Draft the script or the text |
 | Start a survey or a capture; any device action; an engineering write | Propose the survey or capture; nothing for the rest |
+| Add, replace or remove an attached file, or read its bytes | None, and no proposal. `kelva_find` lists the files on equipment, points and floor plans and `kelva_reports` those on commissioning records: kind, title, state, time and the role of who added each, never the name ([file-store.md](file-store.md)) |
 | Change a setting | Draft or propose |
 | Agents, people, grants, tokens, webhooks, secrets, certificates | None |
 | Update, backup, restore, the support bundle, restarting or parking a part | Say so in a note |

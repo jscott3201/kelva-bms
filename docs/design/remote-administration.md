@@ -321,15 +321,16 @@ Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It
 2. BBMD table and foreign-device edits, with a preview of which devices each edit reaches and the
    table before it kept, so one step puts it back. These are not reachability changes of the node:
    the confirm window watches the node's own listener, which a BBMD edit does not touch.
-3. Device backup and restore by the standard's backup procedure, the file kept in the node store with
-   its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
+3. Device backup and restore by the standard's backup procedure, the file kept in the node's file store
+   ([file-store.md](file-store.md)) with its digest and recorded, never signed: it is something the node takes in ([certificates-and-keys.md](certificates-and-keys.md),
    “What the node signing pair signs”). Amended 2026-12-21 by the design lead (AIO-839): question 6a had
    the file signed; the node takes it in, so it is kept with a digest instead.
 4. Object create and delete; Schedule, Calendar, Notification Class and Trend Log configuration
    (their other properties: writing a schedule's or calendar's entries is the field schedule write
    device action; a Notification Class's recipient list is written only by item 7).
 5. Read and write of File objects for a maker's firmware or configuration files, with a hash
-   recorded.
+   recorded. The files are kept in the file store, bounded and encrypted, as backups are
+   ([file-store.md](file-store.md), “Controller files”).
 6. Routing-table edits on site routers, behind the device-action right.
 7. The node's alarm recipient entry: add or remove the node's own entry in a controller's
    Notification Class recipient lists, a device action of its own (owner, 2026-12-21,

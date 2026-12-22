@@ -104,6 +104,9 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   1 to 90). Only the person links their own account, and nobody unlinks their own. An account of
   the site's own never links to an outside party's provider; an owner administrator may mark a person
   from the owner's provider as an outside party.
+- An owner administrator is "vouched for" by a `kelva-node recover` code at the box, or through another
+  who is; never by first setup, an outside party or themself, and a restore never gives it.
+  Remove signed evidence is the one right that needs it (`configuration-identity.md`).
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
