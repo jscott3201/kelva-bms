@@ -23,8 +23,8 @@ const USAGE: &str = "Usage:
   kelva-node --version
 
 --config runs until SIGTERM, SIGINT or SIGHUP. The node then releases every value that it holds on a
-device. That takes half a second for each value when the device answers, and 4 minutes at most. A
-second SIGTERM or SIGINT, more than a second after the first signal, ends the node at once. The log
+device. That takes half a second for each value when the device answers, and about 4 minutes at most.
+A second SIGTERM or SIGINT, more than a second after the first signal, ends the node at once. The log
 goes to stderr. The node ends with 0 when you stopped it and no value is left on the equipment, with 2
 when there was no file to read, and with 1 in every other case. Do not run it as root.
 

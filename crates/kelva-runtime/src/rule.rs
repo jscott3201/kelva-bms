@@ -21,7 +21,7 @@ use open_control_library::Bundle;
 use serde::Deserialize;
 
 use self::card::Card;
-pub use self::identity::{ProgramIdentity, ProgramKey};
+pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
 use crate::continuity::Grid;
 use crate::period::Period;
 

@@ -12,7 +12,8 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, mode};
-use crate::node::{ClaimsLeft, NotStarted, StartFailed, StepEnd, Stopped};
+use super::recording::{counts, last};
+use crate::node::{ClaimsLeft, NotStarted, Part, StartFailed, StepEnd, Stopped};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -68,15 +69,15 @@ impl Running {
     }
 }
 
-/// Every part ended in order, and the store knows of every claim that it is over. It says nothing of the fault events:
-/// the threads of the rule go on in real time, so nobody can tell which of them come while the store is away.
+/// Every part ended in order, and the store knows of every claim that it is over. It says nothing of the last entry,
+/// which a store that is away does not get, and nothing of the fault events: the threads of the rule go on in real
+/// time, so nobody can tell which of them come meanwhile.
 fn assert_nothing_is_left_of_the_claims(stopped: &Stopped) {
     assert_eq!(stopped.claims, Some(ClaimsLeft::default()));
     let mut steps = stopped.steps.iter();
-    assert!(
-        steps.all(|(_, end)| *end == StepEnd::InOrder),
-        "{stopped:?}"
-    );
+    let is_in_order =
+        |(part, end): &(Part, StepEnd)| *part == Part::Journal || *end == StepEnd::InOrder;
+    assert!(steps.all(is_in_order), "{stopped:?}");
 }
 
 /// Told to stop while the driver is started, so the ledger was never opened. That nothing is known of is not the same
@@ -94,6 +95,7 @@ async fn a_stop_before_the_ledger_is_open_says_that_nobody_knows_what_is_left() 
     let NotStarted { why, stopped } = node.await.err().unwrap();
     assert!(matches!(why, StartFailed::Asked));
     assert_eq!(stopped.claims, None);
+    assert_eq!(counts(&building), [json!("not_known"), json!("not_known")]);
     assert!(stopped.parts_are_in_order());
     assert!(!stopped.is_in_order());
     assert_eq!(building.slot(FAN).await, Some(ON));
@@ -123,6 +125,13 @@ async fn the_claims_in_the_ledger_are_listed_when_the_command_path_never_ran() {
     let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan()]);
     assert_eq!(stopped.claims.as_ref().unwrap().on_the_equipment(), 1);
+    let last = last(&building);
+    assert_eq!(
+        (&last["cause"], &last["part"]),
+        (&json!("start_failed"), &json!("collection"))
+    );
+    // The restart has ended the claim, and only the command path would have stored that.
+    assert_eq!(counts(&building), [json!(1), json!(1)]);
     assert!(!stopped.is_in_order());
     assert_eq!(log.with("a claim is not released").len(), 1);
     assert_eq!(building.slot(FAN).await, Some(ON));
@@ -148,6 +157,7 @@ async fn a_claim_whose_row_cannot_be_read_counts_as_left() {
     let claims = stopped.claims.as_ref().unwrap();
     assert_eq!((claims.claims.len(), claims.unreadable.len()), (0, 1));
     assert_eq!((claims.on_the_equipment(), claims.not_recorded()), (1, 0));
+    assert_eq!(counts(&building), [json!(1), json!(0)]);
     assert!(stopped.parts_are_in_order());
     assert!(!stopped.is_in_order());
     // At the start and at the end.
@@ -240,6 +250,7 @@ async fn a_stop_releases_the_values_when_the_table_of_the_claims_was_altered() {
     assert_eq!(building.slot(FAN).await, None);
     let claims = stopped.claims.as_ref().unwrap();
     assert_eq!((claims.on_the_equipment(), claims.not_recorded()), (0, 1));
+    assert_eq!(counts(&building), [json!(0), json!(1)]);
     drop(stopped);
     let not_started = building.try_start("first").await.err().unwrap();
     let words = not_started.to_string();

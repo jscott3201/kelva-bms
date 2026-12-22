@@ -7,7 +7,8 @@
 //!
 //! 1. The [store](Part::Store) is locked against a second node and opened. When its path turns out to lead
 //!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
-//!    and the store [counts this start](kelva_base::store::start). Then the table of the fault events is opened.
+//!    and the store [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both
+//!    or neither. Then the table of the fault events is opened.
 //! 2. The [driver](Part::Driver). It opens its link and asks nothing.
 //! 3. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
 //!    driver in its hand. So nothing can be written to a device before the ledger is open.
@@ -29,6 +30,7 @@
 //! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 182 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
+//! | Journal | says in the [journal](kelva_base::journal) that this start has stopped, and why, if the start was counted | 10 s |
 //! | Store | closes, and empties its log into the file | 5 s |
 //!
 //! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes less than
@@ -48,10 +50,12 @@
 //! find no fault, or let a command stand for longer than it may.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and the command authority note,
-//! `docs/design/command-authority.md` (AIO-15).
+//! `docs/design/command-authority.md` (AIO-15). What the journal has of a start and a stop is in the data schema note,
+//! `docs/design/data-and-service-patterns.md` (AIO-446).
 
 pub mod claims;
 pub mod health;
+mod journal;
 mod lock;
 mod parts;
 mod start;
@@ -63,7 +67,6 @@ use std::io;
 use std::net::SocketAddr;
 
 use kelva_base::clock::{BootId, Clock};
-use kelva_base::store::start::NotRaised;
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::{Driver, WatchRefused};
@@ -79,6 +82,8 @@ use tracing::error;
 pub use self::claims::{ClaimLeft, ClaimsLeft};
 pub use self::health::Health;
 use self::health::Told;
+use self::journal::Cause;
+pub use self::journal::NotCounted;
 pub use self::lock::NotLocked;
 use self::parts::Parts;
 use crate::configuration::Configuration;
@@ -130,6 +135,8 @@ pub enum Part {
     Scan,
     /// The API.
     Api,
+    /// The entry of the [journal](kelva_base::journal) that says how the node has stopped. It is a step of the stop only.
+    Journal,
 }
 
 impl Part {
@@ -144,6 +151,22 @@ impl Part {
             Self::Recorder => "event recorder",
             Self::Scan => "scan thread",
             Self::Api => "API",
+            Self::Journal => "journal",
+        }
+    }
+
+    /// Its one spelling in the entries of the journal, which stay for good.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Store => "store",
+            Self::Driver => "driver",
+            Self::Commands => "command_authority",
+            Self::Collection => "collection",
+            Self::Recorder => "event_recorder",
+            Self::Scan => "scan_thread",
+            Self::Api => "api",
+            Self::Journal => "journal",
         }
     }
 }
@@ -216,8 +239,8 @@ impl Node {
                 asked,
             }),
             Err(why) => Err(NotStarted {
+                stopped: Box::new(parts.stop(Cause::from(&why)).await),
                 why,
-                stopped: Box::new(parts.stop().await),
             }),
         }
     }
@@ -253,7 +276,10 @@ impl Node {
         let Self { parts, health, .. } = self;
         // It holds the store, which closes only when nothing does any more.
         drop(health);
-        parts.stop().await
+        let ended = parts.ended.as_ref().map(|ended| ended.part);
+        parts
+            .stop(ended.map_or(Cause::Asked, Cause::PartEnded))
+            .await
     }
 }
 
@@ -266,11 +292,11 @@ pub enum StartFailed {
     Lock(NotLocked),
     /// The store cannot be opened, or a table in it is not as this node makes it.
     Store(StoreError),
-    /// The store has not counted this start, or nobody knows whether it has. Without a number of its own the node
-    /// does not run. The next start goes on from what is on the disk then.
-    NotCounted(ChangeError<NotRaised>),
-    /// The fault events in the store cannot be opened.
-    Events(kelva_faults::store::StoreError),
+    /// The store has not counted this start or does not have its entry in the journal, or nobody knows whether it has.
+    /// Without a number of its own the node does not run. The next start goes on from what is on the disk then.
+    NotCounted(ChangeError<NotCounted>),
+    /// The fault events in the store cannot be opened for this part.
+    Events(Part, kelva_faults::store::StoreError),
     /// The driver does not take its settings.
     Driver(InvalidSettings),
     /// Command authority did not start, because of the ledger of the claims.
@@ -298,7 +324,7 @@ impl fmt::Display for StartFailed {
             Self::Lock(error) => error.fmt(f),
             Self::Store(error) => write!(f, "the store cannot be opened: {error}"),
             Self::NotCounted(error) => write!(f, "this start cannot be counted: {error}"),
-            Self::Events(error) => {
+            Self::Events(_, error) => {
                 write!(f, "the fault events in the store cannot be opened: {error}")
             }
             Self::Driver(error) => write!(f, "the driver does not start: {error}"),
@@ -342,6 +368,8 @@ pub enum StepEnd {
     InOrder,
     /// The part had ended before, for this reason.
     Died(String),
+    /// The store did not take what this step writes, or nobody knows whether it did, for this reason.
+    NotStored(String),
     /// The part did not end within its limit, and was given up.
     TookTooLong,
 }
@@ -365,7 +393,7 @@ pub struct Stopped {
 
 impl Stopped {
     /// Whether every part ended as it was asked to, no claim of the node is left on the equipment, and the store
-    /// knows that and what the rule said.
+    /// knows that, what the rule said and that the node has stopped.
     ///
     /// It is false when the node did not get as far as its ledger: a claim from before can be on the equipment then.
     #[must_use]
@@ -373,8 +401,8 @@ impl Stopped {
         self.parts_are_in_order() && self.claims.as_ref().is_some_and(ClaimsLeft::are_none)
     }
 
-    /// Whether every part ended as it was asked to, and the store has every fault event. It says nothing of the
-    /// claims.
+    /// Whether every part ended as it was asked to, and the store has every fault event and the last entry of the
+    /// journal. It says nothing of the claims.
     #[must_use]
     pub fn parts_are_in_order(&self) -> bool {
         let mut steps = self.steps.iter();

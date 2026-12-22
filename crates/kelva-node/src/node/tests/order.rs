@@ -12,13 +12,14 @@ use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
 use crate::node::{Part, StartFailed, StepEnd};
 
 /// The order of a stop.
-const STOP: [Part; 7] = [
+const STOP: [Part; 8] = [
     Part::Api,
     Part::Scan,
     Part::Recorder,
     Part::Commands,
     Part::Driver,
     Part::Collection,
+    Part::Journal,
     Part::Store,
 ];
 
@@ -162,7 +163,7 @@ async fn a_stop_during_the_start_stops_what_was_started() {
     let node = building.start_with("first", connect, ask, asked);
     let not_started = node.await.err().unwrap();
     assert!(matches!(not_started.why, StartFailed::Asked));
-    let expected = [Part::Driver, Part::Store].map(|part| (part, StepEnd::InOrder));
+    let expected = [Part::Driver, Part::Journal, Part::Store].map(|part| (part, StepEnd::InOrder));
     assert_eq!(not_started.stopped.steps, expected);
     assert!(building.link.sent_by_node().is_empty());
 }
