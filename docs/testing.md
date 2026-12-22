@@ -68,7 +68,8 @@ hide: timing, ordering or a shared resource is wrong.
   that binary. A fixture that two binaries of one crate need lives in a folder of its own under
   `tests/`, which each binary includes with `#[path]`, as `kelva-node`'s `tests/node_user/`.
 - **Running one crate.** While working, run the crate you touch (`cargo nextest run -p <crate>`),
-  and a single test with a filter. The whole gate runs once, on the final head.
+  and a single test with a filter. The whole gate runs at the end of each
+  stage, on the last commit you wrote.
 
 ## As root
 
@@ -178,17 +179,22 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   Since Rust 1.90 the x86_64 Linux toolchain links with LLD by default, so no linker setup is
   needed.
 - **Daily run.** Every lane runs once a day on `development`: new advisories reach cargo-deny, a
-  changed runner image shows up under an unchanged tree, and the caches stay warm.
+  changed runner image shows up under an unchanged tree, and the caches stay warm. No pull request
+  shows this run, so the lead reads the latest one before a merge
+  (`gh run list --workflow gate.yml --event schedule --limit 1`). A red one is fixed first, or has an
+  open issue that somebody has picked up.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
   on 64-bit ARM Linux once a day on `development`, because the node ships there and the gate's own
-  runners are x86_64. It is a workflow of its own and not part of the gate: no pull request starts
-  it, and `CI OK` does not wait for it. A red run is a finding to file, not a reason to hold a pull
-  request. To test another commit, start it by hand on a branch or tag that points at the commit and
-  holds the workflow file: `gh workflow run arm64-tests.yml --ref <branch or tag>`. The run's title
-  and summary name the commit it tested, and `gh run list --workflow arm64-tests.yml --commit <sha>`
-  finds the runs of one commit. Give it the full 40-character commit id: a short one finds nothing
-  and reports no error. The run builds from nothing and uses no Rust cache, so it takes no room from
-  the gate's caches and a green run does not rest on an earlier build.
+  runners are x86_64. It is a workflow of its own and not part of the gate: no pull request starts it,
+  and `CI OK` does not wait for it. The lead reads the latest one before a merge, as for the daily run
+  (`gh run list --workflow arm64-tests.yml --event schedule --limit 1`): once a red run has an issue
+  that somebody has picked up, other pull requests go on. To test another commit, start it by hand on
+  a branch or tag that points at the commit and holds the workflow file: `gh workflow run
+  arm64-tests.yml --ref <branch or tag>`. The run's title and summary name the commit it tested, and
+  `gh run list --workflow arm64-tests.yml --commit <sha>` finds the runs of one commit. Give it the
+  full 40-character commit id: a short one finds nothing and reports no error. The run builds from
+  nothing and uses no Rust cache, so it takes no room from the gate's caches and a green run does not
+  rest on an earlier build.
 - **ARM64 before a release.** A release tag needs a green ARM64 run on the commit it tags, with the
   same test counts (nextest's summary and the doctest results) as the gate's `rust-test` job on that
   commit. A run that silently leaves tests out on ARM is green too; only the count shows it. If
