@@ -8,7 +8,7 @@ use kelva_points::sample::Value;
 use kelva_points::table::{Intake, NotTaken, PointState, Quality};
 use kelva_points::text::FieldText;
 
-use crate::support::{BOOT, SECOND, STALE_AFTER, TEMPERATURE, Table, id, point, start};
+use crate::support::{SECOND, STALE_AFTER, START, TEMPERATURE, Table, id, point, start};
 
 /// What the driver says when the device left its requests unanswered.
 const LOST: &str = "the device did not answer 3 requests in a row";
@@ -319,7 +319,7 @@ fn a_down_mark_found_before_the_table_was_made_is_refused_whether_the_point_star
     let mut disabled = point(2, TEMPERATURE);
     disabled.enabled = false;
     let points = [point(1, TEMPERATURE), disabled];
-    let intake = Intake::new(points, clock.clock(), BOOT + 1).unwrap();
+    let intake = Intake::new(points, clock.clock(), START + 1).unwrap();
     for number in [1, 2] {
         let mark = intake.mark_down(id(number), FieldText::new(LOST), found);
         assert_eq!(mark, Err(NotTaken::Outdated(id(number))));

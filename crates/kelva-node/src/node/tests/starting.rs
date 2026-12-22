@@ -2,28 +2,38 @@
 
 use std::fs;
 
-use super::building::{Building, ON, SECOND, fan};
+use super::building::{Building, ON, SECOND, fan, on_each_line, tables};
 use crate::node::{NotLocked, Part, StartFailed, StepEnd};
+use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
 use kelva_points::command::{LedgerError, StartRefused};
 use tokio::time::sleep;
 
 /// The driver is there by then, because the ledger is opened with its write half. Nothing may have been sent.
+///
+/// The node looks at every table first, so this one is altered after that.
 #[tokio::test(start_paused = true)]
 async fn nothing_is_sent_to_the_device_when_the_ledger_does_not_open() {
     let building = Building::new().await;
     let (_, node) = (&building, building.start("first").await);
     let _ = node.node.stop().await;
-    let store = rusqlite::Connection::open(building.store()).unwrap();
-    let spoil = "ALTER TABLE points_claim ADD COLUMN colour TEXT";
-    store.execute_batch(spoil).unwrap();
-    drop(store);
+    let path = building.store();
+    let spoiling = on_each_line(move |line| {
+        if line.contains("started part=store") {
+            let store = rusqlite::Connection::open(&path).unwrap();
+            let spoil = "ALTER TABLE points_claim ADD COLUMN colour TEXT";
+            store.execute_batch(spoil).unwrap();
+        }
+    });
     let sent = building.link.sent_by_node().len();
 
     let not_started = building.try_start("first").await.err().unwrap();
-    let StartFailed::Commands(StartRefused::Ledger(LedgerError::Store(_))) = not_started.why else {
+    drop(spoiling);
+    let StartFailed::Commands(StartRefused::Ledger(LedgerError::Store(why))) = &not_started.why
+    else {
         panic!("{:?}", not_started.why);
     };
+    assert_eq!(*why, StoreError::OtherShape("points_claim"));
     sleep(60 * SECOND).await;
     assert_eq!(building.link.sent_by_node().len(), sent);
     assert!(not_started.stopped.parts_are_in_order());
@@ -136,6 +146,8 @@ async fn a_node_that_meets_another_one_behind_a_link_does_not_start() {
     assert_eq!(path.file_name().unwrap(), "made.db.lock");
     assert_eq!(not_started.stopped.steps, [(Part::Store, StepEnd::InOrder)]);
     assert!(building.link.sent_by_node().is_empty());
+    // The store is the other one's. This node has no table in it, so it has counted no start there either.
+    assert_eq!(tables(&made), [""; 0]);
     drop(other);
 }
 

@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
-use kelva_base::store::ChangeError;
+use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
 use tracing::field::display;
 use tracing::info;
@@ -39,9 +39,9 @@ impl CommandPath {
             Ok(known) => (known, None),
             Err(LedgerError::Unreadable { sequence, .. }) => (None, Some(sequence)),
             // The same request may have been carried out already.
-            Err(error) => {
+            Err(LedgerError::Store(error)) => {
                 let text = format!("the ledger cannot be read: {error}");
-                return unrecorded(refused(Refusal::StorageFailed, text));
+                return unrecorded(storage_failed(&error, text));
             }
         };
         let is_another = match known {
@@ -268,7 +268,7 @@ impl CommandPath {
             let why = match error {
                 ChangeError::NotStored(error) => {
                     let text = format!("the claim could not be stored: {error}");
-                    refused(Refusal::StorageFailed, text)
+                    storage_failed(&error, text)
                 }
                 ChangeError::NotKnown(error) => {
                     let text = format!(
@@ -336,16 +336,29 @@ impl CommandPath {
         if !self.ledger.has_room() {
             return unrecorded(why);
         }
-        // It counts from now, so it is for this answer alone.
-        let wait = why.try_again_in.take();
+        // The wait counts from now, and the table may be put right later. So both are for this answer alone.
+        let (wait, altered_table) = (why.try_again_in.take(), why.altered_table.take());
         refuse(&mut claim, why);
         let rows = earlier.into_iter().chain([claim.clone()]).collect();
         self.record(rows).await;
         let mut claim = self.shown(claim);
         if let Outcome::Refused(why) = &mut claim.outcome {
             why.try_again_in = wait;
+            why.altered_table = altered_table;
         }
         claim.into()
+    }
+}
+
+/// Refuses a write for which the store did not do its part.
+fn storage_failed(error: &StoreError, text: String) -> Refused {
+    let altered_table = match error {
+        StoreError::OtherShape(table) => Some(*table),
+        _ => None,
+    };
+    Refused {
+        altered_table,
+        ..refused(Refusal::StorageFailed, text)
     }
 }
 

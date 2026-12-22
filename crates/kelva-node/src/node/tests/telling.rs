@@ -15,7 +15,7 @@ use crate::node::health::tell_device;
 
 impl Running {
     /// Lets the node run for a while.
-    async fn run_for(&mut self, seconds: u32) {
+    pub async fn run_for(&mut self, seconds: u32) {
         let why = timeout(seconds * SECOND, self.node.until_it_is_to_stop()).await;
         assert!(why.is_err(), "{why:?}");
     }

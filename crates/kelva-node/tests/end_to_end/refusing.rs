@@ -91,3 +91,34 @@ async fn a_full_disk_at_the_start_is_said_and_nothing_starts() {
     assert!(refused.contains("the store cannot be opened"), "{refused}");
     assert!(node.lines_with("started part=driver").is_empty());
 }
+
+/// The disk has no room for the change that counts the start, and that shows only when it is written at the end. The
+/// log of the store is longer than any file may grow here, and the test has it open, so that nobody empties it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_of_which_nobody_knows_whether_it_is_counted_does_not_run() {
+    let site = Site::new().await;
+    let mut node = site.start();
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+
+    let open = rusqlite::Connection::open(site.store()).unwrap();
+    open.execute_batch(
+        "PRAGMA wal_autocheckpoint = 0;
+         CREATE TABLE long (words TEXT);
+         INSERT INTO long VALUES (hex(randomblob(200000)));
+         DROP TABLE long;",
+    )
+    .unwrap();
+    let mut command = site.command_in_a_shell("trap '' XFSZ; ulimit -f 128");
+    let mut node = site.spawn(&mut command);
+    let refused = refusal(&mut node);
+    let words = "this start cannot be counted: nobody knows whether it is stored";
+    assert!(refused.contains(words), "{refused}");
+    assert!(node.lines_with("this start has its number").is_empty());
+    assert!(node.lines_with("started part=").is_empty());
+
+    // The disk has room again, and the next start goes on from what is there.
+    drop(open);
+    let mut node = site.launch();
+    node.until_line("this start has its number start=2");
+}

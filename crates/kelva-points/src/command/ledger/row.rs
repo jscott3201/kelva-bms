@@ -9,7 +9,7 @@ use kelva_base::store::StoreError;
 use rusqlite::types::{FromSql, Value as Sql};
 use rusqlite::{Connection, Row, params_from_iter};
 
-use super::failed;
+use super::{SHAPE, failed};
 use crate::command::claim::{
     Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Outcome,
     Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
@@ -139,8 +139,8 @@ pub(super) fn put(connection: &Connection, claim: &Claim) -> Result<(), StoreErr
         places.join(", "),
         changes.join(", ")
     );
-    let mut statement = connection.prepare(&statement)?;
-    statement.execute(params_from_iter(values))?;
+    let stored = connection.execute(&statement, params_from_iter(values));
+    stored.map_err(|error| SHAPE.why(connection, error))?;
     Ok(())
 }
 
@@ -433,6 +433,7 @@ fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
             rule: coded(row, "outcome_code", Refusal::from_code)?,
             text: text()?,
             try_again_in: None,
+            altered_table: None,
         }),
         "failed" => Outcome::Failed(Failed {
             cause: coded(row, "outcome_code", EndCause::from_code)?,

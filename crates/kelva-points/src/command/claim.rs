@@ -423,6 +423,12 @@ pub struct Refused {
     ///
     /// It counts from the answer to the request and is not stored. So a claim that is looked up has none.
     pub try_again_in: Option<Duration>,
+    /// The table of the store that is not as this node makes it, by the node's own [name](kelva_base::store::Shape)
+    /// for it, when that is why a write is refused by [`StorageFailed`](Refusal::StorageFailed): somebody altered
+    /// it while the node ran.
+    ///
+    /// It belongs to the answer to the request and is not stored. So a claim that is looked up has none.
+    pub altered_table: Option<&'static str>,
 }
 
 /// The rule that refused a write. **Nothing was sent that writes.**
@@ -463,9 +469,9 @@ pub enum Refusal {
     /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
     /// the node left there is not known, and nobody ends it.
     ///
-    /// Or the key of the request belongs to a row that cannot be read, so that nobody knows whether the request was
-    /// carried out already. To ask again with the same key never helps. A new key is safe: while a claim in such a
-    /// row is open, nothing is written to its point.
+    /// Or the key of the request belongs to a row that cannot be read, in a table that nobody has altered, so that
+    /// nobody knows whether the request was carried out already. To ask again with the same key never helps. A new
+    /// key is safe: while a claim in such a row is open, nothing is written to its point.
     EarlierClaimUnreadable,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,

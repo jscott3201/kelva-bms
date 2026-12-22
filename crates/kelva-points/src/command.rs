@@ -104,6 +104,7 @@ pub use claim::{
     Orphan, Orphans, Outcome, Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
 pub use handle::{Answer, Commands, ReleaseRefused, Stopped};
+pub use ledger::SHAPE as LEDGER_SHAPE;
 pub use level::{Confirmation, Level, LevelTable, TableRefused};
 pub use path::CommandPath;
 pub use request::{

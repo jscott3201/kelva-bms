@@ -10,31 +10,27 @@ use kelva_points::point::{Accepts, Point};
 use kelva_points::sample::{Observation, Value, Via};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
+use oce_api::{Engine, ExecutionMode, FrameSlots};
+use serde_json::Value as Json;
 
 use super::{FaultRule, RuleError};
 use crate::binding::InputBinding;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
 
-/// The rule of the library with this id, which no node can load.
-fn load(id: &str) -> Result<FaultRule, RuleError> {
+/// The rule of the library with this id, which no node can load. `outputs` are those beside `yFault`.
+fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {
     let bundle = open_control_library::bundle(id).unwrap();
     let refused = FaultRule::load(bundle);
     assert!(matches!(refused, Err(RuleError::NotAdmitted(_))));
-    FaultRule::from_parts(
-        id,
-        bundle.graph(),
-        bundle.vectors(),
-        bundle.card(),
-        &["yWindowValid"],
-    )
+    FaultRule::from_parts(id, bundle.graph(), bundle.vectors(), bundle.card(), outputs)
 }
 
 /// AHU-0018: a supply fan runs while nobody is in the building and nobody has overridden it. The fault is
 /// there when the node starts, and the rule has two delays one after the other, of 30 and of 15 minutes.
 #[test]
 fn a_fault_that_is_there_at_the_start_is_not_called_clear_while_two_delays_run_out() {
-    let rule = load("AHU-0018").unwrap();
+    let rule = load("AHU-0018", &[]).unwrap();
     assert_eq!(rule.settling(), Duration::from_secs(45 * 60));
     let period = Duration::from_secs(60);
     assert_eq!(rule.period().seconds(), period.as_secs());
@@ -93,9 +89,102 @@ fn a_fault_that_is_there_at_the_start_is_not_called_clear_while_two_delays_run_o
 /// does, this rule needs a test of its own: its `yWindowValid` is true before its sum has run.
 #[test]
 fn a_rule_that_reads_a_whole_number_is_refused() {
-    let refused = load("FCU-0001").unwrap_err();
+    let refused = load("FCU-0001", &["yWindowValid"]).unwrap_err();
     assert!(
         matches!(&refused, RuleError::UnsupportedType(name) if name == "Operating_Mode_Status"),
         "{refused:?}"
     );
+}
+
+/// Each of these divides by a number that a healthy building brings to zero: outdoor air as warm as the
+/// return air, or a box whose airflow setpoint is 0. The engine that a node runs refuses a frame with an
+/// infinite result, so the library guards the divisor, and has a scenario for it.
+#[test]
+fn a_rule_that_divides_judges_every_scenario_as_the_library_expects_and_no_frame_is_refused() {
+    for (id, can_judge, zero_divisor) in [
+        ("AHU-0006", "yTempDeltaOk", "zero_denominator_divide_guard"),
+        ("AHU-0021", "yTempDeltaOk", "zero_separation_divide_guard"),
+        ("AHU-0030", "yTempDeltaOk", "zero_separation_divide_guard"),
+        (
+            "VAV-0004",
+            "ySetpointOk",
+            "night_setback_zero_setpoint_divide_guard",
+        ),
+    ] {
+        let rule = load(id, &[can_judge]).unwrap();
+        let bundle = open_control_library::bundle(id).unwrap();
+        let vectors: Json = serde_json::from_slice(bundle.vectors()).unwrap();
+        let scenarios = vectors["scenarios"].as_array().unwrap();
+        assert!(
+            scenarios.iter().any(|one| one["name"] == zero_divisor),
+            "{id}"
+        );
+        for scenario in scenarios {
+            let in_a_node = rule.program().fresh_engine().unwrap();
+            assert_eq!(in_a_node.0.execution_mode(), ExecutionMode::Checked);
+            replay(id, &vectors["clock"], scenario, in_a_node);
+
+            let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
+            reference.load_cxf(bundle.graph()).unwrap();
+            assert_eq!(reference.execution_mode(), ExecutionMode::Reference);
+            let slots = reference.frame_slots().unwrap();
+            replay(id, &vectors["clock"], scenario, (reference, slots));
+        }
+    }
+}
+
+/// Runs one scenario of a rule's vectors in a fresh engine. It fails at a frame that the engine refuses,
+/// and at an output that is not the expected one.
+fn replay(id: &str, clock: &Json, scenario: &Json, (mut engine, slots): (Engine, FrameSlots)) {
+    let name = format!("{id}, {}, {:?}", scenario["name"], engine.execution_mode());
+    let step = clock["step_s"].as_u64().unwrap();
+    let horizon = clock["horizon_s"].as_u64().unwrap();
+    let own_name = |path: &str| path.rsplit('.').next().unwrap().to_owned();
+    let inputs = scenario["inputs"].as_object().unwrap();
+    assert_eq!(inputs.len(), slots.inputs().len(), "{name}");
+
+    let mut frames = Vec::new();
+    for time in (0..=horizon).step_by(usize::try_from(step).unwrap()) {
+        let input = |path: &str| oce_api::Value::Real(at(&inputs[&own_name(path)], time));
+        let values: Vec<_> = slots
+            .inputs()
+            .iter()
+            .map(|slot| input(&slot.path))
+            .collect();
+        let accepted = engine
+            .execute_slots(&slots, time as f64, &values)
+            .unwrap_or_else(|refusal| panic!("{name} at {time} s: {refusal}"));
+        frames.push((time, accepted.outputs().cloned().collect::<Vec<_>>()));
+    }
+    let expectations = scenario["expect"].as_array().unwrap();
+    assert!(!expectations.is_empty(), "{name} expects nothing");
+    for expected in expectations {
+        let output = expected["output"].as_str().unwrap();
+        let mut paths = slots.outputs().iter();
+        let slot = paths.position(|path| own_name(path) == output).unwrap();
+        let from = expected["from_s"].as_u64().unwrap();
+        let to = expected["to_s"].as_u64().unwrap();
+        let on = expected["equals"].as_bool().unwrap();
+        let mut compared = 0;
+        for (time, outputs) in &frames {
+            if (from..=to).contains(time) {
+                let is_on = outputs[slot].as_boolean().unwrap();
+                assert_eq!(is_on, on, "{name}: {output} at {time} s");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, (to - from) / step + 1, "{name}: {output}");
+    }
+}
+
+/// The value of an input at `time`: one value for all of the scenario, or the last change so far.
+fn at(input: &Json, time: u64) -> f64 {
+    let value = match input {
+        Json::Array(changes) => {
+            let so_far = |change: &&Json| change["t"].as_u64().unwrap() <= time;
+            &changes.iter().rfind(so_far).unwrap()["value"]
+        }
+        constant => constant,
+    };
+    value.as_f64().unwrap()
 }

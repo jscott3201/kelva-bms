@@ -375,6 +375,15 @@ address = "127.0.0.1:8080"
     }
 }
 
+/// The tables that a store has, by name. Those of SQLite itself are left out.
+pub fn tables(store: &Path) -> Vec<String> {
+    let store = rusqlite::Connection::open(store).unwrap();
+    let names = "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name";
+    let mut names = store.prepare(names).unwrap();
+    let names = names.query_map([], |row| row.get(0)).unwrap();
+    names.map(Result::unwrap).collect()
+}
+
 /// Moves a store with the files that belong to it. A store that is closed has no others.
 fn move_store(from: &Path, to: &Path) {
     for end in ["", "-wal", "-shm"] {

@@ -354,7 +354,7 @@ impl Session {
 #[derive(PartialEq)]
 struct Standing<'a> {
     quality: Quality,
-    /// The boot counter and number of its last sample.
+    /// The start of the node that took its last sample in, and the number of that sample.
     sample: Option<(u64, u64)>,
     /// A down mark can be replaced by another one, with its own reason.
     down: Option<(&'a FieldText, Moment)>,
@@ -366,7 +366,7 @@ impl<'a> Standing<'a> {
             quality: reading.quality(),
             sample: reading
                 .arrival()
-                .map(|arrival| (arrival.stamp.boot, arrival.stamp.sequence)),
+                .map(|arrival| (arrival.stamp.start, arrival.stamp.sequence)),
             down: match reading.state() {
                 PointState::Down { reason, at, .. } => Some((reason, at)),
                 _ => None,

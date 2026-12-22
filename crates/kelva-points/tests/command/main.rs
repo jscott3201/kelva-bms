@@ -15,6 +15,7 @@
 mod any_order;
 mod crashes;
 mod edited_ledger;
+mod known_orders;
 mod lost_devices;
 mod many_claims;
 mod off_loopback;
