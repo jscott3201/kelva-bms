@@ -34,13 +34,13 @@
 
 use std::time::Duration;
 
-use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_base::clock::{BootId, Moment, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_drivers::contract::{self, Levels, NotSent, Report, WriteAnswer};
 
 use super::claim::{
-    Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Outcome, Refused, Sent,
-    Slot, UnderWay,
+    Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Outcome, Refused, Sent, Slot,
+    UnderWay,
 };
 use super::ledger::{normal_text, to_the_microsecond};
 use super::request::Writer;
