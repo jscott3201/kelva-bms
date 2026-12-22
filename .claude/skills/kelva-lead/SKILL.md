@@ -98,8 +98,13 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch.
    Prune the lessons that said "until" this issue.
 
-A change of the root `Cargo.toml` starts both Rust jobs cold, for its own branch and for every other until
-`development`'s run after the merge has saved the new cache. Wait for that run before the next one.
+A change of the build profiles in the root `Cargo.toml` starts both Rust jobs cold, for its own branch and for
+every other until `development`'s run after the merge has saved the new cache. Wait for that run before the
+next one.
+
+`CI OK` does not run the coverage job. Before the merge of a test that limits what a node may write, run the
+job on the branch, `gh workflow run gate.yml --ref <branch>`, and read `coverage`: a profile that was cut off
+breaks the daily report.
 
 ## The lead's own change
 
@@ -116,8 +121,8 @@ a specialist's branch: the gate, a reviewer who did not write it, the pull reque
 3. After each merge the design lead brings the next branch up to date when it conflicts. Without a
    conflict the lead does it with `gh pr update-branch`.
 4. Before each merge, read how a conflict was resolved (`git show --remerge-diff <merge commit>`): both
-   sides survived. Then count again what several branches change at once: the records, prefixes and
-   exceptions of the id register, and the numbers of the threat model's cases.
+   sides survived. Two branches can take the same new prefix or case number: the index check finds the
+   case number on the branch that is up to date, and the prefix register is yours to read.
 
 ## The Linear tool
 

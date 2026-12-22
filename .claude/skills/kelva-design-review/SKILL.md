@@ -43,8 +43,9 @@ with its date, so that the lead can check it on its issue.
    hostile input is bounded.
 5. **Buildable:** no vague bound, missing unit, missing failure case or setting without a default. For a
    state or a timer, walk through a restart, a lost connection and two people at once.
-6. **Counts:** the id register's records, prefixes and exceptions, and the case numbers, agree wherever
-   they are written.
+6. **Ids and case numbers:** no prefix of the prefix register stands for two kinds. The index check holds
+   that each cited case of the threat model exists once. Whether the case says what the citing passage
+   claims is yours to read.
 7. **Hygiene:** the standing rules on links, names and standard text hold. The index check runs in the
    pull request's `CI OK`: say whether it is green on the commit you covered.
 

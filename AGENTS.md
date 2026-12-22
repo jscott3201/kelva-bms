@@ -33,7 +33,7 @@ a pull request.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, the clock port, the field-text character classes, and how a crate opens the node store (feature `store`). The node journal joins it, and so do the log record, the log event register and the log segment reader, so `kelva logs` reads the store offline. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, the clock port, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`). For tests it has a clock to step and cases written as rows of time (feature `simulated-clock`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the store offline. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
