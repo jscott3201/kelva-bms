@@ -16,9 +16,14 @@
 //! So the store watches the database, the write-ahead log and its index, before every change and after it.
 //! It notices another file at a path, and not one that somebody writes over.
 //!
-//! The log is moved into the database from time to time, and when the last connection closes. Only the
-//! store itself does the latter, and not when a file is gone: the log that it has open does not belong to
-//! what is at the path then.
+//! The log is moved into the database from time to time, on a [thread of its own](Checkpoints), and when the last
+//! connection closes. Only the store itself does either, and the latter not when a file is gone: the log that it has
+//! open does not belong to what is at the path then.
+//!
+//! # Whose turn it is
+//!
+//! One connection writes at a time, and the writers of a store [take turns](Store#turns). So what a person's command
+//! has to store waits for the change under way and not for a whole job of another crate.
 //!
 //! # The file
 //!
@@ -33,8 +38,12 @@
 //!
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
+mod checkpoint;
 mod files;
+mod queue;
+mod said;
 pub mod start;
+mod wait;
 mod writer;
 
 use std::error::Error;
@@ -42,7 +51,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rusqlite::config::DbConfig;
@@ -51,11 +60,24 @@ use rusqlite::{
     ffi,
 };
 
+use self::checkpoint::Checkpointer;
+pub use self::checkpoint::Checkpoints;
 use self::files::{FileNumber, Files, number_at, number_of};
+pub use self::queue::LongestWaits;
+use self::queue::{Lane, Queue};
+use self::said::Said;
+use self::wait::Wait;
 pub use self::writer::{ChangeError, Writer};
 
-/// How long a statement waits for another connection that is writing.
+/// How long a change waits for the others that write, and a statement for another process that does.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The same for a change in the [command lane](Store::command_writer). Whoever has asked for the command is told within a
+/// second.
+pub const COMMAND_LIMIT: Duration = Duration::from_millis(800);
+
+/// How long the store waits at its end for a checkpoint that runs. The node gives the end of the store five seconds.
+const CHECKPOINT_AT_THE_END: Duration = Duration::from_secs(3);
 
 /// What SQLite keeps in the header of the file as the number of the program that it belongs to: `Klva`.
 pub const APPLICATION_ID: i32 = i32::from_be_bytes(*b"Klva");
@@ -112,15 +134,19 @@ fn is_of_the_statement(error: &rusqlite::Error) -> bool {
         // Without a code of SQLite it is about a place in the statement, a column or a value.
         return true;
     };
-    // The codes with more detail have the plain one in their last byte.
     matches!(
-        error.extended_code.get() & 0xFF,
+        plain_code(error.extended_code.get()),
         ffi::SQLITE_ERROR
             | ffi::SQLITE_SCHEMA
             | ffi::SQLITE_CONSTRAINT
             | ffi::SQLITE_MISMATCH
             | ffi::SQLITE_RANGE
     )
+}
+
+/// The codes with more detail have the plain one in their last byte.
+const fn plain_code(extended: i32) -> i32 {
+    extended & 0xFF
 }
 
 /// The stores that this process has open.
@@ -131,15 +157,28 @@ static OPEN: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
 ///
 /// There is one for each file in a process. A second one could get another log than the first when somebody
 /// deletes files, and then each would write over what the other has stored.
+///
+/// # Turns
+///
+/// Each [change](Writer::change) has a turn of its own, from before its transaction begins until that is over. They come
+/// in the order in which they were asked for, in two lanes. The command lane is for what a person's command waits for, and
+/// goes first. After eight of its changes in a row, one that waits in the other lane has its turn.
+///
+/// Reading takes no turn, and nobody waits for it. Another process that writes takes none either: a change waits for that
+/// one with the lock of SQLite, as before.
 #[derive(Clone, Debug)]
 pub struct Store(Arc<Shared>);
 
 #[derive(Debug)]
 struct Shared {
-    files: Files,
+    files: Arc<Files>,
     /// It keeps the log and the index in their places while no writer is open, and is the last to close.
-    /// Nobody changes anything with it after the start.
+    /// Nobody changes anything with it after the start, so it stays the same one after an error of the disk.
     connection: Mutex<Connection>,
+    queue: Queue,
+    checkpointer: Arc<Checkpointer>,
+    /// The thread of the checkpoint, until the store ends.
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Store {
@@ -190,23 +229,75 @@ impl Store {
     /// A connection of its own for a crate that writes to the tables of `shapes`. They are made when they
     /// are not there.
     ///
+    /// Each of its changes waits for [`BUSY_TIMEOUT`] at most.
+    ///
     /// # Errors
     ///
     /// [`StoreError::OtherShape`] when a table is not as it should be. Nothing was changed then.
     /// [`StoreError::Gone`] when a file of the store is no longer at its path.
     pub fn writer(&self, shapes: &[Shape]) -> Result<Writer, StoreError> {
-        let files = &self.0.files;
-        let connection = connect(files.path(), OpenFlags::SQLITE_OPEN_READ_WRITE);
-        // It has the same database open as the store if that is still there, and has asked for no log yet.
-        files.check()?;
-        let mut connection = connection?;
-        settle(&connection)?;
-        if !has_tables(&connection, shapes)? {
+        self.writer_in(Lane::Other, BUSY_TIMEOUT, shapes)
+    }
+
+    /// The same for the crate that stores what a person's command waits for, which is `kelva-points` and no other. Its
+    /// changes go ahead of those of every other writer, and each waits for [`COMMAND_LIMIT`] at most.
+    ///
+    /// # Errors
+    ///
+    /// As for [`writer`](Self::writer).
+    pub fn command_writer(&self, shapes: &[Shape]) -> Result<Writer, StoreError> {
+        self.writer_in(Lane::Command, COMMAND_LIMIT, shapes)
+    }
+
+    fn writer_in(
+        &self,
+        lane: Lane,
+        limit: Duration,
+        shapes: &[Shape],
+    ) -> Result<Writer, StoreError> {
+        let wait = Wait::of(BUSY_TIMEOUT);
+        let (mut connection, has_all) = another(&self.0.files, shapes, &wait)?;
+        if !has_all {
+            let _turn = self.0.queue.turn(lane, &wait)?;
+            connection.busy_timeout(wait.left_for_sqlite())?;
             make_tables(&mut connection, shapes)?;
         }
-        files.check()?;
-        Writer::new(connection, self.clone())
+        self.0.files.check()?;
+        Writer::new(connection, shapes, lane, limit, self.clone())
     }
+
+    /// The longest that a change has waited in each lane since this was last asked. So one reader has them, and it
+    /// asks as often as it keeps a figure.
+    #[must_use]
+    pub fn take_longest_waits(&self) -> LongestWaits {
+        self.0.queue.take_longest()
+    }
+
+    /// How the checkpoints went since the store was opened. Anybody may ask, and it changes nothing.
+    #[must_use]
+    pub fn checkpoints(&self) -> Checkpoints {
+        self.0.checkpointer.told()
+    }
+}
+
+/// Opens one more connection to the database of `files`, with every setting. True beside it when every table of `shapes`
+/// is there.
+///
+/// It is the only way to one that writes to a store which is open. It takes no lock for that, and waits for the lock of
+/// another process as long as `wait` has left.
+///
+/// # Errors
+///
+/// As for [`Store::writer`].
+fn another(files: &Files, shapes: &[Shape], wait: &Wait) -> Result<(Connection, bool), StoreError> {
+    let connection = connect(files.path(), OpenFlags::SQLITE_OPEN_READ_WRITE);
+    // It has the same database open as the store if that is still there, and has asked for no log yet.
+    files.check()?;
+    let connection = connection?;
+    settle(&connection, wait)?;
+    let has_all = has_tables(&connection, shapes)?;
+    files.check()?;
+    Ok((connection, has_all))
 }
 
 impl Shared {
@@ -233,23 +324,37 @@ impl Shared {
             return Err(StoreError::ReadOnly);
         }
         let is_new = is_new(&connection.unchecked_transaction()?)?;
-        settle(&connection)?;
-        let files = Files::of(&connection, path, database)?;
+        settle(&connection, &Wait::of(BUSY_TIMEOUT))?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
+        let files = Arc::new(Files::of(&connection, path, database)?);
         files.check_log(&connection)?;
         if is_new {
             make_it_the_nodes(&mut connection)?;
         }
         // Each of these may have waited for another connection, long enough for somebody to replace a file.
         files.check()?;
+        let checkpointer = Arc::new(Checkpointer::default());
+        let (runs, its_files) = (Arc::clone(&checkpointer), Arc::clone(&files));
+        let thread = thread::Builder::new().name("store checkpoint".to_owned());
         Ok(Self {
             files,
             connection: Mutex::new(connection),
+            queue: Queue::default(),
+            checkpointer,
+            thread: Some(thread.spawn(move || runs.run(&its_files))?),
         })
     }
 }
 
 impl Drop for Shared {
     fn drop(&mut self) {
+        // One that takes longer is let go. Every change is in the log, which its connection leaves alone when it closes.
+        if self.checkpointer.end(CHECKPOINT_AT_THE_END)
+            && let Some(thread) = self.thread.take()
+        {
+            // A panic of it was told, and the log has every change.
+            let _ = thread.join();
+        }
         if self.files.are_there() {
             let connection = self.connection.get_mut();
             let connection = connection.unwrap_or_else(PoisonError::into_inner);
@@ -289,9 +394,18 @@ pub fn open_to_read(path: &Path, shapes: &[Shape]) -> Result<Connection, StoreEr
 }
 
 /// Opens the file at `path`, which is absolute.
+///
+/// The file can have been made by anybody, so nothing in its schema may do more than its own SQL does, and no statement
+/// may write to what SQLite keeps for itself.
 fn connect(path: &Path, flags: OpenFlags) -> Result<Connection, StoreError> {
     let connection = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
+    if connection.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)? {
+        return Err(StoreError::Setting("trusted_schema"));
+    }
+    if !connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)? {
+        return Err(StoreError::Setting("defensive"));
+    }
     checkpoint_on_close(&connection, false)?;
     Ok(connection)
 }
@@ -385,15 +499,19 @@ fn has_table(connection: &Connection, shape: &Shape) -> Result<bool, StoreError>
 
 /// Makes the settings that every connection of the node to this file has, and checks that they took
 /// effect: SQLite does not say so when it cannot follow one.
-fn settle(connection: &Connection) -> Result<(), StoreError> {
-    if use_write_ahead_log(connection)? != "wal" {
+fn settle(connection: &Connection, wait: &Wait) -> Result<(), StoreError> {
+    if use_write_ahead_log(connection, wait)? != "wal" {
         return Err(StoreError::Setting("journal_mode"));
     }
     // FULL and ON.
     set(connection, "synchronous", 2)?;
     set(connection, "foreign_keys", 1)?;
-    let timeout = i64::try_from(BUSY_TIMEOUT.as_millis()).unwrap_or(i64::MAX);
-    check(connection, "busy_timeout", timeout)
+    // The store does it itself, because SQLite drops the error of its own.
+    set(connection, "wal_autocheckpoint", 0)?;
+    let left = wait.left_for_sqlite();
+    connection.busy_timeout(left)?;
+    let left = i64::try_from(left.as_millis()).unwrap_or(i64::MAX);
+    check(connection, "busy_timeout", left)
 }
 
 /// Switches the file to the write-ahead log, and gives the mode that it has then.
@@ -401,23 +519,20 @@ fn settle(connection: &Connection) -> Result<(), StoreError> {
 /// For this one statement SQLite does not wait for another connection that is writing: it answers "busy"
 /// at once. On the first start several crates open the same new file together, so the waiting is done
 /// here.
-fn use_write_ahead_log(connection: &Connection) -> Result<String, StoreError> {
+fn use_write_ahead_log(connection: &Connection, wait: &Wait) -> Result<String, StoreError> {
     let switch = || connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0));
     connection.busy_timeout(Duration::ZERO)?;
-    let mode = while_busy(|| Ok(switch()?));
-    connection.busy_timeout(BUSY_TIMEOUT)?;
-    mode
+    while_busy(wait, || Ok(switch()?))
 }
 
-/// Does `what` again and again while it is "busy", for as long as any statement waits.
-fn while_busy<T>(mut what: impl FnMut() -> Result<T, StoreError>) -> Result<T, StoreError> {
-    let mut tries = BUSY_TIMEOUT.as_millis() / PAUSE.as_millis();
+/// Does `what` again and again while it is "busy", for as long as `wait` has something left.
+fn while_busy<T>(
+    wait: &Wait,
+    mut what: impl FnMut() -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
     loop {
         match what() {
-            Err(StoreError::Busy) if tries > 0 => {
-                tries -= 1;
-                thread::sleep(PAUSE);
-            }
+            Err(StoreError::Busy) if !wait.left().is_zero() => thread::sleep(PAUSE),
             done => return done,
         }
     }
@@ -443,7 +558,8 @@ fn check(connection: &Connection, name: &'static str, expected: i64) -> Result<(
 /// into, with what can be wrong with its rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
-    /// Another connection was writing for longer than [`BUSY_TIMEOUT`]. It may pass.
+    /// The turn did not come, or another process was writing, for longer than the writer waits: [`BUSY_TIMEOUT`], or
+    /// [`COMMAND_LIMIT`] in the command lane. The disk did not fail, and it may pass at once.
     Busy,
     /// The disk is full. It passes when there is room again.
     Full,
@@ -466,8 +582,12 @@ pub enum StoreError {
     OtherShape(&'static str),
     /// The table is not there yet: nobody has opened this file to write to it.
     NoTable,
-    /// The file does not take this setting, without which something could be lost with the power.
+    /// The file or this SQLite does not take the setting, without which something could be lost with the power or the file
+    /// could do more than it may.
     Setting(&'static str),
+    /// The connection has ended after an error of the disk, and none could be opened in its place, for this reason.
+    /// Nothing was changed. The [writer](Writer#when-the-disk-fails) tries again by itself, after a while.
+    NotOpen(Box<StoreError>),
     /// Any other error, in the words of SQLite or the operating system: on one line, and cut after 256
     /// bytes.
     Sqlite(String),
@@ -481,6 +601,7 @@ impl From<io::Error> for StoreError {
 
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
+        Said::note(&error);
         match error.sqlite_error_code() {
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Self::Busy,
             Some(ErrorCode::DiskFull) => Self::Full,
@@ -515,6 +636,10 @@ impl fmt::Display for StoreError {
             ),
             Self::NoTable => f.write_str("the node store does not have the table yet"),
             Self::Setting(name) => write!(f, "the node store does not take the setting {name}"),
+            Self::NotOpen(why) => write!(
+                f,
+                "the node store had an error of the disk and could not be opened again: {why}"
+            ),
             Self::Sqlite(error) => write!(f, "the node store: {error}"),
         }
     }

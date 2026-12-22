@@ -1,0 +1,57 @@
+//! What SQLite has said on this thread.
+//!
+//! An I/O error ends a connection, also one that the closure of a change passes over. SQLite does not tell of it
+//! afterwards: it keeps the code of the last call alone, and `rusqlite` does not give that. It only shows that a
+//! transaction is over, and a full disk ends one as well. So each error of SQLite is counted when it becomes a
+//! [`StoreError`](super::StoreError), which is what every crate makes of it.
+
+use std::cell::Cell;
+
+use rusqlite::ffi;
+
+use super::plain_code;
+
+thread_local! {
+    static SAID: Cell<Said> = const { Cell::new(Said { io_errors: 0, full: 0 }) };
+}
+
+/// How many errors of each kind there were on this thread. They are only counted up, so whoever compares two counts is
+/// in nobody's way.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Said {
+    io_errors: u64,
+    full: u64,
+}
+
+impl Said {
+    pub(super) fn so_far() -> Self {
+        SAID.get()
+    }
+
+    pub(super) fn note(error: &rusqlite::Error) {
+        let mut said = SAID.get();
+        said.io_errors += u64::from(is_io_error(error));
+        said.full += u64::from(is(error, ffi::SQLITE_FULL));
+        SAID.set(said);
+    }
+
+    /// Whether there was an I/O error since.
+    pub(super) fn had_io_error(self) -> bool {
+        SAID.get().io_errors > self.io_errors
+    }
+
+    /// Whether the disk was full since.
+    pub(super) fn was_full(self) -> bool {
+        SAID.get().full > self.full
+    }
+}
+
+/// Whether the disk failed, whatever it was asked for. A full one has not.
+pub(super) fn is_io_error(error: &rusqlite::Error) -> bool {
+    is(error, ffi::SQLITE_IOERR)
+}
+
+fn is(error: &rusqlite::Error, code: i32) -> bool {
+    let error = error.sqlite_error();
+    error.is_some_and(|error| plain_code(error.extended_code.get()) == code)
+}
