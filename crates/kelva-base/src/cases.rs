@@ -10,7 +10,7 @@
 //! use std::time::{Duration, UNIX_EPOCH};
 //!
 //! use kelva_base::cases::{Failure, UnderTest, after, at_once, run};
-//! use kelva_base::clock::{Clock, MonotonicTime};
+//! use kelva_base::clock::{BootId, Clock, MonotonicTime};
 //!
 //! const SECOND: Duration = Duration::from_secs(1);
 //!
@@ -34,7 +34,7 @@
 //!     type Inputs = Option<f64>;
 //!     type Output = Reading;
 //!
-//!     fn start(stale_after: Duration, clock: Clock) -> Self {
+//!     fn start(stale_after: Duration, clock: Clock, _: BootId) -> Self {
 //!         Self { clock, stale_after, last: None }
 //!     }
 //!
@@ -65,7 +65,8 @@
 //! let rows = [
 //!     at_once().expect_nothing(),
 //!     after(5 * SECOND).set(answers(21.5)).expect(Fresh(21.5)),
-//!     after(14 * SECOND).set(falls_silent).expect(Fresh(21.5)),
+//!     at_once().set(falls_silent).expect(Fresh(21.5)),
+//!     after(14 * SECOND).expect(Fresh(21.5)),
 //!     after(SECOND).expect(Stale(21.5)).because("silent for 15 s"),
 //!     after(3600 * SECOND).expect(Stale(21.5)),
 //!     after(5 * SECOND).set(answers(20.0)).expect(Fresh(20.0)),
@@ -82,7 +83,7 @@
 //! The first row that is not as expected ends the case. With a limit of 20 s, the case above says:
 //!
 //! ```text
-//! Row 4 of 6, counted from 1, is not as expected. The rows after it did not run.
+//! Row 5 of 7, counted from 1, is not as expected. The rows after it did not run.
 //!   because:    silent for 15 s
 //!   case time:  20s
 //!   civil time: 2027-01-15T08:00:20Z
@@ -94,24 +95,66 @@
 //!
 //! In this order, however the row is written:
 //!
-//! 1. Time passes ([`after`]), on both clocks. [`at_once`] lets none pass.
-//! 2. The civil clock is set ([`set_civil`](Unfinished::set_civil)), as a person or a time sync does.
+//! 1. In a row that restarts the program, it goes down.
+//! 2. Time passes ([`after`]), on both clocks, and nothing runs in it. [`at_once`] lets none pass.
+//! 3. The civil clock is set ([`set_civil`](Unfinished::set_civil)), as a person or a time sync does.
 //!    What is measured does not notice.
-//! 3. The program restarts ([`restart`](Unfinished::restart)). What it stored lives on, and what it had in
-//!    memory is gone.
-//! 4. The inputs change ([`set`](Unfinished::set)). A row says only what is new: an input stays as it was
-//!    until a row sets it again, through a restart too, because a building does not restart with its node.
-//! 5. The thing under test runs one step, and what it gives is compared with what the row expects. It is one
+//! 4. A program that went down starts again.
+//! 5. The inputs change ([`set`](Unfinished::set)): at the end of the time of the row, not at its
+//!    beginning. A row says only what is new. An input stays as it was until a row sets it again, through
+//!    a restart too, because a building does not restart with its node.
+//! 6. The thing under test runs one step, and what it gives is compared with what the row expects. It is one
 //!    step, however much time has passed: a rule that has to run each of its frames gets a row for each.
 //!
 //! A row has to say what it expects, or that it expects nothing. One that does not is [`Unfinished`], and
-//! a case does not take it: the test does not compile.
+//! does not compile in a case:
+//!
+//! ```
+//! use kelva_base::cases::{Row, at_once};
+//!
+//! let row: Row<(), u32> = at_once().expect(3);
+//! ```
+//!
+//! ```compile_fail,E0308
+//! use kelva_base::cases::{Row, at_once};
+//!
+//! let row: Row<(), u32> = at_once();
+//! ```
+//!
+//! The compiler that builds the node does not look at the number of the error. What makes this count is the
+//! example above it, which differs only in the expectation and compiles.
+//!
+//! # The two restarts
+//!
+//! What the program stored lives on, and what it had in memory is gone. What a time that it stored is worth
+//! depends on what starts again:
+//!
+//! - [`restart`](Unfinished::restart): the program alone, as after a crash or an update. The machine ran on. Its
+//!   monotonic clock counted the time in between, and its [`BootId`] is the same.
+//! - [`power_returns`](Unfinished::power_returns): the machine, which had no power for the time of the row. The
+//!   civil clock went on. The monotonic clock begins at its origin again, and the [`BootId`] is another one.
+//!
+//! So a program that stores a [`MonotonicTime`](crate::clock::MonotonicTime) keeps the `BootId` beside it, and
+//! compares it with nothing in another run. A lease that forgets this lasts longer after a loss of power, by all
+//! the time that the machine had run before. Whoever stores a time decides what holds when the names differ: a
+//! lease can end, a delay can begin again, or a civil end that was stored too can decide, where the civil clock
+//! can be trusted. The case then has a row for each restart, here for a light that is on for two hours:
+//!
+//! ```text
+//! after(HOUR).set(press).expect(On),
+//! after(HOUR).restart().expect(On),
+//! after(MINUTE).power_returns().expect(Off),
+//! ```
+//!
+//! Let time pass before the program stores its first time. The clock of the machine stands at its origin at the
+//! start of a case, as it does after a loss of power, and there the two runs look the same.
 //!
 //! # What can be under test
 //!
 //! Whatever implements [`UnderTest`], which is most often a small type of the test around the real thing.
 //! An instance of a rule is stepped: it runs the frame that is due, and gives nothing when none is. A
-//! table of values is only asked, so its step takes in what is new and reads the answer.
+//! table of values is only asked, so its step takes in what is new and reads the answer. Code that waits on
+//! timers, or runs as a task of its own, is not reached by a step.
 //!
 //! This module is behind the cargo feature `simulated-clock`, as the clock is, and no release build has it.
 
@@ -120,27 +163,36 @@ mod utc;
 use std::fmt::{self, Debug, Display};
 use std::time::{Duration, SystemTime};
 
-use crate::clock::{Clock, SimulatedClock};
+use crate::clock::{BootId, Clock, SimulatedClock};
 
 /// What a case is run on.
 pub trait UnderTest: Sized {
     /// What it has where a restart does not reach: its settings, and what it wrote to disk.
     type Stored;
 
-    /// What reaches it from outside: the devices, and what people do. At its default until a row sets it.
+    /// What reaches it from outside: the devices, and what people do.
+    ///
+    /// The default has to mean that nothing was heard yet, because it holds until a row sets something. A
+    /// device that reads 0.0 by default would look like a healthy one.
     ///
     /// A state, such as a switch that is on, is a plain field. What happens once, such as an order, is an
-    /// [`Option`], and [`step`](Self::step) takes it out.
+    /// [`Option`], and [`step`](Self::step) takes it out. One that no step has taken waits, through a restart
+    /// too, and reaches the program that starts then.
     type Inputs: Default;
 
     /// What comes out of one step. A NaN in it equals nothing, not even the NaN that a row expects.
     type Output: PartialEq + Debug;
 
     /// Starts it, for the first time or again, on the clock of the case.
-    fn start(stored: Self::Stored, clock: Clock) -> Self;
+    ///
+    /// `boot` names the run of the machine that this clock counts in: `machine-run-1`, after the first loss of
+    /// power `machine-run-2`, and so on. A stored monotonic time of another run means nothing in this one.
+    fn start(stored: Self::Stored, clock: Clock, boot: BootId) -> Self;
 
-    /// Ends it as a loss of power does, and gives back what is on its disk. Anything that it would lose
-    /// then must not be in it.
+    /// Ends it as a crash or a loss of power does, and gives back what is on its disk. Anything that it
+    /// would lose then must not be in it.
+    ///
+    /// This comes before the time of the row passes: the program does not know how long it will be down.
     fn stop(self) -> Self::Stored;
 
     /// Runs it once at the present time of its clock, or asks it once. `None` when nothing comes out.
@@ -170,25 +222,37 @@ pub fn run<T: UnderTest>(
     if count == 0 {
         return Err(Failure("The case has no row, so it tests nothing.".into()));
     }
-    let simulated = SimulatedClock::starting_at(starts_at);
-    let clock = simulated.clock();
+    let mut machine = Machine {
+        clock: SimulatedClock::starting_at(starts_at),
+        run: 1,
+    };
+    let mut case_time = Duration::ZERO;
     let mut inputs = T::Inputs::default();
-    let mut thing = T::start(stored, clock.clone());
+    let mut thing: T = machine.start(stored)?;
     for (row, number) in rows.into_iter().zip(1..) {
         let happens = row.happens;
-        simulated.advance(happens.passes);
-        if let Some(civil) = happens.civil {
-            simulated.set_civil(civil);
-        }
-        if happens.restarts {
-            thing = T::start(thing.stop(), clock.clone());
-        }
+        thing = match happens.restarts {
+            None => {
+                machine.pass_time(happens.passes, happens.civil);
+                thing
+            }
+            Some(restarts) => {
+                let stored = thing.stop();
+                machine.pass_time(happens.passes, happens.civil);
+                if restarts == Restarts::Machine {
+                    machine.starts_again();
+                }
+                machine.start(stored)?
+            }
+        };
+        case_time = case_time.saturating_add(happens.passes);
         for change in happens.changes {
             change(&mut inputs);
         }
         let actual = thing.step(&mut inputs);
         if actual != row.expects {
-            let now = clock.now();
+            let now = machine.clock.clock().now();
+            let machine_time = now.monotonic().since_origin();
             let rest = if number < count {
                 " The rows after it did not run."
             } else {
@@ -198,10 +262,10 @@ pub fn run<T: UnderTest>(
                 "Row {number} of {count}, counted from 1, is not as expected.{rest}"
             )];
             lines.extend(row.because.map(|words| format!("  because:    {words}")));
-            lines.push(format!(
-                "  case time:  {:?}",
-                now.monotonic().since_origin()
-            ));
+            lines.push(format!("  case time:  {case_time:?}"));
+            if machine_time != case_time {
+                lines.push(format!("  machine up: {machine_time:?}"));
+            }
             lines.push(format!("  civil time: {}", utc::text(now.civil())));
             lines.push(format!("  expected:   {}", in_words(&row.expects)));
             lines.push(format!("  actual:     {}", in_words(&actual)));
@@ -209,6 +273,34 @@ pub fn run<T: UnderTest>(
         }
     }
     Ok(())
+}
+
+/// The machine that the program under test runs on.
+struct Machine {
+    clock: SimulatedClock,
+    /// Which run of the machine this is. The first is 1.
+    run: u32,
+}
+
+impl Machine {
+    fn start<T: UnderTest>(&self, stored: T::Stored) -> Result<T, Failure> {
+        let boot = BootId::new(&format!("machine-run-{}", self.run));
+        let boot = boot.map_err(|error| Failure(error.to_string()))?;
+        Ok(T::start(stored, self.clock.clock(), boot))
+    }
+
+    fn pass_time(&self, passes: Duration, civil: Option<SystemTime>) {
+        self.clock.advance(passes);
+        if let Some(civil) = civil {
+            self.clock.set_civil(civil);
+        }
+    }
+
+    /// A clock whose monotonic time begins again, at the civil time that the old one has now.
+    fn starts_again(&mut self) {
+        self.clock = SimulatedClock::starting_at(self.clock.clock().now().civil());
+        self.run += 1;
+    }
 }
 
 fn in_words(output: &Option<impl Debug>) -> String {
@@ -220,13 +312,13 @@ fn in_words(output: &Option<impl Debug>) -> String {
 
 /// Begins a row that comes this long after the one before it, or after the start of the case.
 ///
-/// Nothing runs in between. So a row with a [`restart`](Unfinished::restart) after an hour is also an hour
-/// without power.
+/// Nothing runs in between, and what the row does happens at the end of this time. Only a program that the row
+/// restarts goes down at its beginning.
 pub fn after<I>(passes: Duration) -> Unfinished<I> {
     Unfinished {
         passes,
         civil: None,
-        restarts: false,
+        restarts: None,
         changes: Vec::new(),
     }
 }
@@ -241,11 +333,19 @@ pub fn at_once<I>() -> Unfinished<I> {
 pub struct Unfinished<I> {
     passes: Duration,
     civil: Option<SystemTime>,
-    restarts: bool,
+    restarts: Option<Restarts>,
     changes: Vec<Change<I>>,
 }
 
 type Change<I> = Box<dyn FnOnce(&mut I)>;
+
+/// What starts again in a row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Restarts {
+    Program,
+    /// And the program with it.
+    Machine,
+}
 
 impl<I> Unfinished<I> {
     /// Sets civil time alone, forward or back, once the time of the row has passed.
@@ -254,13 +354,25 @@ impl<I> Unfinished<I> {
         self
     }
 
-    /// Restarts the program under test. The machine runs on, and so does its monotonic clock.
+    /// The program starts again, after it was down for the time of the row. The machine ran on, and so did its
+    /// monotonic clock. A loss of power is [`power_returns`](Self::power_returns).
     pub fn restart(mut self) -> Self {
-        self.restarts = true;
+        // A row that says both is a loss of power.
+        self.restarts = self.restarts.or(Some(Restarts::Program));
         self
     }
 
-    /// Changes the inputs. A row can do this more than once, and the changes are made in their order.
+    /// The machine starts again, and the program with it, after it had no power for the time of the row. Its
+    /// monotonic clock begins at its origin, and this run of it has another [`BootId`]. Civil time went on.
+    /// On a board whose clock has no battery it did not: [`set_civil`](Self::set_civil) says what it shows.
+    pub fn power_returns(mut self) -> Self {
+        self.restarts = Some(Restarts::Machine);
+        self
+    }
+
+    /// Changes the inputs, at the end of the time of the row: nothing ran while it passed. What happened at its
+    /// beginning is a row before it, with [`at_once`]. A row can do this more than once, and the changes are
+    /// made in their order.
     ///
     /// A small function with a name says what happens in the building: `set(answers(21.5))`.
     pub fn set(mut self, change: impl FnOnce(&mut I) + 'static) -> Self {

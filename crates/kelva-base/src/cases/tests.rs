@@ -42,7 +42,7 @@ impl UnderTest for Sensor {
     type Inputs = Option<f64>;
     type Output = Reading;
 
-    fn start(stale_after: Duration, clock: Clock) -> Self {
+    fn start(stale_after: Duration, clock: Clock, _: BootId) -> Self {
         Self {
             clock,
             stale_after,
@@ -78,7 +78,8 @@ fn a_sensor_that_falls_silent(stale_after: Duration) -> Result<(), Failure> {
     let rows = [
         at_once().expect_nothing(),
         after(5 * SECOND).set(answers(21.5)).expect(Fresh(21.5)),
-        after(14 * SECOND).set(falls_silent).expect(Fresh(21.5)),
+        at_once().set(falls_silent).expect(Fresh(21.5)),
+        after(14 * SECOND).expect(Fresh(21.5)),
         after(SECOND).expect(Stale(21.5)).because("silent for 15 s"),
         after(3600 * SECOND).expect(Stale(21.5)),
         after(5 * SECOND).set(answers(20.0)).expect(Fresh(20.0)),
@@ -93,14 +94,20 @@ fn a_silent_sensor_goes_stale_at_its_limit_and_comes_back_with_an_answer() -> Re
 
 // A command that ends: an order is given once, and what is stored outlives a restart.
 
-/// A light that somebody turns on for two hours.
+/// A light that somebody turns on for two hours. An order of another run of the machine is over, because nobody
+/// measured how much of it is left.
 struct Light {
     clock: Clock,
+    boot: BootId,
     order: Option<Order>,
 }
 
-/// When an order ends, and the civil time it was given at.
-type Order = (MonotonicTime, SystemTime);
+struct Order {
+    ends: MonotonicTime,
+    /// The run of the machine that `ends` belongs to.
+    boot: BootId,
+    given: SystemTime,
+}
 
 #[derive(Debug, PartialEq)]
 enum Lamp {
@@ -117,8 +124,12 @@ impl UnderTest for Light {
     type Inputs = Pressed;
     type Output = Lamp;
 
-    fn start(order: Option<Order>, clock: Clock) -> Self {
-        Self { clock, order }
+    fn start(order: Option<Order>, clock: Clock, boot: BootId) -> Self {
+        Self {
+            clock,
+            order: order.filter(|order| order.boot == boot),
+            boot,
+        }
     }
 
     fn stop(self) -> Option<Order> {
@@ -128,10 +139,15 @@ impl UnderTest for Light {
     fn step(&mut self, pressed: &mut Pressed) -> Option<Lamp> {
         let now = self.clock.now();
         if pressed.take().is_some() {
-            self.order = Some((now.monotonic().saturating_add(2 * HOUR), now.civil()));
+            self.order = Some(Order {
+                ends: now.monotonic().saturating_add(2 * HOUR),
+                boot: self.boot.clone(),
+                given: now.civil(),
+            });
         }
-        self.order.take_if(|(ends, _)| now.monotonic() >= *ends);
-        Some(self.order.map_or(Off, |(_, given)| OnSince(given)))
+        self.order.take_if(|order| now.monotonic() >= order.ends);
+        let given = self.order.as_ref().map(|order| order.given);
+        Some(given.map_or(Off, OnSince))
     }
 }
 
@@ -172,27 +188,95 @@ fn a_command_that_is_stored_ends_on_time_over_a_restart() -> Result<(), Failure>
     run::<Light>(morning(), None, rows)
 }
 
+#[test]
+fn a_command_that_is_stored_ends_when_the_power_was_away() -> Result<(), Failure> {
+    let rows = [
+        at_once().set(press).expect(OnSince(morning())),
+        after(HOUR).power_returns().expect(Off),
+        at_once().set(press).expect(OnSince(morning() + HOUR)),
+        after(119 * MINUTE).expect(OnSince(morning() + HOUR)),
+        after(MINUTE).expect(Off),
+    ];
+    run::<Light>(morning(), None, rows)
+}
+
+/// A light that stores when its two hours end, and not in which run of the machine.
+struct ForgetfulLight {
+    clock: Clock,
+    ends: Option<MonotonicTime>,
+}
+
+impl UnderTest for ForgetfulLight {
+    type Stored = Option<MonotonicTime>;
+    type Inputs = Pressed;
+    type Output = &'static str;
+
+    fn start(ends: Option<MonotonicTime>, clock: Clock, _: BootId) -> Self {
+        Self { clock, ends }
+    }
+
+    fn stop(self) -> Option<MonotonicTime> {
+        self.ends
+    }
+
+    fn step(&mut self, pressed: &mut Pressed) -> Option<&'static str> {
+        let now = self.clock.now().monotonic();
+        if pressed.take().is_some() {
+            self.ends = Some(now.saturating_add(2 * HOUR));
+        }
+        let is_on = self.ends.is_some_and(|ends| now < ends);
+        Some(if is_on { "on" } else { "off" })
+    }
+}
+
+#[test]
+fn a_stored_time_without_its_run_of_the_machine_passes_a_restart_and_fails_a_loss_of_power() {
+    let rows = |restart: Unfinished<Pressed>| {
+        [
+            at_once().set(press).expect("on"),
+            restart.expect("on"),
+            after(HOUR).expect("off").because("two hours in all"),
+        ]
+    };
+    run::<ForgetfulLight>(morning(), None, rows(after(HOUR).restart())).unwrap();
+    assert_eq!(
+        said(run::<ForgetfulLight>(
+            morning(),
+            None,
+            rows(after(HOUR).power_returns())
+        )),
+        "\
+Row 3 of 3, counted from 1, is not as expected.
+  because:    two hours in all
+  case time:  7200s
+  machine up: 3600s
+  civil time: 2027-01-15T10:00:00Z
+  expected:   \"off\"
+  actual:     \"on\""
+    );
+}
+
 // A delay, which a restart begins again when it is only in memory.
 
-/// The alarm of a fan that stands although it should run: after 30 s of that.
+/// The alarm of a fan that is not heard to run although it should: after 30 s of that.
 struct FanAlarm {
     clock: Clock,
+    boot: BootId,
     stands_since: Option<MonotonicTime>,
     disk: Disk,
 }
 
-/// Where the alarm keeps since when the fan stands.
-#[derive(Clone, Copy)]
+/// Where the alarm keeps since when the fan stands, and in which run of the machine that was.
 enum Disk {
     Unused,
-    Holds(Option<MonotonicTime>),
+    Holds(Option<(BootId, MonotonicTime)>),
 }
 
-/// Both are off at first.
+/// What was heard of a fan.
 #[derive(Default)]
 struct Fan {
-    command: bool,
-    status: bool,
+    command: Option<bool>,
+    status: Option<bool>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -207,13 +291,15 @@ impl UnderTest for FanAlarm {
     type Inputs = Fan;
     type Output = Alarm;
 
-    fn start(disk: Disk, clock: Clock) -> Self {
-        let stands_since = match disk {
-            Disk::Unused => None,
-            Disk::Holds(since) => since,
+    /// Begins the delay again after a loss of power: the fan did not stand for a time that nobody measured.
+    fn start(disk: Disk, clock: Clock, boot: BootId) -> Self {
+        let stands_since = match &disk {
+            Disk::Holds(Some((run, since))) if *run == boot => Some(*since),
+            _ => None,
         };
         Self {
             clock,
+            boot,
             stands_since,
             disk,
         }
@@ -225,13 +311,13 @@ impl UnderTest for FanAlarm {
 
     fn step(&mut self, fan: &mut Fan) -> Option<Alarm> {
         let now = self.clock.now().monotonic();
-        self.stands_since = if fan.command && !fan.status {
+        self.stands_since = if fan.command == Some(true) && fan.status != Some(true) {
             self.stands_since.or(Some(now))
         } else {
             None
         };
         if let Disk::Holds(since) = &mut self.disk {
-            *since = self.stands_since;
+            *since = self.stands_since.map(|since| (self.boot.clone(), since));
         }
         let stands_for = self
             .stands_since
@@ -244,11 +330,11 @@ impl UnderTest for FanAlarm {
 }
 
 fn command(on: bool) -> impl FnOnce(&mut Fan) {
-    move |fan| fan.command = on
+    move |fan| fan.command = Some(on)
 }
 
 fn status(on: bool) -> impl FnOnce(&mut Fan) {
-    move |fan| fan.status = on
+    move |fan| fan.status = Some(on)
 }
 
 #[test]
@@ -268,19 +354,31 @@ fn a_delay_trips_on_the_row_that_completes_it_and_begins_again_after_a_good_one(
     run::<FanAlarm>(morning(), Disk::Unused, rows)
 }
 
+/// The fan is still commanded on after the restart, although no row says so again.
+fn a_restart_20_s_into_the_delay(
+    restart: fn(Unfinished<Fan>) -> Unfinished<Fan>,
+    at_30_s: Alarm,
+) -> [Row<Fan, Alarm>; 4] {
+    [
+        after(MINUTE).set(command(true)).expect(Quiet),
+        restart(after(20 * SECOND)).expect(Quiet),
+        after(10 * SECOND).expect(at_30_s),
+        after(20 * SECOND).expect(Raised),
+    ]
+}
+
 #[test]
 fn a_restart_begins_a_delay_in_memory_again_and_goes_on_with_one_that_is_stored() {
-    // The fan is still commanded on after the restart, although no row says so again.
-    let restart_after_20_s = |at_30_s| {
-        [
-            at_once().set(command(true)).expect(Quiet),
-            after(20 * SECOND).restart().expect(Quiet),
-            after(10 * SECOND).expect(at_30_s),
-            after(20 * SECOND).expect(Raised),
-        ]
-    };
-    run::<FanAlarm>(morning(), Disk::Unused, restart_after_20_s(Quiet)).unwrap();
-    run::<FanAlarm>(morning(), Disk::Holds(None), restart_after_20_s(Raised)).unwrap();
+    let rows = |at_30_s| a_restart_20_s_into_the_delay(Unfinished::restart, at_30_s);
+    run::<FanAlarm>(morning(), Disk::Unused, rows(Quiet)).unwrap();
+    run::<FanAlarm>(morning(), Disk::Holds(None), rows(Raised)).unwrap();
+}
+
+#[test]
+fn a_loss_of_power_begins_a_delay_again_also_when_it_is_stored() {
+    let rows = || a_restart_20_s_into_the_delay(Unfinished::power_returns, Quiet);
+    run::<FanAlarm>(morning(), Disk::Unused, rows()).unwrap();
+    run::<FanAlarm>(morning(), Disk::Holds(None), rows()).unwrap();
 }
 
 // An input that is held while its device reports a fault, and given up after five minutes.
@@ -290,10 +388,10 @@ struct HeldInput {
     good: Option<(f64, MonotonicTime)>,
 }
 
-/// What a device says of its sensor.
+/// What a device says of its sensor. It has no value until it was heard.
 #[derive(Default)]
 struct Device {
-    value: f64,
+    value: Option<f64>,
     in_fault: bool,
 }
 
@@ -310,7 +408,7 @@ impl UnderTest for HeldInput {
     type Inputs = Device;
     type Output = Input;
 
-    fn start((): (), clock: Clock) -> Self {
+    fn start((): (), clock: Clock, _: BootId) -> Self {
         Self { clock, good: None }
     }
 
@@ -318,9 +416,9 @@ impl UnderTest for HeldInput {
 
     fn step(&mut self, device: &mut Device) -> Option<Input> {
         let now = self.clock.now().monotonic();
-        if !device.in_fault {
-            self.good = Some((device.value, now));
-            return Some(Live(device.value));
+        if let (Some(value), false) = (device.value, device.in_fault) {
+            self.good = Some((value, now));
+            return Some(Live(value));
         }
         let held = self.good.filter(|(_, since)| {
             now.checked_duration_since(*since)
@@ -331,7 +429,7 @@ impl UnderTest for HeldInput {
 }
 
 fn shows(value: f64) -> impl FnOnce(&mut Device) {
-    move |device| device.value = value
+    move |device| device.value = Some(value)
 }
 
 fn fails(device: &mut Device) {
@@ -345,6 +443,7 @@ fn recovers(device: &mut Device) {
 #[test]
 fn an_input_is_held_through_a_fault_and_comes_back_after_it() -> Result<(), Failure> {
     let rows = [
+        at_once().expect(Missing),
         at_once().set(shows(21.5)).expect(Live(21.5)),
         after(MINUTE).set(fails).expect(Held(21.5)),
         after(MINUTE).set(shows(850.0)).expect(Held(21.5)),
@@ -364,6 +463,7 @@ fn an_input_is_held_through_a_fault_and_comes_back_after_it() -> Result<(), Fail
 /// Writes down what the kit does with it, and when. Gives the sum of the numbers it was sent, when there is one.
 struct Diary {
     clock: Clock,
+    boot: BootId,
     lines: Lines,
 }
 
@@ -373,7 +473,8 @@ impl Diary {
     fn write(&self, what: &str) {
         let now = self.clock.now();
         let time = now.monotonic().since_origin();
-        let line = format!("{what} at {time:?}, {}", utc::text(now.civil()));
+        let (boot, civil) = (self.boot.as_str(), utc::text(now.civil()));
+        let line = format!("{what} at {time:?} of {boot}, {civil}");
         self.lines.borrow_mut().push(line);
     }
 }
@@ -383,8 +484,8 @@ impl UnderTest for Diary {
     type Inputs = Vec<u32>;
     type Output = u32;
 
-    fn start(lines: Lines, clock: Clock) -> Self {
-        let diary = Self { clock, lines };
+    fn start(lines: Lines, clock: Clock, boot: BootId) -> Self {
+        let diary = Self { clock, boot, lines };
         diary.write("start");
         diary
     }
@@ -405,7 +506,7 @@ fn send(number: u32) -> impl FnOnce(&mut Vec<u32>) {
 }
 
 #[test]
-fn a_row_moves_the_clock_then_restarts_then_sets_the_inputs_and_then_steps_once() {
+fn a_row_stops_the_program_moves_the_clock_starts_it_sets_the_inputs_and_steps_once() {
     let lines = Lines::default();
     let rows = [
         at_once().expect_nothing(),
@@ -423,13 +524,44 @@ fn a_row_moves_the_clock_then_restarts_then_sets_the_inputs_and_then_steps_once(
     assert_eq!(
         *lines.borrow(),
         [
-            "start at 0ns, 2027-01-15T08:00:00Z",
-            "step [] at 0ns, 2027-01-15T08:00:00Z",
-            "stop at 1s, 2027-01-15T07:00:00Z",
-            "start at 1s, 2027-01-15T07:00:00Z",
-            "step [1, 2] at 1s, 2027-01-15T07:00:00Z",
-            "step [1, 2, 3] at 2s, 2027-01-15T07:00:01Z",
-            "step [1, 2, 3] at 2s, 2027-01-15T07:00:01Z",
+            "start at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
+            "step [] at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
+            "stop at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
+            "start at 1s of machine-run-1, 2027-01-15T07:00:00Z",
+            "step [1, 2] at 1s of machine-run-1, 2027-01-15T07:00:00Z",
+            "step [1, 2, 3] at 2s of machine-run-1, 2027-01-15T07:00:01Z",
+            "step [1, 2, 3] at 2s of machine-run-1, 2027-01-15T07:00:01Z",
+        ]
+    );
+}
+
+#[test]
+fn after_a_loss_of_power_the_machine_counts_from_its_origin_in_another_run() {
+    let lines = Lines::default();
+    let rows = [
+        after(HOUR).set(send(1)).expect(1),
+        after(MINUTE).power_returns().expect(1),
+        after(SECOND).expect(1),
+        // A clock without a battery. A row that says both restarts is a loss of power.
+        after(MINUTE)
+            .power_returns()
+            .restart()
+            .set_civil(UNIX_EPOCH)
+            .expect(1),
+    ];
+    run::<Diary>(morning(), lines.clone(), rows).unwrap();
+    assert_eq!(
+        *lines.borrow(),
+        [
+            "start at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
+            "step [1] at 3600s of machine-run-1, 2027-01-15T09:00:00Z",
+            "stop at 3600s of machine-run-1, 2027-01-15T09:00:00Z",
+            "start at 0ns of machine-run-2, 2027-01-15T09:01:00Z",
+            "step [1] at 0ns of machine-run-2, 2027-01-15T09:01:00Z",
+            "step [1] at 1s of machine-run-2, 2027-01-15T09:01:01Z",
+            "stop at 1s of machine-run-2, 2027-01-15T09:01:01Z",
+            "start at 0ns of machine-run-3, 1970-01-01T00:00:00Z",
+            "step [1] at 0ns of machine-run-3, 1970-01-01T00:00:00Z",
         ]
     );
 }
@@ -439,7 +571,7 @@ fn a_case_stops_at_its_first_failing_row_and_says_which_one_it_is() {
     assert_eq!(
         said(a_sensor_that_falls_silent(20 * SECOND)),
         "\
-Row 4 of 6, counted from 1, is not as expected. The rows after it did not run.
+Row 5 of 7, counted from 1, is not as expected. The rows after it did not run.
   because:    silent for 15 s
   case time:  20s
   civil time: 2027-01-15T08:00:20Z

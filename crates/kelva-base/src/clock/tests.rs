@@ -82,7 +82,7 @@ impl UnderTest for Frames {
     /// What [`Frames::run_due`] says of a frame, and how long after the start it ran.
     type Output = (u32, SystemTime, Duration);
 
-    fn start(period: Duration, clock: Clock) -> Self {
+    fn start(period: Duration, clock: Clock, _: BootId) -> Self {
         Self::new(clock, period)
     }
 
@@ -178,8 +178,7 @@ fn a_simulated_clock_stands_still_until_it_is_stepped() {
     assert_eq!(moved(start, clock.now()), (step, step));
 }
 
-/// The example in the documentation of [`SimulatedClock`], which the gate does not run: its doctests
-/// are built with the feature off.
+/// The example in the documentation of [`SimulatedClock`], which a doctest of this crate alone leaves out.
 #[test]
 fn a_step_moves_both_times_by_the_same_amount() {
     let simulated = SimulatedClock::starting_at(UNIX_EPOCH);
