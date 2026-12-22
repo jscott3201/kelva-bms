@@ -203,8 +203,8 @@ How the two keep in step:
   when the build waits for the answer, the build lead asks the owner to pass it on.
 - **When several design pull requests are open,** code merges before design, and a note that another
   builds on merges first. The design lead brings a branch up to date when it conflicts and says which
-  passages it resolved; the build lead reads both sides, and counts again whatever several branches
-  number at once, such as the id register and the threat model's cases.
+  passages it resolved; the build lead reads both sides, and reads by hand what several branches
+  number at once and no check holds, such as the prefixes and the acceptance cases of the settings.
 - **`Shaped` in Backlog** means that the text is final, the note it needs is merged, and the issue
   waits only for the issues that block it. When the last of them merges, whichever lead sees it
   moves the issue to Ready and takes the label off.
