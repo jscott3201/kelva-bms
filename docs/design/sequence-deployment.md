@@ -64,7 +64,7 @@ Admission turns bytes into an immutable **program revision**. The node:
 1. Checks the bytes against the registry row: file set, lengths, digests.
 2. Loads the CXF in a throwaway engine instance and recomputes the content id. It must equal the id requested.
 3. For a library bundle, replays the bundle’s vectors and mutants on the node’s own engine. Every scenario passes, every mutant is caught, and there are no load warnings.
-4. Stores the revision under its program key, the SHA-256 of its CXF source, with the source, the CXF, the content id and engine version as attributes, provenance, the receipt, and the engine’s I/O inventory and semantic records. For a library bundle it also stores the card, the vectors and the mutants, so the revision can be requalified and its severity and timers read after the library has moved on.
+4. Stores the revision under its program key, the SHA-256 of its CXF source, with the source, the CXF, the content id and engine version as attributes, provenance, the receipt, and the engine’s I/O inventory and semantic records. For a library bundle it also stores the card, the vectors and the mutants, so the revision can be requalified and its severity and timers read after the library has moved on. A library release that corrects a card and leaves the graph alone gives the same program key: the new card is one more row beside the revision, and a deployment or a case names the digest of the card it read.
 
 A revision is never edited. A library advance adds revisions and never removes or stops an admitted revision or a running deployment; moving a deployment to a new revision is its own publish. A site sequence with no vectors is admitted with the evidence it has, and its evidence level says so (see “Evidence levels”).
 
@@ -126,8 +126,8 @@ These records are all in the node store, the one SQLite file the node’s crates
 
 | Record | Holds | Identity | Changes when |
 | --- | --- | --- | --- |
-| Program | A name, a kind (sequence or fault rule), the library bundle id if it has one | Node-local id | Renamed or retired |
-| Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts; for a library bundle its card, vectors and mutants | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision |
+| Program | A name, a kind (sequence or fault rule), the library bundle id if it has one | A minted `pg_` id. The bundle id is a second, unique name that only a library program has | Renamed or retired |
+| Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts; for a library bundle its card, vectors and mutants | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision. Beside the row are two tables that only grow: one row for each engine version with its content id, and one row for each card and vector file that came with these bytes, by its digest (AIO-282) |
 | Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision |
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
 | Layout record | Block positions, the viewport, named frames, notes and folds for one program revision; presentation only, bounded, each save journaled ([graph-views.md](graph-views.md), amended 2026-12-21) | Program and program key | Saved; never part of the program key, the content id or a site revision |

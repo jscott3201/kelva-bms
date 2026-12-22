@@ -51,7 +51,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds once, then parks (AIO-195) | Network: down, points down, alarm. Instance: parked |
-| Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part.not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
+| Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
@@ -80,13 +80,18 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Restart rule | Always, only after an unasked end, or never | Always |
 | Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the log writer alone) | 3 in 10 minutes |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
-| Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s, or three of its own periods if that is shorter |
+| Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s, or three of its own periods if that is shorter. For a core part 10 s, a constant |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
 | Group | Children that restart with it because they read its output | None |
 | Tables | The store tables it writes | From its crate |
 
 - **Heartbeats.** Each child holds a handle and marks progress when it finishes a unit of work or when its idle wait
-  comes round; a writer thread marks after each commit. The supervisor looks once a second on the boot clock. A child
+  comes round, at least every 2 s, so a scan thread needs no figure of its own whatever its periods are; a writer
+  thread marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
+  device's answer, but only for as long as that call's own time limit: a call that outlives its limit marks no more.
+  One try at the store, up to its 5 s busy timeout, is one unit of work. A child that is stopping is judged by its
+  stop limit. The node store has a specification and states and no heartbeat, because it runs nothing of its own: a
+  writer that hangs on it is the one that goes silent (AIO-744). The supervisor looks once a second on the boot clock. A child
   whose task is alive but whose heartbeat is silent is stalled: this catches a deadlock, a blocking call on a worker and
   a loop that never yields. The supervisor subtracts its own lateness from each silence: when its tick runs late (a
   suspended virtual machine, a host under swap), it does not read every child as stalled, and a late tick of its own is
@@ -127,8 +132,13 @@ services; the core keeps that rule. A child is declared once, when the node is w
   contained fault would become a restart of the node. A service panic is caught at its child boundary. Shared state is
   changed only in steps that cannot panic halfway, and a lock is never held across an await.
 - **A restart is a start.** A restarted service loads its stored state, treats every live condition as unknown,
-  journals that it started and raises no authority (pattern 13). Every change of a child's state is journaled with its
-  cause.
+  journals that it started and raises no authority (pattern 13).
+- **What is written about a child.** Every change of a child's state is in the log with its cause. The journal has one
+  kind for it, `node.part.changed`, by the service `node`, which is also its subject: the part's code, the state
+  before and after, and the cause as a code, with no free text. The changes that belong to an ordinary start or stop
+  of the whole node are in the log only, because the node's own start and stop entries say the same. An entry that the
+  store cannot take is said in the log and not tried again, and nothing waits for it; the next one that is stored says
+  how many before it were not (AIO-744).
 
 ## Bulkheads
 
@@ -380,7 +390,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes | Live |
 | Stall limit of a service | 30 s, or three of its periods | 5 to 600 s | Yes | Live |
 | Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
-| Stall limit of a core child | Its own figure in the supervisor | Narrower only; never wider than the systemd watchdog allows | Yes | Live |
+| Stall limit of a core child | 10 s | Fixed in v0.2. Later narrower only; never wider than the systemd watchdog allows | Yes | Live |
 | Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's 5 s busy timeout | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |

@@ -35,7 +35,12 @@ lead moves the rules in when the release opens.
   (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
   The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
   setting with bounds, listed in the note's "Settings" table, read at each decision. A child marks progress on its heartbeat; a silent child is
-  stalled.
+  stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s. The store has no heartbeat.
+- `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
+  store cannot take is logged, not tried again, and counted in the next one. The look and a stop never wait for
+  the store.
+- One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
+  with no step over 2 s, or set from a battery-backed clock. No service decides on its own.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. A service fault restarts the service in place; past its limit it is parked and the core
   runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
@@ -53,7 +58,7 @@ lead moves the rules in when the release opens.
 - Core and services run on two Tokio runtimes; the console socket and the watchdog ping are on the
   core one. The ping goes out only while every core child shows progress.
 - The node heartbeat object advances only when the watchdog ping goes out.
-- The log writer is never parked or stopped by a person (`part.not_stoppable`); after three abandoned
+- The log writer is never parked or stopped by a person (`part_not_stoppable`); after three abandoned
   threads it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 
 ## Later releases, in their notes

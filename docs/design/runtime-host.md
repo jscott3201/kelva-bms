@@ -49,7 +49,7 @@ The process is started and restarted by the operating system’s service manager
 | Thread | Count | What runs there | May it block |
 | --- | --- | --- | --- |
 | Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the supervisor, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
-| Scan threads | 1 by default, more by configuration | Engine instances: gate inputs, run the frame, hand off outputs | Never. No network, no disk, no waiting on another thread |
+| Scan threads | 1 by default, more by configuration | Engine instances: gate inputs, run the frame, hand off outputs | Never. No network, no disk, no waiting on another thread. The latest-value table’s lock for one point, held only to copy or swap one pointer, is the one it may take |
 | Loader | 1 | Reading and checking a program, building the engine, restoring a snapshot | Yes |
 | State writer | 1 | Writing snapshots and run records to disk | Yes |
 | Watchdog | 1 | Checks that each scan thread is still making progress and reports it to the node's supervisor | No |
@@ -69,7 +69,7 @@ So the threads would not be buying speed. They would cost memory for stacks, tho
 | Run frames on the async workers | No extra threads | A long frame stalls drivers; breaks the engine’s synchronous posture; rejected |
 | A separate process for the runtime | A runtime crash cannot take the drivers down | Two programs to install and keep in step, and every input and output crosses a process boundary; against the one-binary decision |
 
-Instances are assigned to a scan thread by equipment, so all the instances for one air handler run on the same thread in a fixed order.
+Instances are assigned to a scan thread by equipment, so all the instances for one air handler run on the same thread in a fixed order. The first instance of an equipment goes to the thread with the fewest frames a second, and to the lowest number when two are equal; an instance stays on its thread for life. The measured cost of a frame replaces the count with the processor budget (AIO-197).
 
 ### Languages
 
@@ -114,7 +114,7 @@ Warming has a time limit, by default five minutes. An instance that cannot gathe
 
 Each instance has a period from a closed set: 1, 2, 5, 10, 15, 30 or 60 seconds. Fault rule deployments may also run at 150, 180 or 300 seconds, the ticks some library rules are verified at (amendment agreed with the fault detection note, AIO-16); sequences keep the original set. Nothing faster than one second in the first release. The period is part of the deployment, because it is part of the evidence: a fault rule’s vectors were verified at a stated clock step, and several block classes behave differently at another step. A sequence will usually run at 1 to 5 seconds and a fault rule at the step its bundle was verified at.
 
-Each scan thread keeps a list of what is due, ordered by time. Instances with the same period are spread across the period by a fixed offset derived from the deployment’s identity, so a thousand 60-second rules do not all run in the same millisecond. The offset is stored in the run record, so a replay uses the same one.
+Each scan thread keeps a list of what is due, ordered by time. Instances with the same period are spread across the period by a fixed offset derived from the instance’s identity, in whole milliseconds, so a thousand 60-second rules do not all run in the same millisecond (AIO-462). The offset is stored in the run record, so a replay uses the same one.
 
 Instances do not call each other. If one sequence needs another’s result, that result is a point, and it arrives one frame later. That keeps every instance independently testable and replayable.
 
@@ -230,7 +230,7 @@ An input that fails gets the reaction its binding names:
 
 By default only the device’s fault flag fails the gate. Out of service, overridden and in alarm pass. Every flag on an input is recorded with the frame, and a frame that ran with an out of service input carries that mark, to the fault service or to the deployment’s status. Two settings on each input change the default:
 
-- `device_fault = pass`, with a reason and the person who approved it, as for a fallback value. It is meant for a fault rule whose job is to judge that sensor, and for a device that flags a point for a reason that does not touch its value. A sequence’s binding may set it too: without it a person’s only other tool would be a constant fallback, which is worse. A sequence’s frame then carries the mark “device-faulted input”, shown on the deployment’s status beside out of service. The approver is stored with the binding revision (AIO-282). A fault rule’s answer needs no such mark, because passing the flag is part of its binding.
+- `device_fault = pass`, with a reason and who approved it, as for a fallback value: a person, by id and name, or the node file, by its digest, where the pass is written there (AIO-282). It is meant for a fault rule whose job is to judge that sensor, and for a device that flags a point for a reason that does not touch its value. A sequence’s binding may set it too: without it a person’s only other tool would be a constant fallback, which is worse. A sequence’s frame then carries the mark “device-faulted input”, shown on the deployment’s status beside out of service. The approver is stored with the binding revision (AIO-282). A fault rule’s answer needs no such mark, because passing the flag is part of its binding.
 - `out_of_service = hold`, for an input that must not be forced.
 
 An input held for a flag gives the frame the reason “input held” and the cause “device reports fault” or “device reports out of service”. When both flags are set, the fault flag decides. A flag that the node does not know passes. Its raw value is recorded, and the first sighting of each point and value is journaled, so that a driver mapping can be added. An unknown flag never clears a known fault flag. A flag never changes the point’s quality: quality is the node’s judgement, the flag is the device’s statement, and the gate is what reads it.
@@ -443,7 +443,7 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 | A numeric fault inside the frame | Checked mode discards the frame and keeps the previous state. Holding; the fault names the block | Same |
 | The same refusal persists | After a set number of consecutive refusals or a set time, the instance is Parked and an alarm is raised | Same, until a person acts |
 | A panic inside a frame | Caught at the instance boundary. The engine marks itself unusable, so the host drops it, records the inputs of that frame, and rebuilds it once: a sequence from its last snapshot inside the continuation limit, a fault rule fresh. A second panic within an hour parks the instance | Same |
-| A frame takes longer than its period | Counted as an overrun; later frames are skipped, not queued. Sustained overrun triggers shedding | Nothing, unless three frames in a row are lost |
+| An instance loses an instant while its thread is at work, by a slow frame of its own or of a neighbour | Counted as an overrun, once for each lost instant; the lost frames are skipped, not queued. One log line for a run of overruns, at its end or after a minute (AIO-661). A thread that wakes late, as after a suspend, has not overrun: those frames count as skipped. Sustained overrun triggers shedding | Nothing, unless three frames in a row are lost |
 | A scan thread stops making progress | The supervisor stops reporting to the service manager and ends the process, which restarts with its claims kept (supervision note) | Leases lapse during the restart; the start-up sweep and grace period apply |
 | The output queue is full | The batch is dropped and counted. The frame is not run again | A missed renewal |
 | Command authority refuses a claim for bounds | Shown as a deployment fault. Repeated refusals park the instance | The refused value is never written |
