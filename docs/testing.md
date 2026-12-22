@@ -46,7 +46,11 @@ hide: timing, ordering or a shared resource is wrong.
 ## Keeping tests fast and independent
 
 - **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
-  run in milliseconds. Code that reads the time takes the node's clock (`kelva_base::clock`): give
+  run in milliseconds. A case that turns on time, such as a stale value, a lease that ends, a delay
+  or a restart, is written as rows with `kelva_base::cases`, which steps the clock and names the row
+  that fails. A row does not reach code that waits on Tokio's timers or runs as a task of its own,
+  such as the command path: a test of that steps both clocks, as below. Code that reads the time
+  takes the node's clock (`kelva_base::clock`): give
   it a `SimulatedClock` and step that. The type needs `kelva-base`'s feature `simulated-clock`,
   enabled in `[dev-dependencies]` only, so that neither binary can ship a steppable clock ("Clock
   reads" below). The two clocks do not follow each other, so a test of code that also waits on Tokio
