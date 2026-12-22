@@ -43,7 +43,7 @@ const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 const BACKLOG: u32 = 128;
 
 /// The tables of every crate that keeps something in the store.
-const TABLES: [Shape; 3] = [start_counter::SHAPE, EVENTS_SHAPE, LEDGER_SHAPE];
+pub(super) const TABLES: [Shape; 3] = [start_counter::SHAPE, EVENTS_SHAPE, LEDGER_SHAPE];
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.

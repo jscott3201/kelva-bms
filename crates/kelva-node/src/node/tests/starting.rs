@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use super::building::{Building, ON, SECOND, fan, on_each_line};
+use super::building::{Building, ON, SECOND, fan, on_each_line, tables};
 use crate::node::{NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
@@ -146,6 +146,8 @@ async fn a_node_that_meets_another_one_behind_a_link_does_not_start() {
     assert_eq!(path.file_name().unwrap(), "made.db.lock");
     assert_eq!(not_started.stopped.steps, [(Part::Store, StepEnd::InOrder)]);
     assert!(building.link.sent_by_node().is_empty());
+    // The store is the other one's. This node has no table in it, so it has counted no start there either.
+    assert_eq!(tables(&made), [""; 0]);
     drop(other);
 }
 

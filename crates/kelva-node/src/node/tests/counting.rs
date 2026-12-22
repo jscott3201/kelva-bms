@@ -8,7 +8,8 @@ use kelva_base::store::start::NotRaised;
 use kelva_base::store::{ChangeError, StoreError};
 use tokio::time::sleep;
 
-use super::building::{Building, Running, SECOND, fan};
+use super::building::{Building, Running, SECOND, fan, tables};
+use crate::node::start::TABLES;
 use crate::node::{Part, StartFailed, StepEnd};
 
 /// The answers to a question to the store, each as a text.
@@ -110,6 +111,17 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
         assert!(words.contains(&format!("the table {table} ")), "{words}");
         assert_eq!(counted(&building), ["1"], "{table}");
     }
+}
+
+/// A crate with a new table that is missing in the list would have its table compared only when it opens it, after
+/// the start is counted.
+#[tokio::test(start_paused = true)]
+async fn every_table_of_a_running_node_is_one_that_its_start_compares() {
+    let (building, node) = Building::with_node().await;
+    let mut compared = TABLES.map(|shape| shape.name);
+    compared.sort_unstable();
+    assert_eq!(tables(&building.store()), compared);
+    assert!(node.node.stop().await.is_in_order());
 }
 
 #[tokio::test(start_paused = true)]
