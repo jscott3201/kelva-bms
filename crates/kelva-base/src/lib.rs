@@ -3,12 +3,14 @@
 //! It depends on no other node crate, and it holds these things only:
 //!
 //! 1. [`id`]: entity ids and the one register of their prefixes.
-//! 2. [`clock`]: the clock port, the one way the node reads time.
+//! 2. [`clock`]: the clock port, the one way the node reads time, and the name of a run of the boot clock.
 //! 3. `store`: the one SQLite file that the node's crates share, what a change to it may be believed, and
 //!    the count of the node's starts. It is there with the feature `store`.
 //! 4. [`digest`] and [`site_revision`]: what names content that never changes, and how a record cites
 //!    the site configuration it relied on. The site revisions themselves are in `kelva-model`.
-//! 5. The node journal. Not here yet (AIO-79).
+//! 5. `journal`: the one append-only record of what happened on the node and who did it, to which each crate
+//!    appends in its own changes. No crate does yet: the start and the stop of the node come first (AIO-611). It
+//!    is there with the feature `store` too.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -19,6 +21,8 @@
 pub mod clock;
 pub mod digest;
 pub mod id;
+#[cfg(feature = "store")]
+pub mod journal;
 pub mod site_revision;
 #[cfg(feature = "store")]
 pub mod store;

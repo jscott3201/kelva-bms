@@ -6,8 +6,8 @@
 //! start many times in one boot.
 //!
 //! The table is `base_start`, an append-only log with a row for each start that was counted. A row holds its
-//! number and nothing else. When a start was and what it ran belongs into the node journal (AIO-79), which can
-//! be written in the same change.
+//! number and nothing else. When a start was and what it ran belongs into the [node journal](crate::journal),
+//! which can be written in the same change.
 //!
 //! # When a number comes again
 //!

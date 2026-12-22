@@ -1,0 +1,196 @@
+//! Who acted.
+
+use std::error::Error;
+use std::fmt;
+
+use super::bytes::Value;
+use super::service::NodeService;
+use crate::id::{AgentId, ApplicationId, PersonId, ServiceId};
+
+/// Who acted, as an entry keeps it: the name is the one of that moment, and nobody has to look it up later.
+///
+/// [`session`](Self::session) and [`origin`](Self::origin) are `None` where there is none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Actor {
+    /// Who.
+    pub who: Who,
+    /// The id of the session or the token with which the call came. Never the secret of either.
+    pub session: Option<Mark>,
+    /// Where the call came from.
+    pub origin: Option<Mark>,
+}
+
+/// Who acted, and how the node knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// A person who is signed in.
+    Person {
+        /// The person.
+        id: PersonId,
+        /// What the person was called then.
+        name: Name,
+    },
+    /// Somebody of whom the node knows only the name that the caller gave. There is no id.
+    PersonAsNamed(Name),
+    /// An agent, by its token.
+    Agent {
+        /// The agent.
+        id: AgentId,
+        /// What it was called then.
+        name: Name,
+        /// The person whose agent it was. `None` for one that stands alone.
+        sponsor: Option<PersonId>,
+    },
+    /// An application outside the node, by its token.
+    Application {
+        /// The application.
+        id: ApplicationId,
+        /// What it was called then.
+        name: Name,
+    },
+    /// The node itself. Nobody asked for the act.
+    Service {
+        /// The part of the node.
+        service: NodeService,
+        /// The id that this site [has for it](NodeService::id).
+        id: ServiceId,
+    },
+    /// Somebody at the device. Nobody knows who.
+    AtTheDevice,
+}
+
+/// Without a session and an origin.
+impl From<Who> for Actor {
+    fn from(who: Who) -> Self {
+        Self {
+            who,
+            session: None,
+            origin: None,
+        }
+    }
+}
+
+const SIGNED_IN: &str = "signed_in";
+const GIVEN: &str = "given_by_caller";
+const OWN: &str = "own";
+
+impl Actor {
+    /// The columns `actor_kind` to `actor_known`, in the order of the table.
+    pub(super) fn columns(&self) -> [Value<'_>; 7] {
+        let mut sponsor = None;
+        let (kind, id, name, known) = match &self.who {
+            Who::Person { id, name } => {
+                let id = Some(id.to_string());
+                ("person", id, Some(name.as_str()), Some(SIGNED_IN))
+            }
+            Who::PersonAsNamed(name) => ("person", None, Some(name.as_str()), Some(GIVEN)),
+            Who::Agent {
+                id,
+                name,
+                sponsor: person,
+            } => {
+                sponsor = person.map(|person| person.to_string());
+                let id = Some(id.to_string());
+                ("agent", id, Some(name.as_str()), Some(SIGNED_IN))
+            }
+            Who::Application { id, name } => {
+                let id = Some(id.to_string());
+                ("application", id, Some(name.as_str()), Some(SIGNED_IN))
+            }
+            Who::Service { service, id } => {
+                let id = Some(id.to_string());
+                ("node_service", id, Some(service.name()), Some(OWN))
+            }
+            Who::AtTheDevice => ("at_the_device", None, None, None),
+        };
+        [
+            kind.into(),
+            id.into(),
+            name.into(),
+            sponsor.into(),
+            self.session.as_ref().map(Mark::as_str).into(),
+            self.origin.as_ref().map(Mark::as_str).into(),
+            known.into(),
+        ]
+    }
+}
+
+/// What somebody or something is called: 1 to 256 bytes without a control character.
+///
+/// It is somebody's text: show it as data. Its debug form does not show it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Name(Box<str>);
+
+impl Name {
+    /// Takes `raw` as a name.
+    ///
+    /// # Errors
+    ///
+    /// [`NotKept::Name`] when it is empty, longer than 256 bytes, or has a control character.
+    pub fn new(raw: &str) -> Result<Self, NotKept> {
+        if (1..=256).contains(&raw.len()) && !raw.contains(char::is_control) {
+            Ok(Self(raw.into()))
+        } else {
+            Err(NotKept::Name)
+        }
+    }
+
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Without the name, because this goes into the log.
+impl fmt::Debug for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Name({} bytes)", self.0.len())
+    }
+}
+
+/// The name of a session, a token or an origin: 1 to 64 visible ASCII characters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark(Box<str>);
+
+impl Mark {
+    /// Takes `raw` as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`NotKept::Mark`] when it is empty, too long, or holds anything but visible ASCII characters.
+    pub fn new(raw: &str) -> Result<Self, NotKept> {
+        let is_visible = raw.bytes().all(|byte| byte.is_ascii_graphic());
+        if (1..=64).contains(&raw.len()) && is_visible {
+            Ok(Self(raw.into()))
+        } else {
+            Err(NotKept::Mark)
+        }
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A text that an entry does not keep of an actor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// It is no [`Name`].
+    Name,
+    /// It is no [`Mark`].
+    Mark,
+}
+
+impl fmt::Display for NotKept {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Name => "the name of an actor has 1 to 256 bytes and no control character",
+            Self::Mark => "the name of a session or an origin has 1 to 64 visible ASCII characters",
+        })
+    }
+}
+
+impl Error for NotKept {}
