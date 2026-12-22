@@ -3,20 +3,22 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod appending;
+mod checking;
 mod entries;
+mod exporting;
 mod known;
 mod trying_again;
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, Row, ToSql};
 use serde_json::{Value as Json, json};
 
 use super::bytes::{COVERED, Value};
 use super::*;
 use crate::clock::{BootId, SimulatedClock};
-use crate::id::{DeviceId, EquipmentId, Id, Kind, PointId, ServiceId};
+use crate::id::{AgentId, DeviceId, EquipmentId, Id, Kind, PersonId, PointId, ServiceId};
 use crate::store::tests::{Folder, other};
 use crate::store::{ChangeError, Store, Writer, open_to_read};
 
@@ -159,4 +161,75 @@ fn notes(folder: &Folder) -> Vec<String> {
 fn numbered(words: &[&str]) -> Vec<(i64, String)> {
     let words = words.iter().map(|it| (*it).to_owned());
     (1..).zip(words).collect()
+}
+
+/// The columns that may be missing, by the note.
+const MAY_MISS: &str = "start source_utc_us operation actor actor_name actor_sponsor actor_session \
+    actor_origin actor_known outcome reason";
+
+/// The entry of an act of an agent in which nothing is missing, with two ids beside its subject.
+fn full() -> Entry {
+    let (agent, person): (AgentId, PersonId) = (id(4), id(5));
+    let (point, equipment, device): (PointId, EquipmentId, DeviceId) = (id(1), id(2), id(3));
+    let entry = altered(|act| {
+        act.source = Some(UNIX_EPOCH + Duration::from_secs(90));
+        act.operation = Some("points.command");
+        act.actor = Actor {
+            who: Who::Agent {
+                id: agent,
+                name: Name::new("Tuner").unwrap(),
+                sponsor: Some(person),
+            },
+            session: Some(Mark::new("token-1").unwrap()),
+            origin: Some(Mark::new("10.0.0.7").unwrap()),
+        };
+        act.subject = Subject::of(point);
+        act.others = vec![Subject::of(equipment), Subject::of(device)];
+        act.outcome = Some(Outcome::Refused("out_of_range"));
+        act.body = json!({ "asked": 21.5 });
+    });
+    entry.unwrap()
+}
+
+/// The entry of an act in which everything is missing that may be.
+fn bare() -> Entry {
+    let (clock, _) = stamps();
+    let stamps = Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), None).unwrap();
+    Entry::of(act(&stamps, json!({}))).unwrap()
+}
+
+/// The store of a node that has ended, with these entries.
+fn stored(entries: &[Entry]) -> Folder {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let append_all = |change: &Transaction<'_>| -> Result<(), NotAppended> {
+        for entry in entries {
+            append(change, entry)?;
+        }
+        Ok(())
+    };
+    writer.change(append_all).unwrap();
+    folder
+}
+
+/// Does something to the store that no node does.
+fn tamper(folder: &Folder, does: &str) -> Connection {
+    let rules = "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF";
+    other(folder, &format!("{rules}; {does}"))
+}
+
+/// Alters one column of an entry, and gives the entry the hash of what it says then.
+fn rewrite(folder: &Folder, sequence: i64, column: &str, value: impl ToSql) {
+    let other = tamper(folder, "");
+    let set = |column: &str, value: &dyn ToSql| {
+        let set = format!("UPDATE base_journal SET {column} = ? WHERE sequence = ?");
+        other.execute(&set, (value, sequence)).unwrap();
+    };
+    set(column, &value);
+    let row = "SELECT * FROM base_journal WHERE sequence = ?";
+    let hash = other.query_row(row, [sequence], |row| {
+        let others = others(&other, sequence);
+        Ok(Digest::of(&bytes::of(&covered(row), &others)))
+    });
+    set("hash", hash.unwrap().as_bytes());
 }

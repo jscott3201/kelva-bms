@@ -1,0 +1,341 @@
+//! A range of the journal as text, from which somebody outside of the node can work out every hash again.
+//!
+//! No operation of the API and no command calls this yet.
+
+use std::error::Error;
+use std::fmt;
+use std::io::{self, Write};
+use std::time::SystemTime;
+
+use rusqlite::{Connection, OptionalExtension, Statement, named_params};
+use serde::ser::{Serialize, SerializeMap, Serializer};
+
+use super::bytes::Value;
+use super::check::{Broken, COLUMNS, Damage, Entries, Stored, is_of_a_page, why};
+use super::entry::Subject;
+use super::stamp::micros;
+use crate::id::EntityId;
+use crate::store::StoreError;
+
+/// Which entries an [`export`] takes: those for which everything holds that is given here. The default takes all.
+///
+/// By [`entity`](Self::entity) and by the numbers the entries are found in an index. By anything else the export walks
+/// through every entry of the numbers, or of the entity when there is one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// No entry before the one with this number.
+    pub first: Option<u64>,
+    /// No entry after the one with this number.
+    pub last: Option<u64>,
+    /// Who acted: a person, an agent, an application or a node service. It is not the person for whom an agent did.
+    pub principal: Option<EntityId>,
+    /// What the entry is about, or named beside that.
+    pub entity: Option<Subject>,
+    /// The name of the API's operation, such as `points.command`.
+    pub operation: Option<String>,
+    /// What happened at this time or later, by the time of day that the node had. A clock can be set, so the entries
+    /// of a time are not always one range of numbers.
+    pub from: Option<SystemTime>,
+    /// What happened before this time.
+    pub until: Option<SystemTime>,
+}
+
+/// How an export writes the entries. Both are UTF-8.
+///
+/// Each entry has its columns under their names in the table and in their order there, then `side_subjects`, the ids
+/// that it named beside its subject with the kind of each, and then its `hash`. So what the hash covers stands before
+/// it, in the order in which it is covered: `docs/design/data-and-service-patterns.md`, "What the hash covers", says
+/// how the bytes are made of it. For that every value goes out as it is stored:
+///
+/// - A hash is 64 lower-case hexadecimal digits.
+/// - A number is a whole number of 64 bits, and yes and no are 1 and 0. Read them as such: a reader that keeps every
+///   number as a floating-point one, as JavaScript does, loses the last digits of `boot_ns` once a machine has run for
+///   104 days.
+/// - The body is JSON, and goes out as a text with the stored letters. As an object it could be written in more than
+///   one way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// JSON lines: one object for each entry, and a line feed after it. What is missing is `null`. The side subjects
+    /// are a list of objects with a `subject` and a `subject_kind`.
+    JsonLines,
+    /// CSV as in RFC 4180: a row with the names, one row for each entry, and a carriage return and a line feed after
+    /// each. What is missing is an empty cell, and no stored text is empty. The side subjects are one cell with the
+    /// list that the JSON lines have.
+    ///
+    /// **A text that begins with `=`, `+`, `-`, `@`, a tab, a line break or an apostrophe has one more apostrophe
+    /// before it**, since a spreadsheet would take most of these for a formula and run it. Take one apostrophe off
+    /// every cell that begins with one, and each has its stored text again. A number has none, also a negative one.
+    Csv,
+}
+
+/// The conditions beside the numbers and the entity.
+const REST: &str = "\
+(:principal IS NULL OR actor = :principal) AND (:operation IS NULL OR operation = :operation) \
+AND (:from IS NULL OR at_utc_us >= :from) AND (:until IS NULL OR at_utc_us < :until)";
+
+impl Filter {
+    /// Each asks for the lowest number from `:first` to `:last` that this takes, among those that one index finds.
+    pub(super) fn questions(&self) -> Vec<String> {
+        let found_in: &[&str] = match self.entity {
+            // It names the entity too, because every value that is given needs a place.
+            None => &["base_journal WHERE :entity IS NULL"],
+            Some(_) => &[
+                "base_journal WHERE subject = :entity",
+                "base_journal_subject AS other JOIN base_journal USING (sequence) WHERE other.subject = :entity",
+            ],
+        };
+        let question = |found_in: &&str| {
+            format!(
+                "SELECT sequence FROM {found_in} AND sequence BETWEEN :first AND :last AND {REST} \
+                 ORDER BY sequence LIMIT 1"
+            )
+        };
+        found_in.iter().map(question).collect()
+    }
+
+    /// The answer to one of the [`questions`](Self::questions).
+    fn next(
+        &self,
+        question: &mut Statement<'_>,
+        first: i64,
+        last: i64,
+    ) -> rusqlite::Result<Option<i64>> {
+        let values = named_params! {
+            ":first": first,
+            ":last": last,
+            ":principal": self.principal.map(|id| id.to_string()),
+            ":entity": self.entity.as_ref().map(Subject::id),
+            ":operation": self.operation,
+            ":from": self.from.map(micros),
+            ":until": self.until.map(micros),
+        };
+        question.query_row(values, |row| row.get(0)).optional()
+    }
+}
+
+/// Writes the entries that `filter` takes to `to`, in the order of their numbers, and gives how many there were. The
+/// last one is at most the entry that is the newest when this begins.
+///
+/// `reader` is as for [`check_chain`](super::check_chain). One entry at a time is in memory, and while `to` takes it no
+/// transaction goes on. So `to` may be slow, such as somebody who loads the file over a network. It gets the whole line of
+/// an entry at once, and is flushed at the end.
+///
+/// Each entry can be checked by itself, because it has the hash of the entry before it. The numbers of a filtered
+/// export have gaps, and it does not say whether an entry that it left out was removed, or altered so that the filter
+/// did not find it. A [check](super::check_chain) of the whole chain says so. No entry goes out that cannot be read or
+/// whose hash is wrong: the export [ends](NotExported::Damaged) there.
+///
+/// # Errors
+///
+/// [`NotExported`]. What was written before it stands, and after an error of `to` a part of an entry can be the last
+/// that it has.
+pub fn export(
+    reader: &Connection,
+    filter: &Filter,
+    format: Format,
+    to: &mut impl Write,
+) -> Result<u64, NotExported> {
+    let store = |error| NotExported::Store(why(reader, error));
+    let newest = "SELECT max(sequence) FROM base_journal";
+    let newest: Option<i64> = match reader.query_row(newest, [], |row| row.get(0)) {
+        // The export goes on until it is there, and names it.
+        Err(error) if is_of_a_page(&error) => Some(i64::MAX),
+        newest => newest.map_err(store)?,
+    };
+    // No entry has a higher number than the store can hold.
+    let stored = |number| i64::try_from(number).unwrap_or(i64::MAX);
+    // A row that somebody has written below 1 is not passed over.
+    let first = filter.first.map_or(i64::MIN, stored);
+    let last = newest.map_or(i64::MIN, |newest| {
+        filter.last.map_or(newest, |last| newest.min(stored(last)))
+    });
+    let mut entries = Entries::of(reader).map_err(store)?;
+    // The next number of each. Only the one whose number was taken is asked again, so none walks a way twice.
+    let mut numbers = Vec::new();
+    for question in filter.questions() {
+        let mut question = reader.prepare(&question).map_err(store)?;
+        let next = filter.next(&mut question, first, last);
+        let next = next.map_err(|error| named(reader, error, first, last))?;
+        numbers.push((question, next));
+    }
+
+    let mut line = Vec::new();
+    format.begin(&mut line);
+    to.write_all(&line)?;
+    let mut written = 0;
+    while let Some(sequence) = numbers.iter().filter_map(|(_, next)| *next).min() {
+        line.clear();
+        let write = |entry: &Stored<'_>| format.write(entry, &mut line);
+        read(reader, &mut entries, sequence, write)??;
+        to.write_all(&line)?;
+        written += 1;
+        let Some(from) = sequence.checked_add(1) else {
+            break;
+        };
+        for (question, next) in &mut numbers {
+            if *next == Some(sequence) {
+                let after = filter.next(question, from, last);
+                *next = after.map_err(|error| named(reader, error, from, last))?;
+            }
+        }
+    }
+    to.flush()?;
+    Ok(written)
+}
+
+/// Gives `take` the entry `sequence`, in a view that has ended when this returns.
+fn read<T>(
+    reader: &Connection,
+    entries: &mut Entries<'_>,
+    sequence: i64,
+    take: impl FnOnce(&Stored<'_>) -> T,
+) -> Result<T, NotExported> {
+    let view = reader.unchecked_transaction();
+    let _view = view.map_err(|error| NotExported::Store(why(reader, error)))?;
+    let read = entries.read(sequence, take);
+    let read = read.and_then(|read| read.ok_or(Damage::Missing.into()));
+    read.map_err(|error| match error.at(reader, sequence) {
+        Ok(broken) => NotExported::Damaged(broken),
+        Err(error) => NotExported::Store(error),
+    })
+}
+
+/// Why the next number from `first` to `last` was not found. A page of the file that is damaged ends the search before
+/// it has a number, so the first entry that cannot be read is looked for one by one then.
+fn named(reader: &Connection, error: rusqlite::Error, first: i64, last: i64) -> NotExported {
+    if is_of_a_page(&error)
+        && let Ok(mut entries) = Entries::of(reader)
+    {
+        let mut numbers = first.max(1)..=last;
+        let damaged = numbers.find_map(|it| read(reader, &mut entries, it, |_| ()).err());
+        if let Some(damaged) = damaged {
+            return damaged;
+        }
+    }
+    NotExported::Store(why(reader, error))
+}
+
+impl Format {
+    /// What stands before the first entry.
+    fn begin(self, line: &mut Vec<u8>) {
+        if self == Self::Csv {
+            for (name, _) in COLUMNS {
+                line.extend_from_slice(name.as_bytes());
+                line.push(b',');
+            }
+            line.extend_from_slice(b"side_subjects,hash\r\n");
+        }
+    }
+
+    fn write(self, entry: &Stored<'_>, line: &mut Vec<u8>) -> io::Result<()> {
+        match self {
+            Self::JsonLines => {
+                serde_json::to_writer(&mut *line, entry)?;
+                line.push(b'\n');
+            }
+            Self::Csv => {
+                for value in &entry.columns {
+                    match value {
+                        Value::Missing => (),
+                        Value::Integer(number) => write!(line, "{number}")?,
+                        Value::Text(text) => push_text(line, text),
+                        Value::Blob(digest) => push_text(line, &hex(digest)),
+                    }
+                    line.push(b',');
+                }
+                push_text(line, &serde_json::to_string(&Beside(&entry.others))?);
+                line.push(b',');
+                push_text(line, &entry.hash.to_string());
+                line.extend_from_slice(b"\r\n");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Writes one cell with `text`. The rule for the apostrophe is that of [`Format::Csv`].
+fn push_text(line: &mut Vec<u8>, text: &str) {
+    let is_marked = text.starts_with(['=', '+', '-', '@', '\t', '\r', '\n', '\'']);
+    let mark = if is_marked { "'" } else { "" };
+    let cell = if text.contains([',', '"', '\r', '\n']) {
+        format!("\"{mark}{}\"", text.replace('"', "\"\""))
+    } else {
+        format!("{mark}{text}")
+    };
+    line.extend_from_slice(cell.as_bytes());
+}
+
+/// The digits of a stored digest, whatever its length is.
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl Serialize for Stored<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut fields = serializer.serialize_map(None)?;
+        for ((name, _), value) in COLUMNS.iter().zip(&self.columns) {
+            fields.serialize_entry(name, value)?;
+        }
+        fields.serialize_entry("side_subjects", &Beside(&self.others))?;
+        fields.serialize_entry("hash", &self.hash.to_string())?;
+        fields.end()
+    }
+}
+
+impl Serialize for Value<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Missing => serializer.serialize_none(),
+            Self::Integer(number) => serializer.serialize_i64(*number),
+            Self::Text(text) => serializer.serialize_str(text),
+            Self::Blob(digest) => serializer.serialize_str(&hex(digest)),
+        }
+    }
+}
+
+/// The side rows of an entry, in their order.
+struct Beside<'a>(&'a [Subject]);
+
+impl Serialize for Beside<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(Other))
+    }
+}
+
+struct Other<'a>(&'a Subject);
+
+impl Serialize for Other<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map([("subject", self.0.id()), ("subject_kind", self.0.kind())])
+    }
+}
+
+/// Why an export ended before its last entry.
+#[derive(Debug)]
+pub enum NotExported {
+    /// The store did not let it go on.
+    Store(StoreError),
+    /// The next entry is damaged. It was not written, and neither was any after it. Whoever wants those asks for them
+    /// from the number after it on.
+    Damaged(Broken),
+    /// Whoever gets the export takes no more, such as a full disk or a connection that is gone.
+    Writer(io::Error),
+}
+
+impl From<io::Error> for NotExported {
+    fn from(error: io::Error) -> Self {
+        Self::Writer(error)
+    }
+}
+
+impl fmt::Display for NotExported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(error) => error.fmt(f),
+            Self::Damaged(broken) => write!(f, "the export ended early: {broken}"),
+            Self::Writer(error) => write!(f, "the export cannot be written: {error}"),
+        }
+    }
+}
+
+impl Error for NotExported {}

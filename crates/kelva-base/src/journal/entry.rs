@@ -79,7 +79,6 @@ impl Subject {
     }
 
     /// One from a row of the store.
-    #[cfg(test)]
     pub(super) fn as_stored(id: String, kind: String) -> Self {
         Self {
             id: id.into(),
