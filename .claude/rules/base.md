@@ -1,0 +1,82 @@
+---
+paths:
+  - "crates/kelva-base/**"
+  - "crates/kelva-node/**"
+  - "crates/kelva-cli/**"
+---
+
+# kelva-base, and what kelva-node and kelva-cli share with it
+
+Source: [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
+[`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
+[`data-and-service-patterns.md`](../../docs/design/data-and-service-patterns.md) (AIO-446),
+[`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537),
+[`logging.md`](../../docs/design/logging.md) (AIO-796) and the owner decisions recorded on them. If
+a rule here disagrees with a note or a later decision, the note wins: tell the lead so this file is
+corrected.
+
+A rule here binds code that exists, or code that the next releases add. The detail of a later release
+waits in its note, in the table at the end: read that note before you build a part of it. The design
+lead moves the rules in when the release opens.
+
+## The bottom crate
+
+- `kelva-base` sits below every other node crate and depends on none of them. It holds the entity id
+  type with the one prefix register (AIO-109), and is the home of the clock port (AIO-244), the
+  node journal (AIO-79), the field-text character classes that `FieldText` and the screens share,
+  how a crate opens the node store (feature `store`), and the log record, the log event register
+  and the log segment reader, so `kelva logs` reads the store offline (`logging.md`). The port will also report lost time: wall time that went forward without the
+  boot clock (AIO-405).
+- An id is a type prefix and a ULID in lower-case base 32, never derived and never reused. A new
+  entity kind adds a row to the register.
+- `kelva-base` also has the node store. Whoever starts the node opens it once; a crate changes its own
+  tables only through `Writer::change`, and a change of which it says "not known" sends nothing.
+- The node journal is append-only and hash-chained, and lives in the bottom crate, `kelva-base`
+  (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
+  service writes alarm entries and reads the rest by sequence number, with no copies.
+- A service never runs its own code inside a store transaction: it hands the writer a prepared
+  change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
+  Every change checks its writer's generation, so an abandoned writer cannot commit.
+- Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
+  halfway, and never hold a lock across an await.
+- A core write that would raise authority fails with a typed busy error when the lock is taken;
+  a release goes ahead from memory.
+
+## The registers
+
+- Settings: every tunable is declared once in the settings register in `kelva-base` (default,
+  bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
+  might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
+  is listed as a fixed floor. A value outside bounds, a site range or a lock is refused with a
+  reason code, never clamped. A looser change, and every change in a safety group, needs the
+  group's right and Administer access, a fresh sign-in and a reason; agents never change a
+  setting. Box settings live in the store under Administer node; units are typed as base kinds
+  in `kelva-base` and physical units named by unit-register key.
+- Rights: every right is declared once in the rights register, with whether an agent may ever
+  hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
+  role never holds a by-name right, and editing a role you hold is refused.
+
+## Logs
+
+- The node log goes to the node's own log store under `/var/lib/kelva/logs/`; warn and worse, and
+  everything before the store opens, also go to the system journal. A fact that must last is a
+  journal entry, never only a log line.
+- Every log event is declared once in the log event register with its category, default severity
+  and a class for each field (plain, personal, site detail, field text, secret). No undeclared
+  event, no unclassed field, and a secret field is never written.
+- Nothing waits on the log: the queue is bounded and lossy and counts drops; over the daily write
+  share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
+  hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
+- Field text never goes into a message: templates plus classed fields. Values that may carry a
+  secret (URLs, request lines, error chains, exchange records) use self-redacting types.
+- Segment files are hostile input to every reader, `kelva logs` offline included.
+- Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
+  extend it. `auth` records and personal fields need Read audit as well as Read logs.
+
+## Later releases, in their notes
+
+| Release | What | Note |
+| --- | --- | --- |
+| v0.4 Serve | The log level settings, timed raises and reading the log | [`logging.md`](../../docs/design/logging.md) |
+| v0.9 Notify | Log destinations, which push from a cursor through the egress guard | [`logging.md`](../../docs/design/logging.md) |
+| v0.12 First release | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md) |
