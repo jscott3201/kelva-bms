@@ -29,7 +29,8 @@ pub struct Filter {
     pub last: Option<u64>,
     /// Who acted: a person, an agent, an application or a node service. It is not the person for whom an agent did.
     pub principal: Option<EntityId>,
-    /// What the entry is about, or named beside that.
+    /// What the entry is about, or named beside that. The whole id is compared. So what is about a
+    /// [part](Subject::part) of a thing, such as one episode of a fault case, is not found by the thing.
     pub entity: Option<Subject>,
     /// The name of the API's operation, such as `points.command`.
     pub operation: Option<String>,
@@ -50,7 +51,8 @@ pub struct Filter {
 /// - A hash is 64 lower-case hexadecimal digits.
 /// - A number is a whole number of 64 bits, and yes and no are 1 and 0. Read them as such: a reader that keeps every
 ///   number as a floating-point one, as JavaScript does, loses the last digits of `boot_ns` once a machine has run for
-///   104 days.
+///   104 days, and a spreadsheet keeps 15 digits. `source_utc_us` is what a device or a sender says, and can be any
+///   number of 64 bits.
 /// - The body is JSON, and goes out as a text with the stored letters. As an object it could be written in more than
 ///   one way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +67,9 @@ pub enum Format {
     /// **A text that begins with `=`, `+`, `-`, `@`, a tab, a line break or an apostrophe has one more apostrophe
     /// before it**, since a spreadsheet would take most of these for a formula and run it. Take one apostrophe off
     /// every cell that begins with one, and each has its stored text again. A number has none, also a negative one.
+    ///
+    /// **Open it with a comma as the separator, and with no other.** A spreadsheet that splits at semicolons, as many do
+    /// by the language of the machine, makes two cells of `Ann;=1+1`, and runs the second one.
     Csv,
 }
 
@@ -93,13 +98,35 @@ impl Filter {
         found_in.iter().map(question).collect()
     }
 
+    /// Whether nothing is asked for but the numbers, so that none between the first and the last is left out.
+    fn is_only_by_number(&self) -> bool {
+        let only_by_number = Self {
+            first: self.first,
+            last: self.last,
+            ..Self::default()
+        };
+        *self == only_by_number
+    }
+
+    /// Whether `entry` names the entity. An index gave its number, and an index can be wrong. Everything else was asked
+    /// of the entry itself.
+    fn is_about(&self, entry: &Stored<'_>) -> bool {
+        let Some(entity) = &self.entity else {
+            return true;
+        };
+        let [.., subject, _, _, _, _] = &entry.columns;
+        let mut others = entry.others.iter();
+        *subject == entity.id().into() || others.any(|other| other.id() == entity.id())
+    }
+
     /// The answer to one of the [`questions`](Self::questions).
     fn next(
         &self,
+        reader: &Connection,
         question: &mut Statement<'_>,
         first: i64,
         last: i64,
-    ) -> rusqlite::Result<Option<i64>> {
+    ) -> Result<Option<i64>, NotExported> {
         let values = named_params! {
             ":first": first,
             ":last": last,
@@ -109,7 +136,12 @@ impl Filter {
             ":from": self.from.map(micros),
             ":until": self.until.map(micros),
         };
-        question.query_row(values, |row| row.get(0)).optional()
+        let found = question.query_row(values, |row| row.get(0)).optional();
+        match found.map_err(|error| named(reader, error, first, last))? {
+            // The number is that of the row to which the index leads. One from before would be found again and again.
+            Some(number) if !(first..=last).contains(&number) => Err(NotExported::Index),
+            found => Ok(found),
+        }
     }
 }
 
@@ -120,10 +152,19 @@ impl Filter {
 /// transaction goes on. So `to` may be slow, such as somebody who loads the file over a network. It gets the whole line of
 /// an entry at once, and is flushed at the end.
 ///
-/// Each entry can be checked by itself, because it has the hash of the entry before it. The numbers of a filtered
-/// export have gaps, and it does not say whether an entry that it left out was removed, or altered so that the filter
-/// did not find it. A [check](super::check_chain) of the whole chain says so. No entry goes out that cannot be read or
-/// whose hash is wrong: the export [ends](NotExported::Damaged) there.
+/// Each entry can be checked by itself, because it has the hash of the entry before it. No entry goes out that cannot be
+/// read, whose hash is wrong, or that `filter` does not take: the export ends there.
+///
+/// # What it leaves out
+///
+/// When `filter` has only numbers, or nothing, no number is passed over from the first (1 or more) to the last. The
+/// export [ends](NotExported::Damaged) at one that has no entry, also when it is the last.
+///
+/// By anything else the numbers have gaps, and the export does not say whether an entry that it left out was removed, or
+/// altered so that the filter did not find it. A [check](super::check_chain) of the whole chain says so. It does not
+/// look at the index by which the entries of an [entity](Filter::entity) are found, and one that is not in there is left
+/// out as well. SQLite's own `PRAGMA integrity_check` finds that, and also a row that is out of its place in a table and
+/// a value of a type that the table does not allow.
 ///
 /// # Errors
 ///
@@ -154,8 +195,7 @@ pub fn export(
     let mut numbers = Vec::new();
     for question in filter.questions() {
         let mut question = reader.prepare(&question).map_err(store)?;
-        let next = filter.next(&mut question, first, last);
-        let next = next.map_err(|error| named(reader, error, first, last))?;
+        let next = filter.next(reader, &mut question, first, last)?;
         numbers.push((question, next));
     }
 
@@ -163,19 +203,31 @@ pub fn export(
     format.begin(&mut line);
     to.write_all(&line)?;
     let mut written = 0;
-    while let Some(sequence) = numbers.iter().filter_map(|(_, next)| *next).min() {
+    // The number that is to come when none is left out. It is read whether it was found or not, and is missing then.
+    let mut due = filter.is_only_by_number().then_some(first.max(1));
+    loop {
+        due = due.filter(|due| *due <= last);
+        let found = numbers.iter().filter_map(|(_, next)| *next);
+        let Some(sequence) = found.chain(due).min() else {
+            break;
+        };
         line.clear();
-        let write = |entry: &Stored<'_>| format.write(entry, &mut line);
+        let write = |entry: &Stored<'_>| -> Result<(), NotExported> {
+            if !filter.is_about(entry) {
+                return Err(NotExported::Index);
+            }
+            Ok(format.write(entry, &mut line)?)
+        };
         read(reader, &mut entries, sequence, write)??;
         to.write_all(&line)?;
         written += 1;
         let Some(from) = sequence.checked_add(1) else {
             break;
         };
+        due = due.map(|_| from);
         for (question, next) in &mut numbers {
             if *next == Some(sequence) {
-                let after = filter.next(question, from, last);
-                *next = after.map_err(|error| named(reader, error, from, last))?;
+                *next = filter.next(reader, question, from, last)?;
             }
         }
     }
@@ -201,16 +253,15 @@ fn read<T>(
 }
 
 /// Why the next number from `first` to `last` was not found. A page of the file that is damaged ends the search before
-/// it has a number, so the first entry that cannot be read is looked for one by one then.
+/// it has a number, so the first entry that cannot be read is looked for one by one then. When each can be, the page is
+/// one of an index.
 fn named(reader: &Connection, error: rusqlite::Error, first: i64, last: i64) -> NotExported {
     if is_of_a_page(&error)
         && let Ok(mut entries) = Entries::of(reader)
     {
         let mut numbers = first.max(1)..=last;
         let damaged = numbers.find_map(|it| read(reader, &mut entries, it, |_| ()).err());
-        if let Some(damaged) = damaged {
-            return damaged;
-        }
+        return damaged.unwrap_or(NotExported::Index);
     }
     NotExported::Store(why(reader, error))
 }
@@ -318,6 +369,10 @@ pub enum NotExported {
     /// The next entry is damaged. It was not written, and neither was any after it. Whoever wants those asks for them
     /// from the number after it on.
     Damaged(Broken),
+    /// An index of the journal does not fit its table: it led to an entry that was not asked for, or a page of it is
+    /// damaged. No entry is known to be, and an export by numbers alone does not need it. SQLite's own
+    /// `PRAGMA integrity_check` says which index it is.
+    Index,
     /// Whoever gets the export takes no more, such as a full disk or a connection that is gone.
     Writer(io::Error),
 }
@@ -333,6 +388,10 @@ impl fmt::Display for NotExported {
         match self {
             Self::Store(error) => error.fmt(f),
             Self::Damaged(broken) => write!(f, "the export ended early: {broken}"),
+            Self::Index => f.write_str(
+                "the export ended early: an index of the node journal does not fit its table, and SQLite's \
+                 `PRAGMA integrity_check` says which",
+            ),
             Self::Writer(error) => write!(f, "the export cannot be written: {error}"),
         }
     }

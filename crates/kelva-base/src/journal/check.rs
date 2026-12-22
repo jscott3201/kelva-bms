@@ -15,7 +15,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, Statement};
 
 use super::bytes::{self, COVERED, Value};
-use super::entry::{LONGEST_BODY, MOST_OTHERS, Subject};
+use super::entry::{LONGEST_BODY, LONGEST_SUBJECT, MOST_OTHERS, Subject};
 use super::{SHAPE, SUBJECT_SHAPE};
 use crate::digest::Digest;
 use crate::store::StoreError;
@@ -87,7 +87,7 @@ pub struct Checked {
 /// A number at which something is wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Broken {
-    /// The number. The first entry has 1, so one below that is of a row that no node has written.
+    /// The first number at which it is. The first entry has 1, so one below that is of a row that no node has written.
     pub sequence: i64,
     /// What is wrong there.
     pub how: Damage,
@@ -98,28 +98,36 @@ pub struct Broken {
 pub enum Damage {
     /// There is no entry with this number, and there is one with a higher number.
     Missing,
-    /// There is an entry, and it cannot be read: a value is of another type than its column, is no text, or is longer
-    /// than any of an entry. Or the file is damaged there, or the number is below 1.
+    /// There is an entry, and it cannot be read: a value is of another type than its column, is no text, is empty, or
+    /// is longer than any of an entry. Or the file is damaged there, or the number is below 1.
     Unreadable,
     /// The hash of the entry is not that of its columns and its side rows. One of them was altered, or the hash was.
     Altered,
     /// The entry has the hash of what it says, and does not follow the entry before it: that one has another hash than
     /// the one that is kept here. One of the two was written anew.
     NotNext,
-    /// There are side rows with this number, and no entry with it or a higher one.
+    /// There is no entry with this number or a higher one, and there are side rows of one. Below 1, where no entry can
+    /// be, the number is that of the side rows.
     WithoutEntry,
 }
 
 impl fmt::Display for Broken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let number = self.sequence;
         let what = match self.how {
             Damage::Missing => "is missing",
             Damage::Unreadable => "cannot be read",
             Damage::Altered => "was altered: it has not the hash of what it says",
             Damage::NotNext => "does not follow the one before it: that one has another hash",
-            Damage::WithoutEntry => "is missing, and only the ids that it named are there",
+            Damage::WithoutEntry if number < 1 => {
+                let first = "and the first entry has the number 1";
+                return write!(f, "the node journal has ids for an entry {number}, {first}");
+            }
+            Damage::WithoutEntry => {
+                "is missing, and only ids that it or a later one named are there"
+            }
         };
-        write!(f, "the entry {} of the node journal {what}", self.sequence)
+        write!(f, "the entry {number} of the node journal {what}")
     }
 }
 
@@ -137,8 +145,10 @@ impl fmt::Display for Broken {
 /// [reached](Checked::reached), to be compared with such a head. When the head from outside is an older one, the
 /// entry with its number has to have its hash.
 ///
-/// It reads the two tables and not their indexes. Whether those fit the tables is a question for SQLite's own
-/// `PRAGMA integrity_check`.
+/// An entry that somebody alters after the check has passed it is found by the next check.
+///
+/// The check reads each entry by its number. Whether the indexes fit the tables, whether every row is in its place, and
+/// whether each value is of a type that its table allows is a question for SQLite's own `PRAGMA integrity_check`.
 ///
 /// # Errors
 ///
@@ -215,8 +225,8 @@ fn after_the_last(view: &Connection, next: i64) -> Result<Option<Broken>, NotRea
         return Ok(Some(Broken { sequence, how }));
     }
     let left = first_from(view, NEXT_OTHER, next)?;
-    let how = Damage::WithoutEntry;
-    Ok(left.map(|sequence| Broken { sequence, how }))
+    let (sequence, how) = (next, Damage::WithoutEntry);
+    Ok(left.map(|_| Broken { sequence, how }))
 }
 
 fn first_from(view: &Connection, question: &str, from: i64) -> rusqlite::Result<Option<i64>> {
@@ -297,9 +307,9 @@ pub(super) struct Entries<'a> {
 
 impl<'a> Entries<'a> {
     pub(super) fn of(reader: &'a Connection) -> rusqlite::Result<Self> {
-        let columns = COLUMNS.map(|(name, _)| bounded(name)).join(", ");
-        let hash = bounded("hash");
-        let (id, kind) = (bounded("subject"), bounded("subject_kind"));
+        let columns = COLUMNS.map(|(name, _)| bounded(name, LONGEST_BODY));
+        let (columns, hash) = (columns.join(", "), bounded("hash", LONGEST_BODY));
+        let [id, kind] = ["subject", "subject_kind"].map(|name| bounded(name, LONGEST_SUBJECT));
         Ok(Self {
             entry: reader.prepare(&format!(
                 "SELECT {columns}, {hash} FROM base_journal WHERE sequence = ?"
@@ -339,10 +349,10 @@ impl<'a> Entries<'a> {
     }
 }
 
-/// The column `name`, or a number in the place of a text or a blob that is longer than any of an entry. That is of the
-/// wrong type for its column, and SQLite does not load what is too long.
-fn bounded(name: &str) -> String {
-    format!("iif(octet_length({name}) > {LONGEST_BODY}, 0, {name})")
+/// The column `name`, or a number in the place of a text or a blob that has more than `most` bytes. That is of the wrong
+/// type for its column, and SQLite does not load what is too long.
+fn bounded(name: &str, most: usize) -> String {
+    format!("iif(octet_length({name}) > {most}, 0, {name})")
 }
 
 fn columns_of<'a>(row: &'a Row<'_>) -> Result<[Value<'a>; COVERED], NotRead> {
@@ -351,7 +361,7 @@ fn columns_of<'a>(row: &'a Row<'_>) -> Result<[Value<'a>; COVERED], NotRead> {
         *column = match (row.get_ref(place)?, holds) {
             (ValueRef::Null, _) => Value::Missing,
             (ValueRef::Integer(number), Holds::Integer) => number.into(),
-            (ValueRef::Blob(digest), Holds::Digest) => Value::Blob(digest),
+            (ValueRef::Blob(digest), Holds::Digest) if !digest.is_empty() => Value::Blob(digest),
             (stored, Holds::Text) => text_of(stored)?.into(),
             _ => return Err(Damage::Unreadable.into()),
         };
@@ -372,9 +382,12 @@ fn others_of(rows: &mut Statement<'_>, sequence: i64) -> Result<Vec<Subject>, No
     Ok(others)
 }
 
+/// No node writes an empty text. In a CSV it would be the same as a missing one.
 fn text_of(stored: ValueRef<'_>) -> Result<&str, Damage> {
     match stored {
-        ValueRef::Text(text) => std::str::from_utf8(text).map_err(|_| Damage::Unreadable),
+        ValueRef::Text(text) if !text.is_empty() => {
+            std::str::from_utf8(text).map_err(|_| Damage::Unreadable)
+        }
         _ => Err(Damage::Unreadable),
     }
 }

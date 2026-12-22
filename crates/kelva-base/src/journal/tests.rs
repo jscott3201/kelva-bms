@@ -212,6 +212,11 @@ fn stored(entries: &[Entry]) -> Folder {
     folder
 }
 
+/// Five entries. The first, the middle and the last one have everything, and two side rows each.
+fn five() -> Folder {
+    stored(&[full(), bare(), full(), bare(), full()])
+}
+
 /// Does something to the store that no node does.
 fn tamper(folder: &Folder, does: &str) -> Connection {
     let rules = "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF";

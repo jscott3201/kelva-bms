@@ -10,13 +10,17 @@ use serde::Serialize;
 use super::actor::Actor;
 use super::bytes::{COVERED, Value};
 use super::stamp::{Stamp, micros};
-use crate::id::{EntityId, EntityKind};
+use crate::id::{EntityId, EntityKind, ID_LEN};
 
 /// The most bytes that a body has as it is stored. The owner of a bigger record stores it, and the entry names it.
 pub const LONGEST_BODY: usize = 16_384;
 
 /// The most ids that an entry names beside its subject. An act that touches more names the record that lists them.
 pub const MOST_OTHERS: usize = 1_024;
+
+/// The most bytes that the id of a [`Subject`] has, and its kind has fewer: the id of a [part](Subject::part) with the
+/// highest number.
+pub(super) const LONGEST_SUBJECT: usize = ID_LEN + "/18446744073709551615".len();
 
 /// Something that happened, or that somebody did. [`Entry::of`] makes the entry of it.
 ///

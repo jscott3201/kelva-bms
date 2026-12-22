@@ -2,13 +2,14 @@
 
 mod reader;
 
-use std::io::{self, ErrorKind, Write};
+use std::fs;
+use std::io::{self, BufWriter, ErrorKind, Write};
 
 use proptest::prelude::*;
 
 use self::reader::{Read, of_csv, of_json_lines, rows_of};
 use super::*;
-use crate::id::EntityId;
+use crate::id::{EntityId, FaultCaseId, kind};
 
 const BOTH: [Format; 2] = [Format::JsonLines, Format::Csv];
 
@@ -265,6 +266,23 @@ fn a_filter_takes_the_entries_for_which_everything_in_it_holds() {
     );
 }
 
+#[test]
+fn an_entry_is_found_by_who_acted_and_by_the_whole_id_of_what_it_is_about() {
+    let case: FaultCaseId = id(8);
+    let episode = Subject::part(case, 3, PartKind::FaultEpisode);
+    let about = |subject: &Subject| altered(|act| act.subject = subject.clone()).unwrap();
+    let folder = stored(&[full(), about(&episode)]);
+    let (agent, sponsor): (AgentId, PersonId) = (id(4), id(5));
+    for (filter, expected) in [
+        (taking(|it| it.principal = Some(agent.into())), vec![1]),
+        (taking(|it| it.principal = Some(sponsor.into())), vec![]),
+        (taking(|it| it.entity = Some(episode.clone())), vec![2]),
+        (taking(|it| it.entity = Some(Subject::of(case))), vec![]),
+    ] {
+        assert_eq!(numbers(&folder, &filter), expected, "{filter:?}");
+    }
+}
+
 /// What belongs to one thing does not cost a walk through a journal of many years, and nothing is sorted.
 #[test]
 fn the_entries_of_an_entity_and_of_a_range_are_found_in_an_index() {
@@ -284,7 +302,7 @@ fn the_entries_of_an_entity_and_of_a_range_are_found_in_an_index() {
     };
     let by_number = "SEARCH base_journal USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)";
     assert_eq!(plans(&Filter::default()), [by_number]);
-    let point = Subject::of(id::<crate::id::kind::Point>(1));
+    let point = Subject::of(id::<kind::Point>(1));
     let expected = [
         "SEARCH base_journal USING INDEX base_journal_by_subject (subject=? AND sequence>? AND sequence<?)",
         "SEARCH other USING COVERING INDEX base_journal_subject_by_subject (subject=? AND sequence>?); \
@@ -296,7 +314,7 @@ fn the_entries_of_an_entity_and_of_a_range_are_found_in_an_index() {
 /// What came before it is there, and whoever asks from the next number on gets the rest.
 #[test]
 fn an_export_ends_at_a_damaged_entry_and_names_it() {
-    let five = stored(&[full(), bare(), full(), bare(), full()]);
+    let five = five();
     for format in BOTH {
         let entries = read_back(&whole(&five, format), format);
         for (sequence, alters, how) in [
@@ -344,6 +362,172 @@ fn an_export_ends_at_a_damaged_entry_and_names_it() {
     );
 }
 
+/// How an export of `filter` ended, and the numbers of the entries before that. One that goes on for ever fails.
+fn ended(folder: &Folder, filter: &Filter) -> (Vec<String>, Result<u64, NotExported>) {
+    let mut taken = Vec::new();
+    let mut to = To(|bytes: &[u8]| {
+        assert!(taken.len() < 100_000, "it does not end");
+        taken.extend(bytes);
+        Ok(bytes.len())
+    });
+    let done = export(&read(folder), filter, Format::JsonLines, &mut to);
+    let entries = of_json_lines(&String::from_utf8(taken).unwrap());
+    let number = |entry: &Read| entry.get("sequence").unwrap().to_owned();
+    (entries.iter().map(number).collect(), done)
+}
+
+#[test]
+fn an_export_by_numbers_alone_ends_at_an_entry_that_was_removed() {
+    let five = five();
+    let removed = |gone: &str| {
+        let folder = five.as_after_a_kill();
+        let entries = format!("DELETE FROM base_journal WHERE sequence {gone}");
+        let side = format!("DELETE FROM base_journal_subject WHERE sequence {gone}");
+        drop(tamper(&folder, &format!("{entries}; {side}")));
+        folder
+    };
+    for (gone, first, last, before, missing) in [
+        ("= 1", None, None, 0..0, Some(1)),
+        ("= 1", Some(0), Some(4), 0..0, Some(1)),
+        ("= 3", None, None, 1..3, Some(3)),
+        ("IN (2, 4)", Some(3), None, 3..4, Some(4)),
+        // The last one that is asked for.
+        ("= 4", None, Some(4), 1..4, Some(4)),
+        ("= 4", Some(4), Some(4), 0..0, Some(4)),
+        // Neither is asked for.
+        ("IN (1, 5)", Some(2), Some(4), 2..5, None),
+    ] {
+        let filter = taking(|it| (it.first, it.last) = (first, last));
+        let (taken, done) = ended(&removed(gone), &filter);
+        let before: Vec<String> = before.map(|it: u64| it.to_string()).collect();
+        assert_eq!(taken, before, "{gone} {filter:?}");
+        match (done, missing) {
+            (Err(NotExported::Damaged(broken)), Some(sequence)) => {
+                let how = Damage::Missing;
+                assert_eq!(broken, Broken { sequence, how }, "{gone} {filter:?}");
+            }
+            (Ok(_), None) => {}
+            (done, _) => panic!("{done:?} for {gone} {filter:?}"),
+        }
+    }
+
+    // Whoever asks for anything else gets what there is of it.
+    let folder = removed("= 3");
+    let agent: AgentId = id(4);
+    let point: PointId = id(1);
+    let far = UNIX_EPOCH + Duration::from_secs(1_000);
+    for (filter, expected) in [
+        (taking(|it| it.principal = Some(agent.into())), vec![1, 5]),
+        (
+            taking(|it| it.entity = Some(Subject::of(point))),
+            vec![1, 5],
+        ),
+        (
+            taking(|it| it.operation = Some("points.command".to_owned())),
+            vec![1, 5],
+        ),
+        (taking(|it| it.from = Some(UNIX_EPOCH)), vec![1, 2, 4, 5]),
+        (taking(|it| it.until = Some(far)), vec![1, 2, 4, 5]),
+    ] {
+        assert_eq!(numbers(&folder, &filter), expected, "{filter:?}");
+    }
+}
+
+/// One byte of an index is not what was written there. The chain holds, and by the index there is another entry.
+#[test]
+fn an_index_that_leads_to_an_entry_that_was_not_asked_for_ends_the_export() {
+    let folder = five();
+    let point = Subject::of(id::<kind::Point>(1));
+    let equipment = Subject::of(id::<kind::Equipment>(2));
+    for (entity, last, record, altered, before) in [
+        // The record has the number that the index is sorted by, and then that of the row.
+        // Back to one before, from which it would come here again and again.
+        (&point, None, vec![5, 5], vec![5, 2], vec!["1", "3"]),
+        // Past the last one that is asked for.
+        (&point, Some(4), vec![3, 3], vec![3, 5], vec!["1"]),
+        // To one about another thing.
+        (&point, None, vec![3, 3], vec![3, 4], vec!["1"]),
+        // The index of the side rows has one number.
+        (&equipment, None, vec![3], vec![2], vec!["1"]),
+    ] {
+        let folder = folder.as_after_a_kill();
+        let mut file = fs::read(folder.file()).unwrap();
+        let [record, altered] =
+            [record, altered].map(|end| [entity.id().as_bytes(), &end].concat());
+        let is_there = |at: &usize| file[*at..].starts_with(&record);
+        let places: Vec<usize> = (0..file.len()).filter(is_there).collect();
+        assert_eq!(places.len(), 1, "{record:?}");
+        file[places[0]..][..altered.len()].copy_from_slice(&altered);
+        fs::write(folder.file(), file).unwrap();
+
+        assert_eq!(check_chain(&read(&folder)).unwrap().broken, None);
+        assert_ne!(ask(&folder, "PRAGMA integrity_check"), ["ok"]);
+        let entity = Some(entity.clone());
+        let filter = taking(|it| (it.entity, it.last) = (entity, last));
+        let (taken, done) = ended(&folder, &filter);
+        assert!(matches!(done, Err(NotExported::Index)), "{done:?}");
+        assert_eq!(taken, before);
+        // By numbers alone the index is not needed.
+        assert_eq!(numbers(&folder, &Filter::default()), [1, 2, 3, 4, 5]);
+    }
+}
+
+#[test]
+fn a_damaged_page_of_an_index_is_told_from_a_damaged_entry() {
+    let folder = stored(&vec![bare(); 300]);
+    let device = Subject::of(id::<kind::Device>(3));
+    let mut file = fs::read(folder.file()).unwrap();
+    let mut damaged = 0;
+    for page in file.chunks_mut(4096) {
+        let has_it = |page: &[u8]| {
+            let mut places = page.windows(device.id().len());
+            places.any(|it| it == device.id().as_bytes())
+        };
+        // A page with records of an index begins with this.
+        if page[0] == 0x0A && has_it(page) {
+            page.fill(0xEE);
+            damaged += 1;
+        }
+    }
+    assert!(damaged > 1, "{damaged}");
+    fs::write(folder.file(), file).unwrap();
+
+    let by_device = taking(|it| it.entity = Some(device.clone()));
+    let (taken, done) = ended(&folder, &by_device);
+    assert!(matches!(done, Err(NotExported::Index)), "{done:?}");
+    assert_eq!(taken, Vec::<String>::new());
+    assert_eq!(numbers(&folder, &Filter::default()).len(), 300);
+}
+
+#[test]
+fn an_export_that_did_not_reach_its_end_says_why() {
+    let missing = Broken {
+        sequence: 4,
+        how: Damage::Missing,
+    };
+    for (error, says) in [
+        (
+            NotExported::Store(StoreError::Full),
+            "the disk with the node store is full",
+        ),
+        (
+            NotExported::Damaged(missing),
+            "the export ended early: the entry 4 of the node journal is missing",
+        ),
+        (
+            NotExported::Index,
+            "the export ended early: an index of the node journal does not fit its table, and SQLite's \
+             `PRAGMA integrity_check` says which",
+        ),
+        (
+            NotExported::Writer(io::Error::other("the connection is gone")),
+            "the export cannot be written: the connection is gone",
+        ),
+    ] {
+        assert_eq!(error.to_string(), says);
+    }
+}
+
 /// Gives all that is written to a closure, which says how much of it was taken.
 struct To<F>(F);
 
@@ -383,6 +567,19 @@ fn a_disk_that_takes_no_more_ends_the_export_with_an_error_wherever_that_is() {
             }
         }
     }
+}
+
+/// A buffer takes the whole export, and what is behind it takes nothing.
+#[test]
+fn what_a_buffer_cannot_write_at_the_end_ends_the_export_with_an_error() {
+    let disk = To(|_: &[u8]| Err(ErrorKind::StorageFull.into()));
+    let mut to = BufWriter::with_capacity(1 << 20, disk);
+    let folder = stored(&[full()]);
+    let done = export(&read(&folder), &Filter::default(), Format::Csv, &mut to);
+    assert!(
+        matches!(&done, Err(NotExported::Writer(error)) if error.kind() == ErrorKind::StorageFull),
+        "{done:?}"
+    );
 }
 
 /// Meanwhile the node goes on, and moves its log into the database.
