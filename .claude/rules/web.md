@@ -87,8 +87,9 @@ decision, the note wins: tell the lead so this file is corrected.
   - Stale, bad, down, disabled, never read, or a device that says fault or out of service: grey and
     hatched, moving and colouring nothing. A position may stay where it last was, grey, hatched and
     with its age.
-  - A point that could belong to two parts belongs to none: on an air handler, a fan status that does
-    not say which fan is only listed. Every value is also in the list. The picture never writes.
+  - A point that could belong to two parts belongs to none: on an air handler, a status, speed, start
+    command or damper position that does not say which fan or damper is only listed. A wheel stands
+    still where status and speed disagree. Every value is also in the list. The picture never writes.
   - The part kit in `web/part-kit/` changes through its build, never by hand, and holds no drawing tool.
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
