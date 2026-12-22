@@ -270,13 +270,49 @@ async fn one_device_off_loopback_or_unknown_keeps_nothing_from_the_others() {
             let answer = timeout(2 * SECOND, answer).await.unwrap().unwrap();
             assert_eq!(answer.state, ENDING);
         }
-        let held = || -> Vec<_> { slots.held.lock().unwrap().keys().cloned().collect() };
-        let others_are_released = async {
-            while held().len() > 1 {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        };
-        timeout(5 * SECOND, others_are_released).await.unwrap();
-        assert_eq!(held(), [place], "{address:?}");
+        assert_eq!(the_one_left(&slots).await, place, "{address:?}");
     }
+}
+
+/// Waits until all slots but one are empty, and gives that one.
+async fn the_one_left(slots: &Slots) -> String {
+    let held = || -> Vec<_> { slots.held.lock().unwrap().keys().cloned().collect() };
+    let others_are_released = async {
+        while held().len() > 1 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(5 * SECOND, others_are_released).await.unwrap();
+    held().pop().unwrap()
+}
+
+/// The point is on a device on loopback now, and the value of its claim is still on the other one.
+#[tokio::test]
+async fn a_claim_is_judged_by_the_device_that_it_was_written_to_wherever_its_point_is_now() {
+    let (folder, mut slots) = (Folder::new(), Slots::default());
+    let (path, commands, _) = open(&folder, &slots);
+    let mut claims = Vec::new();
+    for number in 1..=2 {
+        let answer = commands.write(to(number, &format!("{number}"))).await;
+        claims.push(answer.claim.unwrap().id);
+    }
+    path.abort();
+    assert!(path.await.unwrap_err().is_cancelled());
+
+    slots.elsewhere = Some((id(1), Some(StationAddress::Ip(far()))));
+    let left_at = slots.place_of(id(1)).unwrap().to_string();
+    slots.has_moved_since = true;
+    let (_path, commands, off) = open(&folder, &slots);
+    assert_eq!(off, [(claims[0], id(1))]);
+    let answer = commands.write(to(1, "again")).await;
+    assert_eq!(why(&answer.outcome).rule, Refusal::PointMoved);
+    // The one on loopback is asked for last, so its release shows that the turn of the other has passed.
+    for (claim, state) in claims
+        .into_iter()
+        .zip([ENDING, ClaimState::Over(EndCause::Released)])
+    {
+        let answer = commands.release(end_of(claim)).await.unwrap();
+        assert_eq!(answer.state, state);
+    }
+    assert_eq!(the_one_left(&slots).await, left_at);
 }

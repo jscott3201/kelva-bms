@@ -33,6 +33,8 @@ pub struct Slots {
     released: Arc<Mutex<Vec<Instant>>>,
     /// The point that is on another device than the others, and where that one is.
     pub elsewhere: Option<(PointId, Option<StationAddress>)>,
+    /// Whether that point has moved to the device of the others since. What it left stays where it was.
+    pub has_moved_since: bool,
 }
 
 impl Slots {
@@ -91,15 +93,21 @@ impl WriteHalf for Slots {
         let number = numbers.find(|number| id(*number) == point);
         let number = number.ok_or(NotSent::NotCommandable)?;
         let is_elsewhere = self.elsewhere.as_ref().is_some_and(|(it, _)| *it == point);
+        let has_moved = is_elsewhere && self.has_moved_since;
+        let number = if has_moved { 77 } else { number };
         Ok(WritePlace {
-            device: device(is_elsewhere),
+            device: device(is_elsewhere && !has_moved),
             identity: DeviceIdentity::Bacnet(1001),
             address: PointAddress::present_value(2, number.into()),
         })
     }
 
     fn place_named(&self, name: &str) -> Result<WritePlace, NotSent> {
-        let mut places = (1..=COUNT + 1).map(|number| self.place_of(id(number)).unwrap());
+        let before = Self {
+            has_moved_since: false,
+            ..self.clone()
+        };
+        let mut places = (1..=COUNT + 1).map(|number| before.place_of(id(number)).unwrap());
         let place = places.find(|place| place.to_string() == name);
         place.ok_or(NotSent::OtherDevice)
     }
