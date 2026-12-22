@@ -302,7 +302,6 @@ impl CommandPath {
                 }
                 () = sleep(wait) => {}
             }
-            self.heartbeat.mark();
             self.decide_releases().await;
             // While somebody waits for a release, there are two turns for each write.
             if self.first.is_some() {
@@ -317,7 +316,6 @@ impl CommandPath {
 
     /// Does what is due at this moment: every end is decided, and one slot is read or released.
     async fn step(&mut self) {
-        self.heartbeat.mark();
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
