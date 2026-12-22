@@ -139,8 +139,8 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 - **Proposed facts are not proposals.** Classes, relations and bindings go into a draft with
   `kelva_draft_model` and wait in the classification review ([site-model.md](site-model.md)).
 - **A handover of equipment from the BMS** may be proposed ([bms-coexistence.md](bms-coexistence.md)) and
-  is never committed by an agent. Which right moves the automation owner, and so approves it, is open in
-  AIO-907. This note takes that answer and does not settle it.
+  is never committed by an agent. The approver holds Administer access and signs in afresh, because
+  the automation owner is a fact of the allow list ([bms-coexistence.md](bms-coexistence.md); AIO-907).
 
 ### Named actions
 
@@ -194,7 +194,7 @@ token marked as an agent's.
 | Trip or reset a stop switch; use the Emergency level; take over another writer's value | None |
 | Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
 | Log, resolve or open again a comfort call, or read its caller text or occupant reference | A note on the call ([occupant-services.md](occupant-services.md), "Rights") |
-| Change the allow list or a limit in it, or the level table | None, and no draft. It may say in a note or a reply which limits the site model and the library card suggest |
+| Change the allow list or a limit in it, or the level table | None, and no draft, except a handover of equipment from the BMS, which it may propose. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
 | Set or change the security contact; turn security notices off for anyone | None, and no proposal ([notifications-escalation.md](notifications-escalation.md), “Security notices”) |
 | Accept a fact | Draft the facts; they wait in the classification review |
@@ -314,7 +314,7 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
 | State | Queued, running, done, failed, cancelled. Failed carries a code |
 | Progress | Done and total in a named unit, or "unknown". Never a guessed percentage. Held in memory, not stored |
 | Deadline | Set per kind. At the deadline the job ends as failed with `deadline` |
-| Result | A page through the job's own read, or a file's digest; kept 24 hours, then `result_expired` |
+| Result | A page through the job's own read, or a file's digest; kept 24 hours, then `result_expired`. A replay run on a canvas keeps its trace in memory for less ([graph-views.md](graph-views.md), “Replay and sandbox forcing”) |
 | Cost | The estimate at the start, and the real figure at the end |
 | Owner | The caller. Others see it with the right to read its subject |
 
@@ -322,7 +322,8 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
   stream. The workspace uses the same record for its progress bars.
 - An agent has at most 2 jobs open. Another is refused with `job_limit`.
 - Cancel is honoured at the job's next step and always allowed to its owner. A person with the right to
-  start that kind may cancel anyone's.
+  start that kind may cancel anyone's. Cancelling a finished job whose result is still held, such as a
+  canvas replay, drops the result at once.
 - A restart ends every job as failed with `node_restarted`, and the caller starts it again if it still
   wants it. Stop agents, a suspension or a disabled agent cancels that agent's jobs.
 - The protocol's own tasks extension stays unused in v0.11 (AIO-569). If it is taken up later it wraps

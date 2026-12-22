@@ -17,7 +17,7 @@ The recommended design, in eight points:
 5. **COV where the device takes it, polling where it does not, and a check read either way.** A subscribed point that says nothing is not proof that its value is unchanged, so every subscribed point is also read on a slow cycle.
 6. **Every value carries its quality and age.** No consumer ever receives a bare number. A value that cannot be trusted is marked, never replaced.
 7. **Drivers cannot write on their own.** Only command authority holds the write half of a driver. The hot path for values never touches the semantic model.
-8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration and stays off MS/TP trunks in the first release.
+8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration except by a person's device action or engineering write that is enabled for that device, and stays off MS/TP trunks in the first release.
 
 The owner answered the note’s six questions on 2026-12-19, each as recommended at the time; the fourth was changed that evening. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
 
@@ -187,10 +187,10 @@ These are deliberately left open and are not owner questions today: the contract
 
 Import has four steps, and each one leaves a record. Nothing is read on a cycle and nothing is commandable because a scan found it.
 
-1. **Scan.** A person with the right starts a scan with a stated scope; an agent proposes a scan plan (its scope, budget and time) and a person approves it, as for the toolbox's surveys ([device-onboarding.md](device-onboarding.md), design lead, 2026-12-21). The scope is the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
+1. **Scan.** A person with the Capture right ([settings-and-rights.md](settings-and-rights.md)) starts a scan with a stated scope; an agent proposes a scan plan (its scope, budget and time) and a person approves it, as for the toolbox's surveys ([device-onboarding.md](device-onboarding.md), design lead, 2026-12-21). The scope is the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
 2. **Record.** The scan writes a discovery record per device: what was asked, what the device offered, what it refused and what failed. The four outcomes not asked, not offered, failed and withheld stay distinct, so a missing property is never mistaken for an absent one.
 3. **Review.** The workspace shows candidate devices and points beside what the node already has. A person accepts devices and chooses points, singly, by filter or by a device profile. An agent may prepare the selection as a proposal; a person accepts it.
-4. **Enable.** An accepted point, which has had its stable id since import, gets its settings and its enabled flag. It is collected from the moment it is enabled. Only enabled points are collected; a point that was imported and not enabled is a record and causes no traffic (owner decision 3).
+4. **Enable.** An accepted point, which has had its stable id since import, gets its settings and its enabled flag. Accepting a device and enabling a point are drafted changes of the `drivers` section, so they need Edit drafts and Publish, and the point is collected from the publish that enables it (AIO-897, AIO-898). Only enabled points are collected; a point that was imported and not enabled is a record and causes no traffic (owner decision 3).
 
 ### What a BACnet inventory brings
 
@@ -257,7 +257,7 @@ For every enabled point the point table holds the latest sample:
 | flags | What the device says about the value: in alarm, fault, overridden, out of service |
 | source time | The node’s receive time, with the boot counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
 | age | From the node’s monotonic clock, so a clock change cannot make an old value look fresh |
-| via | First read, notification, poll or check read |
+| via | First read, notification, poll, check read, or read-back after a command. The last is what the driver read after a write, and it says nothing about how often the point is collected; the panel, history and the audit show it in those words (design lead, 2026-12-22, AIO-920) |
 | reason | Why the quality is not ok, in the driver’s words |
 
 Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both. The runtime’s input gate reads the device’s fault flag and holds the input by default (AIO-7); the point’s quality is unchanged by it. A BACnet object whose reliability is not good is reported the same way, through its fault flag.
@@ -306,7 +306,7 @@ The v0.1 driver reads one device on its own network. From v0.3 Collect one netwo
 - **One device state across hubs.** One hub runs per settings group, so a device whose points sit in several poll classes has a scheduler in each hub, and the hubs can disagree for a while. A device that is disabled is disabled whatever the hubs say. Otherwise its state is the worst of them, in the order replaced, moved, no route, offline, changed, slow, online: one hub that finds another device at the address puts every point of the device down and refuses every write to it, whichever hub its points are in.
 - **Routes, and whose table.** The driver's client learns which router serves a network only from the field port: the Who-Is-Router-To-Network it sends, which the gate lets out, and the I-Am-Router-To-Network answers it receives there. It does not share a table with the node's own router for routing sessions and tunnels, whose field port is a B/IP port of its own (remote-administration.md), so nothing that arrives from a service or tunnel port can teach the driver a route. On a hosted BACnet/SC network the driver takes a route only from the VMAC of the enrolment that lists that network, and alarms on any other (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). When no router is known (the hub's `Missing`), or a router answers with Reject-Message-To-Network for that network with reason 1 (no route to the network) or 2 (router busy), the device's points are down with `NoRoute`, never `NoAnswer`. Any other reason (message too long, unknown message type) is the failure of that one request. When the route returns, every point is read once before it is current again, as for a device that returns.
 - **The write gate checks where a frame goes.** With one device on the link, the gate did not need to. With several, it holds at most one opening per device, and one device's opening never delays another's: an opening for a device that does not answer holds up only that device. An opening names the order's device and the port the frame must leave by, the field port. For a local device: its MAC on the link, and a network header with no destination network, so a frame for a station behind a local controller that is also a router never passes as one for the controller. For a routed device: the network number and MAC in the frame's network header, and the router MAC the driver's client held for that network when the gate opened. A write frame goes out only when all of these match. A broadcast write never goes out. A routed write is not sent when no router is known as the gate opens, or when the route changed between the opening and the frame; the next order asks again.
-- **The node file lists the devices.** Each device has its id, its instance and either an address or a network number and MAC. Every point names its device. Two devices with one instance or one address are refused, and so are a point whose device is not in the file and two points on one property of one object of one device. Every local address is on loopback, or none is; a routed device counts with the network's own address for that rule. A file with any refusal is refused whole. The settings register and stored configuration replace the file later (AIO-549, AIO-550).
+- **The node file lists the devices.** Each device has its id, its instance and either an address or a network number and MAC. Every point names its device. Two devices with one instance or one address are refused, and so are a point whose device is not in the file and two points on one property of one object of one device. Every local address is on loopback, or none is; a routed device counts with the network's own address for that rule. A file with any refusal is refused whole. The settings register and stored configuration replace the file later (AIO-549, AIO-550); until the operations for drafts arrive at v0.5.1 the file stays the author of devices and enabled points ([device-onboarding.md](device-onboarding.md), “Before the pages”).
 
 A device that the hub reports moved is down with the cause “moved” until following a move is built, under “Replaced and moved devices” (AIO-768).
 
@@ -320,7 +320,7 @@ Every point has a stale-after time, derived from how it is really collected: thr
 
 ### Request budgets
 
-Every request is paced. The BACnet driver uses the limits `bacnet-ops` has: a global request rate, one outstanding confirmed request per device, and optional rates per network. A site sets the budget on the network row. When the plan of enabled points cannot be met inside the budget, the node says so at enable, with the numbers, and slows the lowest class first. It does not silently fall behind.
+Every request is paced. The BACnet driver uses the limits `bacnet-ops` has: a global request rate, one outstanding confirmed request per device, and optional rates per network. A site sets the budget on the network row. The publish plan shows each changed network's request rate against its budget: it warns from 85 % and the publish is refused above 100 %, with no override ([driver-model.md](driver-model.md), “The node owns the budget”; owner, 2026-12-21, AIO-869). Slowing the lowest class first is only for load the plan could not foresee, such as a slow device, and it is reported with the numbers. The node never silently falls behind.
 
 ## How values reach the runtime host and the site model
 
@@ -392,7 +392,7 @@ A driver changes a device only when command authority calls its write half with 
 2. Converts the value to the device’s type. A value the device’s type cannot hold is refused before anything is sent.
 3. Sends one write. It does not send again after a timeout: the outcome is unknown, and the driver reads the point to find out.
 4. Reads back and returns one of applied, shadowed (written, but a stronger slot is in control), refused by the device, or failed, with what it read.
-5. Publishes the read back as an ordinary sample, so the point table shows the new value without waiting for the next poll.
+5. Publishes the read back as an ordinary sample that came by read-back, a test write's included, so the point table shows the new value without waiting for the next poll.
 
 The driver writes only when the value differs from what it last confirmed at that slot, so a sequence renewing its lease every frame causes no traffic.
 
@@ -408,7 +408,12 @@ The driver writes only when the value differs from what it last confirmed at tha
 
 ### What a driver refuses to do
 
-The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits), DeviceCommunicationControl, and writes to any property other than the one named on the point row. Device actions are the one exception, met by command authority’s device action entry (AIO-15): the write half gains one-shot calls for TimeSynchronization, ReinitializeDevice, acknowledging an alarm on the controller (AIO-10), writing a field schedule (AIO-56) and adding or removing the node's own entry in a Notification Class recipient list, one list element at a time ([remote-administration.md](remote-administration.md), engineering mode item 7). Each is called only by command authority, needs its own right, is audited, is read back where the protocol allows, and is off by default per network or device.
+The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits) and writes to any property other than the one named on the point row. Two exceptions exist, and both are calls that only command authority makes:
+
+- **Device actions.** The write half gains one one-shot call for each device action in the rights register's “Each device action” row ([settings-and-rights.md](settings-and-rights.md), “The rights register”). That row owns the list, communication control among it, and this note does not repeat it. Each has its own right, is audited, is read back where the protocol allows, and is off by default per network or device ([command-authority.md](command-authority.md), “One path, checked by the build”; AIO-15).
+- **Engineering writes.** Engineering mode's writes of other writable properties, objects and files, under the Engineering write right ([remote-administration.md](remote-administration.md), “Toolbox engineering mode”). They are off by default and enabled like a device action: by an Administrator, per network or device, and per device only at a site with a BMS. That section also says which device actions need engineering mode and which need only their own right.
+
+The build lint that keeps every device-changing call in one module is written from those two lists.
 
 ### The on-site test write
 
@@ -432,7 +437,7 @@ At the target pilot site a BMS is already the BACnet client of every controller.
 - **Paced requests.** One outstanding request per device, a rate per network, and a global rate, all set low by default. The first full inventory of a site is spread over time.
 - **Few subscriptions.** The per-device subscription budget above. A full table is met with polling, not retries.
 - **Scoped scans.** Discovery uses instance ranges and network numbers. A global Who-Is is a deliberate act.
-- **Nothing that changes a device’s behaviour.** No configuration writes and no communication control. Device actions (time synchronisation, field schedule writes, acknowledging on the controller, the node's alarm recipient entry) stay off at a site with a BMS unless enabled per device.
+- **Nothing that changes a device’s behaviour by itself.** No configuration writes, other than a person's device action or engineering write. At a site with a BMS every device action and every engineering write stays off unless an Administrator enables it for that one device.
 - **Its own subscriber process identifiers.** The hub takes a range clear of the small numbers other clients tend to use, so cancelling its own subscription cannot cancel another client’s.
 
 ### Reading the BMS itself
@@ -475,7 +480,7 @@ The driver reads each point once before calling it ok, renews subscriptions at t
 
 - **Moved.** The same device instance answers at a new address. Once following a move is built (AIO-768), reads follow it and the device row records the move. Until then the device is down with the cause “moved”.
 - **Replaced: another device answers at the known address.** Every point of the device goes down with the cause “replaced”, until the right device answers again or a person confirms the new one (decided by the owner, 2026-12-19). A value from another device is not a reading of this one. Every write to the device is refused, a person’s included, because it would land on the wrong device. One alarm for the device, “another device answers at this address”, names both identities.
-- **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged. Whether this case should follow the one above goes to the owner with the issue that builds the check.
+- **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged “device changed”, so a firmware update that renames the model does not blank them (owner, 2026-12-19, confirmed 2026-12-22, AIO-445).
 - **Objects changed: the device’s database revision is new, and vendor and model are the same.** The node reads the point set again. The device is not replaced and nothing is suspended for it; a point whose kind or unit changed follows its own rule above.
 
 For a replaced and for a changed device, bindings and automation writes are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4).
@@ -593,7 +598,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 6. Stored numbers tied to a point are in the point’s unit; display units only at the edge (DF11).
 7. The binding range narrows the point range and never widens it; the host’s gate is the one gate (DF7).
 8. Bindings cite the program key (SHA-256 of the CXF source); a binding revision is a minted, immutable bn\_ id; suspension and rebinding are runtime state (DF1, DF2; AIO-203).
-9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes, the node's alarm recipient entry) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
+9. Device actions (the list is the rights register's, “Each device action”) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
 10. Fault rule frame periods also include 150, 180 and 300 s (AIO-7 amendment).
 11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69). A sequence’s binding may pass the fault flag too.
 12. Another device at the known address takes the points down (owner, 2026-12-19; AIO-68), and no write goes to it, a person’s included (design lead; AIO-71). A change of the object list alone no longer counts as a replacement (design lead). How fresh a fault rule’s inputs must be is checked when the binding is made (AIO-189, AIO-208).

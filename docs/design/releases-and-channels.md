@@ -390,7 +390,7 @@ checklist, read only. It is what a person at the box needs when the web workspac
 
 ### Policy settings
 
-Five box settings in the Platform group of the settings register ([`settings-and-rights.md`](settings-and-rights.md)),
+These are box settings in the Platform group of the settings register ([`settings-and-rights.md`](settings-and-rights.md)),
 Administrator, every change audited. They are per node, kept in the store, and never in the site directory, the
 site export or a settings profile, so a profile cannot carry `candidate` onto a stable site (AIO-842). Where the
 Remote update apply setting of [remote-administration.md](remote-administration.md) is "local only", a remote
@@ -482,7 +482,7 @@ All in v0.12 First release.
 | AIO-792 | The release verifier module: manifests, bundles, the release file layout and bounds, the TUF walk with version floors |
 | AIO-793 | The signed release index with its `issued` bounds and expiry, the node's check and the index reset |
 | AIO-794 | `kelva release` on the laptop with its picker, including `--with-assistant` and `--laptop` |
-| AIO-795 | The Updates page, the `kelva update` commands and the four policy settings |
+| AIO-795 | The Updates page, the `kelva update` commands and the policy settings |
 | AIO-390, AIO-391 | The Version step in `kelva setup`, asking first; the Updates pane in `kelva console` |
 | AIO-263 | The packaged TUF root |
 | AIO-969 | The advisory source and its two forms, the public address, the advisories in the release file and on the Updates page |

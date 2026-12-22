@@ -64,7 +64,7 @@ Path rule: [`drivers.md`](../../.claude/rules/drivers.md).
 | [Common driver model and data paths](driver-model.md) | none | One intake for every value, one command path for every change to equipment and one outbox for every delivery the node pushes, beside served reads and the two cursor exporters, so a new protocol follows the same driver contract |
 | [Running beside an existing building management system](bms-coexistence.md) | AIO-19 | How the node arrives second beside a BACnet or Haystack compatible BMS: another client on the same controllers, never a module inside it, in stages from survey to handover unit by unit |
 | [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | Diagnostics built into the node on the drivers it already runs, instead of a second BACnet tool on the same box |
-| [A read-only SNMP driver](snmp-driver.md) | AIO-812 | UPS, PDU and cooling units read over SNMP after the Modbus driver: polling only, no SET anywhere, OID maps as device profiles, and whether a notification listener opens |
+| [A read-only SNMP driver](snmp-driver.md) | AIO-812 | UPS, PDU and cooling units read over SNMP after the Modbus driver: polling only, no SET anywhere, OID maps as device profiles, and a notification listener that is off by default and only hints to poll |
 
 ## Points and command: `kelva-points`
 

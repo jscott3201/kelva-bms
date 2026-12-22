@@ -50,8 +50,9 @@ lead moves the rules in when the release opens.
   is listed as a fixed floor. A value outside bounds, a site range or a lock is refused with a
   reason code, never clamped. A looser change, and every change in a safety group, needs the
   group's right and Administer access, a fresh sign-in and a reason; agents never change a
-  setting. Box settings live in the store under Administer node; units are typed as base kinds
-  in `kelva-base` and physical units named by unit-register key.
+  setting. Box settings live in the store: Administer node changes the Supervision and resources
+  group, the Platform group's own right the Platform group. Units are typed as base kinds in
+  `kelva-base` and physical units named by unit-register key.
 - Rights: every right is declared once in the rights register, with whether an agent may ever
   hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
   role never holds a by-name right, and editing a role you hold is refused.
