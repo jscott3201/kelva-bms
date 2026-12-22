@@ -353,14 +353,16 @@ fn a_delay_trips_on_the_row_that_completes_it_and_begins_again_after_a_good_one(
     run::<FanAlarm>(morning(), Disk::Unused, rows)
 }
 
-/// The fan is still commanded on after the restart, although no row says so again.
+/// The delay has waited for 20 s when the restart comes, which takes no time. The fan is still commanded on after it,
+/// although no row says so again.
 fn a_restart_20_s_into_the_delay(
     restart: fn(Unfinished<Fan>) -> Unfinished<Fan>,
     at_30_s: Alarm,
-) -> [Row<Fan, Alarm>; 4] {
+) -> [Row<Fan, Alarm>; 5] {
     [
         at_once().set(command(true)).expect(Quiet),
-        restart(after(20 * SECOND)).expect(Quiet),
+        after(20 * SECOND).expect(Quiet),
+        restart(at_once()).expect(Quiet),
         after(10 * SECOND).expect(at_30_s),
         after(20 * SECOND).expect(Raised),
     ]
@@ -547,6 +549,7 @@ fn after_a_loss_of_power_the_machine_counts_from_its_origin_in_another_run() {
             .restart()
             .set_civil(UNIX_EPOCH)
             .expect(1),
+        after(MINUTE).restart().power_returns().expect(1),
     ];
     run::<Diary>(morning(), lines.clone(), rows).unwrap();
     assert_eq!(
@@ -561,6 +564,9 @@ fn after_a_loss_of_power_the_machine_counts_from_its_origin_in_another_run() {
             "stop at 1s of machine-run-2, 2027-01-15T09:01:01Z",
             "start at 0ns of machine-run-3, 1970-01-01T00:00:00Z",
             "step [1] at 0ns of machine-run-3, 1970-01-01T00:00:00Z",
+            "stop at 0ns of machine-run-3, 1970-01-01T00:00:00Z",
+            "start at 0ns of machine-run-4, 1970-01-01T00:01:00Z",
+            "step [1] at 0ns of machine-run-4, 1970-01-01T00:01:00Z",
         ]
     );
 }

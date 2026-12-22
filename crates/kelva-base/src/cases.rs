@@ -135,10 +135,11 @@
 //!   civil clock went on. The monotonic clock begins at its origin again, and the [`BootId`] is another one.
 //!
 //! So a program that stores a [`MonotonicTime`](crate::clock::MonotonicTime) keeps the `BootId` beside it, and
-//! compares it with nothing in another run. A lease that forgets this lasts longer after a loss of power, by all
-//! the time that the machine had run before. Whoever stores a time decides what holds when the names differ: a
-//! lease can end, a delay can begin again, or a civil end that was stored too can decide, where the civil clock
-//! can be trusted. The case then has a row for each restart, here for a light that is on for two hours:
+//! compares it with nothing in another run. A lease that forgets this lasts longer after a loss of power: by the
+//! time that the machine had run before, and by the time without power. Whoever stores a time decides what
+//! holds when the names differ: a lease can end, a delay can begin again, or a civil end that was stored too
+//! can decide, where the civil clock can be trusted. The case then has a row for each restart, here for a light
+//! that is on for two hours:
 //!
 //! ```text
 //! at_once().set(press).expect(On),
@@ -146,8 +147,11 @@
 //! after(MINUTE).power_returns().expect(Off),
 //! ```
 //!
+//! A row that restarts keeps what the program had at the step before it, because the program goes down before the
+//! time of the row passes. A delay that is to be cut 20 s after it began has a step at 20 s, and then the restart.
+//!
 //! The machine has run for a day when a case begins, so a time that was stored in its first run does not look
-//! like one from the beginning of the next.
+//! like one from the beginning of the next. A case about a forgotten `BootId` stores its time in that first run.
 //!
 //! # What can be under test
 //!
@@ -175,9 +179,9 @@ pub trait UnderTest: Sized {
     /// The default has to mean that nothing was heard yet, because it holds until a row sets something. A
     /// device that reads 0.0 by default would look like a healthy one.
     ///
-    /// A state, such as a switch that is on, is a plain field. What happens once, such as an order, is an
-    /// [`Option`], and [`step`](Self::step) takes it out. One that no step has taken waits, through a restart
-    /// too, and reaches the program that starts then.
+    /// A state, such as a switch that is on, is a field that stays: an [`Option`] where nothing may have been
+    /// heard of it yet. What happens once, such as an order, is an [`Option`] that [`step`](Self::step) takes
+    /// out. One that no step has taken waits, through a restart too, and reaches the program that starts then.
     type Inputs: Default;
 
     /// What comes out of one step. A NaN in it equals nothing, not even the NaN that a row expects.
@@ -187,6 +191,8 @@ pub trait UnderTest: Sized {
     ///
     /// `boot` names the run of the machine that this clock counts in: `machine-run-1`, after the first loss of
     /// power `machine-run-2`, and so on. A stored monotonic time of another run means nothing in this one.
+    ///
+    /// A [`Clock`] from before a loss of power stands still for good. Keep none in `stored`: on it nothing ages.
     fn start(stored: Self::Stored, clock: Clock, boot: BootId) -> Self;
 
     /// Ends it as a crash or a loss of power does, and gives back what is on its disk. Anything that it
