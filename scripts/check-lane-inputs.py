@@ -290,7 +290,7 @@ def self_test() -> list[str]:
         "crates/k/tests/comment.rs": ('// Not "../../docs/x.md".\n', False),
         "crates/k/src/example.rs": ('/// let page = fs::read("../../docs/x.md")?;\n', True),
         # The other checks count these from the source file, and find them inside the crate.
-        "crates/k/tests/a/b/include.rs": ('include_str!("../../docs/x.md")\n', False),
+        "crates/k/tests/a/b/include.rs": ('include_str!(r"../../docs/x.md")\n', False),
         "crates/k/tests/a/b/module.rs": ('#[path = "../../docs/x.rs"]\nmod x;\n', False),
     }
     failures = []
@@ -304,9 +304,9 @@ def self_test() -> list[str]:
             (root / folder).mkdir(parents=True, exist_ok=True)
         findings = rust_findings(root, LANES) + web_findings(root)
         for path, (_, refused) in cases.items():
-            hit = any(f.startswith(path + ":") for f in findings)
-            if hit != refused:
-                want = "refused" if refused else "allowed"
+            hits = sum(f.startswith(path + ":") for f in findings)
+            if hits != int(refused):
+                want = "refused once" if refused else "allowed"
                 failures.append(f"FAIL: check-lane-inputs case {path}: want {want}")
         want = (
             f"crates/j/build.rs:2: names '{gates}', which reaches docs/design/fault-gates.json, "
