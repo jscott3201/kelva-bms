@@ -23,7 +23,9 @@ model" or the file's name, also as a link or in a code span, and it stands in on
 
 - right behind the name: "threat model F6", "the threat model's S11", "(threat-model.md, F10)";
 - right before it: "S2 (threat-model.md)", "B21 in the threat model";
-- before it with up to four words in lower case between: "the S6 egress guard of the threat model";
+- before it with up to four words in lower case between, when they lead to it by "of" or "in", "the S6
+  egress guard of the threat model", or by a bracket that holds only the name, "S2's memory and time
+  bounds (threat-model.md)";
 - at most `REACH` characters from it: alone in brackets, "(F7)", behind a word for a case,
   "requirements L1 to L7", or between "its" and such a word, "its S1 and S2 cases".
 
@@ -82,10 +84,12 @@ ITEMS = rf"{ITEM}(?:(?:, (?:and |or )?| (?:and|or|to) | ?[-–] ?){ITEM})*"
 BEHIND = re.compile(
     rf"(?:['’]s)?(?: note)?(?: as)? {ITEMS}|\)? ?[,:;|] {ITEMS}(?= ?[^\w\s]| ?$)"
 )
-# What joins the words before the name to it.
-JOINT = r"(?: \(| (?:in|of) (?:the )?)$"
-BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?{JOINT}")
-WORDS_BEFORE = re.compile(rf"{ITEMS}(?:['’]s)?(?: [a-z][\w-]*){{0,4}}{JOINT}")
+BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?(?: \(| (?:in|of) (?:the )?)$")
+# Before the name with words between. A bracket that also holds a number cites that one, and not what
+# stands before it: "a reading arrives as F32 on the wire (threat model F2)".
+WORDS_BEFORE = re.compile(rf"{ITEMS}(?:['’]s)?(?: [a-z][\w-]*){{0,4}} (?:in|of) (?:the )?$")
+# The start of a bracket that holds only the name, alone or on both sides of a link's text.
+NAME_ONLY = re.compile(rf" \((?=(?:{NAME.pattern}[^()\d]* )?{NAME.pattern}\))", re.I)
 # Near the name, on either side.
 NEAR = re.compile(rf"\({ITEMS}\)|\b{KIND} {ITEMS}|\bits {ITEMS} {KIND}")
 # Where a paragraph, a table row, a list item, a heading or a quotation begins.
@@ -107,7 +111,10 @@ def targets(text: str) -> list[str]:
 
 
 def plain(block: str) -> str:
-    """One block of Markdown as a line of text, with the name on both sides of each link to the file."""
+    """One block of Markdown as a line of text, with the name on both sides of each link to the file.
+
+    A bracket that holds only the name reads as "of" the name.
+    """
 
     def name(link: re.Match[str]) -> str:
         named = re.search(r"(?:^|/)threat-model\.md(?:#|$)", link[2])
@@ -117,7 +124,7 @@ def plain(block: str) -> str:
         return "threat model" if span[0].endswith("threat-model.md`") else "code"
 
     text = SHORT_FORM.sub(r"\1", " ".join(block.split()).replace("*", ""))
-    return TEXT_LINK.sub(name, INLINE_CODE.sub(code, text))
+    return NAME_ONLY.sub(" of ", TEXT_LINK.sub(name, INLINE_CODE.sub(code, text)))
 
 
 def cited(text: str, letters: set[str]) -> list[str]:
@@ -285,10 +292,12 @@ CITES = [
     "| [threat-model.md](threat-model.md), owner question 1 and B91; more |",
     "The [threat model](threat-model.md) (AIO-1, B91) has it.",
     "The parsers are fuzz targets of B91 ([threat-model.md](threat-model.md)).",
+    "The parsers are fuzz targets of B91 (threat-model.md, section 6).",
     "We take B91 in the threat model as it stands.",
     "The B91 finding of the threat model stands.",
     "A document is fetched through the B91 egress guard of\n[threat-model.md](threat-model.md): no more.",
     "It runs under B91's memory and\ntime bounds ([threat-model.md](threat-model.md)).",
+    "It runs under B91's memory and time bounds (threat-model.md).",
     "The B91 and B1 rules of the threat model hold.",
     "From the threat model, each proxy and its interface (B91), when it is on.",
     "| It refuses every write (B91); the object is off (B1) | [threat-model.md](threat-model.md) |",
@@ -317,6 +326,14 @@ CITES_NOT = [
     "The threat model holds for the library and its G36 sequences.",
     "The challenge method is S256 (threat model B1).",
     "See [case B91](a.md).",
+    "The driver stores B91 by default (threat model B1).",
+    "The driver stores B91 by default ([threat-model.md](threat-model.md), B1).",
+    "The driver stores B91 by default ([B1](threat-model.md)).",
+    "As the guard does (threat model) B91 is read as a register type.",
+    # Five words, one past the limit.
+    "B91 is one that is not in the threat model.",
+    "The B91 values a Modbus map of the threat model names.",
+    "The C91 screw holds the lid of the threat model.",
     "The threat model leaves out Guideline 36 (G36).",
     "Unlike G36, the threat model has cases.",
     "The threat model keeps an alarm in view (K3), as rule C5 and row C8 of another note do.",
