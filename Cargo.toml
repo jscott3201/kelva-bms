@@ -45,8 +45,6 @@ bacnet-types = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6
 # store in the middle of a change.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks"] }
 
-hex = "0.4.3"
-
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
