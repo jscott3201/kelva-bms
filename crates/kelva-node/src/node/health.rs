@@ -2,8 +2,8 @@
 //!
 //! Nobody reads a line for each value, frame or message, so there is none. Each part has one line at the start and
 //! one for each change of its state after that, with the counts as they are then. The node looks once a second at
-//! most, by the clock that it was given, so a part that changes all the time fills no disk. The line of a network or a device says how many changes of its
-//! state since the line before have none, as `held_back`.
+//! most, by the clock that it was given, so a part that changes all the time fills no disk. The line of a network or
+//! a device says how many changes of its state since the line before have none, as `held_back`.
 //!
 //! The streams of the API are not here, because `kelva-api` says nothing about them.
 
