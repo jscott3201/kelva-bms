@@ -251,6 +251,10 @@ where
         } else {
             board.started();
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the link has been open, on Tokio's clock"
+        )]
         let opened = Instant::now();
         let end = tokio::select! {
             biased;
@@ -280,6 +284,10 @@ struct Plan {
 }
 
 impl Plan {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "when the first round of reads is due, on Tokio's clock"
+    )]
     fn new(limits: &Limits) -> Self {
         Self {
             next: Instant::now(),
@@ -323,12 +331,20 @@ async fn collect<'a, T: TransportPort + 'static>(
             }
         };
         let was_lost = board.lost().is_some();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when a round of reads that was not planned begins, on Tokio's clock"
+        )]
         let (which, began) = match (is_due, was_lost) {
             (true, false) => (Which::All, plan.next),
             (false, false) => (Which::Unread, Instant::now()),
             (_, true) => (Which::All, Instant::now()),
         };
         read_round(board, connection, which, began + limits.poll_interval).await?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when the next round of reads is due, on Tokio's clock"
+        )]
         let now = Instant::now();
         if board.lost().is_some() {
             if was_lost && is_due {
@@ -346,6 +362,10 @@ async fn collect<'a, T: TransportPort + 'static>(
                 plan.next = planned.max(now);
             }
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the link has been open, on Tokio's clock"
+        )]
         let is_old = opened.elapsed() >= limits.longest_probe_wait;
         if !(was_lost && is_old && board.is_silent()) {
             waiting = None;
@@ -409,6 +429,10 @@ async fn read_round<T: TransportPort + 'static>(
     let mut has_missed = false;
     for (number, mut part) in calls.into_iter().enumerate() {
         part.retain(|target| !proofs.contains(&target.point));
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "whether the round has time for one more call, on Tokio's clock"
+        )]
         let now = Instant::now();
         let is_over = if has_missed {
             now + limits.request_timeout > due

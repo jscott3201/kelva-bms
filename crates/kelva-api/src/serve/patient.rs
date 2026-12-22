@@ -24,6 +24,10 @@ impl Line {
     ///
     /// Much of what is sent waits in buffers on its way, so a stream can go on for a long time without a sign
     /// of that.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "how long a write to a client has waited, on Tokio's clock"
+    )]
     pub(crate) fn stuck_for(&self) -> Duration {
         let since = self.lock().stuck_since;
         since.map_or(Duration::ZERO, |since| since.elapsed())
@@ -78,6 +82,10 @@ impl<Io> Patient<Io> {
             return written;
         }
         let stuck = self.stuck.get_or_insert_with(|| {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the limit of a write to a client, on Tokio's clock"
+            )]
             let now = Instant::now();
             self.line.lock().stuck_since = Some(now);
             Box::pin(sleep_until(now + self.longest))

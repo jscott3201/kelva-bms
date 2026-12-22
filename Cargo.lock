@@ -760,6 +760,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelva-bench-clock"
+version = "0.1.0"
+dependencies = [
+ "bacnet-transport",
+ "jiff",
+ "kelva-base",
+ "rustix",
+ "tokio",
+]
+
+[[package]]
 name = "kelva-bench-device"
 version = "0.1.0"
 dependencies = [
@@ -835,6 +846,7 @@ name = "kelva-node"
 version = "0.1.0"
 dependencies = [
  "bacnet-types",
+ "getrandom 0.4.4",
  "kelva-api",
  "kelva-base",
  "kelva-bench-device",
@@ -846,6 +858,7 @@ dependencies = [
  "proptest",
  "rusqlite",
  "rustix",
+ "serde",
  "serde_json",
  "tokio",
  "toml",

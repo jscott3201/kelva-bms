@@ -125,6 +125,11 @@ impl Trail {
                     Ok(page.map(|page| (page, is_known)))
                 };
                 let answer = self.ask(question).await;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the order of the store's answers and the readings, within this \
+                              process alone"
+                )]
                 let answered = Instant::now();
                 match answer {
                     Ok(Some((page, is_known))) => {
@@ -209,7 +214,13 @@ impl Trail {
     ) -> Result<T, NoAnswer> {
         let answer = self.app.events.ask(question).await;
         if !matches!(answer, Err(NoAnswer::Trouble(_))) {
-            self.answered = Some(Instant::now());
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the order of the store's answers and the readings, within this process \
+                          alone"
+            )]
+            let now = Instant::now();
+            self.answered = Some(now);
         }
         answer
     }

@@ -10,8 +10,10 @@
 //!    the site configuration it relied on. The site revisions themselves are in `kelva-model`.
 //! 5. [`text`]: which characters of a text from outside are unsafe, and which cannot be seen.
 //! 6. `journal`: the one append-only record of what happened on the node and who did it, to which each crate
-//!    appends in its own changes. No crate does yet: the start and the stop of the node come first (AIO-611). It
-//!    is there with the feature `store` too.
+//!    appends in its own changes. The start and the stop of the node are the only entries yet. It is there with
+//!    the feature `store` too.
+//! 7. `cases`: a test of what turns on time, written as rows on a clock that the test steps. For tests only: it is
+//!    there with the feature `simulated-clock`, as that clock is.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -19,6 +21,8 @@
 //! The design is the configuration and identity note, `docs/design/configuration-identity.md`
 //! (AIO-17). Nothing here is a stable surface before 1.0.
 
+#[cfg(any(test, feature = "simulated-clock"))]
+pub mod cases;
 pub mod clock;
 pub mod digest;
 pub mod id;
