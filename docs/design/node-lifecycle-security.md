@@ -104,6 +104,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/run/kelva/health.json` | The node's readiness for the updater's windows, rewritten every 10 s | No |
 | `/var/lib/kelva/lifecycle/starts.log` | The start log: one line per start and end, read by the node for restricted start and by the updater for the health window (supervision note) | No |
 | `/var/lib/kelva/logs/` | The log store: compressed segments of the node log with their indexes, bounded by age, size and the daily write share ([logging.md](logging.md)) | No |
+| `/var/lib/kelva/files/` | The file store: photos, documents, floor plan images and controller files (each of those encrypted), each named by its digest, with uploads in `incoming/` and derived previews in `previews/`; bounded by `files.max_size`; owner `kelva`, mode `0750` ([file-store.md](file-store.md)) | Full bundle; floor plan images in both |
 | `/var/lib/kelva/bundles/` | Scheduled bundles and `index.json`, one line per bundle (file name, digest, time made, time its archive copy was verified), rewritten atomically. Kept under the bundle retention box setting ([configuration-identity.md](configuration-identity.md), "Where bundles go"; AIO-827) | No |
 | `/var/lib/kelva/cache/graph/` | The Brick view's Turtle files (AIO-531): the current revision's and the last that passed its check, at most 256 MiB each; owner `kelva`, mode `0750`; safe to delete, since the current one is rewritten on request | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
@@ -151,7 +152,7 @@ The workspace is served under rules the operator workspace note (AIO-175) relies
 
 - **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; the page cannot be framed by another site. HSTS is sent on every response.
 - **Session cookie:** `__Host-` prefixed, `Secure`, `HttpOnly`, `SameSite=Strict`, holding only the opaque session id (AIO-17). The workspace keeps no token in browser storage.
-- **Uploads:** floor plans are raster only (PNG, JPEG, WebP, at most 8 MB and 8,000 px a side), decoded and checked on the node; SVG and anything else are refused.
+- **Uploads:** images (floor plans, photos) are raster only (PNG, JPEG, WebP, at most 8 MB and 8,000 px a side), and the node decodes each in the limited child process and keeps only the image it wrote itself; SVG and anything else are refused. A PDF (at most 50 MB) is kept as it came, never parsed, and always sent as a download. An upload is one raw `application/octet-stream` body with a stated length, never a form ([file-store.md](file-store.md)).
 - **Stop switch reset:** with node administration, behind the Administrator right and a fresh sign-in, never in the header.
 
 ### The network exposure statement
@@ -314,7 +315,7 @@ The node reports on itself through the same machinery it uses for a building: he
 | Area | Points | Node alarm by default |
 | --- | --- | --- |
 | Process | Uptime, restarts in 24 h, watchdog restarts, build version | Any watchdog restart; three restarts of any kind in an hour, since a restart loop hides faults (performance budget, finding 5) |
-| Resources | CPU, resident memory, free disk for store and history, store and history size; flash life (the eMMC life estimates and pre-end-of-life flag from the kernel’s `life_time` and `pre_eol_info` attributes, or an NVMe drive’s percentage used) and bytes written a day per writer (performance budget, finding 6) | Free disk under 10 %; flash at its pre-end-of-life warning |
+| Resources | CPU, resident memory, free disk for store and history, store, history and file store size; flash life (the eMMC life estimates and pre-end-of-life flag from the kernel’s `life_time` and `pre_eol_info` attributes, or an NVMe drive’s percentage used) and bytes written a day per writer (performance budget, finding 6) | Free disk under 10 %; flash at its pre-end-of-life warning; the file store at 80 % of its limit, a stored file missing or changed, and files not on this box after a restore, as one alarm with a count (Medium, [file-store.md](file-store.md)) |
 | Runtime | Load per scan thread, overruns, shed instances (AIO-7) | Any active sequence shed (cannot happen by decision, so it means a defect) |
 | Parts | Per part: state, restarts in 24 h, last cause, heartbeat age, queue depth and drops; how late each runtime runs (AIO-537) | A service parked (High); a restricted start (High); a service over its daily restarts or the store lock guard tripped (Medium) |
 | Drivers | Link state per network, request error rate, subscriptions in use | Network down (already in AIO-8 and AIO-10) |

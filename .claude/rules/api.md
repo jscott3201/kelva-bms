@@ -27,6 +27,10 @@ decision, the note wins: tell the lead so this file is corrected.
   as the record that holds it: a command's key for good in its claim row, others 7 days; none on a
   release, whose repeat changes nothing), `If-Match` on drafts, RFC 9457 errors with stable
   codes, refused, failed and unknown kept apart, device text in an untrusted envelope.
+- A change is JSON of at most 64 KiB. The file store's upload routes are the one exception: a raw
+  `application/octet-stream` body with a Content-Length, a size limit of their own, never a form or
+  multipart, everything refusable checked before the body is read, and the same Host, Origin and
+  Sec-Fetch-Site checks ([`file-store.md`](../../docs/design/file-store.md), AIO-979).
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).

@@ -69,6 +69,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Logical writes to storage a day | 1 GB (64 GB eMMC) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.6 Command (AIO-400) |
 | Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.12 First release |
 | Disk for the log store, beside the row above | 1 GB | 5 GB | 20 GB | Chosen: the log store's default size limit ([logging.md](logging.md)) | v0.3 Collect (AIO-799) |
+| Disk for the file store, beside the rows above | 2 GB | 10 GB | 50 GB | Chosen: the file store's default size limit ([file-store.md](file-store.md)) | v0.7 Commission (AIO-979) |
 | Sealed history a year | 3 to 5 GB | 26 to 52 GB | 100 to 200 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
 | Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8 Operate on a candidate box if AIO-21 has chosen one; v0.12 at the latest (AIO-200) |
 | Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.6 Command (AIO-400) |
