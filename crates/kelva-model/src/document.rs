@@ -7,8 +7,9 @@
 //! {"grant":{"gt_01…":{"principal":"us_01…","right":"publish","scope":"st_01…"}}}
 //! ```
 //!
-//! That is all that a document is held to here. Whether the value of a field makes sense, and whether an id leads
-//! to something, is for whoever checks a draft before it is published.
+//! That is all that a document is held to here. Only the names of records and of fields are looked at. The value
+//! of a field can be any JSON, an object with any keys included. Whether it makes sense, and whether an id leads to
+//! something, is for whoever checks a draft before it is published.
 
 use std::error::Error;
 use std::fmt;
@@ -25,7 +26,8 @@ const EMPTY: &str = "{}";
 
 /// The content of one section: its [canonical] text and the digest of exactly that text.
 ///
-/// Every record in it belongs to the section, and every field is declared and [configured](crate::record).
+/// Every record in one that [`new`](Self::new) made belongs to the section, and every field is declared and
+/// [configured](crate::record). One of a published revision is as it was published, whatever is declared now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionDocument {
     section: Section,
@@ -44,15 +46,6 @@ impl SectionDocument {
     /// [`DocumentRefused`], when it has no canonical form or something in it does not belong there.
     pub fn new(section: Section, document: &Value) -> Result<Self, DocumentRefused> {
         Self::of(RECORDS, section, document)
-    }
-
-    /// The content of `section` from its canonical text, such as one from a backup.
-    ///
-    /// # Errors
-    ///
-    /// [`DocumentRefused`] as for [`new`](Self::new), and when the text is not the canonical one.
-    pub fn read(section: Section, text: &str) -> Result<Self, DocumentRefused> {
-        Self::new(section, &canonical::read_canonical(text)?)
     }
 
     /// Like [`new`](Self::new), for the fields of these records.
@@ -101,7 +94,8 @@ impl SectionDocument {
     }
 }
 
-/// Whether every record of `document` belongs to `section`, and every field of it into a revision.
+/// Whether every record of `document` belongs to `section`, and every field of it into a revision. It looks at no
+/// value of a field.
 fn check(records: &[Record], section: Section, document: &Value) -> Result<(), DocumentRefused> {
     for (name, rows) in object(document)? {
         let of_section = |record: &&Record| record.section == section && record.name == name;
@@ -129,7 +123,7 @@ fn object(value: &Value) -> Result<&serde_json::Map<String, Value>, DocumentRefu
 /// Why something is not the content of a section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocumentRefused {
-    /// It has no canonical form, or its text is another one.
+    /// It has no canonical form.
     Form(canonical::Refused),
     /// It is not made of records, rows and fields, or it has a record without a row, which is left out instead.
     NotRows,

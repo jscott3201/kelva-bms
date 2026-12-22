@@ -65,6 +65,21 @@ fn texts_and_the_order_of_keys_are_those_of_the_scheme() {
     assert_eq!(write(&read(keys).unwrap()).as_deref(), Ok(canonical));
 }
 
+#[test]
+fn a_control_character_is_escaped_in_the_shortest_way() {
+    let text = write(&json!("\t\u{8}\u{c}\r\n\u{1f}")).unwrap();
+    assert_eq!(text, r#""\t\b\f\r\n\u001f""#);
+}
+
+/// So it is refused, although it was read.
+#[test]
+fn a_canonical_text_can_be_longer_than_the_one_that_was_read() {
+    let numbers = "1e15,".repeat(MAX_VALUES / 2);
+    let rest = MAX_BYTES - numbers.len() - 4;
+    let text = format!("[{numbers}\"{}\"]", "x".repeat(rest));
+    assert_eq!(reason(write(&read(&text).unwrap())), Some(Reason::TooLong));
+}
+
 /// Characters that a text from outside has lost by the time it is stored. A document that has one all the same
 /// is not the one without it.
 #[test]
@@ -85,7 +100,7 @@ fn a_character_that_nobody_can_see_stays_and_makes_another_document() {
         let document = json!(format!("Fan{ch} 1"));
         let text = write(&document).unwrap();
         assert_ne!(text, plain);
-        assert_eq!(read_canonical(&text), Ok(document));
+        assert_eq!(read(&text), Ok(document));
         assert_eq!(text.contains(ch), ch >= ' ', "{ch:?}");
     }
 }
@@ -108,6 +123,7 @@ fn a_text_that_is_no_document_is_refused_with_the_place() {
         ("[1e300]", Reason::NumberTooLarge, (1, 6)),
         ("{\"a\":1,\n\"a\":1}", Reason::KeyTwice, (2, 3)),
         ("{\"b\":{\"a\":1,\"\\u0061\":2}}", Reason::KeyTwice, (1, 20)),
+        ("{\"a\":1,\"b\":2,\"a\":1}", Reason::KeyTwice, (1, 16)),
     ] {
         let refused = read(text).unwrap_err();
         assert_eq!((refused.reason, refused.at), (reason, Some(at)), "{text}");
@@ -116,9 +132,9 @@ fn a_text_that_is_no_document_is_refused_with_the_place() {
 }
 
 #[test]
-fn a_document_in_another_spelling_is_read_and_is_not_canonical() {
+fn a_document_in_another_spelling_has_the_same_canonical_text() {
     let canonical = r#"{"a":[1,"A/é"],"b":0}"#;
-    assert_eq!(read_canonical(canonical), read(canonical));
+    assert_eq!(write(&read(canonical).unwrap()).as_deref(), Ok(canonical));
     for other in [
         r#"{"b":0,"a":[1,"A/é"]}"#,
         r#"{"a":[1, "A/é"],"b":0}"#,
@@ -131,11 +147,6 @@ fn a_document_in_another_spelling_is_read_and_is_not_canonical() {
         r#"{"a":[1,"A/\u00e9"],"b":0}"#,
     ] {
         assert_eq!(write(&read(other).unwrap()).as_deref(), Ok(canonical));
-        assert_eq!(
-            reason(read_canonical(other)),
-            Some(Reason::OtherSpelling),
-            "{other}"
-        );
     }
 }
 
@@ -165,11 +176,13 @@ fn a_number_that_is_not_finite_has_no_text() {
 #[test]
 fn the_first_text_past_each_bound_is_refused_and_the_one_before_is_read() {
     let nested = |depth| "[".repeat(depth) + &"]".repeat(depth);
+    let objects = |depth| "{\"a\":".repeat(depth - 1) + "{}" + &"}".repeat(depth - 1);
     let values = |values| format!("[{}0]", "0,".repeat(values - 2));
     let long = |bytes| format!("\"{}\"", "x".repeat(bytes - 2));
     for (reason, last, first) in [
         (Reason::TooDeep, nested(MAX_DEPTH), nested(MAX_DEPTH + 1)),
         (Reason::TooDeep, nested(1), nested(1_000_000)),
+        (Reason::TooDeep, objects(MAX_DEPTH), objects(MAX_DEPTH + 1)),
         (
             Reason::TooManyValues,
             values(MAX_VALUES),
@@ -177,7 +190,7 @@ fn the_first_text_past_each_bound_is_refused_and_the_one_before_is_read() {
         ),
         (Reason::TooLong, long(MAX_BYTES), long(MAX_BYTES + 1)),
     ] {
-        assert!(read_canonical(&last).is_ok(), "{reason:?}");
+        assert!(read(&last).is_ok(), "{reason:?}");
         assert_eq!(self::reason(read(&first)), Some(reason));
     }
 }
@@ -185,10 +198,12 @@ fn the_first_text_past_each_bound_is_refused_and_the_one_before_is_read() {
 #[test]
 fn the_first_value_past_each_bound_has_no_text_and_the_one_before_has() {
     let nested = |depth| (1..depth).fold(json!([]), |inside, _| json!([inside]));
+    let objects = |depth| (1..depth).fold(json!({}), |inside, _| json!({ "a": inside }));
     let values = |values| json!(vec![0; values - 1]);
     let long = |bytes| json!("x".repeat(bytes - 2));
     for (reason, last, first) in [
         (Reason::TooDeep, nested(MAX_DEPTH), nested(MAX_DEPTH + 1)),
+        (Reason::TooDeep, objects(MAX_DEPTH), objects(MAX_DEPTH + 1)),
         (
             Reason::TooManyValues,
             values(MAX_VALUES),
@@ -244,8 +259,7 @@ proptest! {
     #[test]
     fn a_document_has_one_text_however_somebody_writes_it(document in document()) {
         let text = write(&document).unwrap();
-        let again = read_canonical(&text).unwrap();
-        prop_assert_eq!(write(&again).unwrap(), &text[..]);
+        prop_assert_eq!(write(&read(&text).unwrap()).unwrap(), &text[..]);
         let other = read(&otherwise(&document)).unwrap();
         prop_assert_eq!(write(&other).unwrap(), text);
     }
@@ -264,10 +278,10 @@ proptest! {
     }
 
     #[test]
-    fn whatever_is_read_has_a_canonical_text(text in "[\\[\\]{}:, \"a\\\\u0-9eE.+-]{0,40}") {
+    fn whatever_short_text_is_read_has_a_canonical_one(text in "[\\[\\]{}:, \"a\\\\u0-9eE.+-]{0,40}") {
         if let Ok(document) = read(&text) {
             let text = write(&document).unwrap();
-            prop_assert!(read_canonical(&text).is_ok());
+            prop_assert_eq!(write(&read(&text).unwrap()).unwrap(), text);
         }
     }
 }

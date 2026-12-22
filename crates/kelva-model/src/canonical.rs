@@ -12,7 +12,8 @@
 //! - Nothing stands between the tokens, and the members of an object are in the order of their keys, compared as
 //!   UTF-16. For the ids and field names of the node that is the order of their bytes.
 //! - A number is a double, written with the fewest digits that give the same double back: `21.5`, `1` and never
-//!   `1.0`, `0` and never `-0`, and with an exponent only below a millionth, as `1e-7`.
+//!   `1.0`, `0` and never `-0`, and with an exponent only below a millionth, as `1e-7`. One that is written with
+//!   more digits than a double holds is the nearest double from then on.
 //! - In a text only the quotation mark, the backslash and the control characters below U+0020 are escaped, in the
 //!   shortest way. Everything else stands as it is, also a character that nobody can see. Cleaning a text is for
 //!   whoever takes it from a person or a device: a digest that overlooked a character would name two documents.
@@ -34,14 +35,17 @@ use std::fmt;
 use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
-/// The most bytes that a document has. A section with 10,000 points needs about half.
+/// The most bytes that a document has. A section with 10,000 points needs about a third of them.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// How deep lists and objects may stand in each other. The document itself is the first.
 pub const MAX_DEPTH: usize = 32;
 
-/// The most values in a document, counting every list and object as one too. A value takes many times the memory
-/// of the two bytes that it can have as text, so the length alone is no bound.
+/// The most values in a document, counting every list and object as one too. A section with 10,000 points needs
+/// about a third of them.
+///
+/// A value takes many times the memory of the two bytes that it can have as text, so the length alone is no
+/// bound. With this one a document takes at most about 310 MB: that many objects with one member each.
 pub const MAX_VALUES: usize = 500_000;
 
 /// The largest number, and with a minus the smallest: 2^53 - 1.
@@ -62,7 +66,8 @@ pub fn write(document: &Value) -> Result<String, Refused> {
 
 /// Reads a document from a text that need not be canonical, such as a file that a person has edited.
 ///
-/// Whatever comes out has a canonical form, which [`write()`] gives.
+/// [`write()`] gives the canonical text of what comes out. That can be longer than this one, as `1e15` is, and then
+/// it can be past [`MAX_BYTES`].
 ///
 /// # Errors
 ///
@@ -85,21 +90,6 @@ pub fn read(text: &str) -> Result<Value, Refused> {
         reason: state.reason.get().unwrap_or(Reason::NotJson),
         at: Some((error.line(), error.column())),
     })
-}
-
-/// Reads a document from its canonical text, and takes no other text for it.
-///
-/// # Errors
-///
-/// As [`read`], and [`Reason::OtherSpelling`] when the text is a document and not its canonical text.
-pub fn read_canonical(text: &str) -> Result<Value, Refused> {
-    let document = read(text)?;
-    if write(&document)? == text {
-        Ok(document)
-    } else {
-        let reason = Reason::OtherSpelling;
-        Err(Refused { reason, at: None })
-    }
 }
 
 #[derive(Default)]
@@ -359,8 +349,6 @@ pub enum Reason {
     KeyTwice,
     /// The text is no JSON. A number that is not finite is none either.
     NotJson,
-    /// The text is a document, spelled in another way than the canonical one.
-    OtherSpelling,
 }
 
 impl fmt::Display for Reason {
@@ -376,7 +364,6 @@ impl fmt::Display for Reason {
             ),
             Self::KeyTwice => f.write_str("an object of the document has the same key twice"),
             Self::NotJson => f.write_str("the document is no JSON"),
-            Self::OtherSpelling => f.write_str("the document is not in its canonical form"),
         }
     }
 }

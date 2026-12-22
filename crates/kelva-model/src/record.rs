@@ -33,6 +33,9 @@
 //! };
 //! ```
 //!
+//! The compiler that builds the node does not look at the number of the error. What makes this count is the
+//! example above it, which differs only in the class and compiles.
+//!
 //! One that is not declared at all is refused in a [document](crate::document) and by [`Record::operated`], so
 //! there is no way to store it.
 
@@ -42,21 +45,34 @@ use std::fmt;
 use crate::section::Section;
 
 /// A kind of record of the site configuration.
+///
+/// Records are declared in this crate only. Nobody else can make one, or change a copy of one, so that a
+/// configured field is not declared as an operated one somewhere else:
+///
+/// ```
+/// let grant = kelva_model::record::GRANT;
+/// assert!(grant.operated("scope").is_err());
+/// ```
+///
+/// ```compile_fail,E0616
+/// let mut grant = kelva_model::record::GRANT;
+/// grant.fields = &[];
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record {
     /// Its name in the document of its section, in snake case.
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// The section that its configured fields are in.
-    pub section: Section,
+    pub(crate) section: Section,
     /// The class of a change that brings a new one.
-    pub added: ChangeClass,
+    pub(crate) added: ChangeClass,
     /// The class of a change that takes one away.
-    pub removed: ChangeClass,
+    pub(crate) removed: ChangeClass,
     /// Every field that it has. What a row is found by, such as its id, is none of them.
-    pub fields: &'static [Field],
+    pub(crate) fields: &'static [Field],
 }
 
-/// A field of a [`Record`].
+/// A field of a [`Record`]. One by itself allows nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field {
     /// Its name, in snake case.
@@ -178,6 +194,24 @@ pub const ROLE: Record = Record {
 pub const RECORDS: &[Record] = &[ALLOW_LIST_ENTRY, GRANT, ROLE];
 
 impl Record {
+    /// Its name in the document of its section.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The section that its configured fields are in.
+    #[must_use]
+    pub const fn section(&self) -> Section {
+        self.section
+    }
+
+    /// Every field that it has, but for what a row is found by.
+    #[must_use]
+    pub const fn fields(&self) -> &'static [Field] {
+        self.fields
+    }
+
     /// The class of `change` to one of these.
     ///
     /// # Errors

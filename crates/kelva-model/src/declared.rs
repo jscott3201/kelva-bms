@@ -32,6 +32,15 @@ pub(crate) const POINT: Record = Record {
     ],
 };
 
+/// A device, which comes before the points of its section.
+pub(crate) const DEVICE: Record = Record {
+    name: "device",
+    section: Section::Drivers,
+    added: ChangeClass::Additive,
+    removed: ChangeClass::BindingBasis,
+    fields: &[field("name", FieldClass::Configured(ChangeClass::Label))],
+};
+
 /// What a point means.
 pub(crate) const MEANING: Record = Record {
     name: "point_meaning",
@@ -47,4 +56,4 @@ pub(crate) const MEANING: Record = Record {
     ],
 };
 
-pub(crate) const RECORDS: &[Record] = &[POINT, MEANING];
+pub(crate) const RECORDS: &[Record] = &[POINT, DEVICE, MEANING];

@@ -16,22 +16,6 @@ fn the_digest_is_that_of_the_canonical_text() {
     let digest = "34a6d5ea81d8c7fb02ee3f8824d232e3840ab709ec3d966baec464d9ed62ec35";
     assert_eq!(document.digest().to_string(), digest);
     assert_eq!(document.section(), Section::Access);
-    assert_eq!(SectionDocument::read(Section::Access, text), Ok(document));
-}
-
-#[test]
-fn a_text_that_is_not_the_canonical_one_is_no_content() {
-    for (text, reason) in [
-        (r#"{ "role":{"r":{}}}"#, canonical::Reason::OtherSpelling),
-        (r#"{"role":{"r":{},"r":{}}}"#, canonical::Reason::KeyTwice),
-        ("{", canonical::Reason::NotJson),
-    ] {
-        let refused = SectionDocument::read(Section::Access, text);
-        assert!(
-            matches!(refused, Err(DocumentRefused::Form(form)) if form.reason == reason),
-            "{text}: {refused:?}"
-        );
-    }
 }
 
 #[test]
@@ -58,17 +42,65 @@ fn a_section_holds_only_rows_of_its_own_records() {
     }
 }
 
+/// Also when it is the last field of the last row of the last record, and everything before it is right.
 #[test]
 fn a_field_that_is_operated_or_not_declared_is_in_no_content() {
-    let point = |field: &str| json!({ "point": { "pt_1": { "name": "Fan" , field: 1 } } });
-    let of = |field| SectionDocument::of(declared::RECORDS, Section::Drivers, &point(field));
-    assert!(of("poll_class").is_ok());
+    let of = |field: &str| {
+        let bad = json!({ "address": 1, field: 1 });
+        let good = json!({ "address": 1 });
+        let device = json!({ "dv_1": { "name": "AHU" } });
+        [
+            json!({ "point": { "pt_1": &bad } }),
+            json!({ "point": { "pt_1": &good, "pt_2": &bad } }),
+            json!({ "device": device, "point": { "pt_1": &good, "pt_2": &bad } }),
+        ]
+        .map(|document| SectionDocument::of(declared::RECORDS, Section::Drivers, &document))
+    };
+    assert!(of("poll_class").iter().all(Result::is_ok));
     let (record, field) = ("point", "held_value");
     let operated = FieldRefused::Operated { record, field };
-    assert_eq!(of(field), Err(DocumentRefused::Field(operated)));
+    for refused in of(field) {
+        assert_eq!(refused, Err(DocumentRefused::Field(operated.clone())));
+    }
     let field = "color".to_owned();
     let unknown = FieldRefused::NotDeclared { record, field };
-    assert_eq!(of("color"), Err(DocumentRefused::Field(unknown)));
+    for refused in of("color") {
+        assert_eq!(refused, Err(DocumentRefused::Field(unknown.clone())));
+    }
+}
+
+/// Whoever checks a draft has to look at the value, because nothing here does.
+#[test]
+fn the_value_of_a_field_can_have_a_name_that_nobody_declared() {
+    let point = json!({ "point": { "pt_1": { "address": { "held_value": 1, "color": {} } } } });
+    let document = SectionDocument::of(declared::RECORDS, Section::Drivers, &point);
+    assert!(document.is_ok());
+}
+
+#[test]
+fn a_refusal_says_what_is_wrong_and_where() {
+    let of = |document| {
+        SectionDocument::new(Section::Access, &document)
+            .unwrap_err()
+            .to_string()
+    };
+    for (document, said) in [
+        (json!({ "grant": null }), "the document has a null"),
+        (
+            json!({ "grant": {} }),
+            "a record an object of at least one row",
+        ),
+        (
+            json!({ "point": {} }),
+            "the section access has no record with the name \"point\"",
+        ),
+        (
+            json!({ "role": { "r": { "color": 1 } } }),
+            "role has no field with the name \"color\"",
+        ),
+    ] {
+        assert!(of(document).contains(said), "{said}");
+    }
 }
 
 #[test]

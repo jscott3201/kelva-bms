@@ -28,7 +28,8 @@ fn the_digest_of_a_revision_is_that_of_the_list_of_its_section_digests() {
         })
         .unwrap();
     assert_eq!(stored, list);
-    assert!(crate::canonical::read_canonical(&stored).is_ok());
+    let list = crate::canonical::read(&stored).unwrap();
+    assert_eq!(crate::canonical::write(&list).as_deref(), Ok(&stored[..]));
     assert_eq!(
         digests.digest().to_string(),
         "14e031f850d832cd3845f545ce021ab28d2d73a76a40c3c0d52d179175125381"
