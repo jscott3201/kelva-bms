@@ -472,6 +472,33 @@ fn an_index_that_leads_to_an_entry_that_was_not_asked_for_ends_the_export() {
     }
 }
 
+/// The second row says the number of the fifth, which is in its place as well. Only the second is what was asked for, and
+/// whoever reads the entry 5 gets the other one.
+#[test]
+fn a_row_that_says_the_number_of_another_entry_lets_none_out_that_was_not_asked_for() {
+    let folder = stored(&[bare(), full(), bare(), bare(), bare()]);
+    let page = "SELECT CAST(rootpage - 1 AS TEXT) FROM sqlite_schema WHERE name = 'base_journal'";
+    let page = ask(&folder, page)[0].parse::<usize>().unwrap() * PAGE;
+    let mut file = fs::read(folder.file()).unwrap();
+    // The places of the rows begin after 8 bytes, with two for each. A row begins with its length, in two bytes here,
+    // and its number.
+    let row = u16::from_be_bytes([file[page + 10], file[page + 11]]);
+    let number = page + usize::from(row) + 2;
+    assert_eq!((file[page], file[number]), (0x0D, 2));
+    file[number] = 5;
+    fs::write(folder.file(), file).unwrap();
+
+    let agent: AgentId = id(4);
+    for filter in [
+        taking(|it| it.operation = Some("points.command".to_owned())),
+        taking(|it| it.principal = Some(agent.into())),
+    ] {
+        let (taken, done) = ended(&folder, &filter);
+        assert_eq!(taken, Vec::<String>::new(), "{filter:?}");
+        assert!(matches!(done, Err(NotExported::Index)), "{done:?}");
+    }
+}
+
 /// The page with this number, from 0 on, among those of the index that have entries about `device` is damaged.
 fn damage_page_of_the_index(folder: &Folder, device: &Subject, number: usize) {
     let mut file = fs::read(folder.file()).unwrap();
@@ -623,8 +650,8 @@ fn an_export_that_did_not_reach_its_end_says_why() {
         ),
         (
             NotExported::Index,
-            "the export ended early: an index of the node journal does not fit its table, and SQLite's \
-             `PRAGMA integrity_check` says which",
+            "the export ended early: an index of the node journal does not fit its table, or a row of the table \
+             is out of its place. SQLite's `PRAGMA integrity_check` says which",
         ),
         (
             NotExported::Writer(io::Error::other("the connection is gone")),

@@ -114,8 +114,22 @@ impl Filter {
         *self == only_by_number
     }
 
-    /// Whether `entry` names the entity. An index gave its number, and an index can be wrong. Everything else was asked
-    /// of the entry itself.
+    /// Whether this takes `entry`, which has the number `sequence`. It is asked of the entry itself, because the number
+    /// can come from an index that is wrong, or from a row that is out of its place and says the number of another one.
+    /// `its_own` is the question of [`ITS_OWN_ROW`].
+    fn takes(
+        &self,
+        its_own: &mut Statement<'_>,
+        sequence: i64,
+        entry: &Stored<'_>,
+    ) -> rusqlite::Result<bool> {
+        if self.is_only_by_number() {
+            return Ok(true);
+        }
+        Ok(self.is_about(entry) && self.ask(its_own, sequence, sequence)?.is_some())
+    }
+
+    /// Whether `entry` names the entity.
     fn is_about(&self, entry: &Stored<'_>) -> bool {
         let Some(entity) = &self.entity else {
             return true;
@@ -174,9 +188,8 @@ impl Filter {
         let mut entries = Entries::of(reader).map_err(store)?;
         let mut its_own = reader.prepare(&question(ITS_OWN_ROW)).map_err(store)?;
         for sequence in first.max(1)..=last {
-            let is_about = read(reader, &mut entries, sequence, |entry| self.is_about(entry))?;
-            let taken = self.ask(&mut its_own, sequence, sequence);
-            if is_about && taken.map_err(store)?.is_some() {
+            let takes = |entry: &Stored<'_>| self.takes(&mut its_own, sequence, entry);
+            if read(reader, &mut entries, sequence, takes)?.map_err(store)? {
                 return Err(NotExported::Index);
             }
         }
@@ -208,9 +221,10 @@ impl Filter {
 /// altered so that the filter did not find it, unless it comes upon one while it looks for a damaged page. A
 /// [check](super::check_chain) of the whole chain says so.
 ///
-/// Two things only SQLite's own `PRAGMA integrity_check` finds. An entry that is not in the index by which those of an
-/// [entity](Filter::entity) are found is left out. And when a row is out of its place at the end of the table, every
-/// export can end before the newest entry without an error, also one by numbers alone.
+/// Two things can be such that only SQLite's own `PRAGMA integrity_check` finds them. An entry that is not in the index
+/// by which those of an [entity](Filter::entity) are found is left out. And when a row is out of its place in the table,
+/// an export by anything but numbers can leave out entries, also before one that it names as damaged. When it is at the
+/// end of the table, every export can end before the newest entry without an error.
 ///
 /// # Errors
 ///
@@ -237,6 +251,7 @@ pub fn export(
         filter.last.map_or(newest, |last| newest.min(stored(last)))
     });
     let mut entries = Entries::of(reader).map_err(store)?;
+    let mut its_own = reader.prepare(&question(ITS_OWN_ROW)).map_err(store)?;
     // The next number of each. Only the one whose number was taken is asked again, so none walks a way twice.
     let mut numbers = Vec::new();
     for question in filter.questions() {
@@ -259,7 +274,8 @@ pub fn export(
         };
         line.clear();
         let write = |entry: &Stored<'_>| -> Result<(), NotExported> {
-            if !filter.is_about(entry) {
+            let is_taken = filter.takes(&mut its_own, sequence, entry);
+            if !is_taken.map_err(store)? {
                 return Err(NotExported::Index);
             }
             Ok(format.write(entry, &mut line)?)
@@ -398,13 +414,14 @@ impl Serialize for Other<'_> {
 pub enum NotExported {
     /// The store did not let it go on.
     Store(StoreError),
-    /// An entry is damaged. Every entry before it that was asked for is written, and none after it. Whoever wants those
-    /// asks for them from the number after it on. When the newest entry is on a damaged page and the export was to begin
-    /// after it, the number is the one that was asked for.
+    /// An entry is damaged. Every entry before it that was asked for is written, unless an index or the table is out of
+    /// order as [`export`] says, and none after it. Whoever wants those asks for them from the number after it on. When
+    /// the newest entry is on a damaged page and the export was to begin after it, the number is the one that was asked
+    /// for.
     Damaged(Broken),
-    /// An index of the journal does not fit its table: it led to an entry that was not asked for, or a page of it is
-    /// damaged. No entry is known to be, and an export by numbers alone does not need the index. SQLite's own
-    /// `PRAGMA integrity_check` says which one it is.
+    /// An index of the journal does not fit its table, or a row of the table is out of its place. The search led to an
+    /// entry that was not asked for, or came upon a damaged page of an index. No entry is known to be damaged, and an
+    /// export by numbers alone needs no index. SQLite's own `PRAGMA integrity_check` says what it is.
     Index,
     /// Whoever gets the export takes no more, such as a full disk or a connection that is gone.
     Writer(io::Error),
@@ -422,8 +439,8 @@ impl fmt::Display for NotExported {
             Self::Store(error) => error.fmt(f),
             Self::Damaged(broken) => write!(f, "the export ended early: {broken}"),
             Self::Index => f.write_str(
-                "the export ended early: an index of the node journal does not fit its table, and SQLite's \
-                 `PRAGMA integrity_check` says which",
+                "the export ended early: an index of the node journal does not fit its table, or a row of the table \
+                 is out of its place. SQLite's `PRAGMA integrity_check` says which",
             ),
             Self::Writer(error) => write!(f, "the export cannot be written: {error}"),
         }
