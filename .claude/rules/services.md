@@ -169,6 +169,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   gives no number. Setting a limit and revising a month are
   people's acts (`metering-energy-emissions.md`, "High-use check" and "The energy pages").
 - Savings (after v0.12): never a saving without its range, from a baseline that failed a limit, or for
-  a day outside the temperatures the baseline saw. A locked baseline is refitted only as a new
-  revision with a reason. The node asks about other changes and a person adjusts
-  (`energy-baselines.md`).
+  a day outside the temperatures the baseline saw. From the day the first measure starts a study is
+  locked or says "no baseline"; only a person refits it, as a new revision with a reason. The node
+  asks about other changes and a person adjusts. A utility file is parsed only in the limited child
+  process, and its rows never go into the history store (`energy-baselines.md`).

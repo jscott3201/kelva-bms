@@ -100,7 +100,7 @@ A meter’s points come in three kinds, and the service prefers them in this ord
 
 ### Where readings come from
 
-Live drivers (BACnet first; Haystack and Modbus TCP in the first release); device log backfill (BACnet Trend Log, v0.12 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack pull from an existing building management system. History already records each sample’s origin.
+Live drivers (BACnet first; Haystack and Modbus TCP in the first release); device log backfill (BACnet Trend Log, v0.12 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326), and after v0.12 as bills with a start and an end ([energy-baselines.md](energy-baselines.md)); Haystack pull from an existing building management system. History already records each sample’s origin.
 
 ### Meter events
 
@@ -136,12 +136,12 @@ Nothing is filled in silently. Each 15-minute interval carries one state and a c
 | Broken | A reset, an unexplained drop or a rise too fast to be real, waiting for a person. |
 | Invalid | Marked invalid by a person, as histories allow. |
 
-An estimate is never stored in place of a reading. A person may ask for a labelled estimate in a report (for example, a missing day filled from the baseline), and it stays a separate, labelled record.
+An estimate is never stored in place of a reading. A person may ask for a labelled estimate in a report (for example, a missing day filled from the weather baseline), and it stays a separate, labelled record.
 
 ### Reconciliation checks
 
 - **Unmetered remainder**: parent minus the sum of its children, kept as its own virtual meter. Below zero beyond a tolerance (default 2% of the parent) raises a check alarm: a child meter reads high or a multiplier is wrong.
-- **Bill check**: the billing meter’s month against the utility bill, where a bill is entered. A difference beyond a tolerance (default 1%) raises a check alarm.
+- **Bill check**: the billing meter’s month against the utility bill, where a bill is entered: from the bill import once it exists ([energy-baselines.md](energy-baselines.md)), else from the manual point. A difference beyond a tolerance (default 1%) raises a check alarm.
 
 ### High-use check
 
@@ -203,7 +203,7 @@ A virtual meter is a signed sum of other meters, for example a building total or
 
 ### Baselines and savings
 
-Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins. Import of utility interval files and bills is built with it. All of it comes first after v0.12 First release (AIO-931). The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
+Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins, or the study says there is none. Import of utility interval files and bills is built with it. All of it comes first after v0.12 First release (AIO-931). A study uses neither the degree-day trend above nor its 18 °C base. The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
 
 ### Emissions
 
@@ -269,7 +269,7 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 ### The energy pages
 
-Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
+Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, joined by a fourth, Savings, after v0.12, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
 
 | Page | What it answers | What a person can do there | Issue |
 | --- | --- | --- | --- |
@@ -277,6 +277,7 @@ Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Ene
 | Meters | Every meter in its tree by carrier: now, today, this month, share, a quality mark per day, the state in words, and the unmetered remainder | Accept or correct proposed meter facts, through the site model’s draft | AIO-976 |
 | One meter | When it used energy, when it peaked, and whether it ran high outside occupied hours | Set or clear the high-use limits | AIO-977 |
 | Emissions | Each month’s figures, factors, measured share and revisions | Revise a month, seeing the figures before and after, with a reason | AIO-978 |
+| Savings, after v0.12 | What a change to the building saved, with its range ([energy-baselines.md](energy-baselines.md)) | Create, lock, adjust, revise or end a study | AIO-1007 |
 
 - **Decisions, not alarms.** The Overview’s list holds what only energy work settles: proposed meter facts, a broken register, a month waiting to seal, a limit that needs review. Alarms stay in Operations; a high-use alarm is a link to it, never a second list.
 - **The meter tree is a table in the page**, not a second navigation column. The place a person has selected filters it by what each meter serves.
