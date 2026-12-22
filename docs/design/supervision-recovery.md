@@ -89,6 +89,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   comes round, at least every 2 s, so a scan thread needs no figure of its own whatever its periods are; a writer
   thread marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
   device's answer, but only for as long as that call's own time limit: a call that outlives its limit marks no more.
+  So is the wait for a second look at a damaged place in the journal, for 30 s at most, and it ends at once when the
+  part is to stop.
   One try at the store, with its wait of up to 5 s for the turn and the lock together, is one unit of work. A child that is stopping is judged by its
   stop limit. The node store has a specification and states and no heartbeat. All that it runs of its own is
   its checkpoint thread, and one that hangs holds up nobody (data patterns note, AIO-1041). A
@@ -241,9 +243,11 @@ itself:
 | A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
-A stop for a restore or a rollback that is ended after its four minutes has not released what it should. The updater
-sees that by the exit code and abandons the act before the swap, so the store that knows these claims stays, and the
-node checks them at its next start.
+For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
+line says ("The start log"). Command authority can hang, or have more claims than fit into its limit, and the stop still
+finishes inside its four minutes. In every such case the updater abandons the act before the swap, so the store that
+knows these claims stays, and the node checks them at its next start. A claim that was tried and is left on a device
+which does not answer does not hold the act up: the next start lists it as an orphan.
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
@@ -257,7 +261,8 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
 
 - `time` (UTC, RFC 3339; a reader trusts it only as the units, locale and time note says), `boot` (kernel boot id),
   `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
-  (short text, at most 200 bytes).
+  (short text, at most 200 bytes). For a restore or a rollback the node's own `end` also has `claims_left`, how many
+  claims are left, and `claims_not_tried`, how many of them it never tried to release.
 - Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
   journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
   claims); `end`; `cleared` (a person cleared the stop
@@ -274,8 +279,10 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   node alarm once the store opens, and the missing line counts as nothing.
 - `kelva-updater` runs as root and reads a file the `kelva` user writes, so it treats the log as hostile input: it opens
   it without following links, refuses a file over 512 lines of 512 bytes, parses each line against the fixed fields,
-  skips any line that fails, and acts on nothing but the counts below. What a forged log can do is bounded: at most
-  make the updater return to the previous build, which the node's own account could also cause by crashing.
+  skips any line that fails, and acts on nothing but the counts below and the two numbers of claims at a restore or a
+  rollback, where a line without them counts as not tried. What a forged log can do is bounded: at most make the
+  updater return to the previous build, or go on with or abandon a restore that a person asked for. The node's own
+  account could cause the same by crashing or by not releasing.
 
 Reading the log, a start that follows a `start` with no `end`:
 
