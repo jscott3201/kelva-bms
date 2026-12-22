@@ -25,11 +25,14 @@ to change.
 
 Check with `python3 scripts/changelog.py check`; the gate runs it.
 
-Nobody edits `CHANGELOG.md` by hand, apart from a release's highlights. When a release is
-prepared, `python3 scripts/changelog.py assemble --version X.Y.Z` writes its section,
+Nobody edits `CHANGELOG.md` by hand, apart from a release's highlights and the bullet of a change
+that comes after its section is assembled ([`docs/release.md`](../docs/release.md), "A late
+change"), which a reviewer checks against these rules. When a release is prepared,
+`python3 scripts/changelog.py assemble --version X.Y.Z` writes its section,
 `## [X.Y.Z] - YYYY-MM-DD`, right under an empty `## [Unreleased]`, and deletes the fragments it
 took. Each bullet goes in as it is written: under one `###` heading for each section, in the order
 listed above, by issue number, then those without an issue by file name. With `--output <file>`
 it writes the result to that file and changes nothing else, so that it can be read first. Before
-the release is tagged, `check --no-fragments` fails while any fragment is left. The steps are in
+the release is tagged, `check --no-fragments --version X.Y.Z` fails while any fragment is left,
+or while `Cargo.toml` or the newest section names another version. The steps are in
 [`docs/release.md`](../docs/release.md).

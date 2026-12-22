@@ -3,8 +3,12 @@
 
     python3 scripts/changelog.py check                 every fragment keeps the rules of
                                                        changelog.d/README.md (gate hygiene)
-    python3 scripts/changelog.py check --no-fragments  the same, and no fragment is left: the last
-                                                       check before a release is tagged
+    python3 scripts/changelog.py check --no-fragments  the same, and no fragment is left
+    python3 scripts/changelog.py check --no-fragments --version X.Y.Z
+                                                       the same, and Cargo.toml's workspace version
+                                                       and the newest section of CHANGELOG.md are
+                                                       both X.Y.Z: the last check before vX.Y.Z is
+                                                       tagged
     python3 scripts/changelog.py assemble --version X.Y.Z [--date YYYY-MM-DD] [--output PATH]
                                                        write the release's section from the
                                                        fragments and delete them; with --output,
@@ -16,7 +20,7 @@
 The release procedure is docs/release.md. `assemble` writes `## [X.Y.Z] - YYYY-MM-DD` right under an
 empty `## [Unreleased]`: one `### <section>` for each section that has fragments, in the order of
 SECTIONS, and in each the bullets by issue number, then those without an issue by file name. The
-date is today's in UTC unless --date names one. It refuses, and changes nothing, when:
+date is today's in UTC unless --date names one. It refuses, and writes nothing, when:
 
 - the version is not X.Y.Z or X.Y.Z-rc.N (no `v`), or is not the workspace version in Cargo.toml;
 - CHANGELOG.md already has a section for that version or a newer one, in semantic version order (a
@@ -27,14 +31,21 @@ date is today's in UTC unless --date names one. It refuses, and changes nothing,
 - a `## ` heading below it names no version;
 - --output names CHANGELOG.md itself, which would keep the fragments beside their section.
 
-Exit status: 0 done, 1 refused, 2 a command line it does not take.
+It writes the new changelog to a temporary file beside its target and renames that over the target
+in one step, so a write that fails leaves the target as it was. Only then does it delete the
+fragments it took: one that is already gone counts as deleted, and one it cannot delete is named, so
+that `check --no-fragments` finds it.
+
+Exit status: 0 done, 1 refused or not all done, 2 a command line it does not take.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -99,8 +110,9 @@ def read_fragments(root: Path) -> tuple[list[Fragment], list[str]]:
     return fragments, errors
 
 
-def check(root: Path, no_fragments: bool = False) -> list[str]:
-    """One message per broken rule; with no_fragments, also one when any fragment is left."""
+def check(root: Path, no_fragments: bool = False, version: str | None = None) -> list[str]:
+    """One message per broken rule; with no_fragments, also one when any fragment is left; with a
+    version, also one for each place that does not name it (`agrees`)."""
     _, errors = read_fragments(root)
     left = [path.name for path in (root / "changelog.d").iterdir() if path.name != "README.md"]
     if no_fragments and left:
@@ -108,7 +120,34 @@ def check(root: Path, no_fragments: bool = False) -> list[str]:
             f"{len(left)} fragment(s) left in changelog.d/, such as {min(left)}: assemble them "
             "into the release's section before it is tagged (docs/release.md)"
         )
-    return errors
+    return errors + (agrees(root, version) if version is not None else [])
+
+
+def agrees(root: Path, version: str) -> list[str]:
+    """One message for each place that does not name the version a tag is about to name: the
+    workspace version in Cargo.toml and the newest section of CHANGELOG.md."""
+    if not VERSION.fullmatch(version):
+        return [f"--version {version!r} is not {FORM}"]
+    failures = []
+    cargo, unread = workspace_version(root)
+    if unread:
+        failures.append(unread)
+    elif cargo != version:
+        failures.append(f"the workspace version in Cargo.toml is {cargo}, not {version}")
+    try:
+        text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return [*failures, f"CHANGELOG.md cannot be read: {error}"]
+    _, _, released, shape = split(text)
+    failures += shape
+    if released:
+        newest, _ = max(released, key=lambda heading: heading[1])
+        named = HEADING.match(newest)
+        if named is None or named.group(1) != version:
+            failures.append(f"the newest section of CHANGELOG.md is `{newest}`, not {version}")
+    elif not shape:
+        failures.append(f"CHANGELOG.md has no section, so none for {version}")
+    return failures
 
 
 def order(version: str, short: bool = False) -> Order | None:
@@ -233,9 +272,34 @@ def assembled(root: Path, version: str, date: str) -> tuple[str, list[Fragment],
     return head + new + ("\n" + rest if rest else ""), fragments, []
 
 
+def replace(target: Path, text: str) -> None:
+    """Write text to a new file beside target, then rename it over target in one step, so that a
+    failure leaves target as it was and nobody reads half a file. The new file keeps target's
+    permissions, or takes those of any new file. Raises OSError."""
+    descriptor, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode)
+        except FileNotFoundError:
+            mask = os.umask(0)
+            os.umask(mask)
+            mode = 0o666 & ~mask
+        os.chmod(temporary, mode)
+        os.replace(temporary, target)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
 def assemble(root: Path, version: str, date: str, output: Path | None) -> list[str]:
-    """Write the new changelog to output, or else to CHANGELOG.md and delete the fragments it
-    took. Returns one message per reason it refused, after it printed what it did."""
+    """Write the new changelog to output, or else to CHANGELOG.md and then delete the fragments it
+    took. Returns one message per reason it refused or a fragment it could not delete, after it
+    printed what it did."""
     changelog = root / "CHANGELOG.md"
     if output is not None and output.resolve() == changelog.resolve():
         return ["--output names CHANGELOG.md: leave it out to assemble the release for real"]
@@ -244,16 +308,24 @@ def assemble(root: Path, version: str, date: str, output: Path | None) -> list[s
         return failures
     target = output if output is not None else changelog
     try:
-        target.write_text(text, encoding="utf-8")
-        if output is None:
-            for fragment in fragments:
-                fragment.path.unlink()
+        replace(target, text)
     except OSError as error:
-        return [f"{error}: see `git status` for what was written and deleted"]
+        return [f"{target} was not written, and nothing changed: {error}"]
+    undeleted = []
+    for fragment in fragments if output is None else []:
+        try:
+            fragment.path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            undeleted.append(
+                f"changelog.d/{fragment.path.name} is in the section but was not deleted: {error}; "
+                "delete it, then run `check --no-fragments`"
+            )
     done = "kept" if output is not None else "deleted"
     heading = f"## [{version}] - {date}"
     print(f"Assembled {len(fragments)} fragment(s) into `{heading}` in {target}; {done} them.")
-    return []
+    return undeleted
 
 
 def main(argv: list[str]) -> int:
@@ -263,6 +335,7 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     checking = commands.add_parser("check", allow_abbrev=False, help="check the fragments")
     checking.add_argument("--no-fragments", action="store_true", help="fail while one is left")
+    checking.add_argument("--version", help="X.Y.Z, which Cargo.toml and the newest section name")
     assembling = commands.add_parser("assemble", allow_abbrev=False, help="write a release")
     assembling.add_argument("--version", required=True, help="X.Y.Z or X.Y.Z-rc.N, as Cargo.toml")
     assembling.add_argument("--date", help="YYYY-MM-DD, today's in UTC without it")
@@ -270,9 +343,11 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
     if args.command == "check":
-        failures = check(root, args.no_fragments)
+        failures = check(root, args.no_fragments, args.version)
         if not failures:
-            print(f"Changelog fragments OK{', none left' if args.no_fragments else ''}.")
+            none = ", none left" if args.no_fragments else ""
+            named = f", and Cargo.toml and CHANGELOG.md name {args.version}" if args.version else ""
+            print(f"Changelog fragments OK{none}{named}.")
     else:
         today = datetime.datetime.now(datetime.UTC).date().isoformat()
         date = args.date if args.date is not None else today
@@ -314,6 +389,14 @@ BAD_VERSIONS = (
 )
 BAD_DATES = ("2026-13-01", "2026-02-30", "2026-1-05", "today", "")
 SORTED = ("0.1", "0.1.1", "0.2.0-rc.1", "0.2.0-rc.2", "0.2.0-rc.10", "0.2.0", "0.10.0", "1.0.0")
+# Other `version` keys before the workspace's own, which a reader of the text alone could take.
+DECOY = (
+    '# version = "9.9.9"\n[workspace]\nmembers = ["crates/*"]\n\n[workspace.dependencies]\n'
+    'serde = { version = "9.9.9" }\ntokio = { version = "9.9.8", features = ["rt"] }\n\n'
+    '[workspace.package]\nversion = "0.2.0"\n'
+)
+# The permissions the tree's CHANGELOG.md starts with: unusual, so a rewrite that loses them shows.
+MODE = 0o640
 
 
 def expected(version: str) -> str:
@@ -334,10 +417,20 @@ def released(version: str) -> str:
     return f"{HEAD}## [{version}] - 2026-12-29\n\n### Added\n\n- Done.\n\n{FIRST}"
 
 
-def snapshot(folder: Path) -> dict[str, bytes]:
-    """Every file the program may change or delete, by its path under the tree."""
-    files = [folder / "CHANGELOG.md", folder / "Cargo.toml", *(folder / "changelog.d").iterdir()]
-    return {str(path.relative_to(folder)): path.read_bytes() for path in files if path.exists()}
+def snapshot(folder: Path) -> dict[str, tuple[bytes, int]]:
+    """Every file at the top of the tree and in changelog.d/, by its path under the tree, with its
+    bytes and permissions: what the program may change, delete or leave behind."""
+    files = [*folder.iterdir(), *(folder / "changelog.d").iterdir()]
+    return {
+        str(path.relative_to(folder)): (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
+        for path in files
+        if path.is_file()
+    }
+
+
+def today() -> str:
+    """Today's date in UTC, as the program dates a section without --date."""
+    return datetime.datetime.now(datetime.UTC).date().isoformat()
 
 
 def self_test() -> int:
@@ -349,17 +442,20 @@ def self_test() -> int:
     if order("0.1") is not None or order("0.1", short=True) != order("0.1.0"):
         failures.append("FAIL: changelog only_a_heading_names_x_y, and it is x_y_0")
 
+    mask = os.umask(0)
+    os.umask(mask)
     with tempfile.TemporaryDirectory() as scratch:
         trees = 0
 
         def case(name: str, args: list[str], status: int, says: str, *, cargo: str = "0.2.0",
                  manifest: str | None = None, changelog: str = HEAD + FIRST,
                  fragments: dict[str, str] = FRAGMENTS, wrote: str | None = None,
-                 output: bool = False) -> None:
-            """Run the program on a new tree and compare its status, its words and the tree after.
-            The tree's Cargo.toml names cargo, or is manifest. With wrote, CHANGELOG.md holds it
-            after and only the README is left in changelog.d/; with output too, the file at
-            --output holds it instead and the tree is as before."""
+                 output: bool = False) -> str:
+            """Run the program on a new tree and compare its status, its words and the tree after;
+            return its words. The tree's Cargo.toml names cargo, or is manifest. With wrote,
+            CHANGELOG.md holds it after, with the permissions it had, and only the README is left
+            in changelog.d/; with output too, a new file at --output holds it instead, with the
+            permissions of any new file, and the tree is as before. Nothing is left behind."""
             nonlocal trees
             trees += 1
             folder = Path(scratch, f"tree-{trees}")
@@ -368,6 +464,7 @@ def self_test() -> int:
             program.write_bytes(Path(__file__).read_bytes())
             (folder / "Cargo.toml").write_text(manifest or CARGO.format(cargo), encoding="utf-8")
             (folder / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
+            (folder / "CHANGELOG.md").chmod(MODE)
             (folder / "changelog.d").mkdir()
             (folder / "changelog.d" / "README.md").write_text("# Fragments\n", encoding="utf-8")
             for fragment, text in fragments.items():
@@ -386,15 +483,16 @@ def self_test() -> int:
             after = dict(before)
             if wrote is not None and not output:
                 after = {path: text for path, text in before.items() if "/" not in path}
-                after["CHANGELOG.md"] = wrote.encode()
+                after["CHANGELOG.md"] = (wrote.encode(), MODE)
                 after["changelog.d/README.md"] = before["changelog.d/README.md"]
             got = snapshot(folder)
             if got != after:
                 differ = sorted(path for path in {*got, *after} if got.get(path) != after.get(path))
                 failures.append(f"FAIL: changelog {name}: these files are not as expected {differ}")
-            written = out.read_text(encoding="utf-8") if out.exists() else None
-            if output and wrote is not None and written != wrote:
+            written = (out.read_bytes(), stat.S_IMODE(out.stat().st_mode)) if out.exists() else None
+            if output and wrote is not None and written != (wrote.encode(), 0o666 & ~mask):
                 failures.append(f"FAIL: changelog {name}: --output does not hold what is expected")
+            return said
 
         def assembling(version: str, *more: str) -> list[str]:
             return ["assemble", "--version", version, "--date", "2026-12-30", *more]
@@ -413,8 +511,25 @@ def self_test() -> int:
              changelog=candidate, wrote=HEAD + expected("0.2.0") + candidate.removeprefix(HEAD))
         case("the_first_section_of_a_changelog", assembling("0.2.0"), 0, "Assembled",
              changelog=HEAD, wrote=HEAD + expected("0.2.0").removesuffix("\n"))
-        case("without_a_date_the_day_is_today", ["assemble", "--version", "0.2.0"], 0,
-             "Assembled 7 fragment(s) into `## [0.2.0] - 20", output=True)
+        # The day is taken before the run and after it, so a run over midnight in UTC passes.
+        first = today()
+        said = case("without_a_date_the_day_is_today_in_utc", ["assemble", "--version", "0.2.0"], 0,
+                    "Assembled 7 fragment(s)", output=True)
+        if not any(f"`## [0.2.0] - {day}`" in said for day in (first, today())):
+            failures.append(f"FAIL: changelog the_day_is_today_in_utc: got {said}")
+        case("other_version_keys_in_the_manifest_are_not_the_workspace_version",
+             assembling("0.2.0"), 0, "Assembled", manifest=DECOY,
+             wrote=HEAD + expected("0.2.0") + FIRST)
+        case("a_dependency_version_in_the_manifest_is_refused", assembling("9.9.9"), 1,
+             "is not the workspace version in Cargo.toml, 0.2.0", manifest=DECOY)
+        missing = str(Path(scratch, "missing", "out.md"))
+        case("a_write_that_fails_changes_nothing", assembling("0.2.0", "--output", missing), 1,
+             "was not written, and nothing changed")
+        # Not tested here: that the fragments are deleted only once the new changelog is in place,
+        # and that one already gone counts as deleted. A delete or a rename fails on its own only
+        # in a folder its user cannot write, and the gate also runs as root (docs/testing.md, "As
+        # root"), whom folder permissions do not stop, so such a test would pass there for the
+        # wrong reason. The program carries no hook to make it fail instead.
         # Versions and dates it refuses.
         for version in BAD_VERSIONS:
             case(f"the_version_{version!r}_is_refused", assembling(version), 1,
@@ -467,6 +582,30 @@ def self_test() -> int:
              "Changelog fragments OK, none left.", fragments={})
         for fragment, (text, says) in BROKEN.items():
             case(f"check_refuses_{fragment}", ["check"], 1, says, fragments={fragment: text})
+        # Before a tag: Cargo.toml, the newest section and the tag name one version.
+        tagging = ["check", "--no-fragments", "--version", "0.2.0"]
+        case("before_a_tag_the_three_agree", tagging, 0,
+             "none left, and Cargo.toml and CHANGELOG.md name 0.2.0", fragments={},
+             changelog=released("0.2.0"))
+        case("before_a_tag_cargo_names_another_version", tagging, 1,
+             "the workspace version in Cargo.toml is 0.2.1, not 0.2.0", cargo="0.2.1", fragments={},
+             changelog=released("0.2.0"))
+        case("before_a_tag_the_newest_section_is_older", tagging, 1,
+             "the newest section of CHANGELOG.md is `## [0.1] - 2026-12-20`, not 0.2.0",
+             fragments={})
+        case("before_a_tag_the_newest_section_is_newer", tagging, 1,
+             "the newest section of CHANGELOG.md is `## [0.3.0] - 2026-12-29`, not 0.2.0",
+             fragments={}, changelog=released("0.3.0"))
+        case("before_a_tag_the_short_heading_is_not_0_1_0",
+             ["check", "--version", "0.1.0"], 1, "is `## [0.1] - 2026-12-20`, not 0.1.0",
+             cargo="0.1.0", fragments={})
+        case("before_a_tag_a_changelog_without_a_section", tagging, 1,
+             "CHANGELOG.md has no section, so none for 0.2.0", fragments={}, changelog=HEAD)
+        case("before_a_tag_a_fragment_is_left", tagging, 1, "7 fragment(s) left",
+             changelog=released("0.2.0"))
+        case("before_a_tag_the_version_is_in_another_form", ["check", "--version", "v0.2.0"], 1,
+             "--version 'v0.2.0' is not X.Y.Z or X.Y.Z-rc.N", fragments={},
+             changelog=released("0.2.0"))
         # Command lines it does not take.
         unknown = ([], ["assemble"], ["check", "--all"], ["assemble", "--ver", "0.2.0"], ["show"])
         for args in unknown:

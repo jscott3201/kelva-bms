@@ -6,8 +6,9 @@ into `development`, so that the next release can merge. The release workflow tha
 publishes from a tag is designed in [`releases-and-channels.md`](design/releases-and-channels.md) and
 not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md).
 
-The commands here are git, `gh` and [`scripts/changelog.py`](../scripts/changelog.py), whose header
-lists everything it refuses. The build, lint and test commands are the gate's: run
+The lead prepares the release and merges its pull requests; the owner chooses when to release and
+creates the tag. The commands here are git, `gh` and [`scripts/changelog.py`](../scripts/changelog.py),
+whose header lists everything it refuses. The build, lint and test commands are the gate's: run
 `bash .agents/gate.sh` and read the script, never a copy of it.
 
 ## One version, one form
@@ -23,6 +24,8 @@ lists everything it refuses. The build, lint and test commands are the gate's: r
   version `0.1.0`. Neither changes, and `assemble` reads `## [0.1]` as `0.1.0`.
 - Between releases, `development` builds carry the version of the last release, or of the one being
   prepared.
+- The `version` in `web/package.json` and `guide/package.json` belongs to private packages that
+  nothing publishes. It is not the release version, and nobody bumps it.
 
 ## Before you start
 
@@ -33,32 +36,45 @@ lists everything it refuses. The build, lint and test commands are the gate's: r
 
 ## 1. Prepare the changelog on a branch
 
-Cut `release/assemble-the-changelog` from `development`
-(`git fetch origin && git switch -c release/assemble-the-changelog origin/development`).
+Cut `release/assemble-the-changelog` from `development` in a worktree of its own, never by switching
+branches in a checkout that others use:
+`git fetch origin && git worktree add -b release/assemble-the-changelog <path> origin/development`.
 
 1. **Set the version.** Set `version` in the root `Cargo.toml` to `X.Y.Z` and run
    `cargo update --workspace`, which changes only the workspace's own entries in `Cargo.lock`. The gate
    refuses a lockfile that is out of date.
 2. **Read the section first.**
-   `python3 scripts/changelog.py assemble --version X.Y.Z --output <file>` writes the whole new
-   changelog to `<file>` and changes nothing else. Correct a fragment that no longer holds, such as one
-   that says a part is not there yet which this release has, in the fragment itself, and read again.
-3. **Assemble.** `python3 scripts/changelog.py assemble --version X.Y.Z` writes the section under
-   `## [Unreleased]` and deletes the fragments it took. It refuses, and changes nothing, a version that
-   is not in the form above, is not the one in `Cargo.toml`, or is not newer than every section already
-   there, as well as a broken fragment, no fragment at all, and text under `## [Unreleased]`.
+   `python3 scripts/changelog.py assemble --version X.Y.Z --date YYYY-MM-DD --output <file>` writes
+   the whole new changelog to `<file>` and changes nothing else. Pass `--date` with the day the
+   release is meant to be tagged: without it, the date is today's in UTC. Correct a fragment that no
+   longer holds, such as one that says a part is not there yet which this release has, in the
+   fragment itself, and read again.
+3. **Assemble.** `python3 scripts/changelog.py assemble --version X.Y.Z --date YYYY-MM-DD` writes the
+   section under `## [Unreleased]` and deletes the fragments it took. It refuses, and writes nothing,
+   a version that is not in the form above, is not the one in `Cargo.toml`, or is not newer than every
+   section already there, as well as a broken fragment, no fragment at all, and text under
+   `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
+   delete afterwards is named.
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`,
-   says what the release is for and who it is for, as `## [0.1]` does. It is the only text written by
-   hand: every entry comes from a fragment.
+   says what the release is for and who it is for, as `## [0.1]` does. Apart from a late change's
+   bullet (below), it is the only text written by hand: every entry comes from a fragment.
 5. **Open the pull request.** Commit `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the deleted
    fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
    `CI OK` is green. A change to the root `Cargo.toml` starts both Rust jobs from a cold cache
    ([`testing.md`](testing.md), "Caches"), so expect a slow run.
 
-From that merge until the release pull request merges, nothing else merges into `development`: the
-release would carry a change that its section does not list, and the change's fragment would be left
-over.
+From that merge until the sync in step 5 merges, only pull requests for the release itself merge
+into `development`: the preparation pull request, a late change the release must carry, and the
+sync. Anything else would go out in the release without a line in its section, leave its fragment
+over, or put the sync behind `development`.
+
+**A late change.** A change that the release must carry after the preparation pull request merged
+writes its fragment as usual and then moves the bullet by hand into the assembled section, under its
+`###` heading (added in the order of the sections where the section has none yet) and in the order of
+issue numbers, and deletes the fragment. Its reviewer checks the bullet against the fragment rules in
+[`changelog.d/README.md`](../changelog.d/README.md). This and the highlights are the only hand edits
+to `CHANGELOG.md`.
 
 ## 2. Open and merge the release pull request
 
@@ -67,15 +83,17 @@ body gives the highlights and points at the section in `CHANGELOG.md`.
 
 Before it merges:
 
-- `python3 scripts/changelog.py check --no-fragments` passes on its head.
+- `python3 scripts/changelog.py check --no-fragments --version X.Y.Z` passes on its head: no
+  fragment is left, and `Cargo.toml` and the newest section of `CHANGELOG.md` both name `X.Y.Z`.
 - `CI OK` reported green on its head.
 - An ARM64 run on `development` (`gh workflow run arm64-tests.yml --ref development`) is green. The
   rule is about the merge commit (step 3), but a failure costs less here, before anything reaches
   `main`.
 
-Merge it with the **merge-commit** method, never squashed. The merge commit it leaves on `main` is the
-commit that the ARM64 run and the tag name. Because `main` was an ancestor of `development`, that
-commit's tree is the head's tree.
+The lead merges it with the **merge-commit** method, never squashed:
+`gh pr merge <number> --merge --match-head-commit <head commit>`. The merge commit it leaves on
+`main` is the commit that the ARM64 run and the tag name. Because `main` was an ancestor of
+`development`, that commit's tree is the head's tree.
 
 ## 3. Check the merge commit on `main`
 
@@ -86,8 +104,9 @@ finds nothing and reports no error.
 1. **`CI OK`.** Confirm that it reported green on the merge commit:
    `gh run list --workflow gate.yml --commit <merge commit>`.
 2. **ARM64.** Start the ARM64 run on it while `main` still points at it:
-   `gh workflow run arm64-tests.yml --ref main`. The run's title and summary name the commit it tested;
-   check that it is the merge commit.
+   `gh workflow run arm64-tests.yml --ref main`. Find it with
+   `gh run list --workflow arm64-tests.yml --commit <merge commit>`; its title and summary name the
+   commit it tested, which must be the merge commit.
 3. **The counts.** nextest's summary and the doctest results of the ARM64 run must equal those of the
    Gate run's `rust-test` job on the same commit ([`testing.md`](testing.md), "ARM64 before a
    release"). If `rust-test` was skipped or never ran on that commit, start the Gate workflow by hand on
@@ -102,8 +121,9 @@ If either run is red, or the counts differ, do not tag: bring it to the owner.
 Only the owner creates the tag. One tag ruleset lets only a repository administrator create a `v*`
 tag, and another keeps every `v*` tag from being moved or deleted, by anyone. Before tagging, check:
 
-- In a checkout of the merge commit, `python3 scripts/changelog.py check --no-fragments` passes,
-  `Cargo.toml` says `X.Y.Z` and `CHANGELOG.md` has `## [X.Y.Z]`.
+- In a checkout of the merge commit, with the version the tag will name,
+  `python3 scripts/changelog.py check --no-fragments --version X.Y.Z` passes. Then the tag,
+  `Cargo.toml` and the newest section of `CHANGELOG.md` agree, and no fragment is left.
 - The comment with the counts is on the release pull request, and `CI OK` is green on the commit.
 
 Then tag the merge commit with an annotated tag and push the tag:
@@ -126,21 +146,26 @@ only from a head that is up to date with it, so the next release pull request co
 A pull request from `main` cannot do it: `development` takes only a head that is up to date with it,
 and updating that head would push to `main`, which is protected. Instead:
 
-1. Cut `ci/bring-main-into-development` from `development`:
-   `git fetch origin && git switch -c ci/bring-main-into-development origin/development`.
+1. Cut `ci/bring-main-into-development` from `development`, in a worktree of its own:
+   `git fetch origin && git worktree add -b ci/bring-main-into-development <path> origin/development`.
 2. `git merge --no-ff origin/main -m "Merge main (vX.Y.Z) into development"`. It merges cleanly, since
    `development` already holds everything on `main` but the merge commit.
 3. Run the gate's hygiene part (`bash .agents/gate.sh hygiene`), push, and open a pull request into
    `development` titled `ci: bring main back into development`.
-4. Merge it with the **merge-commit** method. It is the one pull request into `development` that is
-   not squashed: a squash copies the change, here none, and leaves `main`'s commit outside
-   `development`'s history, so the next release would still be blocked.
+4. The lead merges it with the **merge-commit** method:
+   `gh pr merge <number> --merge --match-head-commit <head commit>`. It is the one pull request into
+   `development` that is not squashed: a squash copies the change, here none, and leaves `main`'s
+   commit outside `development`'s history, so the next release would still be blocked.
 5. Check that `git fetch origin && git merge-base --is-ancestor origin/main origin/development`
    succeeds.
 
+If `development` moves before the sync merges, bring the branch up to date only by merging
+`development` into it (`git merge origin/development`), never by a rebase or a squash: either would
+leave `main`'s commit out of the branch.
+
 ## Candidates
 
-A candidate takes the same steps with its own version, `X.Y.Z-rc.N`, in `Cargo.toml`, its heading and
-its tag. `assemble` takes that form, orders a candidate before its release, and orders `rc.10` after
-`rc.9`. The design note says which releases have candidates ("Channels and the release index"). How a
-release's section takes in the sections of its candidates is not settled yet.
+Stop and ask the owner before the first `-rc`. How a candidate is prepared, and how a release's
+section takes in the sections of its candidates, is not settled; a follow-up issue settles it. The
+design note says which releases have candidates ("Channels and the release index"). The script
+already takes the form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.
