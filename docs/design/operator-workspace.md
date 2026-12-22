@@ -41,7 +41,7 @@ The workspace is an API client with no private route (AIO-18). Every page reads 
 
 ## Scope and what is already settled
 
-This note covers feature set FS-15 (AIO-37): what the operator, the technician and the owner look at every day. It ties together about twenty screens that nine accepted notes already named, and settles the parts nobody owned: navigation and search, generated pages, the point display, the “why” panel, the Now page, the site summary and audit reader, the phone layout, the report view, display of units, language and time, and accessibility. It also carries the short alarm list design that AIO-95 asked for.
+This note covers feature set FS-15 (AIO-37): what the operator, the technician and the owner look at every day. It ties together the screens that accepted notes already named, and settles the parts nobody owned: navigation and search, generated pages, the point display, the “why” panel, the Now page, the site summary and audit reader, the phone layout, the report view, display of units, language and time, and accessibility. It also carries the short alarm list design that AIO-95 asked for.
 
 Out of scope, with the owner: import beyond scan, review and enable, binding, deployment, point checkout, bulk edit and the sequence editor (AIO-176); first boot, sign-in hardening, certificates and the update screens (AIO-177); portfolio views and cross-site scorecards (reserved for a portfolio service); PDF and scheduled reports (FS-16, Next).
 

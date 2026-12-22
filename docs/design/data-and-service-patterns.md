@@ -14,10 +14,10 @@ It decides nothing an accepted note decided. Where it proposes, it says so. Stat
 
 1. **Seven homes of data, each with one job.** The node settings file, the node store, the history store, the log store, the file store, memory, and files written out (exports, bundles, snapshot memory tier). Every table belongs to one home and one crate.
 2. **Eight record kinds.** Every table is one of: entity, content revision, operated record, ledger record, append-only log, queue, derived, runtime. The kind fixes its identity, whether it may change, whether it may be deleted, how it is journaled and where it is exported. A new table picks its kind first.
-3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Twenty-three records in the notes have no rule yet; the note proposes nineteen prefixes and keys the rest by parent or digest.
+3. **One identity rule.** Mint a prefix id for anything another crate, the API or the journal names. A row reached only through its parent is keyed by parent id and ordinal. Immutable content is named by its SHA-256. Some records in the notes had no rule; the note proposes a prefix for most of them and keys the rest by parent or digest.
 4. **Node store conventions** that every crate follows: one SQLite file, a connection per crate, table names prefixed by crate, strict tables, ids as text, units in column names, enumerations as one word shared with the API, immediate transactions, full durability, short write transactions, and a shape check that refuses a store of another layout. The first table (AIO-70) already does most of this; the note makes it the rule and moves the opener to `kelva-base`.
 5. **One journal envelope.** AIO-79’s entry and AIO-17’s audit envelope differ today. One merged envelope, appended through the caller’s own transaction.
-6. **Fifteen service patterns,** most already visible in the merged code: ports given at construction, a synchronous core that takes time as an argument, one-way handles, one owner per fact, bounded queues that drop and count, typed refusals, a common prepare and apply contract for configuration, and every service a supervised child.
+6. **Service patterns,** most already visible in the merged code: ports given at construction, a synchronous core that takes time as an argument, one-way handles, one owner per fact, bounded queues that drop and count, typed refusals, a common prepare and apply contract for configuration, and every service a supervised child.
 7. **Ontology alignment by a term ledger.** Every IRI the node writes into a graph, an export or an API resource is listed in one checked-in file and checked by the gate against the pinned vocabulary. The per-revision model graph stays model-only. Operations facts (cases, claims, schedules, programs) are exported as an as-of snapshot, because they are not revisioned.
 8. **Two asks of the ontology** come out of the check: a fault case should cite the engine version beside the content id (#43), and a command claim needs an outcome for a write that got no answer (#44).
 
@@ -67,7 +67,7 @@ A new table’s issue names its kind. A reviewer then checks the eight columns a
 
 ## Identity
 
-The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, one id in every surface. What no note says is which records get a minted id at all. The register in `kelva-base` has 31 kinds; the notes name about a dozen more records with no rule for them.
+The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, one id in every surface. What no note says is which records get a minted id at all. The register in `kelva-base` is the list of kinds; the notes name more records, with no rule for them.
 
 **The rule (proposed).** Pick the first that fits:
 
@@ -227,7 +227,7 @@ AIO-79 describes a journal entry with seven fields. AIO-17 describes the audit r
 
 ## Service patterns
 
-Fifteen patterns recur across the notes and the merged code. A new service follows all of them unless its issue says why not. None is new; the point of the list is that the next six crates start from it instead of finding it again.
+These patterns recur across the notes and the merged code. A new service follows all of them unless its issue says why not. None is new; the point of the list is that the next six crates start from it instead of finding it again.
 
 | # | Pattern | The rule | Where it already is |
 | --- | --- | --- | --- |

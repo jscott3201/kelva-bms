@@ -28,8 +28,9 @@ other lane depends on: the gate, CI and release.
 ## Read first
 
 1. `AGENTS.md` (already loaded) and the brief for your issue.
-2. `.claude/rules/node.md`, which loads when you open your paths: the AIO-17 configuration and
-   identity rules, the AIO-177 lifecycle rules and the repository's CI rules.
+2. `.claude/rules/base.md`, `node.md`, `cli.md` and `tooling.md`, which load when you open their
+   paths: the AIO-17 configuration and identity rules, the AIO-537 supervision rules, the AIO-177
+   lifecycle rules and the repository's CI rules.
    The notes behind them are listed in `docs/design/README.md`, under "Platform".
    Read the sections your issue touches; the note wins where a rule is shorter.
 3. `.agents/gate.sh` and `.github/workflows/gate.yml` (and `scripts/ci-lanes.sh`, `docs/testing.md`) before any change to either.

@@ -23,18 +23,20 @@ layers restate the parts of the others that bind them.
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [AI-optional control](ai-optional-control.md) | AIO-6 | AI is an optional client of the node, never part of the control loop: every building runs, alarms and is fully operable with AI off |
-| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, fifteen service patterns and the term ledger |
+| [Data schema and service patterns](data-and-service-patterns.md) | AIO-446 | Where data lives and how it is kept: record kinds, ids, the node store's conventions, the journal envelope, the service patterns and the term ledger |
 | [Configuration and identity](configuration-identity.md) | AIO-17 | One revisioned site configuration in the node's store, ids that never change, and the files, the backup bundle and the running node checked against each other by digest |
 | [Settings and rights](settings-and-rights.md) | AIO-548 | One settings register and one rights register declared in code: every tunable's default, bounds, safer direction and scopes; who changes each settings group; which rights an agent may never hold; how settings meet Cedar |
-| [Threat model and security test plan](threat-model.md) | AIO-409 | Who attacks the node and how, findings F1 to F10, suites S1 to S12, and the security gate each milestone must pass |
+| [Threat model and security test plan](threat-model.md) | AIO-409 | Who attacks the node and how, the findings (F), the test suites (S), and the security gate each milestone must pass |
 | [Performance budget per hardware class](performance-budget.md) | AIO-393 | What the node must carry on three classes of hardware (memory, flash writes, timing) and what the bench proves before each milestone tag |
 | [Units, locale and time](units-locale-time.md) | AIO-408 | Values kept in the point's own unit and times as UTC instants, converted only where a person or a caller reads them; the clocks and lost time |
 | [Remote administration](remote-administration.md) | AIO-560 | How the node tells remote from local: origin remote for every road from outside (a remote interface, declared remote ranges, the site link), decided per request; the remote flag, access windows and the remote ceiling with its fixed floors; identity providers marked by party; passkeys; the toolbox engineering mode and BACnet routing sessions |
 
 ## Platform: `kelva-base`, `kelva-node`, `kelva-cli`
 
-Path rule: [`node.md`](../../.claude/rules/node.md), which also covers the gate, CI and the
-workspace manifests. Configuration and identity, under Start here, is this layer's note too.
+Path rules: [`base.md`](../../.claude/rules/base.md) for all three crates,
+[`node.md`](../../.claude/rules/node.md) and [`cli.md`](../../.claude/rules/cli.md) for their own, and
+[`tooling.md`](../../.claude/rules/tooling.md) for the gate, CI and the workspace manifests.
+Configuration and identity, under Start here, is this layer's note too.
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
@@ -129,7 +131,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
 
 Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands fall under
-[`node.md`](../../.claude/rules/node.md).
+[`cli.md`](../../.claude/rules/cli.md).
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
@@ -169,6 +171,13 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
   it as a source. The hygiene gate refuses a note this index does not link and a link into the
   notes that leads to no file
   ([`scripts/check-design-index.py`](../../scripts/check-design-index.py)).
+- **No stated totals.** A note points at a list and does not say how long it is: two pull requests
+  open at once would each count from the same base. A number that names one entry, such as a case, is
+  fine.
+- **Path rules stay short.** A rule in `.claude/rules/` holds what binds code that exists, or code
+  that the next releases add, in at most 12 KiB, which the same script checks. The detail of a later
+  release waits in its note, and the table at the end of the rule names the release and the note. The
+  design lead moves it into the rule when that release opens.
 - **Wording.** Rules 13 and 14 of `AGENTS.md` apply: a general term rather than another company's
   product name, and never text from a licensed standard.
 - **Where they came from.** The first twenty notes were exported on 2026-12-19 from the documents
