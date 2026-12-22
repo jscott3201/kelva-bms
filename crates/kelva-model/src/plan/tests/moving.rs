@@ -152,16 +152,15 @@ fn a_field_that_somebody_else_has_changed_is_shown_when_the_draft_undoes_it() {
     let edit = json!([["point", pt(1), { "name": "Blower", "unit": "DEG_C" }]]);
     let draft = site.change(draft, &edit);
     site.head(Some(1), &points("Fan", "DEG_F"));
-    let row = &site.plan(draft).rows[0];
-    let fields = row.fields().map(|field| {
-        let of = [field.read, field.before, field.after];
-        (field.name, of.map(|value| value.and_then(Value::as_str)))
-    });
-    let expected = [
-        ("name", [Some("Fan"), Some("Fan"), Some("Blower")]),
-        ("unit", [Some("DEG_C"), Some("DEG_F"), Some("DEG_C")]),
-    ];
-    assert_eq!(fields.collect::<Vec<_>>(), expected);
+    let row = site.plan(draft).rows[0].to_string();
+    let expected = format!(
+        "~ point \"{}\", \"Fan\"\n    \
+         Somebody has changed this row since it was read in the site revision 1:\n    \
+         name: was \"Fan\", is \"Fan\" -> \"Blower\"\n    \
+         unit: was \"DEG_C\", is \"DEG_F\" -> \"DEG_C\"\n",
+        pt(1)
+    );
+    assert_eq!(row, expected);
 }
 
 /// Somebody has published another one, and then what was there before. Nobody's change would be undone.
@@ -230,7 +229,7 @@ fn a_change_that_is_not_valid_on_the_new_head_is_refused_though_no_row_is_shared
         let draft = site.open(1);
         let draft = site.change(draft, &changes);
         let plan = site.plan(draft);
-        assert!(plan.findings.is_empty(), "{}", plan.findings);
+        assert!(plan.findings.is_empty(), "{plan}");
         assert!(site.sections_for(&plan.token).is_ok());
         site.head(Some(1), &theirs);
         let Err(PlanRefused::NotValid { head, findings }) = site.sections_for(&plan.token) else {

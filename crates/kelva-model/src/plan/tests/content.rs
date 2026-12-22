@@ -22,6 +22,12 @@ fn a_change_that_was_taken_back_is_in_no_plan() {
     let plan = site.plan(draft);
     assert_eq!(plan.rows, []);
     assert!(plan.changes_nothing());
+    let expected = format!(
+        "{}, revision {}, on the site revision 1: \"Rename the fans\"\n\
+         It changes nothing: the site configuration is already as the draft wants it.\n",
+        draft.id, draft.revision
+    );
+    assert_eq!(plan.to_string(), expected);
     assert_eq!(
         site.sections_for(&plan.token),
         Err(PlanRefused::NothingToChange)
@@ -47,7 +53,7 @@ fn an_id_and_a_word_that_nobody_can_check_are_listed() {
     ]);
     let draft = site.change(draft, &changes);
     let plan = site.writer.read(|moment| plan(moment, draft.id)).unwrap();
-    assert!(plan.findings.is_empty(), "{}", plan.findings);
+    assert!(plan.findings.is_empty(), "{plan}");
     let places = plan.not_checked.first().iter().map(ToString::to_string);
     let of = |number, fields: &[&str]| {
         let fields = fields
@@ -198,6 +204,7 @@ fn a_field_that_nobody_has_changed_is_not_shown() {
     let plan = site.plan(draft);
     let names = plan.rows[0].fields().map(|field| field.name.to_owned());
     assert_eq!(names.collect::<Vec<_>>(), ["name"]);
+    assert!(!plan.to_string().contains("unit"), "{plan}");
 }
 
 /// The draft was begun on a node that knew the record. This one does not, so nobody can say what its rows would do.
@@ -236,16 +243,16 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
     ]);
     let draft = site.change(draft, &changes);
     let plan = site.writer.read(|moment| plan(moment, draft.id)).unwrap();
-    let rows = plan.rows.iter().map(|row| {
-        let is_there = [&row.read, &row.before, &row.after].map(Option::is_some);
-        (is_there, row.has_moved())
-    });
-    let expected = [
-        ([true, true, true], false),
-        ([true, true, false], false),
-        ([false, false, true], false),
-    ];
-    assert_eq!(rows.collect::<Vec<_>>(), expected);
+    let rows: String = plan.rows.iter().map(ToString::to_string).collect();
+    let expected = format!(
+        "~ point \"{}\", \"Fan\"\n    name: \"Fan\" -> \"Blower\"\n\
+         - point \"{}\", \"Pump\"\n    name: \"Pump\" -> nothing\n\
+         + point \"{}\", \"Valve\"\n    name: nothing -> \"Valve\"\n",
+        pt(1),
+        pt(2),
+        pt(3)
+    );
+    assert_eq!(rows, expected);
     let mut found = codes(&plan.findings);
     found.sort_unstable();
     let expected = [1, 2, 3].map(|number| format!("point \"{}\" no_such_record", pt(number)));
