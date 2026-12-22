@@ -73,7 +73,7 @@ A reader must be able to tell “the value did not change” from “the node di
 
 1. **Status marks.** When a point’s quality leaves ok, the recorder writes a sample with the new status and no value. The stretch until the next ok sample is a known gap with a reason.
 2. **Heartbeat.** A series recorded on change still writes its current value at least once per heartbeat period (default 15 minutes). A reader may hold a value forward for at most one heartbeat plus a margin. Beyond that the value is unknown.
-3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. If the recorder itself drops samples under load, it writes an overflow mark on the affected series with a count.
+3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. Where the start time is the earlier of the two, as after a reboot with a clock chip that fell behind, the mark stands at the last committed time and says that its length is unknown; it never runs backwards. If the recorder itself drops samples under load, it writes an overflow mark on the affected series with a count.
 
 Nothing is interpolated or filled in storage. Filling is a choice a reader makes at read time, and the read says so in its result.
 
@@ -218,7 +218,7 @@ Measured: sealed Parquet cost 5.7 to 6.5 bytes a sample. Times took most of it, 
 What this means for hardware:
 
 - **Commodity Linux.** A 256 GB SSD holds the large case for two to three years and the mid case for longer than the hardware will live.
-- **ARM controller hardware.** A 64 GB eMMC, the floor of the edge class, holds the mid case for about five years but not the large case, which needs an external disk or an archive target. Write volume is the other limit on flash: the mid case writes about 150 MB a day to the hot store plus about 25 MB of sealed file and rollups, well inside the 400 MB share, but it should be measured on the chosen board (AIO-136).
+- **ARM controller hardware.** 64 GB of eMMC or SSD, the floor of the edge class, holds the mid case for about five years but not the large case, which needs an external disk or an archive target. So at the edge the disk fills before the flash wears out, which the budget puts at about 10 years ([performance-budget.md](performance-budget.md), “Assumptions on top”). Write volume is the other limit on flash: the mid case writes about 150 MB a day to the hot store plus about 25 MB of sealed file and rollups, well inside the 400 MB share, but it should be measured on the edge reference box (AIO-136).
 - **Memory.** The recorder keeps one small struct per series (last written value and time). The seal job and the reader work one row group at a time. A budget of 64 MB for the service at the mid size, beside the copy of the hot span, is a target to verify.
 
 The bench should replace these numbers. One follow-up issue records a simulated site for a week and reports bytes per sample by point class, seal time, and read time for a one-year chart.
@@ -511,7 +511,7 @@ These are named here and cut in the Site services project once the note is accep
 | v0.12 First release | Compaction and retention rules | Monthly files, rule preview and audit |
 | v0.12 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
 | v0.12 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
-| v0.12 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
+| v0.12 First release | ARM measurement | Size, write volume and read time on the edge reference box (AIO-136) |
 
 The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.8.1 (AIO-124), and timed fast capture for commissioning in v0.7.1 (AIO-129).
 
@@ -546,7 +546,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 - What is said of existing BMS products is from general product knowledge, not from vendor documents read for this note: that a point has no history until one is added, that histories have a record capacity, that a BMS can export histories as BACnet Trend Log objects, and that a Haystack module serves history reads. The owner’s experience should correct these.
 - Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the node can use to propose a point's Trend Log.
 - Binary size and build time added by the `parquet` crate, and its behaviour on 32-bit or small ARM boards.
-- Flash wear on the eventual controller hardware.
+- Flash wear on the edge reference box.
 - How other products size and structure their stores. The comparison in this note is limited to the usual BMS model and to the storage options.
 
 **Related.** Feature set FS-14 (AIO-36), replay feed (AIO-62), alarms and events (AIO-10), API (AIO-18), BMS coexistence (AIO-19), release plan (AIO-20).

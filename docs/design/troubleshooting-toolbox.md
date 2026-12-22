@@ -434,5 +434,5 @@ Not checked, and worth checking before build:
 - Whether bacnet-ops already has a request-rate meter a host can read per device (the TUI’s meter shows agent shares, so something exists). It had no per-request outcome hook; RB-3136 adds request records. Their known limits are filed upstream: concurrent requests inside one charged call do not split the limits wait between them, so the wait by cause is approximate.
 - Whether the frame tap’s timestamps share a clock with the watch hub’s samples, so the log and a capture align without correction.
 - Whether `bacnet-tool` (BBMD survey, command classes) is meant as a library a host may depend on; it is a workspace crate not yet published.
-- How much a 10,000-record exchange ring and a 50,000-frame capture cost on the reference hardware, which is not chosen (AIO-21).
+- How much a 10,000-record exchange ring and a 50,000-frame capture cost on the edge reference box (AIO-21), which nothing has been measured on yet.
 - Every number marked as a guess: the diagnose share, ring sizes, capture bounds, retention, the 20-request line between probe and survey.

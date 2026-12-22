@@ -38,11 +38,15 @@ lead moves the rules in when the release opens.
   of the core parts are constants. A child marks progress on its heartbeat; a silent child is
   stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s. The store has no heartbeat.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
-  store cannot take is logged, not tried again, and counted in the next one. The look and a stop never wait for
-  the store.
+  store cannot take is logged, not tried again, and counted in the next one. At most one entry a minute for each
+  part, with the count of those held back; ended unasked, parked and stopped by a person go at once.
+  The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
-  with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock: not earlier than
-  the build date and the newest entry of an earlier boot, and with no step over 2 s. No service decides on its own.
+  with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock with no step over
+  2 s since. The chip is judged once, at the first look of the boot, and the answer is journaled, a no as well: its
+  own time is at most 30 minutes from the system clock, not earlier than the build date (the commit's time; a build
+  without one trusts no chip) and at most 30 minutes earlier than the newest entry, by sequence number, of an
+  earlier boot. No service decides on its own.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. A service fault restarts the service in place; past its limit it is parked and the core
   runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
