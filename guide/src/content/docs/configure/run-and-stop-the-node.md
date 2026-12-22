@@ -25,7 +25,7 @@ left a value on the device the last time, it may [release that value now](#after
    target/debug/kelva-node --config node.toml
    ```
 
-4. Wait for the line `the node runs`. It names the address of the API.
+4. Wait for the line `the node runs`. A line shortly before it, `the API listens`, has the address of the API in `api`.
 5. [Read a point](/api/read-points-and-follow-the-stream/#read-a-point) to see that its values arrive.
 
 The device need not be there when the node starts. The node asks for it again until it answers.
@@ -115,20 +115,73 @@ the copy was made, that is "without notice", although the run went on.
 
 ## Read the log
 
-The log goes to standard error, with one line for each event. Times are in UTC. A part has a line at the start and one
-each time that its state changes.
+The log goes to standard error, with one line for each event. Times are in UTC. It has a line for each change that the
+node makes to the equipment, and for each change of its own state. It has none for a value that the node reads.
+
+A line that begins with `WARN` or `ERROR` after the time is one that a person should look at. All others have `INFO`.
+
+A part has a line at the start and one each time that its state changes.
 
 | Line | What it tells |
 | --- | --- |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
+| `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
+| `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is its number, `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
 | `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
 | `it did not stop in time, and is given up part=journal` | The disk did not answer for 10 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
+
+The state of a device or of the network can change many times in a second. It has at most one line in a second then.
+`held_back` counts the changes since the line before that have none of their own.
+
+If nobody takes the lines, the node goes on without them. It never waits for its log. When somebody takes them again, a
+line says how many are lost.
+
+### Follow a write
+
+Each write has a line for each thing that happens to it. They have the same `claim`, which is the `id` in the
+[answer to the command](/api/command-a-point/), with the `point` and the `level`.
+
+A write that goes well has four lines: `a write is accepted`, `a write is sent`, `a write is to end` and
+`a write has ended`.
+
+| Line | What it tells |
+| --- | --- |
+| `a write is accepted` | The store has it, and the node now asks the device. `reason` has the first 64 characters of the reason, and `reason_length` counts all of them. |
+| `a write is refused` | The node sent no value. `rule` is the [code of the refusal](/api/command-a-point/#if-a-command-is-refused). |
+| `a write is sent` | The device holds the value. With `outcome="shadowed"` a stronger priority decides, and `shadowed_by` is that priority. |
+| `a write is unconfirmed` | The device did not answer, and the node does not know whether the value is there. It looks again. |
+| `a write has landed` | The node looked again, and the value is there. |
+| `a write has failed` | The value is not in force. [`cause`](#why-a-write-ends) says why. |
+| `a write is shadowed`, `a write is in control` | A stronger priority decides from now on, or none does any more. |
+| `a write is to end` | The node releases the value now, or as soon as the device answers. [`cause`](#why-a-write-ends) says why. |
+| `a write has not ended for a day` | The node could not release the value for 24 hours. Look at the device. |
+| `a write has ended` | The node holds nothing for this write any more. [`cause`](#why-a-write-ends) says why. |
+| `a write is in force again` | A later write should have taken its place, but never reached the device. |
+
+No line has the value or the name of the person who wrote it. The
+[claim](/api/command-a-point/#see-what-came-of-it) has both.
+
+A command that never gets as far as the point has no line: one that the API cannot read, that names no point of the
+node, or that is over a limit such as `commands_per_minute`.
+
+### Why a write ends
+
+| `cause` | What happened |
+| --- | --- |
+| `released` | Somebody released it, or the node was stopped. |
+| `expired` | Its time was over. |
+| `restarted` | The machine started again, or nobody knows whether it did. |
+| `replaced` | A later write on the same point took its place. |
+| `replaced_by_another_writer` | Another system wrote to the same priority. The node leaves that value alone. |
+| `lost` | The device had lost the value, for example after a restart. The node does not write it again. |
+| `write_failed` | The device refused the value, or took it and does not show it. |
+| `write_not_confirmed` | The device never confirmed the value, and it is not there. |
 
 ## When the node does not start
 

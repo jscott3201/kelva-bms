@@ -130,7 +130,7 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
    target/debug/kelva-node --config "$FOLDER/node.toml"
    ```
 
-2. Wait for the line `the node runs`. It names the API: `api=127.0.0.1:8470`.
+2. Wait for the line `the API listens api=127.0.0.1:8470`. From then on the API answers.
 3. Wait for the line with `device` and `state="online"`. It comes within a few seconds.
 
 [Run the node and stop it](/configure/run-and-stop-the-node/) explains the other lines of the log.
