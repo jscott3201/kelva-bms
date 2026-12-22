@@ -143,21 +143,15 @@ impl Parts {
         let mut stopped = Stopped::default();
         if let Some(Api { stop, mut task }) = self.api {
             let _ = stop.send(());
-            stopping
-                .step(Part::Api, specs::API.stop_limit, task.end())
-                .await;
+            stopping.step(Part::Api, task.end()).await;
         }
         if let Some(scan) = self.scan {
             let stop = move || scan.stop().map_err(|died| died.to_string());
-            stopping
-                .thread(Part::Scan, specs::SCAN.stop_limit, stop)
-                .await;
+            stopping.thread(Part::Scan, stop).await;
         }
         if let Some(Recorded { recording, .. }) = self.recording {
             let stop = move || recording.stop().map_err(|died| died.to_string());
-            stopped.events = stopping
-                .thread(Part::Recorder, specs::RECORDER.stop_limit, stop)
-                .await;
+            stopped.events = stopping.thread(Part::Recorder, stop).await;
             tell_of_lost_events(stopped.events);
         }
         if let Some(authority) = self.authority {
@@ -176,15 +170,11 @@ impl Parts {
                     Ok(())
                 }
             };
-            stopping
-                .step(Part::Driver, specs::DRIVER.stop_limit, stop)
-                .await;
+            stopping.step(Part::Driver, stop).await;
         }
         if let Some(mut collection) = self.collection {
             let end = collection.end();
-            stopping
-                .step(Part::Collection, specs::COLLECTION.stop_limit, end)
-                .await;
+            stopping.step(Part::Collection, end).await;
         }
         if let Some(entries) = stopping.supervisor.take_entries() {
             let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
@@ -195,9 +185,7 @@ impl Parts {
                 drop(store);
                 Ok(())
             };
-            stopping
-                .thread(Part::Store, specs::STORE.stop_limit, close)
-                .await;
+            stopping.thread(Part::Store, close).await;
         }
         stopped.locks = self.locks;
         stopped.steps = stopping.steps;
@@ -228,12 +216,21 @@ struct Stopping {
 }
 
 impl Stopping {
-    /// Waits until `work` has ended the part, for `limit` at most. An error of `work` says why the part had ended
-    /// before.
+    /// Waits until `work` has ended the part, for [as long as it may take](specs::stop_limit). An error of `work` says
+    /// why the part had ended before.
     async fn step<T>(
         &mut self,
         part: Part,
+        work: impl Future<Output = Result<T, String>>,
+    ) -> Option<T> {
+        self.step_within(specs::stop_limit(part), part, work).await
+    }
+
+    /// Does the same, for `limit` at most.
+    async fn step_within<T>(
+        &mut self,
         limit: Duration,
+        part: Part,
         work: impl Future<Output = Result<T, String>>,
     ) -> Option<T> {
         self.supervisor.stops(part);
@@ -270,7 +267,7 @@ impl Stopping {
     /// Writes the last entry of this start by `write`, where it may block. Nothing else of the stop depends on it.
     async fn journal(&mut self, write: impl FnOnce() -> Result<(), String> + Send + 'static) {
         let write = spawn_blocking(write);
-        let end = match timeout(specs::JOURNAL, write).await {
+        let end = match timeout(specs::stop_limit(Part::Journal), write).await {
             Ok(Ok(Ok(()))) => StepEnd::InOrder,
             Ok(Ok(Err(why))) => StepEnd::NotStored(why),
             Ok(Err(error)) => StepEnd::NotStored(cause_of(error)),
@@ -283,11 +280,10 @@ impl Stopping {
     async fn thread<T: Send + 'static>(
         &mut self,
         part: Part,
-        limit: Duration,
         work: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Option<T> {
         let work = async { spawn_blocking(work).await.map_err(cause_of).flatten() };
-        self.step(part, limit, work).await
+        self.step(part, work).await
     }
 
     /// Releases every claim and ends the command path. Gives what is left of the claims.
@@ -313,7 +309,7 @@ impl Stopping {
                 biased;
                 ended = path.end() => Some(ended),
                 // When this takes too long, the claims that are left say so.
-                _ = timeout(specs::COMMANDS.stop_limit - PATH, release) => None,
+                _ = timeout(specs::stop_limit(Part::Commands) - PATH, release) => None,
             };
             path.cut_off();
             let end = async {
@@ -321,7 +317,7 @@ impl Stopping {
                 let _ = path.end().await;
                 had_ended.map_or(Ok(()), |ended| ended.and(Err(ENDED.to_owned())))
             };
-            self.step(Part::Commands, PATH, end).await;
+            self.step_within(PATH, Part::Commands, end).await;
         }
         // What it has in memory is there after its end too.
         let left = ClaimsLeft::of(&commands);
@@ -351,17 +347,96 @@ pub(super) fn cause_of(error: JoinError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::future::{pending, ready};
+    use std::pin::pin;
+    use std::sync::mpsc;
+
     use kelva_base::clock::Clock;
+    use tokio::time::advance;
 
     use super::*;
+    use crate::node::tests::building::Building;
 
-    #[tokio::test]
-    async fn a_panic_while_the_last_entry_is_written_is_told_as_no_entry() {
-        let mut stopping = Stopping {
+    fn stopping() -> Stopping {
+        Stopping {
             supervisor: Supervisor::start(Clock::system()).unwrap(),
             ended: None,
             steps: Vec::new(),
+        }
+    }
+
+    /// How many seconds `step` takes. A thread that hangs keeps Tokio's clock from going on by itself.
+    async fn seconds_of<T>(step: impl Future<Output = T>) -> u64 {
+        let mut step = pin!(step);
+        for passed in 0..1000 {
+            select! {
+                biased;
+                _ = &mut step => return passed,
+                () = ready(()) => {}
+            }
+            advance(seconds(1)).await;
+        }
+        panic!("it is not given up");
+    }
+
+    /// Every step gets its time here. Which part a step is for is in its result.
+    #[tokio::test(start_paused = true)]
+    async fn a_step_that_hangs_is_given_up_after_the_time_of_its_part() {
+        let mut stopping = stopping();
+        let (go_on, hang) = mpsc::channel::<()>();
+        let hang = Arc::new(std::sync::Mutex::new(hang));
+        let hangs = || {
+            let hang = Arc::clone(&hang);
+            move || {
+                let _ = hang.lock().unwrap().recv();
+                Ok(())
+            }
         };
+        let tasks = [(Part::Api, 12), (Part::Driver, 5), (Part::Collection, 2)];
+        for (part, limit) in tasks {
+            let took = seconds_of(stopping.step::<()>(part, pending())).await;
+            assert_eq!(took, limit, "{part}");
+        }
+        for (part, limit) in [(Part::Scan, 3), (Part::Recorder, 12), (Part::Store, 5)] {
+            let took = seconds_of(stopping.thread(part, hangs())).await;
+            assert_eq!(took, limit, "{part}");
+        }
+        assert_eq!(seconds_of(stopping.journal(hangs())).await, 12);
+        drop(go_on);
+        let given_up = |(_, end): &(Part, StepEnd)| *end == StepEnd::TookTooLong;
+        assert_eq!(stopping.steps.len(), 7);
+        assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
+    }
+
+    /// What runs where it may block cannot be cut off once it has begun, such as a call to a disk that hangs.
+    #[tokio::test(start_paused = true)]
+    async fn a_path_that_goes_on_when_it_is_cut_off_is_given_up_after_two_seconds() {
+        let (_building, mut node) = Building::with_node().await;
+        let mut authority = node.node.parts.authority.take().unwrap();
+        let (go_on, hang) = mpsc::channel::<()>();
+        let (begins, begun) = oneshot::channel();
+        let hangs = move || {
+            let _ = begins.send(());
+            let _ = hang.recv();
+            Ok(())
+        };
+        authority.path = Some(Task {
+            running: spawn_blocking(hangs),
+            ended: None,
+        });
+        // One that no thread has taken yet is over as soon as it is cut off.
+        begun.await.unwrap();
+        let mut stopping = stopping();
+        let took = seconds_of(stopping.authority(authority, None)).await;
+        drop(go_on);
+        assert_eq!(took, 2);
+        let given_up = (Part::Commands, StepEnd::TookTooLong);
+        assert_eq!(stopping.steps, [given_up]);
+    }
+
+    #[tokio::test]
+    async fn a_panic_while_the_last_entry_is_written_is_told_as_no_entry() {
+        let mut stopping = stopping();
         stopping.journal(|| panic!("a bug")).await;
         let why = "it died of a panic: \"a bug\"".to_owned();
         assert_eq!(stopping.steps, [(Part::Journal, StepEnd::NotStored(why))]);

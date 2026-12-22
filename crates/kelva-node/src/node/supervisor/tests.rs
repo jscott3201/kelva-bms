@@ -17,6 +17,8 @@ use crate::node::specs;
 use crate::node::tests::building::{Building, Folder, Log, SECOND, boot, until};
 use crate::node::tests::recording::{changes, last, runs_before};
 
+mod keeps_changing;
+
 /// Parts that only a test marks for, and the clock that their looks go by.
 struct Watched {
     children: Children,
@@ -157,8 +159,9 @@ fn a_stalled_part_that_ends_was_stalled_before_also_when_its_stop_finds_that() {
     let stopping = (ChildState::Stopping, Cause::NodeStops);
     watched.children.go(Part::Driver, stopping.0, stopping.1);
     // The second time it is as before.
+    let now = watched.clock.clock().now().monotonic();
     for _ in 0..2 {
-        let before = watched.children.ended(Part::Driver);
+        let before = watched.children.ended(Part::Driver, now);
         assert_eq!(before, Some(ChildState::Stalled));
     }
 }
@@ -194,7 +197,7 @@ async fn a_task_that_blocks_its_worker_and_one_that_waits_for_a_lock_for_good_ar
     drop(go_on);
 }
 
-/// A change at each look, and a store that takes none of them. Each try would wait for the whole time of the store.
+/// An entry at each look, and a store that takes none of them. Each try would wait for the whole time of the store.
 #[test]
 fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let log = Log::new();
@@ -205,7 +208,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let (_, mut journal) = started.unwrap();
     let time_of_a_try = SECOND / 4;
     journal.writer.wait_at_most(time_of_a_try);
-    let mut entries = Entries::start().unwrap();
+    let mut entries = Entries::start(watched.clock.clock()).unwrap();
     entries.keep(journal);
     watched.children.entries = Some(entries);
     let spec = ChildSpec {
@@ -223,7 +226,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
         if number % 2 == 1 {
             heartbeat.mark();
         }
-        watched.look_after(SECOND);
+        watched.look_after(60 * SECOND);
     }
     let entries = watched.children.entries.take().unwrap();
     let last = journal::Stopped::of(journal::Cause::Asked, &[], None);
@@ -291,8 +294,6 @@ async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
         child.state == ChildState::Stalled
     })
     .await;
-    // The stop tries one change more than the one that is being stored then, and no other.
-    until("its entry is stored", || changes(&building).len() == 1).await;
     node.parts.collection.as_ref().unwrap().cut_off();
     assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
     let told = log.with("ended without being asked");
