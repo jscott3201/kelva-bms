@@ -1,6 +1,8 @@
 /* The smallest height the logo may have is 20 px. */
 .kelva-logo {
   display: block;
+  /* In a full row it would shrink below that. */
+  flex: none;
   width: auto;
   height: 24px;
 }
