@@ -102,12 +102,12 @@ each time that its state changes.
 
 | Line | What it tells |
 | --- | --- |
-| `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. |
+| `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
-| `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. |
+| `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran: stop the node, which releases its values, and give it a new `path`. |
 | `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
 
 ## When the node does not start
