@@ -83,6 +83,7 @@ Path rule: [`model.md`](../../.claude/rules/model.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Site model](site-model.md) | AIO-9, AIO-61 | The node's record of what the building is (spaces, equipment, points and how they relate): typed tables, tenants with dates, drafts, published revisions, the generated graph and binder requests |
+| [Photos, documents and other attached files](file-store.md) | AIO-979, AIO-980 | One file store on the node: bytes named by digest, an attachment that names its record, images made again in the limited child process, PDFs never opened, its own size limit, and a removal that leaves a trace |
 
 ## Runtime and control: `kelva-runtime`, `kelva-faults`
 
@@ -109,6 +110,7 @@ schedule crates; the demand and energy crates join it when they exist.
 | [Notifications and escalation](notifications-escalation.md) | AIO-426 | Who is told, on which channel and when: routes, escalation, quiet hours and digests, delivery and receipts, and the role of last resort, all on one node with no cloud |
 | [Histories and trends](histories.md) | AIO-55, AIO-62 | Series, samples and gaps; collection, the hot store and sealed files, reads, export, backfill, retention, and history as replay frames |
 | [Schedules and calendars](schedules-calendars.md) | AIO-56 | The schedule model and its time rules, BACnet's date and schedule types at full fidelity, following schedules (site, building, zone), the three time shapes across the node (state schedule, window, job), what a schedule produces, after-hours use records, assignment by site model query, and BACnet Schedule and Calendar objects |
+| [Occupant events, reports, the staff page and the space read](occupant-services.md) | AIO-960, AIO-961, AIO-962, AIO-963 | What a tenant app hears about its own requests, the report type and the comfort call record, where staff work through both, and the one answer an app may read about a space |
 | [Demand response and the demand state](demand-response.md) | AIO-58 | One demand state per demand group from every demand signal, turned into setpoint shifts by verified library sequences; the `kelva-demand` crate, OpenADR 3 and the event report |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | Energy as a ledger: trusted meter intervals, energy by meter, building and use, and emissions from published factor sets stamped with their edition |
 
