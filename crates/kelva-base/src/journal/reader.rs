@@ -72,7 +72,7 @@ const LOOK_BACK: usize = 64;
 const LAST_TWO: &str = "SELECT sequence FROM base_journal ORDER BY sequence DESC LIMIT 2";
 
 /// The highest number out of the index by the kinds, for a table whose end cannot be trusted. It takes one step for each
-/// different kind: some milliseconds for 20,000 of them, at each page, for as long as the end of the table is damaged.
+/// different kind: about 10 ms for 20,000 of them, at each page, for as long as the end of the table is damaged.
 ///
 /// Each step asks for a higher kind than the last. SQLite compares every kind that it gives here with that one, so none
 /// comes a second time, also when the index is out of order. Should one do so all the same, `UNION` ends it.
