@@ -97,6 +97,7 @@ mod loopback;
 mod path;
 mod request;
 mod settings;
+mod told;
 mod verdict;
 
 pub use claim::{
