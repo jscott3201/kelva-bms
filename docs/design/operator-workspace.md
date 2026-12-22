@@ -14,7 +14,7 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20; corrected 2026-12-21, AIO-820).** The “who is in control” badge shows what the point’s priority array has in control, field schedules and the relinquish default included; levels are listed in command authority’s rank order; the Stop automation sheet lists Request claims and points held by their behaviour on loss, and there is no hold-on-stop flag.
 
-**Amended on 2026-12-21 (owner).** Administration gains a Security tab at v0.11.2 Harden (“The Security tab” below), and the new starter roles Security administrator, Owner and Analyst see the workspaces their rights allow ([settings-and-rights.md](settings-and-rights.md)).
+**Amended on 2026-12-21 (owner).** Administration gains a Security tab at v0.11.2 Harden (“The Security tab” below), and the new built-in roles Security administrator, Owner and Analyst see the workspaces their rights allow ([settings-and-rights.md](settings-and-rights.md)).
 
 **Amended on 2026-12-21 (owner, building operator review).** Open fault cases join the attention list at v0.8.1 Operate, not v0.10 (AIO-100, AIO-959). Five items the operator’s day review of 2026-12-19 asked for now have a place here: equipment summary tables (AIO-938), the shelve and out of service screens (AIO-939), favourites (AIO-484), an office alarm screen, still to be designed (AIO-940), and the “How it is meant to run” tab (AIO-941). A person may approve some proposals on a phone (AIO-243), and every page head has a help link (AIO-612). Operators first use the workspace at the pilot. The screen inventory follows the milestones Linear holds. The bounds around these items (sort rules, caps, addresses, what a count says before the node can count it) are design lead calls of the same day.
 
@@ -60,7 +60,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 | Saved trend views, chart styling and comparison layouts belong to FS-15 (AIO-55) | Designed below; history guarantees the raw, aligned and rollup reads |
 | Schedule editor, 14 day preview, a site timeline and an equipment timeline (AIO-56, issue AIO-107) | Reused as built in AIO-107: the site timeline is the Schedules section’s landing view, and the equipment timeline is one tab of the “why” panel |
 | Read-only live logic view and output trace (AIO-31) | The logic tab of the “why” panel, drawn by the shared graph canvas in live mode ([graph-views.md](graph-views.md)); the panel also gains a Lineage tab at v0.8.1 (who reads and who writes the point, AIO-880) |
-| Fixed built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
+| Built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
 | Site setting “units of display” and one IANA time zone per site (AIO-17, AIO-56) | The default for every person on the site |
 | AI is off by default; every AI feature has a manual path; AI output is labelled; proposals look like diffs; no dead ends (AI-optional note, AIO-6) | The assistant panel, the proposals inbox and the Now page follow these rules |
 | Agents may not acknowledge or shelve; only people promote, accept and approve (AIO-10, AIO-18, AIO-31) | No such action is ever offered to an agent session or rendered inside the assistant panel |

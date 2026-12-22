@@ -177,7 +177,9 @@ and keeps a preflight record binding the release digest, the running build, the 
 the check reported it, and the output's digest. The node shows that output to a person. The output also
 lists what each built-in role gains and loses, against the role table that the running build left in the store. Any
 difference in who may do what the running build can do counts as not "same", and so does a missing table
-([`configuration-identity.md`](configuration-identity.md), "Starter roles"). A `switch` is accepted only
+([`configuration-identity.md`](configuration-identity.md), "Built-in roles"). It names each flagged grant of an outside
+party that could do more after the update, since only an owner administrator on site may accept that
+([`remote-administration.md`](remote-administration.md), "An update is no way round this"). A `switch` is accepted only
 against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
 with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
@@ -253,7 +255,8 @@ kept until the next update is staged, for a rollback.
 - The returned build runs a **return window** of 15 minutes. It has nowhere further to return to: an unclean end in
   it counts toward restricted start (supervision note), and the updater stays out of the way.
 - Audit and journal records of the failed window are exported from the failed store by a `kelva` step, and one record
-  naming that file and its hash is appended to the restored chain (lifecycle note, step 10).
+  naming that file and its hash is appended to the restored chain (lifecycle note, step 10). The step also compares the
+  access and the role tables of the two stores and carries over security notices not yet sent, as a rollback does.
 
 A return and a rollback put an older copy of the store in place, so the `kelva` step gives its journal a new id, as a restore does: the older copy gives numbers a second time that a reader may have seen ([data-and-service-patterns.md](data-and-service-patterns.md)). Only the store that a restore displaced keeps its id.
 
@@ -284,6 +287,7 @@ settings"; AIO-915):
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
 switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
+The screen also lists what each built-in role gains and loses, from the role tables of the two stores, since a rollback gives back what the update took away.
 A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
 never overwrites or deletes a file its manifest does not list: the health condition names it until a person takes it in or removes it ([histories.md](histories.md), “Sealed files”). Hot samples of the failed window stay in the
 displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
@@ -292,7 +296,7 @@ automation stopped, and it opens a window that returns to the displaced store on
 joins the updater's list of failed versions, so an unattended update window never installs it again; a person may,
 with `retry_failed`. Audit and journal records written since the update are exported from the displaced store by a
 `kelva` step, and one record naming that file and its hash is appended to the rolled-back chain, as a return does.
-That step also compares the access of the two stores and carries over security notices not yet sent, as a restore
+That step also compares the access and the role tables of the two stores and carries over security notices not yet sent, as a restore
 does ([`notifications-escalation.md`](notifications-escalation.md), "Security notices").
 Everything else changed since the update (configuration published, settings, cases) is lost from the running node
 and stays only in the displaced store, as a restore loses what came after its bundle (configuration note). The
