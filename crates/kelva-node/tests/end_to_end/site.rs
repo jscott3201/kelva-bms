@@ -207,9 +207,8 @@ address = "{API}"
         node_user::as_the_node_user(command)
     }
 
-    /// Starts the node of this site with a log that takes no line any more once the node runs. It does again when what
-    /// this gives beside the node is dropped.
-    pub fn launch_with_a_log_that_gets_stuck(&self) -> (Node, PipeReader) {
+    /// Starts the node of this site with a log that takes no line any more once the node runs.
+    pub fn launch_with_a_log_that_gets_stuck(&self) -> (Node, StuckLog) {
         fs::write(self.path_of_the_file(), self.file()).unwrap();
         let (reader, writer) = io::pipe().unwrap();
         let mut command = self.command();
@@ -311,9 +310,25 @@ address = "{API}"
     }
 }
 
+/// A log that is full. It takes lines again when this is dropped.
+pub struct StuckLog {
+    _reader: PipeReader,
+    /// How many bytes the thread has written that fills it.
+    written: Arc<AtomicU64>,
+    /// How many of them it took to fill it.
+    full: u64,
+}
+
+impl StuckLog {
+    /// Whether there was no room in it ever since: that thread would have taken it.
+    pub fn has_stayed_full(&self) -> bool {
+        self.written.load(Ordering::Relaxed) == self.full
+    }
+}
+
 /// Fills the pipe from `writer` to `reader`, byte by byte, so that not even a short line finds room in it. The thread
 /// that does so waits at the full pipe until `reader` is dropped.
-fn fill(reader: PipeReader, mut writer: PipeWriter) -> PipeReader {
+fn fill(reader: PipeReader, mut writer: PipeWriter) -> StuckLog {
     let written = Arc::new(AtomicU64::new(0));
     let count = Arc::clone(&written);
     thread::spawn(move || {
@@ -327,7 +342,11 @@ fn fill(reader: PipeReader, mut writer: PipeWriter) -> PipeReader {
         thread::sleep(10 * PAUSE);
         let now = written.load(Ordering::Relaxed);
         if now > 0 && now == before {
-            return reader;
+            return StuckLog {
+                _reader: reader,
+                written,
+                full: now,
+            };
         }
         assert!(Instant::now() < end, "the pipe takes more and more: {now}");
         before = now;

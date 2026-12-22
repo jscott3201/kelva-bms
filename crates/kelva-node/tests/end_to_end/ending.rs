@@ -145,9 +145,7 @@ async fn while_the_log_takes_no_line_a_write_a_release_and_the_stop_take_as_long
     assert_eq!(node.end_within(SOON), Some(0));
     took(began);
     assert!(site.fans_slot_is_empty().await);
-    // So the log took nothing of all this, and it was not that somebody read it.
-    assert!(node.log.last().unwrap().ends_with("INFO the node runs"));
-    drop(stuck);
+    assert!(stuck.has_stayed_full());
 }
 
 /// Somebody presses Ctrl+C and closes the terminal while the node is still at its releases. That is no second signal,

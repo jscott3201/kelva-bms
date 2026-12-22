@@ -149,14 +149,14 @@ async fn a_store_that_is_gone_has_a_line_for_each_part_that_stores() {
 /// How long each state of a [`Flapping`] driver lasts.
 const FLAP: Duration = Duration::from_millis(100);
 
-/// The read half of a driver whose network and device go down and come back all the time, for whoever asks how they
-/// are.
+/// The read half of a driver whose device goes down and comes back all the time, and its network half as often, for
+/// whoever asks how they are.
 struct Flapping {
     read: Arc<dyn ReadHalf>,
     clock: Clock,
     /// It begins when a test says so, at this time.
     from: Arc<Mutex<Option<MonotonicTime>>>,
-    /// The changes that it told of last.
+    /// The changes of the device that it told of last.
     told: Arc<AtomicU64>,
 }
 
@@ -170,11 +170,14 @@ impl ReadHalf for Flapping {
         let flaps = since.unwrap().as_nanos() / FLAP.as_nanos();
         let flaps = u64::try_from(flaps).unwrap();
         self.told.store(flaps, Ordering::Relaxed);
-        if flaps % 2 == 1 {
+        let of_network = flaps / 2;
+        if of_network % 2 == 1 {
             health.state = NetworkState::Degraded;
+        }
+        if flaps % 2 == 1 {
             health.devices[0].state = DeviceState::Offline;
         }
-        health.changes += flaps;
+        health.changes += of_network;
         health.devices[0].changes += flaps;
         health
     }
@@ -243,8 +246,8 @@ impl Building {
     }
 }
 
-/// Ten changes a second have one line a second, and each of the others is counted in one. Those of a network and of
-/// its device are told apart.
+/// Ten changes a second have one line a second, and each of the others is counted in one. The network changes half as
+/// often as its device, and each has its own count.
 #[tokio::test(start_paused = true)]
 async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_the_rest() {
     let log = Log::new();
@@ -252,14 +255,14 @@ async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_
     let (from, told) = (Arc::default(), Arc::default());
     let mut node = building.start_flapping(&from, &told).await;
     node.run_for(10).await;
-    let parts = ["device device=", "network network="];
-    let before = parts.map(|part| log.with(part).len());
+    let parts = [("device device=", 1), ("network network=", 2)];
+    let before = parts.map(|(part, _)| log.with(part).len());
 
     *from.lock().unwrap() = Some(building.clock.clock().now().monotonic());
     node.run_for(60).await;
     let flaps = told.load(Ordering::Relaxed);
     assert!((580..=600).contains(&flaps), "{flaps}");
-    for (part, before) in parts.into_iter().zip(before) {
+    for ((part, flaps_for_each), before) in parts.into_iter().zip(before) {
         let lines = log.with(part).split_off(before);
         assert!((55..=61).contains(&lines.len()), "{part} {}", lines.len());
         let held_back = |line: &String| {
@@ -268,7 +271,7 @@ async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_
             count.parse::<u64>().unwrap()
         };
         let all: u64 = lines.iter().map(|line| 1 + held_back(line)).sum();
-        assert_eq!(all, flaps, "{part}");
+        assert_eq!(all, flaps / flaps_for_each, "{part}");
     }
     node.end().await;
 }

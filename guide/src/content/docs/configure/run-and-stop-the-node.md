@@ -152,17 +152,17 @@ A write that goes well has four lines: `a write is accepted`, `a write is sent`,
 
 | Line | What it tells |
 | --- | --- |
-| `a write is accepted` | The store has it, and the node now asks the device. `reason` has the first 64 characters of the reason, and `reason_length` counts all of them. |
-| `a write is refused` | The node sent no value. `rule` is the [code of the refusal](/api/command-a-point/#if-a-command-is-refused). |
+| `a write is accepted` | The store has it, and the node now asks the device. `reason` has the first 64 characters of the reason, and `reason_length` counts all that the node keeps of it. |
+| `a write is refused` | The node sent no value. `rule` is the [code of the refusal](/api/command-a-point/#if-a-command-is-refused). There is no `claim` when the node could not keep the refusal, for example because its store cannot be read. |
 | `a write is sent` | The device holds the value. With `outcome="shadowed"` a stronger priority decides, and `shadowed_by` is that priority. |
-| `a write is unconfirmed` | The device did not answer, and the node does not know whether the value is there. It looks again. |
+| `a write is unconfirmed` | The node does not know whether the value is there, and looks again. The device did not answer, or it took the value and does not show it yet. |
 | `a write has landed` | The node looked again, and the value is there. |
-| `a write has failed` | The value is not in force. [`cause`](#why-a-write-ends) says why. |
-| `a write is shadowed`, `a write is in control` | A stronger priority decides from now on, or none does any more. |
-| `a write is to end` | The node releases the value now, or as soon as the device answers. [`cause`](#why-a-write-ends) says why. |
+| `a write has failed` | The value is not in force. [`cause`](#why-a-write-ends) says why. This is the last line of the write, unless `a write is to end` came before it. |
+| `a write is shadowed`, `a write is in control` | A stronger priority decides from now on, or none does any more. If the device did not answer when the node ended, the next start says once which of the two it is, also when nothing has changed. |
+| `a write is to end` | The node releases the value now, or as soon as the device answers. If a later write has taken its place and lands, there is nothing to release. [`cause`](#why-a-write-ends) says why, and a release with a reason has `reason` and `reason_length` too. |
 | `a write has not ended for a day` | The node could not release the value for 24 hours. Look at the device. |
-| `a write has ended` | The node holds nothing for this write any more. [`cause`](#why-a-write-ends) says why. |
-| `a write is in force again` | A later write should have taken its place, but never reached the device. |
+| `a write has ended` | The node holds nothing for this write any more. [`cause`](#why-a-write-ends) says why. `outcome` says what had come of the write. `failed` means that it was to end before the device had confirmed it, and that it never landed. |
+| `a write is in force again` | A later write took its place, and is not in force. `state` says how this one stands now. |
 
 No line has the value or the name of the person who wrote it. The
 [claim](/api/command-a-point/#see-what-came-of-it) has both.
