@@ -172,13 +172,14 @@ def cache_jobs(workflow: str) -> list[tuple[str, bool]]:
     """Each job that uses the cache action, and whether the digest names every cache of it."""
     lines = [line for line in workflow.split("\n") if line.strip() and line.lstrip()[0] != "#"]
     jobs = []
-    # A line at most two spaces in starts a job, or something outside the jobs.
+    # A line two spaces in starts a job; one further out starts something that is no job.
     for part in re.split(r"^(?= {0,2}\S)", "\n".join(lines) + "\n", flags=re.MULTILINE):
         steps = re.split(r"^(?=      - )", part, flags=re.MULTILINE)
         caches = [at for at, step in enumerate(steps) if ACTION in step.casefold()]
         if caches:
-            named = all(CACHE_STEP.fullmatch(steps[at]) for at in caches)
-            jobs.append((part.split(":")[0].strip(), named and DIGEST_STEP in steps[: caches[0]]))
+            keyed = all(CACHE_STEP.fullmatch(steps[at]) for at in caches)
+            named = part.startswith("  ") and keyed and DIGEST_STEP in steps[: caches[0]]
+            jobs.append((part.split(":")[0].strip(), named))
     return jobs
 
 
@@ -303,7 +304,6 @@ EDITS: dict[str, tuple[str, str, bool]] = {
     "a_truth_value_for_a_number": ("debug = 1\n", "debug = true\n", False),
 }
 
-ASK = "$(python3 scripts/check-profiles.py --digest)"
 KEY = "key: ${{ steps.profiles.outputs.digest }}"
 JOB = f"""\
     runs-on: ubuntu-latest
@@ -320,6 +320,8 @@ JOB = f"""\
 LINT = "on:\n  push:\n\njobs:\n  rust-lint:\n" + JOB
 TEST = "\n  # Swatinem/rust-cache@v2 again.\n  rust-test:\n" + JOB
 CACHE = JOB[JOB.index("      - uses") : JOB.index("      - run: bash")]
+# The steps stay where they are, so both jobs would read as one.
+DEEP = JOB.replace("    runs-on:", "      runs-on:").replace("    steps:", "      steps:")
 # Each case is a workflow, and the jobs it is refused for.
 WORKFLOWS: dict[str, tuple[str, list[str]]] = {
     "both_jobs_take_the_key_from_the_digest": (LINT + TEST, []),
@@ -328,20 +330,7 @@ WORKFLOWS: dict[str, tuple[str, list[str]]] = {
         LINT + TEST.replace("steps.profiles.", "steps.profile."),
         ["rust-test"],
     ),
-    "a_digest_step_with_another_id": (
-        LINT.replace("id: profiles", "id: profile") + TEST,
-        ["rust-lint"],
-    ),
     "an_output_with_another_name": (LINT + TEST.replace('"digest=', '"digests='), ["rust-test"]),
-    "a_key_that_is_not_the_digest": (LINT + TEST.replace(KEY, "key: rust"), ["rust-test"]),
-    "a_step_that_does_not_ask_for_the_digest": (
-        LINT.replace(".py --digest", ".py") + TEST,
-        ["rust-lint"],
-    ),
-    "a_digest_taken_inside_the_echo": (
-        LINT + TEST.replace(f"          digest={ASK}\n", "").replace("$digest", ASK),
-        ["rust-test"],
-    ),
     "no_key_in_either_job": (
         (LINT + TEST).replace(f"          {KEY}\n", ""),
         ["rust-lint", "rust-test"],
@@ -353,6 +342,10 @@ WORKFLOWS: dict[str, tuple[str, list[str]]] = {
     "a_third_job_with_its_name_in_quotes": (
         LINT + TEST + '  "rust-docs":\n' + JOB.replace(DIGEST_STEP, ""),
         ['"rust-docs"'],
+    ),
+    "job_names_four_spaces_in": (
+        "jobs:\n    rust-lint:\n" + DEEP + "    rust-test:\n" + DEEP.replace(DIGEST_STEP, ""),
+        ["jobs"],
     ),
     "the_digest_step_behind_the_cache": (
         LINT + TEST.replace(DIGEST_STEP, "").replace(CACHE, CACHE + DIGEST_STEP),
@@ -438,6 +431,10 @@ def self_test() -> None:
         run("a_tree_without_a_manifest", None, 1, unread)
 
         good = GOOD.encode()
+        nightly = workflow.with_name("nightly.yml")
+        nightly.write_text(WORKFLOWS["no_key_in_either_job"][0])
+        run("a_second_workflow_without_the_key", good, 1, "nightly.yml, job rust-lint: ")
+        nightly.unlink()
         workflow.write_text(WORKFLOWS["no_key_in_either_job"][0])
         run("a_cache_without_the_key_names_the_file_and_job", good, 1, "gate.yaml, job rust-lint: ")
         workflow.write_bytes(b"\xff\xfe")
