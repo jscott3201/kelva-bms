@@ -21,6 +21,12 @@ impl Period {
             .map(Self)
     }
 
+    /// A period that no rule may run at, to see what refuses it.
+    #[cfg(test)]
+    pub(crate) const fn of_seconds(seconds: u64) -> Self {
+        Self(seconds)
+    }
+
     /// The period in seconds. Never zero.
     #[must_use]
     pub const fn seconds(self) -> u64 {

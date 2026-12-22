@@ -11,6 +11,8 @@ mod span;
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kelva_points::point::Kind;
@@ -20,6 +22,7 @@ use serde::Deserialize;
 
 use self::card::Card;
 pub use self::identity::{ProgramIdentity, ProgramKey};
+use crate::continuity::Grid;
 use crate::period::Period;
 
 /// The output that every fault rule has, and that its answer comes from.
@@ -45,7 +48,7 @@ pub struct FaultRule {
     id: String,
     identity: ProgramIdentity,
     program: Arc<Program>,
-    period: Period,
+    grid: Grid,
     settling: Duration,
     severity: Severity,
     timers: Vec<Timer>,
@@ -61,6 +64,9 @@ pub(crate) struct Program {
     pub(crate) outputs: Vec<Port>,
     /// Where `yFault` is in `outputs`.
     pub(crate) fault: usize,
+    /// Set by a test to see what an instance does when it can get no engine.
+    #[cfg(test)]
+    pub(crate) gives_no_engine: AtomicBool,
 }
 
 /// One input or output of a program.
@@ -124,7 +130,18 @@ impl FaultRule {
         card: &str,
         diagnostics: &[&str],
     ) -> Result<Self, RuleError> {
-        let period = period_of(vectors)?;
+        Self::at_period(id, graph, period_of(vectors)?, card, diagnostics)
+    }
+
+    /// The rule of these parts, with its frames due at `period`.
+    fn at_period(
+        id: &str,
+        graph: &[u8],
+        period: Period,
+        card: &str,
+        diagnostics: &[&str],
+    ) -> Result<Self, RuleError> {
+        let grid = Grid::new(period).map_err(|error| RuleError::Cadence(Box::new(error)))?;
         let card = Card::read(card)?;
 
         let mut engine = Engine::new();
@@ -147,7 +164,7 @@ impl FaultRule {
             id: id.to_owned(),
             identity: ProgramIdentity::new(graph, &content_id),
             program: Arc::new(program),
-            period,
+            grid,
             settling,
             severity: card.severity,
             timers,
@@ -169,7 +186,7 @@ impl FaultRule {
     /// The period the rule runs at: the step its vectors were verified at, and no other.
     #[must_use]
     pub const fn period(&self) -> Period {
-        self.period
+        self.grid.period()
     }
 
     /// The severity on the rule's card.
@@ -196,6 +213,10 @@ impl FaultRule {
     /// The names of the rule's inputs. Each of them needs a point.
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
         self.program.inputs.iter().map(|input| &*input.name)
+    }
+
+    pub(crate) const fn grid(&self) -> Grid {
+        self.grid
     }
 
     pub(crate) fn program(&self) -> &Arc<Program> {
@@ -242,11 +263,18 @@ impl Program {
             inputs,
             outputs,
             fault,
+            #[cfg(test)]
+            gives_no_engine: AtomicBool::new(false),
         })
     }
 
     /// A new engine for this program, in its first state, and the order of its inputs and outputs.
     pub(crate) fn fresh_engine(&self) -> Result<(Engine, FrameSlots), oce_api::OcError> {
+        #[cfg(test)]
+        if self.gives_no_engine.load(Ordering::Relaxed) {
+            // The engine's own refusal of a program that is no program.
+            Engine::new().load_cxf(b"")?;
+        }
         let engine = self.seed.fresh_engine()?;
         let slots = engine.frame_slots()?;
         Ok((engine, slots))
@@ -300,6 +328,9 @@ pub enum RuleError {
     Vectors(Box<dyn Error + Send + Sync>),
     /// The vectors were verified at a step, in seconds, that the host does not run.
     NoSuchPeriod(f64),
+    /// The engine can build no cadence of the rule's period, so that nothing could say whether its frames
+    /// follow one another. No period that the host runs is one of those.
+    Cadence(Box<dyn Error + Send + Sync>),
     /// The card cannot be read. The text says what is wrong with it.
     Card(String),
     /// The card gives this timer a length that the program does not have.
@@ -330,6 +361,7 @@ impl fmt::Display for RuleError {
                 f,
                 "the rule was verified at a step of {step} s, which the host does not run"
             ),
+            Self::Cadence(_) => write!(f, "the engine has no cadence for the rule's period"),
             Self::Card(wrong) => write!(f, "the rule's card cannot be read: {wrong}"),
             Self::CardDisagrees(timer) => write!(
                 f,
@@ -342,7 +374,9 @@ impl fmt::Display for RuleError {
 impl Error for RuleError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Program(source) | Self::Vectors(source) => Some(&**source),
+            Self::Program(source) | Self::Vectors(source) | Self::Cadence(source) => {
+                Some(&**source)
+            }
             _ => None,
         }
     }

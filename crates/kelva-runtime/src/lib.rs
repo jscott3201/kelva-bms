@@ -6,8 +6,8 @@
 //! 2. [`binding`]: which point feeds which input of the rule, and what each input demands of it.
 //! 3. [`instance`]: the rule running. It decides which frame is due, checks the inputs at the gate
 //!    and runs the program. It takes the time from its caller and never waits.
-//! 4. [`continuity`]: whether a frame follows the one before it. When it does not, the program
-//!    starts fresh.
+//! 4. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
+//!    When it does not, the program starts fresh.
 //! 5. [`scan`]: the thread that waits for each frame and runs it.
 //! 6. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //!
