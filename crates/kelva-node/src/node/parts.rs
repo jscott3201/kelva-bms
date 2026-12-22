@@ -16,6 +16,7 @@ use tokio::time::timeout;
 use tracing::{error, info};
 
 use super::claims::{ClaimsLeft, release_all};
+use super::journal::{self, Cause, Journal};
 use super::lock::StoreLock;
 use super::{Ended, Part, StepEnd, Stopped};
 
@@ -46,6 +47,9 @@ const DRIVER: Duration = seconds(5);
 /// It ends with the driver.
 const COLLECTION: Duration = seconds(2);
 
+/// A part that was given up can hold the store for five seconds, and a dead disk never answers.
+const JOURNAL: Duration = seconds(10);
+
 /// The last connection empties the log into the file.
 const STORE: Duration = seconds(5);
 
@@ -55,6 +59,8 @@ pub(super) struct Parts {
     /// Those that keep other nodes off the store.
     pub(super) locks: Vec<StoreLock>,
     pub(super) store: Option<Store>,
+    /// It is there once this start is counted, and says at the end how it went.
+    pub(super) journal: Option<Journal>,
     pub(super) driver: Option<RunningDriver>,
     pub(super) authority: Option<Authority>,
     pub(super) collection: Option<Task>,
@@ -136,8 +142,8 @@ impl fmt::Debug for Parts {
 }
 
 impl Parts {
-    /// Stops what runs, in the order that the [module above](super) gives.
-    pub(super) async fn stop(self) -> Stopped {
+    /// Stops what runs, in the order that the [module above](super) gives. The journal keeps `cause`.
+    pub(super) async fn stop(self, cause: Cause) -> Stopped {
         let mut stopping = Stopping {
             ended: self.ended,
             steps: Vec::new(),
@@ -177,6 +183,10 @@ impl Parts {
         if let Some(mut collection) = self.collection {
             let end = collection.end();
             stopping.step(Part::Collection, COLLECTION, end).await;
+        }
+        if let Some(journal) = self.journal {
+            let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
+            stopping.journal(journal, last).await;
         }
         if let Some(store) = self.store {
             let close = move || {
@@ -230,13 +240,34 @@ impl Stopping {
             Some(ended) if ended.part == part => StepEnd::Died(ended.cause.clone()),
             _ => end,
         };
+        self.over(part, end);
+        done
+    }
+
+    /// Keeps how a step went, and says it.
+    fn over(&mut self, part: Part, end: StepEnd) {
         match &end {
             StepEnd::InOrder => info!(%part, "stopped"),
             StepEnd::Died(cause) => error!(%part, cause, "it had ended before it was stopped"),
+            StepEnd::NotStored(cause) => error!(
+                %part, cause,
+                "the journal may not have the entry of this stop; the next start then says that this one ended without notice"
+            ),
             StepEnd::TookTooLong => error!(%part, "it did not stop in time, and is given up"),
         }
         self.steps.push((part, end));
-        done
+    }
+
+    /// Writes the last entry of this start, where it may block. Nothing else of the stop depends on it.
+    async fn journal(&mut self, journal: Journal, last: journal::Stopped) {
+        let write = spawn_blocking(move || journal.stop(last));
+        let end = match timeout(JOURNAL, write).await {
+            Ok(Ok(Ok(()))) => StepEnd::InOrder,
+            Ok(Ok(Err(why))) => StepEnd::NotStored(why),
+            Ok(Err(error)) => StepEnd::NotStored(cause_of(error)),
+            Err(_) => StepEnd::TookTooLong,
+        };
+        self.over(Part::Journal, end);
     }
 
     /// Runs `work`, which stops a thread and waits for it, where it may block.

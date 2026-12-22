@@ -13,6 +13,7 @@ use kelva_runtime::sink::{FrameSink, frame_queue};
 use tokio::time::timeout;
 
 use super::building::{Building, Log, ON, Running, SECOND, left, until};
+use super::recording::last;
 use crate::node::parts::{Parts, Recorded};
 use crate::node::{Ended, Part, StepEnd, Stopped, Why};
 
@@ -70,8 +71,14 @@ async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Bui
     // Every part is there, and the one that is gone is the only one that did not end as it was asked to.
     let steps = stopped.steps.iter();
     let died: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
-    assert_eq!(died, [&(part, StepEnd::Died(cause))]);
-    assert_eq!(stopped.steps.len(), 7);
+    assert_eq!(died, [&(part, StepEnd::Died(cause.clone()))]);
+    assert_eq!(stopped.steps.len(), 8);
+    // The journal has the part, and not what it says of its end.
+    let last = last(&building);
+    assert_eq!(
+        (&last["cause"], &last["part"]),
+        (&"part_ended".into(), &part.code().into())
+    );
     assert!(!api.is_open().await);
     drop(ask);
     (building, stopped)

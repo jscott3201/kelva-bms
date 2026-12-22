@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_api::{State, WatchedRule, serve};
-use kelva_base::clock::Clock;
+use kelva_base::clock::{BootId, Clock};
+use kelva_base::journal;
 use kelva_base::store::{Shape, Store, start as start_counter};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
@@ -26,6 +27,7 @@ use tokio::time::timeout;
 use tracing::info;
 
 use super::health::Sources;
+use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
 use super::{Ended, Outside, Part, StartFailed, claims};
@@ -44,7 +46,14 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 3] = [start_counter::SHAPE, EVENTS_SHAPE, LEDGER_SHAPE];
+pub(super) const TABLES: [Shape; 6] = [
+    start_counter::SHAPE,
+    journal::SHAPE,
+    journal::SUBJECT_SHAPE,
+    journal::SERVICE_SHAPE,
+    EVENTS_SHAPE,
+    LEDGER_SHAPE,
+];
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
@@ -86,8 +95,10 @@ where
 
     // No other node can have the store now, and nothing of this one uses it yet.
     go_on(asked)?;
-    let counted = store.clone();
-    let start = on_disk(Part::Store, move || count_this_start(&counted)).await??;
+    let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
+    let count = move || count_this_start(&counted, by_clock, in_boot);
+    let (start, journal) = on_disk(Part::Store, count).await??;
+    parts.journal = Some(journal);
     info!(start, "this start has its number");
     started(Part::Store);
 
@@ -96,7 +107,7 @@ where
     let events = store.clone();
     let recorder = move || Recorder::open(&events, &rule, equipment);
     let recorder = on_disk(Part::Recorder, recorder).await?;
-    let recorder = recorder.map_err(StartFailed::Events)?;
+    let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
 
     go_on(asked)?;
     let driver = connect(configuration.network().clone(), clock.clone());
@@ -180,7 +191,7 @@ where
     let state = State {
         clock,
         points: latest,
-        events: events.map_err(StartFailed::Events)?,
+        events: events.map_err(|error| StartFailed::Events(Part::Api, error))?,
         rules: vec![WatchedRule {
             rule: rule.id().to_owned(),
             equipment,
@@ -246,16 +257,16 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
     allowed.cloned().collect()
 }
 
-/// Gives the number of this start, which is higher than that of every start before it.
+/// Gives this start [its number and its entry in the journal](Journal::start).
 ///
 /// Every table is looked at before anything is written, so a store with a table of another shape is left as it was.
-/// The number is this start's only once it is stored: without that the next start could get the same one.
-fn count_this_start(store: &Store) -> Result<u64, StartFailed> {
+fn count_this_start(
+    store: &Store,
+    clock: Clock,
+    boot: BootId,
+) -> Result<(u64, Journal), StartFailed> {
     store.check(&TABLES).map_err(StartFailed::Store)?;
-    let writer = store.writer(&[start_counter::SHAPE]);
-    let mut writer = writer.map_err(StartFailed::Store)?;
-    let counted = writer.change(start_counter::raise);
-    counted.map_err(StartFailed::NotCounted)
+    Journal::start(store, clock, boot)
 }
 
 /// Says what the ledger holds from before, and what of it needs a person.

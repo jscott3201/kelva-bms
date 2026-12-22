@@ -8,6 +8,7 @@
 mod building;
 mod counting;
 mod order;
+mod recording;
 mod releasing;
 mod remaining;
 mod starting;
