@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::UNIX_EPOCH;
 
 use super::*;
 use crate::clock::MonotonicTime;
@@ -360,7 +359,7 @@ fn a_restart_20_s_into_the_delay(
     at_30_s: Alarm,
 ) -> [Row<Fan, Alarm>; 4] {
     [
-        after(MINUTE).set(command(true)).expect(Quiet),
+        at_once().set(command(true)).expect(Quiet),
         restart(after(20 * SECOND)).expect(Quiet),
         after(10 * SECOND).expect(at_30_s),
         after(20 * SECOND).expect(Raised),
@@ -524,13 +523,13 @@ fn a_row_stops_the_program_moves_the_clock_starts_it_sets_the_inputs_and_steps_o
     assert_eq!(
         *lines.borrow(),
         [
-            "start at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
-            "step [] at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
-            "stop at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
-            "start at 1s of machine-run-1, 2027-01-15T07:00:00Z",
-            "step [1, 2] at 1s of machine-run-1, 2027-01-15T07:00:00Z",
-            "step [1, 2, 3] at 2s of machine-run-1, 2027-01-15T07:00:01Z",
-            "step [1, 2, 3] at 2s of machine-run-1, 2027-01-15T07:00:01Z",
+            "start at 86400s of machine-run-1, 2027-01-15T08:00:00Z",
+            "step [] at 86400s of machine-run-1, 2027-01-15T08:00:00Z",
+            "stop at 86400s of machine-run-1, 2027-01-15T08:00:00Z",
+            "start at 86401s of machine-run-1, 2027-01-15T07:00:00Z",
+            "step [1, 2] at 86401s of machine-run-1, 2027-01-15T07:00:00Z",
+            "step [1, 2, 3] at 86402s of machine-run-1, 2027-01-15T07:00:01Z",
+            "step [1, 2, 3] at 86402s of machine-run-1, 2027-01-15T07:00:01Z",
         ]
     );
 }
@@ -553,9 +552,9 @@ fn after_a_loss_of_power_the_machine_counts_from_its_origin_in_another_run() {
     assert_eq!(
         *lines.borrow(),
         [
-            "start at 0ns of machine-run-1, 2027-01-15T08:00:00Z",
-            "step [1] at 3600s of machine-run-1, 2027-01-15T09:00:00Z",
-            "stop at 3600s of machine-run-1, 2027-01-15T09:00:00Z",
+            "start at 86400s of machine-run-1, 2027-01-15T08:00:00Z",
+            "step [1] at 90000s of machine-run-1, 2027-01-15T09:00:00Z",
+            "stop at 90000s of machine-run-1, 2027-01-15T09:00:00Z",
             "start at 0ns of machine-run-2, 2027-01-15T09:01:00Z",
             "step [1] at 0ns of machine-run-2, 2027-01-15T09:01:00Z",
             "step [1] at 1s of machine-run-2, 2027-01-15T09:01:01Z",
@@ -564,6 +563,18 @@ fn after_a_loss_of_power_the_machine_counts_from_its_origin_in_another_run() {
             "step [1] at 0ns of machine-run-3, 1970-01-01T00:00:00Z",
         ]
     );
+}
+
+#[test]
+fn a_case_can_begin_at_either_end_of_civil_time() {
+    let furthest = Duration::from_secs(i64::MAX.unsigned_abs());
+    for starts_at in [UNIX_EPOCH + furthest, UNIX_EPOCH - furthest] {
+        let lines = Lines::default();
+        run::<Diary>(starts_at, lines.clone(), [at_once().expect_nothing()]).unwrap();
+        let civil = utc::text(starts_at);
+        let start = format!("start at 86400s of machine-run-1, {civil}");
+        assert_eq!(lines.borrow()[0], start);
+    }
 }
 
 #[test]
@@ -605,6 +616,17 @@ Row 2 of 2, counted from 1, is not as expected.
   expected:   7
   actual:     nothing"
     );
+}
+
+#[test]
+fn after_a_loss_of_power_a_failure_says_how_long_the_machine_is_up_also_when_the_case_is_as_old() {
+    let rows = [
+        at_once().power_returns().expect_nothing(),
+        after(HOUR).expect(7),
+    ];
+    let said = said(run::<Diary>(morning(), Lines::default(), rows));
+    let both = "  case time:  3600s\n  machine up: 3600s\n";
+    assert!(said.contains(both), "{said}");
 }
 
 #[test]

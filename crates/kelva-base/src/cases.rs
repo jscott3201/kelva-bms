@@ -141,13 +141,13 @@
 //! can be trusted. The case then has a row for each restart, here for a light that is on for two hours:
 //!
 //! ```text
-//! after(HOUR).set(press).expect(On),
+//! at_once().set(press).expect(On),
 //! after(HOUR).restart().expect(On),
 //! after(MINUTE).power_returns().expect(Off),
 //! ```
 //!
-//! Let time pass before the program stores its first time. The clock of the machine stands at its origin at the
-//! start of a case, as it does after a loss of power, and there the two runs look the same.
+//! The machine has run for a day when a case begins, so a time that was stored in its first run does not look
+//! like one from the beginning of the next.
 //!
 //! # What can be under test
 //!
@@ -161,7 +161,7 @@
 mod utc;
 
 use std::fmt::{self, Debug, Display};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::clock::{BootId, Clock, SimulatedClock};
 
@@ -222,10 +222,7 @@ pub fn run<T: UnderTest>(
     if count == 0 {
         return Err(Failure("The case has no row, so it tests nothing.".into()));
     }
-    let mut machine = Machine {
-        clock: SimulatedClock::starting_at(starts_at),
-        run: 1,
-    };
+    let mut machine = Machine::after_a_day(starts_at);
     let mut case_time = Duration::ZERO;
     let mut inputs = T::Inputs::default();
     let mut thing: T = machine.start(stored)?;
@@ -263,7 +260,7 @@ pub fn run<T: UnderTest>(
             )];
             lines.extend(row.because.map(|words| format!("  because:    {words}")));
             lines.push(format!("  case time:  {case_time:?}"));
-            if machine_time != case_time {
+            if machine.run > 1 {
                 lines.push(format!("  machine up: {machine_time:?}"));
             }
             lines.push(format!("  civil time: {}", utc::text(now.civil())));
@@ -283,6 +280,16 @@ struct Machine {
 }
 
 impl Machine {
+    /// A machine that has run for a day at the civil time `now`. On one that only starts, a time that is stored
+    /// at once would be the origin of its clock, which is also the first time after a loss of power.
+    fn after_a_day(now: SystemTime) -> Self {
+        // The day passes at a civil time that has room for it, which `now` may not have.
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+        clock.advance(Duration::from_secs(24 * 3600));
+        clock.set_civil(now);
+        Self { clock, run: 1 }
+    }
+
     fn start<T: UnderTest>(&self, stored: T::Stored) -> Result<T, Failure> {
         let boot = BootId::new(&format!("machine-run-{}", self.run));
         let boot = boot.map_err(|error| Failure(error.to_string()))?;
