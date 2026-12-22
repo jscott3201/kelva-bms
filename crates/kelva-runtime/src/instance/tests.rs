@@ -598,6 +598,27 @@ fn a_run_for_which_no_engine_can_be_built_leaves_nothing_for_the_next_one_to_go_
     }
 }
 
+#[test]
+fn an_instance_that_got_no_engine_at_its_start_tries_again_in_its_first_frame() {
+    for late_by in [Duration::ZERO, Duration::from_secs(2)] {
+        let table = Table::new();
+        let bound = table.bound();
+        let program = Arc::clone(&bound.program);
+        program.gives_no_engine.store(true, Ordering::Relaxed);
+        let mut instance = Instance::start(bound, table.now());
+        program.gives_no_engine.store(false, Ordering::Relaxed);
+        table.clock.advance(late_by);
+        let first = frame(&mut instance, &table, HIGH);
+        // It is not the run of the start, and it did not begin because the frame is late.
+        assert_eq!(
+            (first.run.number, first.run.cause),
+            (2, RunStart::InputsBack)
+        );
+        assert_eq!((first.number, told(&first)), (0, late_by.as_secs_f64()));
+        assert_eq!(first.continuous, late_by.is_zero());
+    }
+}
+
 /// The lines of the log.
 #[derive(Clone, Default)]
 struct Lines(Arc<Mutex<Vec<u8>>>);
