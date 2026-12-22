@@ -233,10 +233,11 @@ impl Node {
         Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
     {
         let mut parts = Parts::default();
+        let clock = outside.clock.clone();
         match start::start(&configuration, outside, &asked, &mut parts).await {
             Ok(sources) => Ok(Self {
                 parts,
-                health: Told::new(sources),
+                health: Told::new(sources, clock),
                 asked,
             }),
             Err(why) => Err(NotStarted {

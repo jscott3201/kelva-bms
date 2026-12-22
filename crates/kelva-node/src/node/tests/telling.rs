@@ -3,9 +3,10 @@
 use std::io;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
-use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::cases::{Failure, UnderTest, after, at_once, run};
+use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, PointId};
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
@@ -19,7 +20,7 @@ use tokio::time::timeout;
 
 use super::building::{Building, DEVICE, Log, Running, SECOND};
 use crate::node::Why;
-use crate::node::health::tell_device;
+use crate::node::health::{Pace, held_back, tell_device};
 
 impl Running {
     /// Lets the node run for a while.
@@ -215,6 +216,33 @@ impl ReadHalf for Flapping {
     }
 }
 
+impl Building {
+    /// Starts a node on a [`Flapping`] driver, and waits until it has read its points.
+    async fn start_flapping(
+        &self,
+        from: &Arc<Mutex<Option<MonotonicTime>>>,
+        told: &Arc<AtomicU64>,
+    ) -> Running {
+        let connect = self.connect();
+        let (from, told) = (Arc::clone(from), Arc::clone(told));
+        let connect = move |settings, clock: Clock| {
+            let mut driver = connect(settings, clock.clone())?;
+            driver.read = Arc::new(Flapping {
+                read: driver.read,
+                clock,
+                from,
+                told,
+            });
+            Ok(driver)
+        };
+        let (ask, asked) = watch::channel(false);
+        let node = self.start_with("first", connect, ask, asked).await;
+        let node = node.unwrap();
+        node.until_it_has_read().await;
+        node
+    }
+}
+
 /// Ten changes a second have one line a second, and each of the others is counted in one. Those of a network and of
 /// its device are told apart.
 #[tokio::test(start_paused = true)]
@@ -222,22 +250,7 @@ async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_
     let log = Log::new();
     let building = Building::new().await;
     let (from, told) = (Arc::default(), Arc::default());
-    let connect = building.connect();
-    let (when, last) = (Arc::clone(&from), Arc::clone(&told));
-    let connect = move |settings, clock: Clock| {
-        let mut driver = connect(settings, clock.clone())?;
-        driver.read = Arc::new(Flapping {
-            read: driver.read,
-            clock,
-            from: when,
-            told: last,
-        });
-        Ok(driver)
-    };
-    let (ask, asked) = watch::channel(false);
-    let node = building.start_with("first", connect, ask, asked).await;
-    let mut node = node.unwrap();
-    node.until_it_has_read().await;
+    let mut node = building.start_flapping(&from, &told).await;
     node.run_for(10).await;
     let parts = ["device device=", "network network="];
     let before = parts.map(|part| log.with(part).len());
@@ -257,6 +270,94 @@ async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_
         let all: u64 = lines.iter().map(|line| 1 + held_back(line)).sum();
         assert_eq!(all, flaps, "{part}");
     }
+    node.end().await;
+}
+
+/// Whether there is a line, and the changes that it counts beside its own.
+#[derive(Debug, PartialEq)]
+struct Line {
+    held_back: Option<u64>,
+}
+
+/// A device that has changed so many times.
+struct Changing {
+    pace: Pace,
+    told: Option<u64>,
+}
+
+impl UnderTest for Changing {
+    type Stored = ();
+    type Inputs = u64;
+    type Output = Line;
+
+    fn start((): (), clock: Clock, _: BootId) -> Self {
+        let pace = Pace::by(clock);
+        Self { pace, told: None }
+    }
+
+    fn stop(self) {}
+
+    fn step(&mut self, changes: &mut u64) -> Option<Line> {
+        if !self.pace.left().is_zero() {
+            return None;
+        }
+        let before = self.told.replace(*changes);
+        (before != self.told).then(|| Line {
+            held_back: held_back(before, *changes),
+        })
+    }
+}
+
+/// A change waits for the end of the second in which there was a look, and is not lost. What came about before the
+/// first look was never held back.
+#[test]
+fn a_line_waits_for_the_end_of_the_second_and_counts_what_it_stands_for() -> Result<(), Failure> {
+    let changes = |count: u64| move |changes: &mut u64| *changes = count;
+    let line = |held_back| Line { held_back };
+    let part = Duration::from_millis;
+    let rows = [
+        at_once().set(changes(7)).expect(line(None)),
+        at_once().set(changes(8)).expect_nothing(),
+        after(part(999)).set(changes(10)).expect_nothing(),
+        after(part(1)).expect(line(Some(2))).because("8 and 9"),
+        after(part(500)).expect_nothing(),
+        after(part(500))
+            .expect_nothing()
+            .because("nothing is new, and this was a look"),
+        after(part(999)).set(changes(11)).expect_nothing(),
+        after(part(1)).expect(line(None)).because("one change"),
+        after(3600 * SECOND).set(changes(13)).expect(line(Some(1))),
+        after(part(999)).set(changes(14)).expect_nothing(),
+    ];
+    run::<Changing>(UNIX_EPOCH + 1_800_000_000 * SECOND, (), rows)
+}
+
+/// The clock that the node was given stands still, and the timers of the process go on. Nothing says that a second is
+/// over, so there is no line more.
+#[tokio::test(start_paused = true)]
+async fn a_second_between_two_lines_is_one_of_the_clock_that_the_node_was_given() {
+    let log = Log::new();
+    let building = Building::new().await;
+    let (from, told) = (Arc::default(), Arc::default());
+    let mut node = building.start_flapping(&from, &told).await;
+    let still = SimulatedClock::starting_at(UNIX_EPOCH + 1_800_000_000 * SECOND);
+    node.node.health.pace = Pace::by(still.clock());
+    node.run_for(1).await;
+    let before = log.with("device device=").len();
+
+    *from.lock().unwrap() = Some(building.clock.clock().now().monotonic());
+    node.run_for(60).await;
+    assert_eq!(log.with("device device=").len(), before);
+    still.advance(SECOND);
+    node.run_for(2).await;
+    let lines = log.with("device device=").split_off(before);
+    let flaps = told.load(Ordering::Relaxed);
+    assert!(flaps > 590, "{flaps}");
+    let [line] = &*lines else {
+        panic!("{lines:?}");
+    };
+    let held_back = format!(" held_back={}", flaps - 1);
+    assert!(line.contains(&held_back), "{line} without{held_back}");
     node.end().await;
 }
 
