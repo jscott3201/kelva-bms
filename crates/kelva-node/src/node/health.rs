@@ -2,7 +2,8 @@
 //!
 //! Nobody reads a line for each value, frame or message, so there is none. Each part has one line at the start and
 //! one for each change of its state after that, with the counts as they are then. The node looks once a second, so
-//! a part that changes all the time fills no disk.
+//! a part that changes all the time fills no disk. The line of a network or a device says how many changes of its
+//! state since the line before have none, as `held_back`.
 //!
 //! The streams of the API are not here, because `kelva-api` says nothing about them.
 
@@ -113,12 +114,18 @@ impl Health {
     fn tell(&self, before: Option<&Self>) {
         let network = &self.network;
         if before.map(|it| state_of_network(&it.network)) != Some(state_of_network(network)) {
-            tell_network(network);
+            tell_network(
+                network,
+                held_back(before.map(|it| it.network.changes), network.changes),
+            );
         }
         for (place, device) in network.devices.iter().enumerate() {
             let before = before.and_then(|it| it.network.devices.get(place));
             if before.map(state_of_device) != Some(state_of_device(device)) {
-                tell_device(device);
+                tell_device(
+                    device,
+                    held_back(before.map(|it| it.changes), device.changes),
+                );
             }
         }
         if before.map(|it| state_of_values(&it.values)) != Some(state_of_values(&self.values)) {
@@ -133,12 +140,20 @@ impl Health {
     }
 }
 
-const fn state_of_network(network: &NetworkHealth) -> (NetworkState, u64) {
-    (network.state, network.restarts)
+/// How many changes of a state have no line: all but the last one since the look before. `None` for none. What came
+/// about before the first look is no change to whoever reads the log.
+fn held_back(before: Option<u64>, now: u64) -> Option<u64> {
+    let changes = now.checked_sub(before?)?;
+    changes.checked_sub(1).filter(|held_back| *held_back > 0)
 }
 
-fn tell_network(health: &NetworkHealth) {
-    let (id, restarts, reopened) = (health.network, health.restarts, health.reopened);
+/// The count tells of a state that went and came back between two looks.
+const fn state_of_network(network: &NetworkHealth) -> (NetworkState, u64, u64) {
+    (network.state, network.restarts, network.changes)
+}
+
+fn tell_network(health: &NetworkHealth, held_back: Option<u64>) {
+    let (network, restarts, reopened) = (health.network, health.restarts, health.reopened);
     let (late_polls, superseded) = (health.late_polls, health.superseded);
     let failure = health.last_failure.as_ref().map(|it| match it.kind {
         FailureKind::Link => "the link",
@@ -152,26 +167,32 @@ fn tell_network(health: &NetworkHealth) {
         NetworkState::Stopped => "stopped",
     };
     if matches!(health.state, NetworkState::Starting | NetworkState::Up) {
-        info!(%id, state, restarts, reopened, failure, late_polls, superseded, "network");
+        info!(
+            %network, state, restarts, reopened, failure, late_polls, superseded, held_back, "network"
+        );
     } else {
-        warn!(%id, state, restarts, reopened, failure, late_polls, superseded, "network");
+        warn!(
+            %network, state, restarts, reopened, failure, late_polls, superseded, held_back, "network"
+        );
     }
 }
 
 /// The last one is the name of the device that took its place. It says that name later than it is found out.
-fn state_of_device(device: &DeviceHealth) -> (DeviceState, u64, usize, Option<&DeviceIdentity>) {
+fn state_of_device(
+    device: &DeviceHealth,
+) -> (DeviceState, u64, u64, usize, Option<&DeviceIdentity>) {
     let replaced_by = device.last_replacement.as_ref();
     let replaced_by = replaced_by.and_then(|it| it.by.as_ref());
-    let (state, down) = (device.state, device.points_down);
-    (state, device.replacements, down, replaced_by)
+    let (state, changes, down) = (device.state, device.changes, device.points_down);
+    (state, changes, device.replacements, down, replaced_by)
 }
 
-pub(super) fn tell_device(health: &DeviceHealth) {
+pub(super) fn tell_device(health: &DeviceHealth, held_back: Option<u64>) {
     let name = |identity: &DeviceIdentity| match identity {
         DeviceIdentity::Bacnet(instance) => instance.to_string(),
         other => format!("{other:?}"),
     };
-    let id = health.device;
+    let device = health.device;
     let identity = health.identity.as_ref().map(name);
     let (points, points_down, missed) = (health.points, health.points_down, health.missed);
     let replacements = health.replacements;
@@ -189,12 +210,15 @@ pub(super) fn tell_device(health: &DeviceHealth) {
         DeviceState::Offline | DeviceState::Replaced => false,
     };
     if is_well {
-        info!(%id, state, identity, points, points_down, replacements, replaced_by, "device");
+        info!(
+            %device, state, identity, points, points_down, replacements, replaced_by, held_back, "device"
+        );
     } else {
         // It can quote the device, and a text in a field is escaped.
         let error = health.last_error.as_ref().map(|it| it.text.as_str());
         warn!(
-            %id, state, identity, points, points_down, missed, replacements, replaced_by, error, "device"
+            %device, state, identity, points, points_down, missed, replacements, replaced_by, held_back, error,
+            "device"
         );
     }
 }

@@ -281,7 +281,7 @@ fn from_any_state_to_any_other_there_is_one_line_or_none() {
                 "again ?",
                 "again to end",
                 "again to end",
-                "to end",
+                "ended",
                 "-",
             ],
         ),
@@ -437,6 +437,22 @@ fn a_write_that_nobody_was_sure_of_says_once_that_it_landed_or_failed() {
     };
     let line = "INFO a write has ended cause=\"expired\" outcome=\"failed\"";
     assert_eq!(says(&log, &mut told, &over), [line]);
+}
+
+/// A person may end a write that a later one took the place of, so that it does not come back.
+#[test]
+fn a_write_that_was_replaced_says_once_that_it_is_to_end_for_good() {
+    let log = Log::new();
+    let mut told = Told::default();
+    let replaced = in_state(ClaimState::Over(EndCause::Replaced));
+    says(&log, &mut told, &replaced);
+    let to_end = Claim {
+        ending: ending(EndCause::Released),
+        ..replaced
+    };
+    let line = "INFO a write is to end cause=\"released\"";
+    assert_eq!(says(&log, &mut told, &to_end), [line]);
+    assert_eq!(says(&log, &mut told, &to_end), <[&str; 0]>::default());
 }
 
 /// A device that comes and goes puts its claims in doubt each time. The device has the lines for that.

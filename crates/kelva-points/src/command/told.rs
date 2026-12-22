@@ -170,8 +170,9 @@ fn change(before: Option<&Said>, claim: &Claim) -> Option<Change> {
         ClaimState::Pending => was.is_none().then_some(Change::Accepted),
         ClaimState::Refused => (was != Some(ClaimState::Refused)).then_some(Change::Refused),
         // Somebody ends one that a later one took the place of, so that it does not come back.
-        ClaimState::Over(_) if was_over => is_end_new.then_some(Change::ToEnd),
+        ClaimState::Over(_) if was == Some(claim.state) => is_end_new.then_some(Change::ToEnd),
         ClaimState::Over(_) if has_failed && claim.ending.is_none() => Some(Change::Failed),
+        // Also of one that a later one took the place of: that one never landed, and by then its value was gone too.
         ClaimState::Over(cause) => Some(Change::Ended(cause)),
         _ if was_over => Some(Change::InForceAgain),
         ClaimState::Ending { is_abandoned } => {

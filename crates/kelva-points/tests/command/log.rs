@@ -1,0 +1,332 @@
+//! What the log says at INFO while the command path works: every change on the equipment, and nothing else.
+
+use std::io;
+use std::sync::{Arc, Mutex};
+
+use bacnet_types::primitives::PropertyValue;
+use kelva_base::id::ClaimId;
+use kelva_points::command::{Claim, ClaimState, EndCause, Outcome, WriteRequest};
+use kelva_points::sample::Value;
+use kelva_points::text::FieldText;
+use tracing_subscriber::fmt;
+
+use crate::support::{
+    Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, id, lasting, set, turn,
+};
+use crate::wire::Fate;
+
+/// What this thread logs, for as long as it is there. The command path runs on the thread of its test.
+pub struct Log {
+    lines: Arc<Mutex<Vec<u8>>>,
+    _until: tracing::subscriber::DefaultGuard,
+}
+
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    pub fn new() -> Self {
+        let lines = Arc::<Mutex<Vec<u8>>>::default();
+        let writer = Arc::clone(&lines);
+        let log = fmt()
+            .with_ansi(false)
+            .without_time()
+            .with_target(false)
+            .with_writer(move || Lines(Arc::clone(&writer)));
+        let _until = tracing::subscriber::set_default(log.finish());
+        Self { lines, _until }
+    }
+
+    /// Every line that begins with `words` after its level, and has `claim`.
+    pub fn of(&self, claim: &str, words: &str) -> Vec<String> {
+        let begins = format!("{words} claim={claim} ");
+        let mut lines = self.all();
+        lines.retain(|line| line.split_once(' ').unwrap().1.trim().starts_with(&begins));
+        lines
+    }
+
+    fn all(&self) -> Vec<String> {
+        let text = String::from_utf8(self.lines.lock().unwrap().clone()).unwrap();
+        text.lines().map(|line| line.trim().to_owned()).collect()
+    }
+
+    /// The lines since the last call.
+    fn take(&self) -> Vec<String> {
+        let lines = self.all();
+        self.lines.lock().unwrap().clear();
+        lines
+    }
+}
+
+const NOTHING: [&str; 0] = [];
+
+/// A line that is about `claim`, which is on the point with the number `on`.
+fn line(level: &str, words: &str, claim: ClaimId, on: u8, rest: &str) -> String {
+    let ids = format!("claim={claim} point={} level=\"operator\"", id(on));
+    format!("{level} {words} {ids}{rest}")
+}
+
+/// What a write says of `claim` that lands at once.
+fn lands(claim: ClaimId, on: u8) -> [String; 2] {
+    let reason = " reason_length=20 reason=\"the room is too cold\"";
+    [
+        line("INFO", "a write is accepted", claim, on, reason),
+        line("INFO", "a write is sent", claim, on, " outcome=\"applied\""),
+    ]
+}
+
+/// What is said of `claim`, which landed, when `cause` ends it.
+fn ends(claim: ClaimId, on: u8, cause: EndCause) -> [String; 2] {
+    let cause = format!(" cause=\"{}\"", cause.code());
+    let applied = format!("{cause} outcome=\"applied\"");
+    [
+        line("INFO", "a write is to end", claim, on, &cause),
+        line("INFO", "a write has ended", claim, on, &applied),
+    ]
+}
+
+/// The one line of a write that was refused, and the claim of it.
+async fn refused(site: &Site, node: &Node, log: &Log, request: WriteRequest) -> Claim {
+    let on = if request.point == id(2) { 2 } else { 1 };
+    let answer = site.write(node, request).await;
+    let Outcome::Refused(why) = &answer.outcome else {
+        panic!("{answer:?}");
+    };
+    let rule = format!(" rule=\"{}\"", why.rule.code());
+    let claim = answer.claim.unwrap();
+    let line = line("INFO", "a write is refused", claim.id, on, &rule);
+    assert_eq!(log.take(), [line]);
+    claim
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_and_its_release_have_a_line_for_each_step_and_a_repeat_has_none() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    assert_eq!(log.take(), NOTHING);
+    let claim = site.claim(&node, turn("a", true)).await.id;
+    assert_eq!(log.take(), lands(claim, 2));
+    // The same request again is no write, and a slot that is read back as it was is no news.
+    assert_eq!(site.claim(&node, turn("a", true)).await.id, claim);
+    site.pass(10 * MINUTE).await;
+    assert_eq!(log.take(), NOTHING);
+
+    let mut request = end_of(claim);
+    request.reason = Some(FieldText::new("it is warm\nINFO a write has ended"));
+    let over = site.finish(node.commands.release(request)).await.unwrap();
+    assert_eq!(over.state, ClaimState::Over(EndCause::Released));
+    let [to_end, ended] = ends(claim, 2, EndCause::Released);
+    // The line break of the reason begins no line of the log.
+    let reason = " reason_length=33 reason=\"it is warm\u{fffd}INFO a write has ended\"";
+    assert_eq!(log.take(), [to_end + reason, ended]);
+    assert!(site.release(&node, claim).await.is_err());
+    site.pass(10 * MINUTE).await;
+    assert_eq!(log.take(), NOTHING);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_whose_time_is_over_says_so_when_it_is_to_end_and_when_it_has() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let request = lasting(MINUTE, set("a", 21.0));
+    let claim = site.claim(&node, request).await.id;
+    assert_eq!(log.take(), lands(claim, 1));
+    site.pass(MINUTE + 3 * SECOND).await;
+    assert_eq!(site.held().await, None);
+    assert_eq!(log.take(), ends(claim, 1, EndCause::Expired));
+}
+
+/// Neither who asked nor the key, the value or the reason of a write that is refused.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_is_refused_has_one_line_with_its_rule_and_nothing_that_the_caller_wrote() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let mut request = set("a", 99.0);
+    refused(&site, &node, &log, request.clone()).await;
+    // A reason with a line break is one.
+    request.value = Value::Number(21.0);
+    request.reason = FieldText::new("cold\nINFO a write is accepted");
+    refused(&site, &node, &log, request.clone()).await;
+    request.point = id(2);
+    refused(&site, &node, &log, request).await;
+}
+
+/// A write of which the ledger has nothing has no claim that could tell of it.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_is_refused_without_a_claim_has_its_line_too() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    site.device.answer_after(SECOND / 4);
+    let first = tokio::spawn(node.commands.write(set("first", 20.0)));
+    site.pass(SECOND / 4).await;
+    let waiting: Vec<_> = (0..64)
+        .map(|number| tokio::spawn(node.commands.write(turn(&format!("key-{number}"), true))))
+        .collect();
+    tokio::task::yield_now().await;
+    log.take();
+    let answer = site.write(&node, set("last", 22.0)).await;
+    assert_eq!(answer.claim, None);
+    let words = "INFO a write is refused";
+    let ids = format!("point={} level=\"operator\"", id(1));
+    let line = |rule: &str| format!("{words} {ids} rule=\"{rule}\"");
+    let mut refusals = log.take();
+    refusals.retain(|line| line.starts_with(words));
+    assert_eq!(refusals, [line("too_many_waiting")]);
+    site.device.answer_truly();
+    site.finish(first).await.unwrap();
+    for answer in waiting {
+        site.finish(answer).await.unwrap();
+    }
+
+    // The disk takes nothing, and so many refusals wait for it that the next one is not kept.
+    site.take_file_away();
+    for number in 0..64 {
+        let answer = site
+            .write(&node, set(&format!("wrong-{number}"), 99.0))
+            .await;
+        assert!(answer.claim.is_some());
+    }
+    log.take();
+    let answer = site.write(&node, set("one-more", 99.0)).await;
+    assert_eq!(answer.claim, None);
+    assert_eq!(log.take(), [line("out_of_range")]);
+    site.bring_file_back(Some(&node)).await;
+    assert_eq!(log.take(), NOTHING);
+}
+
+/// The line of a release is about the equipment. That the disk does not take it is said elsewhere.
+#[tokio::test(start_paused = true)]
+async fn while_the_disk_takes_nothing_a_write_is_refused_and_every_end_has_its_line_once() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let claims = [
+        site.claim(&node, lasting(MINUTE, set("a", 21.0))).await.id,
+        site.claim(&node, turn("b", true)).await.id,
+    ];
+    log.take();
+    site.take_file_away();
+    refused(&site, &node, &log, turn("c", false)).await;
+    let over = site.release(&node, claims[1]).await.unwrap();
+    assert!(!over.is_recorded);
+    assert_eq!(log.take(), ends(claims[1], 2, EndCause::Released));
+    site.pass(MINUTE).await;
+    assert_eq!(log.take(), ends(claims[0], 1, EndCause::Expired));
+    // When the disk has them there is nothing new to say.
+    site.bring_file_back(Some(&node)).await;
+    site.pass(MINUTE).await;
+    assert_eq!(log.take(), NOTHING);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_comes_back_as_it_was_is_no_change_of_a_write_and_a_lost_value_is() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await.id;
+    log.take();
+    for _ in 0..3 {
+        site.device.stop_answering();
+        site.pass(MINUTE).await;
+        let now = site.look_up(&node, claim).await;
+        assert_eq!(now.state, ClaimState::Unconfirmed);
+        site.device.resume_answering();
+        site.pass(2 * MINUTE).await;
+    }
+    assert_eq!(log.take(), NOTHING);
+
+    // It restarts and has forgotten the value.
+    site.device.stop_answering();
+    site.pass(MINUTE).await;
+    site.foreign_write(SETPOINT, 8, PropertyValue::Null).await;
+    site.device.resume_answering();
+    site.pass(2 * MINUTE).await;
+    let rest = " cause=\"lost\" outcome=\"applied\"";
+    let lost = line("WARN", "a write has ended", claim, 1, rest);
+    assert_eq!(log.take(), [lost]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_says_nothing_of_a_write_that_goes_on_and_that_of_another_boot_is_to_end() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await.id;
+    log.take();
+    node.crash(&site).await;
+    let node = site.start_node(boot("first", false)).await;
+    site.pass(MINUTE).await;
+    assert_eq!(site.look_up(&node, claim).await.state, ClaimState::Applied);
+    assert_eq!(log.take(), NOTHING);
+
+    // The machine has started anew, and no clock can tell how much of its time is left.
+    node.crash(&site).await;
+    let _node = site.start_node(boot("second", false)).await;
+    site.pass(MINUTE).await;
+    assert_eq!(site.held().await, None);
+    assert_eq!(log.take(), ends(claim, 1, EndCause::Restarted));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_in_the_place_of_another_ends_it_and_when_it_never_lands_that_one_goes_on() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let first = site.claim(&node, set("a", 20.0)).await.id;
+    let second = site.claim(&node, set("b", 21.0)).await.id;
+    let replaced = |claim| {
+        let rest = " cause=\"replaced\" outcome=\"applied\"";
+        line("INFO", "a write has ended", claim, 1, rest)
+    };
+    let ([accepted, sent], [first_accepted, first_sent]) = (lands(second, 1), lands(first, 1));
+    let expected = [first_accepted, first_sent, replaced(first), accepted, sent];
+    assert_eq!(log.take(), expected);
+
+    site.wire.writes_are(Fate::Lost);
+    let third = site.claim(&node, set("c", 22.0)).await.id;
+    site.pass(MINUTE).await;
+    let [accepted, _] = lands(third, 1);
+    let cause = " cause=\"write_failed\"";
+    let not_confirmed = " cause=\"write_not_confirmed\"";
+    let lines = log.take();
+    assert_eq!(
+        lines[..3],
+        [
+            replaced(second),
+            accepted,
+            line("WARN", "a write is unconfirmed", third, 1, ""),
+        ]
+    );
+    let failed = |cause| line("WARN", "a write has failed", third, 1, cause);
+    assert!(
+        [failed(cause), failed(not_confirmed)].contains(&lines[3]),
+        "{lines:?}"
+    );
+    let again = " state=\"applied\"";
+    let again = line("INFO", "a write is in force again", second, 1, again);
+    assert_eq!(lines[4..], [again]);
+}
+
+/// The one that a crash leaves without an answer is told of when its slot tells.
+#[tokio::test(start_paused = true)]
+async fn after_a_crash_in_the_middle_of_a_write_the_log_says_what_came_of_it() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    node.halt(Halt::AfterWrite);
+    let _never = tokio::spawn(node.commands.write(set("a", 21.0)));
+    site.pass(5 * SECOND).await;
+    let claim = node.commands.open_claims()[0].id;
+    let [accepted, _] = lands(claim, 1);
+    assert_eq!(log.take(), [accepted]);
+    node.crash(&site).await;
+    let _node = site.start_node(boot("first", false)).await;
+    site.pass(MINUTE).await;
+    let landed = " outcome=\"applied\"";
+    let landed = line("INFO", "a write has landed", claim, 1, landed);
+    assert_eq!(log.take(), [landed]);
+}

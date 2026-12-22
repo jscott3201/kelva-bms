@@ -1,11 +1,19 @@
 //! What the log says of the parts while a node runs.
 
 use std::io;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::id::{DeviceId, PointId};
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
-use kelva_drivers::contract::LastError;
+use kelva_drivers::contract::{
+    CallError, Cause, CollectionState, DeviceState, FoundDevice, Inventory, LastError,
+    NetworkHealth, NetworkState, Pending, PointSource, ReadHalf, Sample, ScanScope, Updates,
+    WatchRefused,
+};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -62,17 +70,22 @@ async fn a_device_that_is_lost_and_comes_back_has_a_line_each_time() {
     let told = log.with(&device);
     assert_eq!(told.len(), 1, "{:?}", log.with("device"));
     assert!(told[0].starts_with("WARN") && told[0].contains("error="));
-    assert_eq!(log.with("network id").len(), 2, "{:?}", log.with("network"));
+    assert_eq!(
+        log.with("network network").len(),
+        2,
+        "{:?}",
+        log.with("network")
+    );
     assert_eq!(log.with("state=\"degraded\"").len(), 1);
 
     building.device.resume_answering();
     node.run_for(600).await;
-    let last = log.with("device id").pop().unwrap();
+    let last = log.with("device device").pop().unwrap();
     assert!(
         last.starts_with("INFO") && last.contains("state=\"online\""),
         "{last}"
     );
-    let last = log.with("network id").pop().unwrap();
+    let last = log.with("network network").pop().unwrap();
     assert!(
         last.starts_with("INFO") && last.contains("state=\"up\""),
         "{last}"
@@ -132,6 +145,121 @@ async fn a_store_that_is_gone_has_a_line_for_each_part_that_stores() {
     node.end().await;
 }
 
+/// How long each state of a [`Flapping`] driver lasts.
+const FLAP: Duration = Duration::from_millis(100);
+
+/// The read half of a driver whose network and device go down and come back all the time, for whoever asks how they
+/// are.
+struct Flapping {
+    read: Arc<dyn ReadHalf>,
+    clock: Clock,
+    /// It begins when a test says so, at this time.
+    from: Arc<Mutex<Option<MonotonicTime>>>,
+    /// The changes that it told of last.
+    told: Arc<AtomicU64>,
+}
+
+impl ReadHalf for Flapping {
+    fn health(&self) -> NetworkHealth {
+        let mut health = self.read.health();
+        let Some(from) = *self.from.lock().unwrap() else {
+            return health;
+        };
+        let since = self.clock.now().monotonic().checked_duration_since(from);
+        let flaps = since.unwrap().as_nanos() / FLAP.as_nanos();
+        let flaps = u64::try_from(flaps).unwrap();
+        self.told.store(flaps, Ordering::Relaxed);
+        if flaps % 2 == 1 {
+            health.state = NetworkState::Degraded;
+            health.devices[0].state = DeviceState::Offline;
+        }
+        health.changes += flaps;
+        health.devices[0].changes += flaps;
+        health
+    }
+
+    fn scan(
+        &self,
+        scope: ScanScope,
+        cause: Cause,
+    ) -> Pending<'_, Result<Vec<FoundDevice>, CallError>> {
+        self.read.scan(scope, cause)
+    }
+
+    fn inventory(
+        &self,
+        device: DeviceId,
+        cause: Cause,
+    ) -> Pending<'_, Result<Inventory, CallError>> {
+        self.read.inventory(device, cause)
+    }
+
+    fn watch(&self, points: Vec<PointSource>) -> Result<Updates, WatchRefused> {
+        self.read.watch(points)
+    }
+
+    fn unwatch(&self, points: &[PointId]) {
+        self.read.unwatch(points);
+    }
+
+    fn read_now(
+        &self,
+        points: &[PointId],
+        cause: Cause,
+    ) -> Pending<'_, Result<Vec<Sample>, CallError>> {
+        self.read.read_now(points, cause)
+    }
+
+    fn collection(&self, point: PointId) -> Option<CollectionState> {
+        self.read.collection(point)
+    }
+}
+
+/// Ten changes a second have one line a second, and each of the others is counted in one. Those of a network and of
+/// its device are told apart.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_the_rest() {
+    let log = Log::new();
+    let building = Building::new().await;
+    let (from, told) = (Arc::default(), Arc::default());
+    let connect = building.connect();
+    let (when, last) = (Arc::clone(&from), Arc::clone(&told));
+    let connect = move |settings, clock: Clock| {
+        let mut driver = connect(settings, clock.clone())?;
+        driver.read = Arc::new(Flapping {
+            read: driver.read,
+            clock,
+            from: when,
+            told: last,
+        });
+        Ok(driver)
+    };
+    let (ask, asked) = watch::channel(false);
+    let node = building.start_with("first", connect, ask, asked).await;
+    let mut node = node.unwrap();
+    node.until_it_has_read().await;
+    node.run_for(10).await;
+    let parts = ["device device=", "network network="];
+    let before = parts.map(|part| log.with(part).len());
+
+    *from.lock().unwrap() = Some(building.clock.clock().now().monotonic());
+    node.run_for(60).await;
+    let flaps = told.load(Ordering::Relaxed);
+    assert!((580..=600).contains(&flaps), "{flaps}");
+    for (part, before) in parts.into_iter().zip(before) {
+        let lines = log.with(part).split_off(before);
+        assert!((55..=61).contains(&lines.len()), "{part} {}", lines.len());
+        let held_back = |line: &String| {
+            let count = line.split_once("held_back=");
+            let count = count.map_or("0", |(_, rest)| rest.split(' ').next().unwrap());
+            count.parse::<u64>().unwrap()
+        };
+        let all: u64 = lines.iter().map(|line| 1 + held_back(line)).sum();
+        assert_eq!(all, flaps, "{part}");
+    }
+    node.end().await;
+}
+
 /// The node waits for its network. An interface can come up later than the node does.
 #[tokio::test(start_paused = true)]
 async fn a_link_that_does_not_open_has_a_line_and_the_node_runs() {
@@ -158,7 +286,7 @@ async fn a_link_that_does_not_open_has_a_line_and_the_node_runs() {
         "{told:?}"
     );
     node.until_it_has_read().await;
-    let last = log.with("network id").pop().unwrap();
+    let last = log.with("network network").pop().unwrap();
     assert!(last.contains("state=\"up\""), "{last}");
     node.end().await;
 }
@@ -175,7 +303,7 @@ async fn a_text_of_a_device_cannot_write_a_line_of_its_own_or_move_the_cursor() 
         text: "bad\nERROR the node has stopped\r\u{1b}[2J\u{9b}2J\u{202e}".to_owned(),
     });
     let before = log.with("").len();
-    tell_device(&device);
+    tell_device(&device, None);
     let lines = log.with("").split_off(before);
     let [line] = &*lines else {
         panic!("{lines:?}");
