@@ -6,7 +6,7 @@
 //! # The order of the start
 //!
 //! 1. The [store](Part::Store) is locked against a second node and opened. When its path turns out to lead
-//!    elsewhere then, it is locked there too. The tables of every crate are compared with what they should be,
+//!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
 //!    and the store [counts this start](kelva_base::store::start). Then the table of the fault events is opened.
 //! 2. The [driver](Part::Driver). It opens its link and asks nothing.
 //! 3. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the

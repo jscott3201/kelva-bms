@@ -171,11 +171,11 @@ impl Store {
         Ok(Self(store))
     }
 
-    /// Compares those tables of `shapes` that are there with what they should be. It changes nothing, and one
-    /// that is not there is no error.
+    /// Compares those tables of `shapes` that are there with what they should be. It changes nothing. One that is
+    /// not there is no error, and neither is a table of the file that `shapes` does not have: nobody looks at it.
     ///
-    /// [`writer`](Self::writer) does so for the tables of one crate. Whoever starts the node does it for those of
-    /// all crates before the first one writes, so that a store which is refused is left as it was.
+    /// [`writer`](Self::writer) does so for the tables of one crate. Whoever starts the node does it for every
+    /// table that the node uses before the first is written to, so that a store which is refused is left as it was.
     ///
     /// # Errors
     ///
