@@ -165,6 +165,13 @@ wins: tell the lead so this file is corrected.
   open, over a local session, from a person in the run. A step closes at its release; one whose
   feedback judgement failed stays open 2 minutes more, a constant. A later observation is a note
   and never qualifies a point; one from a person not in the run is refused (AIO-935).
+- A checkout run with a remote writer pauses when its local witness leaves or has not answered for 35
+  seconds, a constant: the run page answers each stream heartbeat while it is on the screen, so a locked
+  phone is not answering. A pause ends the step's claim at once by the ordinary release and records the
+  step as stopped; it resumes after 30 seconds of steady answers and applies nothing by itself. After a
+  restart such a run is paused and its step released without waiting for the time sync; a run with
+  nobody remote keeps its step to its own expiry (`engineering-commissioning.md`, "The states of a
+  run", AIO-521).
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.
