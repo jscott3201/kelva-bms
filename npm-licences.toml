@@ -1,0 +1,49 @@
+# The npm licences of the web workspace (web/) and the user guide (guide/), checked by
+# scripts/check-npm-licences.py from the gate's web part.
+#
+# Every package in a workspace's package-lock.json counts as shipped: it is in what the node serves,
+# and its licence must pass the [licenses] allow list in deny.toml, which the check reads from
+# there. A package named below under [<workspace>.build-only], by name pattern and with its reason,
+# runs only while that workspace is built or checked, and none of its code is in the output. Such a
+# package may also use a licence from [build-only-licences]. A licence in neither list fails until a
+# person adds it here, with its reason (owner, 2026-12-21).
+#
+# The evidence check: the gate builds each workspace once more with source maps, outside dist/, and
+# a package named build-only whose files those maps name fails. Only JavaScript has source maps.
+# CSS, and files that a tool writes outside the bundler (the guide's search files from pagefind,
+# Expressive Code's script and styles), have no evidence check: a person classifies the packages
+# behind them, and names one build-only only when none of its code reaches the output.
+#
+# A pattern matches the package's own name (for an alias, the package it stands for, not the
+# folder) in the way Python's fnmatch does, and begins with at least two characters of the names
+# it stands for. An entry is a reason, or a table of `reason` and `wide`: a pattern that matches
+# more than 16 packages fails without a `wide` reason that says why. An entry that matches no
+# package in the lockfile fails, so this file cannot outlive what it names. The check prints what
+# each entry matches.
+
+[build-only-licences]
+"0BSD" = "Permissive, with no conditions; build tools only."
+"BlueOak-1.0.0" = "Permissive, with a notice condition that applies only when the code is passed on; build tools only."
+"MPL-2.0" = "File-level copyleft, which applies only to the files passed on; build tools, used unmodified."
+"LGPL-3.0-or-later" = "Applies when the library is passed on or changed; the guide's build runs it unmodified and passes none of it on."
+"CC-BY-4.0" = "Asks for credit when the data is passed on; browser support data read while linting, never passed on (owner, 2026-12-21)."
+
+[web.build-only]
+"lightningcss" = "Vite's CSS compiler: it turns the stylesheets into the output and none of its code is in it."
+"lightningcss-*" = "lightningcss's native binary for one platform."
+"axe-core" = "The accessibility rules eslint-plugin-jsx-a11y reads while linting."
+"minimatch" = "Path matching inside ESLint, typescript-eslint and jsx-a11y, while linting."
+"@isaacs/nonrecursive-glob-match" = "Pattern matching inside minimatch, while linting."
+"caniuse-lite" = "Browser support data that browserslist reads, through Babel in eslint-plugin-react-hooks, while linting."
+
+[guide.build-only]
+"lightningcss" = "Vite's CSS compiler: it turns the stylesheets into the output and none of its code is in it."
+"lightningcss-*" = "lightningcss's native binary for one platform."
+"tslib" = "TypeScript's helpers in @emnapi and @tybys/wasm-util, the WebAssembly runtime that the WASI fallbacks of Astro's compiler, the satteri Markdown parser, sharp and @astrojs/check load where no native binary fits; all run while building or checking."
+"lru-cache" = "A cache inside unstorage, the storage layer Astro depends on for its server side; a static build's page scripts hold none of it."
+"sax" = "An XML parser inside svgo, which Astro uses to optimise SVG files, and inside sitemap, the library behind Starlight's sitemap integration; both run while building."
+"common-ancestor-path" = "Path handling inside @astrojs/vite-plugin-astro, Astro's compiler plugin for Vite, while building."
+
+[guide.build-only."@img/sharp-*"]
+reason = "sharp's prebuilt image library: Astro processes images with it while building."
+wide = "One package per platform and per build of the library, reached only through sharp: 26 today."

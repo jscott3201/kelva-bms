@@ -5,7 +5,7 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {
-    "node": ">=22.23.4"
+    "node": ">=22.24.0"
   },
   "scripts": {
     "dev": "astro dev",
