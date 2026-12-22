@@ -31,7 +31,7 @@ The node keeps its data in seven homes. Each has one job, one writer pattern and
 | --- | --- | --- | --- | --- | --- | --- |
 | Node settings file | One small TOML file per box: data directory, listeners, interfaces, certificate paths, log level. In v0.1 it also names the points and bindings, until the site model takes them | The box’s administrator, checked by `kelva-node check` | Everything; read at start | No | Reference copy | AIO-17 |
 | Node store | One SQLite file: every crate’s configured and operated tables, the claim ledger, the journal, the secrets table, flash-tier snapshots | Each crate through its own connection, its own tables only | Power cut, from the last committed transaction | Configured and operated rows, as canonical JSON | Yes, by SQLite online backup; snapshots left out | AIO-17, AIO-79, loose ends (AIO-180), the build lead’s answers (D1) |
-| History store | A second SQLite file (hot samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
+| History store | A second SQLite file (compressed batches of the newest samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
 | Log store | Compressed segments of the node log with their indexes under `/var/lib/kelva/logs/`, bounded by age, size and a daily write share | The log writer, one thread | Power cut, from the last flushed segment | No | No; the support bundle carries 7 days, cleaned | [logging.md](logging.md), AIO-796 |
 | File store | Photos, documents, floor plan images and controller files under `/var/lib/kelva/files/`, each named by its SHA-256. What a file is and which record it belongs to is an attachment row in the node store | `kelva-model`, from one place | Power cut: a file is on disk before the row that names it | Floor plan images only | Full bundle, new files by digest between whole ones; the configuration bundle carries the rows and the floor plan images | [file-store.md](file-store.md), AIO-979 |
 | Memory | Latest values, instance state, sample stream, alarm evaluation state, open streams | The one owner of each (the intake for latest values, the scan thread for an instance) | Nothing; rebuilt from the stores and fresh samples | No | No | AIO-8, AIO-7 |
@@ -117,18 +117,42 @@ The settled base (the design lead’s answers to the build lead, 2026-12-19, D1)
 | Setting | Value | Why |
 | --- | --- | --- |
 | `journal_mode` | `WAL` | Readers never block the writer; many crates read while one writes |
-| `synchronous` | `FULL` | In WAL mode `NORMAL` can lose the last commits on a power cut. A claim must be durable before any device traffic (AIO-15 step 7), so the node store pays one sync per commit. The history store keeps `NORMAL`: its start-up gap mark already covers lost samples |
+| `synchronous` | `FULL` | In WAL mode `NORMAL` can lose the last commits on a power cut. A claim must be durable before any device traffic (AIO-15 step 7), so the node store pays one sync per commit. The history store has the same setting: with `NORMAL` a power cut can take back batches already committed, and the histories note promises to lose at most one (AIO-1041) |
 | `foreign_keys` | `ON` | Off by default and per connection, so it is set on every open |
 | `busy_timeout` | 5 s, a constant | A writer waits for the lock instead of failing; a wait past it is a typed error and a node health event |
 | `application_id` | One fixed Kelva number | `Store::open` in `kelva-base` refuses a file that is not a Kelva store |
 | Transactions that write | `BEGIN IMMEDIATE` | Takes the write lock at the start. A deferred transaction that reads and then writes can fail in WAL mode in a way the busy timeout does not retry |
 | Tables | `STRICT` | A column holds only its declared type |
-| SQLite itself | The copy bundled with `rusqlite`, at the version in `Cargo.lock` | Every box and the bench run the same SQLite |
+| `trusted_schema`, defensive mode | `OFF`, on | A restored bundle is a database file from outside. Its schema may not call functions, and no statement may write SQLite's own tables |
+| Triggers and views | Disabled | Kelva has none, so a file that has one is altered |
+| SQLite itself | The one copy bundled with `rusqlite`, at the version in `Cargo.lock`, never older than 3.51.3 | Every box and the bench run the same SQLite. Versions 3.7.0 to 3.51.2 can corrupt a WAL file when two connections write or checkpoint at one instant, and one connection a crate is that case. A test in `kelva-base` refuses an older library |
+| The files | Opened only through SQLite inside the node's process, and copied only by its backup call | Closing any other handle on the file drops the locks SQLite holds on it |
+
+### Why SQLite, and what would change that
+
+Decided by the owner on 2026-12-22 (AIO-1041): SQLite stays the node's database for the long term. Each candidate ran the same durable change (a claim, its journal entry and an outbox row) on an x86-64 cloud machine.
+
+| Candidate | Typical and 99th percentile | Memory | Written a change | Why, or why not |
+| --- | --- | --- | --- | --- |
+| SQLite 3.55 | 0.15 and 3.9 ms | 7 MB | 27 KB | Kept: constraints, SQL, online backup, a file format its authors keep readable, and support planned to 2050 |
+| Turso 0.8.4, SQLite rewritten in Rust | 0.76 and 4.2 ms | 60 MB | 31 KB | Not yet 1.0, and its authors advise independent backups until then. It uses the same file format, so a later move stays possible |
+| redb 5.0 | 0.65 and 5.7 ms | 160 MB | 64 KB | A key-value store: constraints, indexes and queries would be ours to write |
+| Fjall 3.1 | 0.08 and 3.1 ms | 183 MB | 1.7 KB before compaction | The same, and its author expects feature work to wind down |
+| DuckDB 2.0 | not run | not run | not run | Built for large scans, not small durable changes, and a library of 69 MB |
+
+It is looked at again when Turso has reached 1.0 and about a year of production use, when a second process must write to the node store, or when a standby pair needs its changes copied. At the edge budget of 100 MB a day, 27 KB a change is about 3,700 changes, and one secondary index on the journal was 10 KB of it: a new index on a table that is written often gives its reason in the issue that adds it.
 
 ### One writer per crate, short transactions
 
 - Each crate has one write connection, and its writes go one at a time through its `Writer`; `Writer::change` is synchronous, and each crate decides on what thread it runs (the ledger uses a blocking task, the fault recorder its own thread behind a bounded queue). Readers use their own connections. No scan thread, driver I/O task or API request handler touches the disk directly (the runtime’s state writer is the model).
 - SQLite allows one writer at a time in the whole file. So a long transaction in any crate delays a person’s override in another. Proposed bound: a write transaction holds the lock for at most 50 ms at the design load. Bulk work that need not be atomic (a scan import, a history import, a journal export) commits in chunks. A site publish writes its new parts in chunks first, and only its last, short transaction must be atomic ([configuration-identity.md](configuration-identity.md), “Site revisions”). Its lock time is measured again in AIO-1035, that of the typed tables it fills in AIO-706, and the claim commit latency beside it in the boundary runs (B7). Measured in AIO-110, with whole documents and before the parts: at 5,000 points, with a `drivers` document of 1.5 MB and a `model` document of 1.1 MB, a publish that writes one or both anew and checks the rest held the lock for 11 to 12 ms in the median and 33 ms at most, over 50 publishes of each kind in a release build on an Apple M5 laptop with macOS 27.3, `synchronous = FULL` and the drive's own cache written out each time. The edge class, whose processor and flash are much slower, is not measured yet: the runs on the edge stand-in (AIO-400, v0.6) and on the edge box (v0.12) are the proof.
+- **Writers take turns** (AIO-1041). SQLite does not queue its writers: one that finds the lock taken sleeps and tries again, and can lose every time to a job that commits chunk after chunk. Measured with three such jobs holding the lock 20 ms at a time, a small change waited 0.9 to 2.3 s at the 99th percentile. So `Store` keeps one queue for its writers, and `Writer::change` takes its turn there before `BEGIN IMMEDIATE`; the same test then gave 99 to 120 ms. The rules:
+  - Two lanes: the command lane for the claim ledger, and one for every other crate. Each lane is served in the order of arrival. The command lane goes first, but after eight command changes in a row a waiting change of the other lane has its turn.
+  - A turn is one transaction. It ends when the transaction does, a panic or an interrupt included, and a job that commits in chunks goes to the back of its lane after each.
+  - A wait has the caller's limit, at most the busy timeout. Past it the change leaves the queue and is refused with the typed busy error, with nothing written. The 2 s guard counts from the start of the turn, never the wait.
+  - Reads take no turn. The busy timeout stays for a writer outside the process, such as an offline command.
+  - The queue reports its longest wait for each lane to the resource meter (AIO-394).
+- **A failed write or sync to the disk ends the connection.** The change is “not known”, and the crate reopens the store and reads what is there before it writes again; it never repeats the commit on the old connection, because after a failed sync the system may report pages as clean that never reached the disk.
 - A change, its journal entry and any outbox row it causes are one transaction (decided, AIO-79). The journal append takes the caller’s open transaction (next section).
 - A change has three outcomes, as `configuration-identity.md` gives them: stored, not stored and not known. `Writer::change` returns them as such.
 - A write that raises authority goes to equipment only if its change is stored. A release, an expiry or a stop never waits for storage: it proceeds from memory and is recorded when storage returns (pattern 10).

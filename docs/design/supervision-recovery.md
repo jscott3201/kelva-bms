@@ -118,7 +118,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   transaction; a service transaction that holds the lock for more than 2 s is interrupted, rolls back with a typed
   error, and counts as a fault of that service. The data patterns note's 50 ms per transaction stays the target; 2 s
   is a guard.
-- **A core write that finds the lock taken.** A write that would raise authority (a new claim, a higher level)
+- **A core write that finds the lock taken.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
   waits at most its own short limit and then fails with a typed busy error: the write is
   not sent, and the caller sees why. A release never waits on the store: it goes to the device from memory and is
   recorded when the lock frees, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no

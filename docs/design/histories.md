@@ -2,9 +2,11 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Accepted 2026-12-19. Design only: nothing here is built or measured, and every size and time figure is an estimate until the bench measures it.
+Accepted 2026-12-19. Design only: nothing here is built. The size figures marked measured come from the storage pass of 2026-12-22; every other size and time is an estimate until the bench measures it.
 
 **Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy held off the node through the site link reads the manifest by cursor and states its cursor on each read; the node reports how far each paired off-site reader lags and raises a Node alarm when that lag nears the hot store's retention, so nothing is pruned before the copy has it.
+
+**Amended by the storage pass (AIO-1041, owner, 2026-12-22).** The hot store keeps one compressed record per batch, not one row a sample, and reads of the hot span come from a compressed copy in memory. Measured, the row layout wrote about 580 MB a day at the edge load, over the 400 MB share of all history; the batch layout writes about 150 MB. Every batch is synced, sealed files use smaller row groups, and “Expected size” follows the measurement.
 
 **Amended by the alignment review (AIO-135, owner, 2026-12-20).** The copy to a site-owned archive target is a push the node makes (since 2026-12-21 it also carries scheduled bundles, owner, AIO-827, [configuration-identity.md](configuration-identity.md)), and [site-link.md](site-link.md) names it as the second scoped exception to its pull rule, beside log destinations. It goes through the egress guard. A hosted retention service still pulls through the two read calls.
 
@@ -102,8 +104,9 @@ A point bound as an input to any deployment, shadow or active, is recorded with 
 2. The same push goes to the sample stream. The recorder holds one bounded queue on that stream.
 3. The recorder applies the series policy and hands accepted samples to one writer thread.
 4. The writer commits a batch to the hot store every 10 seconds on the edge and industrial PC classes and every 2 seconds on a server, or sooner when the batch is full ([performance budget](performance-budget.md), finding 2).
+5. When the batch is stored, its samples join the copy in memory that reads use. So a read never shows a sample that a power cut could take back.
 
-The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it.
+The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it. That holds only because every commit is synced (`synchronous = FULL`): with `NORMAL`, SQLite may roll back batches it has already committed.
 
 ### Clocks
 
@@ -134,22 +137,30 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | --- | --- |
 | `series` | Series number, source kind and key, value type |
 | `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
-| `hot_sample` | Series number, time, sequence number, value, quality, flags, origin. Rows are laid in arrival order with no per-series index on disk; the per-series index is kept in memory and rebuilt at start, so a commit touches few pages ([performance budget](performance-budget.md), finding 2) |
+| `hot_batch` | One row per batch, in arrival order: UTC day, first and last time, start counter, first and last sequence number, sample count, and a body. The body is one zstd frame with its content checksum, holding the samples in columns (series number, time, sequence number, value, quality, flags, origin), sorted by series and time |
 | `segment` | One row per sealed file: tier, time range, row count, SHA-256, previous digest, state (sealed, superseded, archived) |
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
 
-The in-memory index covers up to 1.25 days of rows, since a day closes 6 hours after its midnight: about 73 MB at the mid-size site and 3 GB at 100,000 points (performance budget, finding 2). It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the start counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting.
+**A batch.** A batch holds samples of one UTC day; a batch that would cross midnight, or that carries late samples of the day before, is written as two rows in one transaction. It has at most 65,536 samples and 4 MiB before compression, and commits early at either limit. A body is hostile input like any stored file: the reader refuses one that is larger or fails its checksum, and never panics.
+
+**The copy in memory.** The samples of the days not yet sealed, up to 1.25 days since a day closes 6 hours after its midnight, are also kept in memory: per series, in compressed chunks of up to 120 samples, with the newest chunk open. Reads of the hot span and the seal job use this copy and not the file. Measured, a closed chunk costs 5.9 bytes a sample, so the copy takes about 27 MB at the mid-size site and 1.1 GB at 100,000 points, plus the open chunks (at most about 14 MB and 290 MB). The index it replaces took 73 MB and 3 GB and still sent every read to the disk. A sample that arrives out of time order goes to a short late list of its series, and the read merges it. The copy has a limit, a setting with a default of twice the class's share in the performance budget. Past it the oldest chunks leave memory, their span is read from the batches, and those answers are marked as slower.
+
+**At start.** The copy is rebuilt in the background from the batches, so the API answers on time; a day at the mid-size site took about 0.3 s to read and decode on an x86-64 cloud machine. Until it is ready, a read decodes the batches whose time range it touches and its answer is marked as slower; writing goes on meanwhile, and no day is sealed. Live samples need no duplicate check, because each carries the start counter and a sequence number. A backfill (device logs, imports) waits for the copy and uses it to find an existing sample before inserting.
+
+**A damaged batch.** A batch that cannot be read is left where it is and its span, first to last time, becomes a gap mark on every series with the reason “batch unreadable”. It raises the node health condition for the store, and the day is sealed without it.
+
+**Why not a plain append file.** The same batches appended to a file of our own wrote 39 MB a day instead of about 150. SQLite is kept because the batches then commit with the catalog in one transaction, and recovery after a torn write is SQLite's and not ours. The body is the same either way, so the choice can be revisited if flash wear on the pilot box asks for it (AIO-136).
 
 ### Sealed files
 
-A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job walks the day’s series in series-number order, a batch of series at a time sized to one row group. For each batch it finds the rows through the in-memory index (time and row id), reads them by row id, sorts each series by time and sequence number, and writes the row group. Memory stays bounded by one row group whatever the site size; reading by row id costs read time, not writes. It then records the file’s digest in `segment` and deletes the day’s hot rows.
+A day closes 6 hours after its UTC midnight, which leaves room for late samples. The seal job walks the day’s series in series-number order, a run of series at a time sized to one row group of about 131,072 rows. In the storage pass, one series' day read in 2 to 3 ms from groups of that size and in 13 to 14 ms from groups of a million. It takes each series from the copy in memory, in time and sequence order, and writes the row group. Beyond that copy, memory stays bounded by one row group whatever the site size. Where part of a day has left memory, the job decodes the day's batches once for each run of series it can hold, which costs read time and not writes. It then reads the file back, checks that its sample count is that of the day's readable batches, records the file’s digest in `segment` and deletes the day’s `hot_batch` rows.
 
 | Column | Type and encoding | Note |
 | --- | --- | --- |
 | `series` | Text, dictionary | The source key itself, so a file is readable without the node |
 | `t` | Int64 microseconds UTC, delta | Sorted within a series |
-| `real`, `int`, `bool`, `text` | One nullable column per value type | Only one is set per row |
+| `real`, `int`, `bool`, `text` | One nullable column per value type; `real` with byte stream split | Only one is set per row |
 | `quality, flags`, `origin`, `time_source` | Small integers, run-length | Mostly constant, so close to free |
 
 Rows are sorted by series, then time. Row group statistics on `series` and `t` let a reader skip to the series and range it wants. Compression is Zstandard. File metadata carries the site id, the format revision (1, changed in place until the pilot; from then a sealed, late or catalog file keeps the revision it was written with for good and is never converted, and every build reads every revision the node has written, owner, 2026-12-21, [data-and-service-patterns.md](data-and-service-patterns.md)), the node version that wrote it and the site model revisions spanned. A catalog file written beside each sealed file lists the series in it with name, unit, class and equipment at seal time, so a folder of files is useful to an analyst with nothing else.
@@ -162,21 +173,21 @@ At seal time the job also writes a rollup file: one row per series per 15-minute
 
 ## Expected size
 
-A mid-size site should need roughly 3 to 5 GB of disk a year, which a commodity SSD holds for decades. Every figure below is arithmetic on assumptions, not a measurement.
+A mid-size site should need roughly 8 to 10 GB of disk a year, which a commodity SSD holds for decades. The figures below are arithmetic on bytes per sample measured on 2026-12-22 with synthetic samples (AIO-1041); AIO-123 repeats the measurement on the bench.
 
-Assumptions: sealed Parquet costs 2 to 4 bytes a sample for building signals (delta-coded times, mostly small value changes, Zstandard). Hot rows cost about 30 bytes each on disk, where they have no index, and about 16 bytes each in memory for the per-series index. Rollups add about 10 % to sealed size.
+Measured: sealed Parquet cost 5.7 to 6.5 bytes a sample. Times took most of it, and the test gave every sample a time of its own, which is the worst case. With one receive time shared by everything read in a poll it cost 3.4 bytes, so real sites may land lower. A batch costs about 42 bytes a sample written, half of it to the write-ahead log, and about 21 on disk at the mid-size rate; small batches cost more a sample and large ones less, because SQLite fills whole pages. Rollups are assumed to add about 10 % to sealed size.
 
 | Site | Enabled points | Average rate per point | Samples a year | Sealed a year | Hot store at any time |
 | --- | --- | --- | --- | --- | --- |
-| Small (one air handler, 20 zones) | 500 | 1 every 2 minutes | 0.13 billion | 0.3 to 0.5 GB | about 15 MB |
-| Mid (school or office) | 5,000 | 1 every 2 minutes | 1.3 billion | 3 to 5 GB | about 150 MB |
-| Large (campus building, plant) | 25,000 | 1 a minute | 13 billion | 26 to 52 GB | about 1.4 GB |
+| Small (one air handler, 20 zones) | 500 | 1 every 2 minutes | 0.13 billion | 0.7 to 0.9 GB | about 15 MB |
+| Mid (school or office) | 5,000 | 1 every 2 minutes | 1.3 billion | 7 to 9 GB | about 100 MB |
+| Large (campus building, plant) | 25,000 | 1 a minute | 13 billion | 74 to 85 GB | under 1 GB |
 
 What this means for hardware:
 
-- **Commodity Linux.** A 256 GB SSD holds the large case for about five years and the mid case for longer than the hardware will live.
-- **ARM controller hardware.** A 32 GB eMMC holds the mid case for several years but not the large case, which needs an external disk or an archive target. Write volume is the other limit on flash: the mid case writes about 110 MB a day to the hot store plus one sealed file, which is light, but it should be measured on the chosen board.
-- **Memory.** The recorder keeps one small struct per series (last written value and time). The seal job and the reader work one row group at a time. A budget of 64 MB for the service at the mid size is a target to verify.
+- **Commodity Linux.** A 256 GB SSD holds the large case for two to three years and the mid case for longer than the hardware will live.
+- **ARM controller hardware.** A 64 GB eMMC, the floor of the edge class, holds the mid case for about five years but not the large case, which needs an external disk or an archive target. Write volume is the other limit on flash: the mid case writes about 150 MB a day to the hot store plus about 25 MB of sealed file and rollups, well inside the 400 MB share, but it should be measured on the chosen board (AIO-136).
+- **Memory.** The recorder keeps one small struct per series (last written value and time). The seal job and the reader work one row group at a time. A budget of 64 MB for the service at the mid size, beside the copy of the hot span, is a target to verify.
 
 The bench should replace these numbers. One follow-up issue records a simulated site for a week and reports bytes per sample by point class, seal time, and read time for a one-year chart.
 
@@ -435,7 +446,7 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
 | 1 | Is every enabled point recorded by default, or only points someone chooses to trend? | Every enabled point, with a default policy from its class | Decided 2026-12-19: every enabled point |
-| 2 | Which store: SQLite hot store plus sealed Parquet files with a narrow reader, or a query engine (DataFusion or DuckDB) in the node from the start? | SQLite plus Parquet, no query engine in the node yet | Decided 2026-12-19: SQLite plus sealed Parquet first. A time series database stays open for the hosted offering. Arrow and Polars to be explored for the read path. |
+| 2 | Which store: SQLite hot store plus sealed Parquet files with a narrow reader, or a query engine (DataFusion or DuckDB) in the node from the start? | SQLite plus Parquet, no query engine in the node yet | Decided 2026-12-19: SQLite plus sealed Parquet first. A time series database stays open for the hosted offering. Arrow and Polars to be explored for the read path. Decided 2026-12-22 (AIO-1041): the hot store is compressed batches inside SQLite, not one row a sample. |
 | 3 | When the history disk budget is exhausted: stop recording and keep everything, or delete the oldest to keep recording? | Stop and alarm. A site that wants rolling storage writes a retention rule. | Decided 2026-12-19: stop recording and alarm |
 | 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
@@ -450,7 +461,7 @@ These are named here and cut in the Site services project once the note is accep
 
 | Milestone | Issue | Outcome |
 | --- | --- | --- |
-| v0.5 Watch | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
+| v0.5 Watch | History catalog and hot store | `series`, `series_epoch`, `hot_batch` tables; writer thread; the copy in memory; start-up gap marks |
 | v0.5 Watch | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
 | v0.5 Watch | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
 | v0.5 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
@@ -475,7 +486,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
 1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
-2. Samples carry the node’s receive time, start counter and sequence number; device time is for logs only; hot rows are laid in arrival order with the sequence number in each row; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
+2. Samples carry the node’s receive time, start counter and sequence number; device time is for logs only; batches are laid in arrival order and each sample keeps its sequence number; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
 5. A series is the point id plus its epoch number, with no prefix (DF4; AIO-109).
@@ -497,7 +508,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 **Not checked.**
 
-- No code was written and nothing was measured. Bytes per sample, hot store size, seal time, read time and replay time are estimates.
+- At acceptance no code was written and nothing was measured. Bytes per sample and hot store size were measured on 2026-12-22 with synthetic samples on an x86-64 cloud machine (AIO-1041). Seal, read and replay times on the supported boxes are still estimates.
 - What is said of existing BMS products is from general product knowledge, not from vendor documents read for this note: that a point has no history until one is added, that histories have a record capacity, that a BMS can export histories as BACnet Trend Log objects, and that a Haystack module serves history reads. The owner’s experience should correct these.
 - Whether `bacnet-ops` inventory already lists Trend Log objects with their logged property in a form the node can use to propose a point's Trend Log.
 - Binary size and build time added by the `parquet` crate, and its behaviour on 32-bit or small ARM boards.

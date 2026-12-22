@@ -4,7 +4,7 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-393). This file
 
 Design note, no code, accepted by the owner on 19 December 2026. It sets what a Kelva site node must carry on three classes of hardware, and what the simulation bench must prove before each milestone tag. Every figure is a budget or an estimate, not a measurement, unless the table says measured.
 
-**Since acceptance.** The runtime host note now holds the snapshot rule in its final form, after the later note on engine time and outages: fault rules go to flash only at an orderly stop and never to memory; active sequences use the memory tier and the budgeted flash cadence, and shadows go to memory when a hold lasts as long as the command lease ([runtime-host.md](runtime-host.md), “What the host stores”). Stored snapshots are compressed with zstd at level 3. The 213-block controller the engine measured is a cooling-only terminal unit, not an air handler; the engine line, the snapshot line and finding 1 are corrected for it below. The hot store change in finding 2 is now in [histories.md](histories.md), and its in-memory index is counted in the history line. The candidate boxes wait for the pilot hardware (AIO-21); until then the budget runs use capped containers, cloud virtual machines and the owner’s 8 GB board as the edge stand-in. The milestones were renamed on 20 December; the tables use the current names.
+**Since acceptance.** The runtime host note now holds the snapshot rule in its final form, after the later note on engine time and outages: fault rules go to flash only at an orderly stop and never to memory; active sequences use the memory tier and the budgeted flash cadence, and shadows go to memory when a hold lasts as long as the command lease ([runtime-host.md](runtime-host.md), “What the host stores”). Stored snapshots are compressed with zstd at level 3. The 213-block controller the engine measured is a cooling-only terminal unit, not an air handler; the engine line, the snapshot line and finding 1 are corrected for it below. The hot store change in finding 2 is now in [histories.md](histories.md), and what it keeps in memory is counted in the history line. On 22 December the storage pass (AIO-1041) measured the hot store and changed finding 2, the history memory line and the sealed size. The candidate boxes wait for the pilot hardware (AIO-21); until then the budget runs use capped containers, cloud virtual machines and the owner’s 8 GB board as the edge stand-in. The milestones were renamed on 20 December; the tables use the current names.
 
 ## The three hardware classes
 
@@ -70,7 +70,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.12 First release |
 | Disk for the log store, beside the row above | 1 GB | 5 GB | 20 GB | Chosen: the log store's default size limit ([logging.md](logging.md)) | v0.3 Collect (AIO-799) |
 | Disk for the file store, beside the rows above | 2 GB | 10 GB | 50 GB | Chosen: the file store's default size limit ([file-store.md](file-store.md)) | v0.7.1 Commission (AIO-979) |
-| Sealed history a year | 3 to 5 GB | 26 to 52 GB | 100 to 200 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
+| Sealed history a year | 7 to 9 GB | 74 to 85 GB | 300 to 350 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
 | Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8.1 Operate on a candidate box if AIO-21 has chosen one; v0.12 at the latest (AIO-200) |
 | Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.6 Command (AIO-400) |
 | Process start to every instance built | 30 s | 30 s | 60 s | Chosen | v0.6 Command (AIO-400) |
@@ -109,15 +109,15 @@ The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux 
 | Snapshots held in memory | 16 MB | Compressed, for active sequences and long-held shadows only: about 10 MB at the design load (finding 1) |
 | Point table, bindings, claims | 32 MB | About 1 KB a point |
 | Site model cache and the generated graph | 200 MB | Not measured; Oxigraph is measured in AIO-205 |
-| History recorder, writer, seal job and the hot store index | 140 MB | 64 MB, the histories note’s target, plus the in-memory index: 42 samples a second for 1.25 days is 4.5 million rows at about 16 bytes, 73 MB (finding 2) |
+| History recorder, writer, seal job and the hot span in memory | 110 MB | 64 MB, the histories note’s target, plus the compressed copy of the hot span: 42 samples a second for 1.25 days is 4.5 million samples at 5.9 bytes, 27 MB, and open chunks of at most 14 MB (finding 2) |
 | Drivers, with exchange logs of 2 MB a network | 64 MB | Troubleshooting note |
 | API, event stream, TLS, agents’ route, web files | 128 MB | Guess |
 | Alarms, schedules, faults, journal | 64 MB | Guess |
 | Log queue, flight recorder, log destinations | 16 MB | Flight recorder 8 MB on the edge class (64 MB on a server); up to 2 MB of buffers per destination ([logging.md](logging.md)) |
-| Total steady | 820 MB, budget 1 GB |  |
+| Total steady | 790 MB, budget 1 GB |  |
 | Peak extras: one seal, reads and exports at their limits | 320 MB, budget 0.5 GB | Read limits bound a query’s memory |
 
-The 4 GB floor holds this with room. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot store index is about 3 GB (1,700 samples a second for 1.25 days), inside its 12 GB.
+The 4 GB floor holds this with room. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot span in memory is about 1.4 GB (1,700 samples a second for 1.25 days), inside its 12 GB. At 300 to 350 GB a year, the server's 512 GB floor holds little more than a year of sealed history, so a server site that keeps more needs a larger disk or an archive target.
 
 ## Where the numbers come from
 
@@ -168,9 +168,20 @@ When engine #1261 lands and a snapshot follows the state, the flash cadence tigh
 
 The histories note keyed hot rows by series and time and committed every 2 seconds. Each commit then touches about one storage page per series that changed: about 84 pages of 4 KB at the edge load, written once to the write-ahead log and again at checkpoint. That is roughly 25 GB a day to carry 110 MB of samples. This is arithmetic and needs a measurement, but the direction is clear.
 
-The change, an engineering change accepted with the note: lay hot rows in arrival order with no per-series index on disk, keep the per-series index in memory, and commit every 10 s on the edge and industrial classes (2 s on a server). That brings the edge load near 0.3 GB a day. A power cut then loses up to 10 s of samples, and the start-up gap mark already records that; the owner accepted the longer window with the note. AIO-118 builds it; AIO-123 measures logical bytes written a day and, where the drive reports them, device bytes, not only bytes per sample.
+The first change, an engineering change accepted with the note, laid hot rows in arrival order with a per-series index in memory, and committed every 10 s on the edge and industrial classes (2 s on a server). The owner accepted the longer window with the note: a power cut loses up to 10 s of samples, and the start-up gap mark records that.
 
-The in-memory index costs about 16 bytes a row for up to 1.25 days of rows (a day closes 6 hours after its midnight): about 73 MB on the edge and 3 GB on the server, counted in the history line above. It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the start counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting ([histories.md](histories.md), “Hot store”).
+The storage pass measured that layout on 22 December at the edge load (3.6 million samples, one day, commits every 10 s):
+
+| Layout | Written a day |
+| --- | --: |
+| One row a sample, keyed by series and time (the note at first) | 33.7 GB |
+| One row a sample in arrival order (the first change) | 344 MB, and about 235 MB more to delete the sealed day |
+| One compressed record a batch, in SQLite | 147 MB, and about 6 MB to delete |
+| The same record in an append file, for comparison | 39 MB |
+
+So the first change would have broken the 400 MB share too. Decided by the owner on 22 December (AIO-1041): one compressed record a batch, in the history SQLite file, and a compressed copy of the hot span in memory for reads ([histories.md](histories.md), “Hot store”). The commit intervals stay. Every commit is synced, which costs no more bytes and keeps the loss at one batch; a day has 8,640 syncs at 10 s and 43,200 at 2 s.
+
+The copy costs about 27 MB on the edge and 1.1 GB on the server, and its open chunks at most 14 MB and 290 MB, counted in the history line above. AIO-118 builds it; AIO-123 measures logical bytes written a day and, where the drive reports them, device bytes, not only bytes per sample. The figures above are bytes handed to files on an x86-64 cloud machine with synthetic samples; flash is not measured until AIO-136.
 
 ### 3. The edge write budget, split
 
