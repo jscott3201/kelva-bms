@@ -29,7 +29,7 @@ use std::path::Path;
 use rusqlite::{Connection, Params, Transaction, params};
 
 use crate::event::StoredEvent;
-use crate::store::{self, COLUMNS, StoreError};
+use crate::store::{self, COLUMNS, SHAPE, StoreError};
 
 /// Reads the events while a recorder writes them, and changes nothing. Neither waits for the other.
 ///
@@ -134,6 +134,8 @@ fn events(
     while let Some(row) = rows.next().map_err(why)? {
         match store::read(row) {
             Ok(event) => events.push(event),
+            // The row may be as the node wrote it. Whoever went on after it would never get the event.
+            Err(_) if SHAPE.is_altered(moment) => return Err(StoreError::OtherShape(SHAPE.name)),
             Err(error) => return Ok((events, Some(error))),
         }
     }

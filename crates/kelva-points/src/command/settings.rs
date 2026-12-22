@@ -64,8 +64,8 @@ impl Error for StartRefused {}
 pub enum LedgerError {
     /// The node store itself.
     Store(StoreError),
-    /// A row holds something that the node does not write. It is not left out silently, and nothing is put
-    /// in its place.
+    /// A row holds something that the node does not write, and nobody has altered the table. It is not left out
+    /// silently, and nothing is put in its place.
     Unreadable {
         /// The number of the row.
         sequence: i64,

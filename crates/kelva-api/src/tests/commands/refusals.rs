@@ -516,26 +516,44 @@ async fn when_the_row_with_the_key_cannot_be_read_only_a_new_key_helps() {
     assert_eq!(node.set("b", 22.0).await["outcome"]["is"], "applied");
 }
 
+/// The table is not found, or the row is found and cannot be read. This very request was carried out, so a new key
+/// would send the value again once the table is put right.
 #[tokio::test(start_paused = true)]
-async fn when_the_ledger_cannot_look_for_the_key_the_answer_claims_nothing_of_an_earlier_request() {
-    let (building, mut node) = Building::with_node().await;
-    let claim = node.set("a", 21.0).await;
-    node.release(&claim).await;
-    let disk = building.sqlite();
-    disk.execute("ALTER TABLE points_claim RENAME TO elsewhere", [])
-        .unwrap();
-    let answer = node.command(SETPOINT, "a", &to(21.0)).await;
-    assert_eq!(answer.status, 503);
-    assert_eq!(answer.problem(), says("storage_failed", "no", "same_key"));
-    assert!(answer.json().get("claim").is_none());
-    assert_eq!(answer.json()["detail"], format!("{ALTERED} {SAYS_NOTHING}"));
-    assert_eq!(building.sent(), (1, 1));
-    disk.execute("ALTER TABLE elsewhere RENAME TO points_claim", [])
-        .unwrap();
-    sleep(60 * SECOND).await;
-    let again = node.set("a", 21.0).await;
-    assert_eq!(
-        (&again["id"], &again["state"]["is"]),
-        (&claim["id"], &json!("over"))
-    );
+async fn a_key_in_an_altered_table_gives_its_claim_again_once_the_table_is_put_right() {
+    for (alters, undoes) in [
+        ("RENAME TO elsewhere", "elsewhere RENAME TO points_claim"),
+        (
+            "RENAME COLUMN reason TO secrets",
+            "points_claim RENAME COLUMN secrets TO reason",
+        ),
+    ] {
+        let (building, mut node) = Building::with_node().await;
+        let claim = node.set("a", 21.0).await;
+        node.release(&claim).await;
+        let disk = building.sqlite();
+        let alters = format!("ALTER TABLE points_claim {alters}");
+        disk.execute(&alters, []).unwrap();
+        let answer = node.command(SETPOINT, "a", &to(21.0)).await;
+        assert_eq!(answer.status, 503, "{alters}");
+        assert_eq!(answer.problem(), says("storage_failed", "no", "same_key"));
+        assert!(answer.json().get("claim").is_none());
+        assert_eq!(answer.json()["detail"], format!("{ALTERED} {SAYS_NOTHING}"));
+        for answer in [
+            node.api.get(&path_of(&claim)).await,
+            node.release(&claim).await,
+        ] {
+            let (code, said) = (answer.code(), answer.json().to_string());
+            assert_eq!((answer.status, &*code), (503, "claims_unavailable"));
+            assert!(said.contains("The table points_claim "), "{said}");
+            assert!(!said.contains("secrets"), "{said}");
+        }
+        disk.execute(&format!("ALTER TABLE {undoes}"), []).unwrap();
+        sleep(60 * SECOND).await;
+        let again = node.set("a", 21.0).await;
+        assert_eq!(
+            (&again["id"], &again["state"]["is"]),
+            (&claim["id"], &json!("over"))
+        );
+        assert_eq!(building.sent(), (1, 1));
+    }
 }

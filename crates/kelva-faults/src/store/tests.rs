@@ -435,6 +435,30 @@ fn two_rules_on_one_piece_of_equipment_have_a_latest_event_each() {
     );
 }
 
+/// Two columns have changed their names, so every statement runs and no row can be read. Nothing is wrong with the
+/// events, and nobody may go on after them.
+#[test]
+fn an_event_that_cannot_be_read_in_an_altered_table_is_not_told_as_damaged() {
+    let folder = Folder::new();
+    let connection = by_hand(&folder, &[event(Answer::Clear)]);
+    let reader = EventReader::open(&folder.file()).unwrap();
+    let stored = reader.latest();
+    assert_eq!(stored.as_ref().map(Vec::len), Ok(1));
+    let change_places = [
+        "run_cause TO aside",
+        "content_id TO run_cause",
+        "aside TO content_id",
+    ]
+    .map(|names| format!("ALTER TABLE faults_event RENAME COLUMN {names};"))
+    .concat();
+    connection.execute_batch(&change_places).unwrap();
+    let altered = StoreError::OtherShape("faults_event");
+    assert_eq!(reader.latest(), Err(altered.clone()));
+    assert_eq!(reader.after(0, NonZeroUsize::MIN).err(), Some(altered));
+    connection.execute_batch(&change_places).unwrap();
+    assert_eq!(reader.latest(), stored);
+}
+
 /// How the two are compared is tested where that is done.
 #[test]
 fn a_table_of_events_or_an_index_of_another_shape_is_refused() {

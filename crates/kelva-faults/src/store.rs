@@ -116,8 +116,8 @@ pub enum StoreError {
     NoTable,
     /// The file does not take this setting, without which an event could be lost with the power.
     Setting(&'static str),
-    /// This event has something in this column that the node does not write. It is not left out
-    /// silently, and nothing is put in its place.
+    /// This event has something in this column that the node does not write, and nobody has altered the table. It is
+    /// not left out silently, and nothing is put in its place.
     Unreadable {
         /// The event's number.
         sequence: u64,

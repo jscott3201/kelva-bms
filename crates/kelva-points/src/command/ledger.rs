@@ -411,6 +411,10 @@ fn claim_or_rest(row: &Row<'_>) -> Result<Result<Claim, UnreadableClaim>, Ledger
     }
 }
 
+/// The claim that `statement` finds for `wanted`.
+///
+/// A row that cannot be read may be as the node wrote it, in a table that somebody has altered. Then the table is
+/// what is wrong, and the claim can be read again once that is put right.
 fn find(
     connection: &Connection,
     statement: &str,
@@ -420,7 +424,10 @@ fn find(
         .query_row(statement, [wanted], |row| Ok(row::read(row)))
         .optional()
         .map_err(|error| SHAPE.why(connection, error))?;
-    found.transpose()
+    match found.transpose() {
+        Err(_) if SHAPE.is_altered(connection) => Err(StoreError::OtherShape(SHAPE.name).into()),
+        claim => claim,
+    }
 }
 
 fn failed(error: rusqlite::Error) -> LedgerError {

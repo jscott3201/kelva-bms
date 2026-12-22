@@ -89,12 +89,19 @@ impl Shape {
     /// is, whatever shape the table has: the table is not why.
     #[must_use]
     pub fn why(&self, connection: &Connection, error: rusqlite::Error) -> StoreError {
-        if is_of_the_statement(&error)
-            && let Err(altered @ StoreError::OtherShape(_)) = has_table(connection, self)
-        {
-            return altered;
+        if is_of_the_statement(&error) && self.is_altered(connection) {
+            return StoreError::OtherShape(self.name);
         }
         error.into()
+    }
+
+    /// Whether the table is there and is not as this says.
+    ///
+    /// Ask it when a row cannot be read, for which there may be no error of SQLite: a query for every column also
+    /// finds a row in which one has another name. It is false when the file does not let anybody look.
+    #[must_use]
+    pub fn is_altered(&self, connection: &Connection) -> bool {
+        matches!(has_table(connection, self), Err(StoreError::OtherShape(_)))
     }
 }
 
