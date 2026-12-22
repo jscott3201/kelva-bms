@@ -33,6 +33,22 @@ pub(super) enum Value<'a> {
 }
 
 impl Value<'_> {
+    /// The number. `None` for anything else.
+    pub(super) const fn integer(&self) -> Option<i64> {
+        match self {
+            Self::Integer(number) => Some(*number),
+            Self::Missing | Self::Text(_) | Self::Blob(_) => None,
+        }
+    }
+
+    /// The text. `None` for anything else.
+    pub(super) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Missing | Self::Integer(_) | Self::Blob(_) => None,
+        }
+    }
+
     /// The text, and `None` for a value that is missing or is none.
     pub(super) fn into_text(self) -> Option<String> {
         match self {

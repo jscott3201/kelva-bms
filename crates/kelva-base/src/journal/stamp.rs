@@ -2,7 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::clock::{BootId, Clock};
 
@@ -95,5 +95,15 @@ pub(super) fn micros(time: SystemTime) -> i64 {
             let micros = before.duration().as_nanos().div_ceil(1000);
             i64::try_from(micros).map_or(i64::MIN, |micros| -micros)
         }
+    }
+}
+
+/// The beginning of the microsecond `micros`. `None` when the operating system has no such time.
+pub(super) fn time_of(micros: i64) -> Option<SystemTime> {
+    let distance = Duration::from_micros(micros.unsigned_abs());
+    if micros < 0 {
+        UNIX_EPOCH.checked_sub(distance)
+    } else {
+        UNIX_EPOCH.checked_add(distance)
     }
 }
