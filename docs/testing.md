@@ -226,7 +226,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain, lockfile and the crates' own manifests; it never caches the workspace's own crates. It
   does not hash the root `Cargo.toml`, so each Rust job's key also names a digest of the build
-  profiles there (`scripts/check-profiles.py --digest`).
+  profiles there (`scripts/check-profiles.py --digest`). The same script, in hygiene, refuses a job
+  that uses the action without this key, because GitHub reports no error for a key that is empty.
   - A changed profile restores no cache of the old one, which would count as a full match. Both Rust
     jobs then start cold, about 6 minutes for lint against its 20-minute timeout and about 9 for test
     against its 30.

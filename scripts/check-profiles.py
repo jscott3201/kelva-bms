@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Hold the build profiles of the root manifest to the choices the node depends on.
+"""Hold the build profiles of the root manifest to the choices the node depends on, and the Rust
+caches of the workflows to the build profiles.
 
 The build a site runs is the release profile of the root Cargo.toml, and the tests run in the dev
 profile. An integer overflow panics in the tests, so it must panic in the shipped build too, never
 wrap into a wrong value in the field (docs/testing.md, "Build profiles").
 
-    python3 scripts/check-profiles.py               check this repository's Cargo.toml
-                                                    (gate hygiene)
+    python3 scripts/check-profiles.py               check this repository's Cargo.toml and
+                                                    workflows (gate hygiene)
     python3 scripts/check-profiles.py --self-test   check the rules below against fixed cases
                                                     (gate hygiene)
     python3 scripts/check-profiles.py --digest      print a hash of every build profile, which names
@@ -23,8 +24,15 @@ key it refuses:
 A manifest that cannot be read is a failure.
 
 The digest covers every `[profile.*]` table and nothing else. It is taken from the parsed values, so
-comments, spaces and the order of keys do not change it, and a value of another type does. A manifest
-that gives none is a failure with nothing on stdout: an empty key would match every other empty one.
+comments, spaces and the order of keys do not change it, and a value of another type does. A
+manifest that gives none is a failure with nothing on stdout: an empty key would match every other
+empty one.
+
+Every job in .github/workflows/ that uses Swatinem/rust-cache takes its key from that digest. GitHub
+gives an empty text for an output that is not there, and the action then leaves the key out, so no
+run would show the mistake. The workflows are read as text: the two steps stand as DIGEST_STEP and
+CACHE_STEP write them, in that order. Any other form is a failure, and so is a tree in which no job
+uses the action.
 """
 
 from __future__ import annotations
@@ -144,6 +152,60 @@ def digest_of(manifest: dict) -> str:
     return hashlib.sha256(form.encode()).hexdigest()
 
 
+ACTION = "swatinem/rust-cache@"
+DIGEST_STEP = """\
+      - id: profiles
+        run: |
+          digest=$(python3 scripts/check-profiles.py --digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+"""
+# No other input: with `shared-key`, for one, the action ignores the key.
+CACHE_STEP = re.compile(
+    r"      - uses: Swatinem/rust-cache@\S+(?: #.*)?\n"
+    r"        with:\n"
+    r"          key: \$\{\{ steps\.profiles\.outputs\.digest \}\}\n"
+    r"(?:          save-if: .*\n)?"
+)
+
+
+def cache_jobs(workflow: str) -> list[tuple[str, bool]]:
+    """Each job that uses the cache action, and whether the digest names every cache of it."""
+    lines = [line for line in workflow.split("\n") if line.strip() and line.lstrip()[0] != "#"]
+    jobs = []
+    # A line at most two spaces in starts a job, or something outside the jobs.
+    for part in re.split(r"^(?= {0,2}\S)", "\n".join(lines) + "\n", flags=re.MULTILINE):
+        steps = re.split(r"^(?=      - )", part, flags=re.MULTILINE)
+        caches = [at for at, step in enumerate(steps) if ACTION in step.casefold()]
+        if caches:
+            named = all(CACHE_STEP.fullmatch(steps[at]) for at in caches)
+            jobs.append((part.split(":")[0].strip(), named and DIGEST_STEP in steps[: caches[0]]))
+    return jobs
+
+
+def cache_failures_in(root: Path) -> list[str]:
+    """Every job under root with a cache that the digest does not name, each led by `FAIL: `."""
+    failures = []
+    found = False
+    for path in sorted((root / ".github" / "workflows").glob("*")):
+        if path.suffix not in (".yml", ".yaml"):
+            continue
+        try:
+            jobs = cache_jobs(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as error:
+            return [f"FAIL: {path.name} cannot be read, so its caches were not checked: {error}"]
+        found = found or bool(jobs)
+        failures += [
+            f"FAIL: {path.name}, job {job}: its digest step and the rust-cache step after it must "
+            "stand as DIGEST_STEP and CACHE_STEP in scripts/check-profiles.py write them: under an "
+            "empty or constant key, a changed profile restores the old cache as a full match"
+            for job, named in jobs
+            if not named
+        ]
+    if not found:
+        failures.append("FAIL: no job in .github/workflows/ uses rust-cache, so no key was checked")
+    return failures
+
+
 GOOD = '[profile.release]\noverflow-checks = true\npanic = "unwind"\ndebug-assertions = false\n'
 WORKSPACE = '[workspace]\nmembers = ["crates/*"]\n'
 OFF = "overflow-checks = false\n"
@@ -241,6 +303,79 @@ EDITS: dict[str, tuple[str, str, bool]] = {
     "a_truth_value_for_a_number": ("debug = 1\n", "debug = true\n", False),
 }
 
+ASK = "$(python3 scripts/check-profiles.py --digest)"
+KEY = "key: ${{ steps.profiles.outputs.digest }}"
+JOB = f"""\
+    runs-on: ubuntu-latest
+    steps:
+      # The key names the build profiles.
+{DIGEST_STEP}
+      # A cache for this job alone.
+      - uses: Swatinem/rust-cache@0123abc # v2
+        with:
+          {KEY}
+          save-if: false
+      - run: bash .agents/gate.sh rust
+"""
+LINT = "on:\n  push:\n\njobs:\n  rust-lint:\n" + JOB
+TEST = "\n  # Swatinem/rust-cache@v2 again.\n  rust-test:\n" + JOB
+CACHE = JOB[JOB.index("      - uses") : JOB.index("      - run: bash")]
+# Each case is a workflow, and the jobs it is refused for.
+WORKFLOWS: dict[str, tuple[str, list[str]]] = {
+    "both_jobs_take_the_key_from_the_digest": (LINT + TEST, []),
+    "a_workflow_without_a_cache": ("jobs:\n  web:\n    steps:\n      - run: npm ci\n", []),
+    "a_key_from_a_step_that_is_not_there": (
+        LINT + TEST.replace("steps.profiles.", "steps.profile."),
+        ["rust-test"],
+    ),
+    "a_digest_step_with_another_id": (
+        LINT.replace("id: profiles", "id: profile") + TEST,
+        ["rust-lint"],
+    ),
+    "an_output_with_another_name": (LINT + TEST.replace('"digest=', '"digests='), ["rust-test"]),
+    "a_key_that_is_not_the_digest": (LINT + TEST.replace(KEY, "key: rust"), ["rust-test"]),
+    "a_step_that_does_not_ask_for_the_digest": (
+        LINT.replace(".py --digest", ".py") + TEST,
+        ["rust-lint"],
+    ),
+    "a_digest_taken_inside_the_echo": (
+        LINT + TEST.replace(f"          digest={ASK}\n", "").replace("$digest", ASK),
+        ["rust-test"],
+    ),
+    "no_key_in_either_job": (
+        (LINT + TEST).replace(f"          {KEY}\n", ""),
+        ["rust-lint", "rust-test"],
+    ),
+    "a_third_job_without_the_digest_step": (
+        LINT + TEST + "  rust-docs:\n" + JOB.replace(DIGEST_STEP, ""),
+        ["rust-docs"],
+    ),
+    "a_third_job_with_its_name_in_quotes": (
+        LINT + TEST + '  "rust-docs":\n' + JOB.replace(DIGEST_STEP, ""),
+        ['"rust-docs"'],
+    ),
+    "the_digest_step_behind_the_cache": (
+        LINT + TEST.replace(DIGEST_STEP, "").replace(CACHE, CACHE + DIGEST_STEP),
+        ["rust-test"],
+    ),
+    "a_second_cache_in_a_job_with_another_key": (
+        LINT + TEST + CACHE.replace(KEY, "key: rust"),
+        ["rust-test"],
+    ),
+    "a_shared_key_that_replaces_the_key": (
+        LINT + TEST.replace(KEY, KEY + "\n          shared-key: rust"),
+        ["rust-test"],
+    ),
+    "a_digest_step_that_may_fail": (
+        LINT + TEST.replace(DIGEST_STEP, DIGEST_STEP + "        continue-on-error: true\n"),
+        ["rust-test"],
+    ),
+    "a_cache_step_in_a_form_the_rule_cannot_read": (
+        LINT + TEST.replace("- uses: Swatinem", "- name: Cache\n        uses: swatinem"),
+        ["rust-test"],
+    ),
+}
+
 
 def self_test() -> None:
     failures = []
@@ -263,12 +398,20 @@ def self_test() -> None:
             want = "the same digest" if same else "another digest"
             failures.append(f"FAIL: check-profiles {case}: want {want}")
 
+    for case, (text, refused) in WORKFLOWS.items():
+        got = [job for job, named in cache_jobs(text) if not named]
+        if got != refused:
+            failures.append(f"FAIL: check-profiles {case}: want {refused}, got {got}")
+
     with tempfile.TemporaryDirectory() as folder:
         # The whole program, started in another folder than the root of its tree.
         program = Path(folder, "scripts", "check-profiles.py")
         program.parent.mkdir()
         program.write_bytes(Path(__file__).read_bytes())
         manifest = Path(folder, "Cargo.toml")
+        workflow = Path(folder, ".github", "workflows", "gate.yaml")
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text(LINT + TEST)
 
         def start(text: bytes | None, *arguments: str) -> subprocess.CompletedProcess[str]:
             manifest.unlink(missing_ok=True)
@@ -294,6 +437,16 @@ def self_test() -> None:
         run("a_manifest_that_is_no_text", b"\xff\xfe", 1, unread)
         run("a_tree_without_a_manifest", None, 1, unread)
 
+        good = GOOD.encode()
+        workflow.write_text(WORKFLOWS["no_key_in_either_job"][0])
+        run("a_cache_without_the_key_names_the_file_and_job", good, 1, "gate.yaml, job rust-lint: ")
+        workflow.write_bytes(b"\xff\xfe")
+        run("a_workflow_that_is_no_text", good, 1, "FAIL: gate.yaml cannot be read, so its caches")
+        workflow.write_text(WORKFLOWS["a_workflow_without_a_cache"][0])
+        run("a_tree_in_which_no_job_has_a_cache", good, 1, "FAIL: no job in .github/workflows/ uses")
+        workflow.unlink()
+        run("a_tree_without_a_workflow", good, 1, "FAIL: no job in .github/workflows/ uses")
+
         # The digest is one line of hex, or a status and an empty stdout.
         done = start(PROFILES.encode(), "--digest")
         alone = done.stdout == f"{digest}\n" and re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -315,10 +468,11 @@ def self_test() -> None:
 
 
 def check() -> None:
-    failures = failures_in(ROOT)
+    failures = failures_in(ROOT) + cache_failures_in(ROOT)
     if failures:
         sys.exit("\n".join(failures))
     print("The release profile keeps overflow checks on.")
+    print("The build profiles name every Rust cache.")
 
 
 def print_digest() -> None:
