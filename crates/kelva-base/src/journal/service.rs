@@ -47,12 +47,18 @@ impl NodeService {
         }
     }
 
-    /// What it is called where a person reads who acted.
+    /// What it is called where a person reads who acted. An entry keeps it, and says by it which service it was. So it
+    /// stays for good, as the code does.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Node => "Node",
         }
+    }
+
+    /// The service with this [name](Self::name).
+    pub(super) fn called(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|service| service.name() == name)
     }
 
     /// The id that this site has for the service, read inside `change`. When it has none yet, `fresh` is it from now

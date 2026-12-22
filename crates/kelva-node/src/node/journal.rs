@@ -25,10 +25,11 @@ use std::fmt;
 use std::time::UNIX_EPOCH;
 
 use kelva_base::clock::{BootId, Clock};
-use kelva_base::id::ServiceId;
+use kelva_base::id::{Id, Kind, ServiceId};
 use kelva_base::journal::{
-    Act, Entry, NodeService, NotAStart, NotAnEntry, NotAppended, Place, SERVICE_SHAPE, SHAPE,
-    SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late, newest,
+    Act, Entry, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry, NotAppended, Place,
+    SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late,
+    journal_id, newest,
 };
 use kelva_base::store::start::{self, NotRaised};
 use kelva_base::store::{Store, StoreError, Writer};
@@ -56,7 +57,7 @@ pub(super) struct Journal {
 
 impl Journal {
     /// Counts this start and writes the entry of it, in one change. Gives the number of the start, which is higher
-    /// than that of every start before it.
+    /// than that of every start before it. A journal without an id gets one in the same change.
     ///
     /// The number is this start's only once it is stored: without that the next start could get the same one.
     pub(super) fn start(
@@ -64,11 +65,19 @@ impl Journal {
         clock: Clock,
         boot: BootId,
     ) -> Result<(u64, Self), StartFailed> {
-        let writer = store.writer(&[start::SHAPE, SHAPE, SUBJECT_SHAPE, SERVICE_SHAPE]);
+        let writer = store.writer(&[
+            start::SHAPE,
+            SHAPE,
+            SUBJECT_SHAPE,
+            SERVICE_SHAPE,
+            IDENTITY_SHAPE,
+        ]);
         let mut writer = writer.map_err(StartFailed::Store)?;
         let fresh = fresh_id(&clock);
+        let journal = fresh_id(&clock);
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
+            journal_id(change, journal.ok_or(NotCounted::NoId)?)?;
             let by = NodeService::Node.id(change, fresh.ok_or(NotCounted::NoId)?)?;
             let stamps = Stamps::new(clock, boot, Some(start))?;
             let started = Started {
@@ -119,13 +128,13 @@ impl Journal {
     }
 }
 
-/// An id for the service, if this site has none for it yet.
-fn fresh_id(clock: &Clock) -> Option<ServiceId> {
+/// An id for what this site may have none for yet.
+fn fresh_id<K: Kind>(clock: &Clock) -> Option<Id<K>> {
     let mut random = [0; 10];
     getrandom::fill(&mut random).ok()?;
     // A clock that was never set may be before the first time that an id can hold.
-    let id = ServiceId::mint(clock.now().civil(), random);
-    id.or_else(|_| ServiceId::mint(UNIX_EPOCH, random)).ok()
+    let id = Id::mint(clock.now().civil(), random);
+    id.or_else(|_| Id::mint(UNIX_EPOCH, random)).ok()
 }
 
 /// The entry of what the node itself did.
@@ -349,7 +358,7 @@ pub enum NotCounted {
     NoStart(NotAStart),
     /// What there is to say of the start makes no entry.
     NoEntry(NotAnEntry),
-    /// The operating system gives no random numbers for the id of the node's own service.
+    /// The operating system gives no random numbers for the id of the node's own service or of the journal.
     NoId,
 }
 

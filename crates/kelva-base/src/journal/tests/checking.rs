@@ -10,7 +10,7 @@ use rusqlite::types::Value as Sql;
 use super::super::check::{COLUMNS, Holds};
 use super::super::entry::LONGEST_SUBJECT;
 use super::*;
-use crate::id::{EntityId, EntityKind, kind};
+use crate::id::{EntityId, EntityKind};
 
 const PLACES: [i64; 3] = [1, 3, 5];
 
@@ -224,22 +224,9 @@ fn an_entry_that_cannot_be_read_is_named() {
     }
 }
 
-/// Its body has the most bytes. It names the most ids beside its subject, and each of them is as long as an id can be.
 #[test]
 fn the_largest_entry_that_a_node_can_append_is_checked_and_exported() {
-    let words = "x".repeat(LONGEST_BODY - r#"{"words":""}"#.len());
-    let part = |back| {
-        Subject::part(
-            id::<kind::Point>(1),
-            u64::MAX - back,
-            PartKind::FaultEpisode,
-        )
-    };
-    let largest = altered(|act| {
-        act.body = json!({ "words": words });
-        act.others = (0..).take(MOST_OTHERS).map(part).collect();
-    });
-    let folder = stored(&[largest.unwrap()]);
+    let folder = stored(&[largest()]);
     let sizes = "SELECT concat(octet_length(body), ' ', min(octet_length(other.subject)), ' ', count(*)) \
                  FROM base_journal JOIN base_journal_subject AS other USING (sequence)";
     let expected = format!("{LONGEST_BODY} {LONGEST_SUBJECT} {MOST_OTHERS}");

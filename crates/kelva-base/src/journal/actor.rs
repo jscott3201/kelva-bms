@@ -2,7 +2,6 @@
 
 use std::error::Error;
 use std::fmt;
-use std::str::FromStr;
 
 use serde_json::{Map, Value as Json};
 
@@ -74,6 +73,12 @@ impl From<Who> for Actor {
     }
 }
 
+const PERSON: &str = "person";
+const AGENT: &str = "agent";
+const APPLICATION: &str = "application";
+const NODE_SERVICE: &str = "node_service";
+const AT_THE_DEVICE: &str = "at_the_device";
+
 const SIGNED_IN: &str = "signed_in";
 const GIVEN: &str = "given_by_caller";
 const OWN: &str = "own";
@@ -109,9 +114,9 @@ impl Actor {
         let (kind, id, name, known) = match &self.who {
             Who::Person { id, name } => {
                 let id = Some(id.to_string());
-                ("person", id, Some(name.as_str()), Some(SIGNED_IN))
+                (PERSON, id, Some(name.as_str()), Some(SIGNED_IN))
             }
-            Who::PersonAsNamed(name) => ("person", None, Some(name.as_str()), Some(GIVEN)),
+            Who::PersonAsNamed(name) => (PERSON, None, Some(name.as_str()), Some(GIVEN)),
             Who::Agent {
                 id,
                 name,
@@ -119,17 +124,17 @@ impl Actor {
             } => {
                 sponsor = person.map(|person| person.to_string());
                 let id = Some(id.to_string());
-                ("agent", id, Some(name.as_str()), Some(SIGNED_IN))
+                (AGENT, id, Some(name.as_str()), Some(SIGNED_IN))
             }
             Who::Application { id, name } => {
                 let id = Some(id.to_string());
-                ("application", id, Some(name.as_str()), Some(SIGNED_IN))
+                (APPLICATION, id, Some(name.as_str()), Some(SIGNED_IN))
             }
             Who::Service { service, id } => {
                 let id = Some(id.to_string());
-                ("node_service", id, Some(service.name()), Some(OWN))
+                (NODE_SERVICE, id, Some(service.name()), Some(OWN))
             }
-            Who::AtTheDevice => ("at_the_device", None, None, None),
+            Who::AtTheDevice => (AT_THE_DEVICE, None, None, None),
         };
         [
             kind.into(),
@@ -140,6 +145,41 @@ impl Actor {
             self.origin.as_ref().map(Mark::as_str).into(),
             known.into(),
         ]
+    }
+
+    /// The actor of these [columns](Self::columns). `None` when they are not those of any actor that this build knows.
+    pub(super) fn of_columns(columns: &[Value<'_>; 7]) -> Option<Self> {
+        let [kind, id, name, sponsor, session, origin, known] = columns.each_ref().map(Value::text);
+        let name = name.map(Name::new).transpose().ok()?;
+        let who = match (kind?, id, name, known) {
+            (PERSON, Some(id), Some(name), Some(SIGNED_IN)) => Who::Person {
+                id: id.parse().ok()?,
+                name,
+            },
+            (PERSON, None, Some(name), Some(GIVEN)) => Who::PersonAsNamed(name),
+            (AGENT, Some(id), Some(name), Some(SIGNED_IN)) => Who::Agent {
+                id: id.parse().ok()?,
+                name,
+                sponsor: sponsor.map(str::parse).transpose().ok()?,
+            },
+            (APPLICATION, Some(id), Some(name), Some(SIGNED_IN)) => Who::Application {
+                id: id.parse().ok()?,
+                name,
+            },
+            (NODE_SERVICE, Some(id), Some(name), Some(OWN)) => Who::Service {
+                service: NodeService::called(name.as_str())?,
+                id: id.parse().ok()?,
+            },
+            (AT_THE_DEVICE, None, None, None) => Who::AtTheDevice,
+            _ => return None,
+        };
+        let actor = Self {
+            who,
+            session: session.map(Mark::new).transpose().ok()?,
+            origin: origin.map(Mark::new).transpose().ok()?,
+        };
+        // Nothing of the columns is left out, such as a sponsor of somebody who is no agent.
+        (actor.columns() == *columns).then_some(actor)
     }
 }
 
@@ -174,7 +214,8 @@ impl ActorWords {
     /// # Errors
     ///
     /// [`NotAnActor`] for every other text: when nobody can be like that, and also when it says the same in another
-    /// form. Somebody has altered it then.
+    /// form. Somebody has altered it then. As in the journal, a part of the node has to be a [`NodeService`] that this
+    /// build knows by its name.
     pub fn from_stored(text: &str) -> Result<Self, NotAnActor> {
         if text.len() > Self::LONGEST_STORED {
             return Err(NotAnActor);
@@ -192,7 +233,7 @@ impl ActorWords {
             known: word("known"),
         };
         // Whatever else is in the text is not in this one.
-        if words.can_be() && words.stored() == text {
+        if Actor::of_columns(&words.columns()).is_some() && words.stored() == text {
             Ok(words)
         } else {
             Err(NotAnActor)
@@ -215,28 +256,19 @@ impl ActorWords {
         Json::Object(words.collect()).to_string()
     }
 
-    /// Whether these are the words of some [`Actor`].
-    fn can_be(&self) -> bool {
-        let id = self.id.as_deref();
-        let is_named = self.name.as_deref().is_some_and(|it| Name::new(it).is_ok());
-        let is_who = match (&*self.kind, self.known.as_deref()) {
-            ("person", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<PersonId>),
-            ("person", Some(GIVEN)) => is_named && id.is_none(),
-            ("agent", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<AgentId>),
-            ("application", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<ApplicationId>),
-            ("node_service", Some(OWN)) => is_named && id.is_some_and(is_id::<ServiceId>),
-            ("at_the_device", None) => self.name.is_none() && id.is_none(),
-            _ => false,
-        };
-        let sponsor = self.sponsor.as_deref();
-        let has_sponsor = |id| self.kind == "agent" && is_id::<PersonId>(id);
-        let mut marks = [&self.session, &self.origin].into_iter().flatten();
-        is_who && sponsor.is_none_or(has_sponsor) && marks.all(|it| Mark::new(it).is_ok())
+    /// The [columns](Actor::columns) of the journal with these words.
+    fn columns(&self) -> [Value<'_>; 7] {
+        [
+            Some(&*self.kind),
+            self.id.as_deref(),
+            self.name.as_deref(),
+            self.sponsor.as_deref(),
+            self.session.as_deref(),
+            self.origin.as_deref(),
+            self.known.as_deref(),
+        ]
+        .map(Value::from)
     }
-}
-
-fn is_id<T: FromStr>(text: &str) -> bool {
-    text.parse::<T>().is_ok()
 }
 
 /// A text is not what [`Actor::to_stored`] gives of anybody. The error does not repeat it, because a name can be in it.

@@ -90,6 +90,18 @@ impl Subject {
         }
     }
 
+    /// Whether this build knows its kind, and the id is one of that kind in its one spelling.
+    pub(super) fn is_known(&self) -> bool {
+        let Some((parent, number)) = self.id.split_once('/') else {
+            let id = self.id.parse::<EntityId>();
+            return id.is_ok_and(|id| *self.kind == *word_of(id.kind()));
+        };
+        let is_its_spelling = |parsed: u64| parsed.to_string() == number;
+        parent.parse::<EntityId>().is_ok()
+            && number.parse().is_ok_and(is_its_spelling)
+            && PartKind::ALL.iter().any(|kind| kind.code() == &*self.kind)
+    }
+
     /// Its id as text.
     #[must_use]
     pub fn id(&self) -> &str {
@@ -103,22 +115,33 @@ impl Subject {
     }
 }
 
-/// What a record is that has no id of its own. This is the one list of them, and their words stay for good, as those of
-/// the ids do: whoever needs another one adds it here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PartKind {
-    /// One time that a fault was there, of a fault case.
-    FaultEpisode,
+/// Makes the kinds of the table below, so that the list by which an entry is read has every one of them.
+macro_rules! part_kinds {
+    ($($(#[$says:meta])+ $kind:ident $code:literal;)+) => {
+        /// What a record is that has no id of its own. This is the one list of them, and their words stay for good, as
+        /// those of the ids do: whoever needs another one adds it to the table in this file.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum PartKind {
+            $($(#[$says])+ $kind,)+
+        }
+
+        impl PartKind {
+            const ALL: &[Self] = &[$(Self::$kind),+];
+
+            /// Its one spelling in the store.
+            #[must_use]
+            pub const fn code(self) -> &'static str {
+                match self {
+                    $(Self::$kind => $code,)+
+                }
+            }
+        }
+    };
 }
 
-impl PartKind {
-    /// Its one spelling in the store.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::FaultEpisode => "fault_episode",
-        }
-    }
+part_kinds! {
+    /// One time that a fault was there, of a fault case.
+    FaultEpisode "fault_episode";
 }
 
 /// The word for a kind of the register: its name, with `_` between the parts.
@@ -127,23 +150,24 @@ fn word_of(kind: EntityKind) -> String {
 }
 
 /// What came of an act that could be refused. A reason is one word of an enumeration that the store, the API and the
-/// exports share, such as `out_of_range`.
+/// exports share, such as `out_of_range`. Whoever acts has it as a word of the program, and an entry that was read has a
+/// text of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
+pub enum Outcome<Reason = &'static str> {
     /// It took effect.
     Applied,
     /// It was done, and something stronger decides.
     Shadowed,
     /// It was refused, for this reason.
-    Refused(&'static str),
+    Refused(Reason),
     /// It was tried and did not work, for this reason.
-    Failed(&'static str),
+    Failed(Reason),
     /// Nobody knows.
     Unknown,
 }
 
-impl Outcome {
-    const fn code(self) -> &'static str {
+impl<Reason> Outcome<Reason> {
+    const fn code(&self) -> &'static str {
         match self {
             Self::Applied => "applied",
             Self::Shadowed => "shadowed",
@@ -153,10 +177,28 @@ impl Outcome {
         }
     }
 
-    const fn reason(self) -> Option<&'static str> {
+    const fn reason(&self) -> Option<&Reason> {
         match self {
             Self::Refused(reason) | Self::Failed(reason) => Some(reason),
             Self::Applied | Self::Shadowed | Self::Unknown => None,
+        }
+    }
+}
+
+impl Outcome<Box<str>> {
+    /// The one with this code and this reason. `None` when there is no such one.
+    pub(super) fn of_columns(code: &str, reason: Option<&str>) -> Option<Self> {
+        let is_it = |outcome: &Self| outcome.code() == code;
+        match reason {
+            None => {
+                let without = [Self::Applied, Self::Shadowed, Self::Unknown];
+                without.into_iter().find(is_it)
+            }
+            Some(reason) if is_word(reason) => {
+                let with = [Self::Refused(reason.into()), Self::Failed(reason.into())];
+                with.into_iter().find(is_it)
+            }
+            Some(_) => None,
         }
     }
 }
@@ -197,14 +239,14 @@ impl Entry {
             outcome,
             body,
         } = act;
-        if !is_dotted(kind) || kind.split('.').count() != 3 {
+        if !is_kind(kind) {
             return Err(NotAnEntry::NoKind(kind));
         }
         let no_code = |what| NotAnEntry::NoCode { kind, what };
         if !operation.is_none_or(is_dotted) {
             return Err(no_code("operation"));
         }
-        if !{ outcome.and_then(Outcome::reason) }.is_none_or(is_word) {
+        if !{ outcome.as_ref().and_then(Outcome::reason) }.is_none_or(|reason| is_word(reason)) {
             return Err(no_code("reason"));
         }
         others.retain(|other| other.id != subject.id);
@@ -261,8 +303,12 @@ impl Entry {
             known,
             self.subject.id().into(),
             self.subject.kind().into(),
-            self.outcome.map(Outcome::code).into(),
-            self.outcome.and_then(Outcome::reason).into(),
+            self.outcome.as_ref().map(Outcome::code).into(),
+            self.outcome
+                .as_ref()
+                .and_then(Outcome::reason)
+                .copied()
+                .into(),
             self.body.as_str().into(),
         ]
     }
@@ -300,8 +346,13 @@ fn shown(
         .finish_non_exhaustive()
 }
 
+/// Whether `text` is three words with a dot between each two.
+pub(super) fn is_kind(text: &str) -> bool {
+    is_dotted(text) && text.split('.').count() == 3
+}
+
 /// Whether `text` is words with a dot between each two.
-fn is_dotted(text: &str) -> bool {
+pub(super) fn is_dotted(text: &str) -> bool {
     text.split('.').all(is_word)
 }
 

@@ -89,6 +89,8 @@ register! {
     "tk" Token TokenId "token";
     "se" Secret SecretId "secret";
     "dr" Draft DraftId "draft";
+    // One run of numbers of the node journal (AIO-446). A store that goes back to older numbers gets a new one.
+    "jn" Journal JournalId "journal";
     // Site services.
     "sc" Schedule ScheduleId "schedule";
     "ca" Calendar CalendarId "calendar";

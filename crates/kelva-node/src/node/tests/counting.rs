@@ -9,7 +9,7 @@ use kelva_base::store::start::NotRaised;
 use kelva_base::store::{ChangeError, StoreError};
 use tokio::time::sleep;
 
-use super::building::{Building, Running, SECOND, fan, tables};
+use super::building::{Building, Folder, Running, SECOND, fan, tables};
 use crate::node::start::TABLES;
 use crate::node::{NotCounted, Part, StartFailed, StepEnd};
 
@@ -180,20 +180,75 @@ async fn a_node_whose_start_gets_no_entry_does_not_run_and_is_not_counted() {
     }
 }
 
+/// An entry in it would be under an id that no reader takes. The message says in which table to look.
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_journal_has_garbage_for_its_id_does_not_run_and_is_not_counted() {
+    let building = after("UPDATE base_journal_identity SET id = 'jn_garbage'").await;
+    let why = refused(&building).await;
+    assert!(matches!(why, StartFailed::NotCounted(_)), "{why:?}");
+    let words = why.to_string();
+    let names = "the table base_journal_identity has no id of a journal";
+    assert!(words.contains(names), "{words}");
+    assert_eq!(counted(&building), ["1"]);
+}
+
+/// The power can go after any part of the log is on the disk. The next start takes what is stored in it.
+#[tokio::test(start_paused = true)]
+async fn a_start_leaves_no_entry_in_a_journal_without_an_id_wherever_it_is_cut_off() {
+    // A frame of the log is a page and what the log says of it, and the log has a head of its own.
+    const FRAME: usize = 24 + 4096;
+    const HEAD: usize = 32;
+    let from_before = after("DELETE FROM base_journal_identity").await;
+    for (building, start) in [(Building::new().await, 1), (from_before, 2)] {
+        let node = building.start("first").await;
+        let [store, log] = ["node.db", "node.db-wal"].map(|name| files(&building)[name].clone());
+        assert!(node.node.stop().await.is_in_order());
+        let frames = (log.len() - HEAD) / FRAME;
+        let left = |frames: usize| {
+            let cut_off = Folder::new();
+            let path = cut_off.store();
+            fs::write(&path, &store).unwrap();
+            let log = &log[..HEAD + frames * FRAME];
+            fs::write(path.with_file_name("node.db-wal"), log).unwrap();
+            let is_there = tables(&path);
+            let store = rusqlite::Connection::open(&path).unwrap();
+            let count = |table: &str, which: &str| -> i64 {
+                if !is_there.iter().any(|it| it == table) {
+                    return 0;
+                }
+                let question = format!("SELECT count(*) FROM {table} WHERE {which}");
+                store.query_row(&question, [], |row| row.get(0)).unwrap()
+            };
+            (
+                count("base_journal", &format!("start = {start}")),
+                count("base_journal_identity", "true"),
+            )
+        };
+        let left: Vec<_> = (0..=frames).map(left).collect();
+        assert_eq!(left.first(), Some(&(0, 0)));
+        // However many entries a start stores.
+        assert!(matches!(left.last(), Some((1.., 1))), "{left:?}");
+        assert!(!left.iter().any(|it| matches!(it, (1.., 0))), "{left:?}");
+    }
+}
+
 /// The id that is made for a start that is not stored is nobody's. The next start makes another one, and every start
-/// after it has that one.
+/// after it has that one. The id of the journal is not left behind either.
 #[tokio::test(start_paused = true)]
 async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_that_was_not_stored()
  {
     let highest = i64::MAX;
     let building = after(&format!(
-        "DELETE FROM base_service; UPDATE base_journal SET sequence = {highest} WHERE sequence = 2"
+        "DELETE FROM base_service; DELETE FROM base_journal_identity; \
+         UPDATE base_journal SET sequence = {highest} WHERE sequence = 2"
     ))
     .await;
     let why = refused(&building).await;
     assert!(matches!(why, StartFailed::NotCounted(_)), "{why:?}");
     let in_the_store = "SELECT id FROM base_service";
     assert_eq!(ask(&building, in_the_store), [""; 0]);
+    let of_the_journal = "SELECT id FROM base_journal_identity";
+    assert_eq!(ask(&building, of_the_journal), [""; 0]);
 
     let store = rusqlite::Connection::open(building.store()).unwrap();
     let back = format!("UPDATE base_journal SET sequence = 2 WHERE sequence = {highest}");
