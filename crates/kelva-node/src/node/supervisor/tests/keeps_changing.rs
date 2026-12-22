@@ -22,7 +22,7 @@ impl Kept {
         let folder = Folder::new();
         let store = Store::open(&folder.store()).unwrap();
         let journal = Journal::start(&store, watched.clock.clock(), boot("first"));
-        let mut entries = Entries::start().unwrap();
+        let mut entries = Entries::start(watched.clock.clock()).unwrap();
         entries.keep(journal.unwrap().1);
         watched.children.entries = Some(entries);
         let driver = watched.watch(Part::Driver, specs::DRIVER);
@@ -117,6 +117,18 @@ fn a_change_back_to_the_state_of_the_newest_entry_has_an_entry_for_the_count() {
         "10 driver running stalled silent 0",
         "70 driver stalled stalled silent 2",
         "205 driver stalled running moved_again 0",
+    ];
+    let _ = kept.has(&expected);
+}
+
+/// The entry tells of the change that was held back, so that one has an entry after all.
+#[test]
+fn a_single_change_that_was_held_back_has_the_entry_when_the_minute_is_over_and_counts() {
+    let mut kept = Kept::new();
+    kept.run(200, |second| second >= 12, 0..0);
+    let expected = [
+        "10 driver running stalled silent 0",
+        "70 driver stalled running moved_again 1",
     ];
     let _ = kept.has(&expected);
 }

@@ -147,7 +147,7 @@ part of the node itself.
 | `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node does not try again. The next record says how many are missing. |
 | `too many changes wait, and the journal misses this one` | The disk has not answered for some minutes, and there is no more room for changes that wait for it. The next record counts this one too. |
 | `nobody stores the changes any more, and the journal misses this one` | The part of the node that writes these records has failed. The journal has none until the next start. |
-| `the journal misses the last changes of the parts` | The node stops, and `missing` counts the records that the disk did not take and that no later record tells of. |
+| `the journal misses the last changes of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
 | `the last changes of a part have no entry in the journal` | The node stops within a minute of the last record of a part that kept changing. `held_back` counts the changes since then. The lines before have them. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
 | `it did not stop in time, and is given up part=journal` | The disk did not answer for 12 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |

@@ -97,14 +97,14 @@ pub(super) struct Supervisor {
 }
 
 impl Supervisor {
-    /// Starts one without a part. `clock` tells it how late a look comes.
+    /// Starts one without a part. `clock` tells it how late a look comes, and how long a stop takes.
     ///
     /// # Errors
     ///
     /// What the operating system says when it gives no thread.
     pub(super) fn start(clock: Clock) -> io::Result<Self> {
         let children = Arc::new(Mutex::new(Children {
-            entries: Some(Entries::start()?),
+            entries: Some(Entries::start(clock.clone())?),
             ..Children::default()
         }));
         let (stop, stopped) = channel::<()>();

@@ -2,7 +2,7 @@
 //!
 //! The journal keeps every entry for good, and a part that hangs and goes on again and again would fill it. A change that
 //! comes within a minute of the last entry of its part is held back. When the minute is over, one entry has the state that
-//! holds then, and how many changes were held back. The log has each of them.
+//! holds then, and how many changes were held back. The one that it tells of can be one of them. The log has each.
 
 use std::mem::take;
 use std::time::Duration;
@@ -27,7 +27,7 @@ pub(super) struct Pace {
 
 impl Pace {
     /// Takes what a look at `now` has found, which can be no change at all. Gives the change that is to have an entry, if
-    /// one is due, and how many before it were held back.
+    /// one is due, and how many were held back since the last one. It is among them when it was itself.
     ///
     /// The entry goes on from the state that the last one has, also when that holds again: it is there for the count.
     /// The minute begins with it. Whoever gets it does not say whether the store took it, so a store that refuses every

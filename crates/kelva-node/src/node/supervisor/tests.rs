@@ -210,7 +210,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let writer = &mut journal.writer;
     let shorter = writer.read(|store| store.busy_timeout(time_of_a_try).map_err(StoreError::from));
     shorter.unwrap();
-    let mut entries = Entries::start().unwrap();
+    let mut entries = Entries::start(watched.clock.clock()).unwrap();
     entries.keep(journal);
     watched.children.entries = Some(entries);
     let spec = ChildSpec {
@@ -296,8 +296,6 @@ async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
         child.state == ChildState::Stalled
     })
     .await;
-    // The stop tries one change more than the one that is being stored then, and no other.
-    until("its entry is stored", || changes(&building).len() == 1).await;
     node.parts.collection.as_ref().unwrap().cut_off();
     assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
     let told = log.with("ended without being asked");

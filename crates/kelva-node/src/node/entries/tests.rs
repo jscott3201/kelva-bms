@@ -3,9 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::fs;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::store::Store;
 use kelva_base::supervision::ChildState;
 use serde_json::{Value as Json, json};
@@ -55,7 +55,7 @@ pub fn last() -> Stopped {
 
 /// One whose queue is full. Its thread has no journal yet, so nothing leaves the queue.
 pub fn without_room(folder: &Folder) -> Entries {
-    let mut all = Entries::start().unwrap();
+    let mut all = Entries::start(Clock::system()).unwrap();
     all.stamps = Some(journal(folder).stamps());
     for _ in 0..ROOM {
         all.put(stalled(Part::Scan), 0);
@@ -135,7 +135,7 @@ fn a_change_that_the_store_refused_is_counted_in_the_next_entry_and_not_tried_ag
 fn a_change_without_room_is_counted_in_the_next_entry() {
     let folder = Folder::new();
     let journal = journal(&folder);
-    let mut all = Entries::start().unwrap();
+    let mut all = Entries::start(Clock::system()).unwrap();
     all.stamps = Some(journal.stamps());
     for _ in 0..ROOM + 3 {
         all.put(stalled(Part::Driver), 0);
@@ -158,7 +158,7 @@ fn a_change_without_room_is_counted_in_the_next_entry() {
 fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
     let log = Log::new();
     let folder = Folder::new();
-    let mut all = Entries::start().unwrap();
+    let mut all = Entries::start(Clock::system()).unwrap();
     all.stamps = Some(journal(&folder).stamps());
     for _ in 0..=ROOM {
         all.put(stalled(Part::Driver), 0);
@@ -179,31 +179,52 @@ fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
     assert!(all.stop(last()).is_err());
 }
 
-/// One more try is all that the stop has time for.
+/// The clock stands still, so a slow disk does not matter. As when the stop begins before the thread has got to the first
+/// of them.
 #[test]
-fn what_waits_at_the_stop_after_one_more_try_is_counted_and_the_stop_is_the_last_entry() {
+fn all_that_waits_at_the_stop_is_stored_when_the_store_takes_it() {
     let folder = Folder::new();
     let log = Log::new();
     let journal = journal(&folder);
-    let mut all = Entries::start().unwrap();
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let mut all = Entries::start(clock.clock()).unwrap();
     all.stamps = Some(journal.stamps());
     for part in PARTS {
         all.put(stalled(part), 0);
     }
-    // As when the stop begins before the thread has got to the first of them.
-    all.is_ending.store(true, Ordering::Release);
+    all.stop.call();
     all.keep(journal);
     assert_eq!(all.stop(last()), Ok(()));
-    let entries = entries(&folder);
-    let kinds: Vec<_> = entries
-        .iter()
-        .map(|(kind, late, _)| (&**kind, *late))
-        .collect();
-    let expected = [("node.part.changed", true), ("node.process.stopped", false)];
-    assert_eq!(kinds, expected);
-    let told = log.with("misses the last changes");
-    assert_eq!(told.len(), 1);
-    assert!(told[0].ends_with("missing=6"), "{told:?}");
+    let expected = PARTS.map(|part| (part.code().to_owned(), 0));
+    assert_eq!(told(&folder), expected);
+    assert_eq!(entries(&folder).pop().unwrap().0, "node.process.stopped");
+    assert_eq!(log.with("misses"), Vec::<String>::new());
+}
+
+/// It counts from the call, and an entry that was stored in between changes nothing.
+#[test]
+fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
+    let folder = Folder::new();
+    let log = Log::new();
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let mut all = Entries::start(clock.clock()).unwrap();
+    all.keep(journal(&folder));
+    all.stop.call();
+    let [first, second, third, fourth, ..] = PARTS;
+    all.put(stalled(first), 0);
+    until_stored(&folder, 1);
+    clock.advance(LAST_TRY);
+    all.put(stalled(second), 0);
+    until_stored(&folder, 2);
+    clock.advance(Duration::from_nanos(1));
+    all.put(stalled(third), 0);
+    all.put(stalled(fourth), 0);
+    assert_eq!(all.stop(last()), Ok(()));
+    let expected = [first, second].map(|part| (part.code().to_owned(), 0));
+    assert_eq!(told(&folder), expected);
+    assert_eq!(entries(&folder).pop().unwrap().0, "node.process.stopped");
+    let missing = "ERROR the journal misses the last changes of the parts missing=2";
+    assert_eq!(log.with("misses the last changes"), [missing]);
 }
 
 /// The cap on an entry is checked when it is stored.
