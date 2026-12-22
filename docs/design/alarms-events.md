@@ -141,7 +141,7 @@ A service that owns a condition posts it with a stable key, and clears it itself
 | Runtime host | Active sequence holding, instance parked after a second panic, instances shed under overload, fresh start after a long gap |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
 | Fault service | A case whose policy says a person must act within a day |
-| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
+| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), node store damaged and journal chain broken (both High, AIO-448), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
 
 Only active deployments post sequence alarms. A shadow instance’s alarm outputs are recorded in its divergence report.
 
