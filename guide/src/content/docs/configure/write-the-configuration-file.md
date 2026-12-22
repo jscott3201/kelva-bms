@@ -267,5 +267,14 @@ equipment. A device uses 6 itself, and a write that names no priority lands at 1
 | --- | --- | --- |
 | `points` | The ids of the points that may be commanded. | Each point once, and none on an input object or with the kind `text`. It may be empty |
 | `path` | The file in which the node keeps its data. | An absolute path |
-| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 1 to 65535 |
+| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 0 to 65535. 0 takes [any free port](#any-free-port) |
 | `commands_per_minute` | How many commands the API takes in a minute, from all callers together. A release never counts. | 1 to 600. Default: 30 |
+
+#### Any free port
+
+With port 0, as in `127.0.0.1:0`, the operating system gives the API a free port at each start. That is useful when
+another program starts the node, such as a test, or when several nodes run on one machine. No two of them get the same
+port. The program reads the address from the line [`the API listens`](/configure/run-and-stop-the-node/#read-the-log)
+in the log.
+
+Write a port of your choice for a node that people use. With port 0 its address changes at each start.

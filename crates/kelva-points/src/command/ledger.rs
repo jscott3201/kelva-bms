@@ -24,6 +24,10 @@
 //!
 //! After a failure the disk is left alone for a pause, which grows from a second to a minute. No claim is made
 //! while a call is out or in the pause. The first change that is stored ends all of it.
+//!
+//! # What the log says
+//!
+//! Both ways show others how the claims are, and that is the one place where the log [says](super::told) what is new.
 
 mod disk;
 mod row;
@@ -42,6 +46,7 @@ pub(super) use self::row::{is_same_request, normal_end, normal_text, to_the_micr
 use super::claim::{Claim, ClaimState, EndCause, Orphan, Orphans, Outcome, UnreadableClaim};
 use super::request::RequestKey;
 use super::settings::LedgerError;
+use super::told::Told;
 
 /// How long the disk is left alone after it has failed for the first time. Each pause is twice the one before.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
@@ -79,6 +84,8 @@ pub(super) struct Ledger {
     /// When the disk is looked at again, if nothing is stored before.
     look_at: MonotonicTime,
     view: Arc<View>,
+    /// What the log says of the claims.
+    told: Told,
 }
 
 /// A claim that is not over, and the one that it took the place of if that is not settled.
@@ -101,7 +108,11 @@ impl Ledger {
             shown: Mutex::default(),
             unreadable,
         };
+        let claims = open.iter().map(|(claim, _)| claim);
+        view.show(claims.clone(), true);
+        let earlier = open.iter().filter_map(|(_, earlier)| earlier.as_ref());
         let ledger = Self {
+            told: Told::found(claims.chain(earlier)),
             disk: Disk::new(writer),
             unsaved: BTreeMap::new(),
             changed: BTreeSet::new(),
@@ -111,7 +122,6 @@ impl Ledger {
             clock,
             view: Arc::new(view),
         };
-        ledger.show(open.iter().map(|(claim, _)| claim), true);
         Ok((ledger, open))
     }
 
@@ -308,20 +318,11 @@ impl Ledger {
         self.view.lock().storage = Some(disk::no_answer());
     }
 
-    /// Shows how `claims` are. One that is over and on the disk is found there.
-    fn show<'a>(&self, claims: impl IntoIterator<Item = &'a Claim>, is_recorded: bool) {
-        let mut shown = self.view.lock();
-        for claim in claims {
-            if claim.is_open() || !is_recorded {
-                let claim = Claim {
-                    is_recorded,
-                    ..claim.clone()
-                };
-                shown.claims.insert(claim.id, claim);
-            } else {
-                shown.claims.remove(&claim.id);
-            }
-        }
+    /// Shows others how `claims` are, and the log says what is new of them. Whatever changes a claim comes through
+    /// here, so nobody sees a change that the log does not tell.
+    fn show<'a>(&mut self, claims: impl IntoIterator<Item = &'a Claim> + Clone, is_recorded: bool) {
+        self.view.show(claims.clone(), is_recorded);
+        self.told.tell(claims, is_recorded);
     }
 }
 
@@ -456,6 +457,22 @@ struct Shown {
 }
 
 impl View {
+    /// Shows how `claims` are. One that is over and on the disk is found there.
+    fn show<'a>(&self, claims: impl IntoIterator<Item = &'a Claim>, is_recorded: bool) {
+        let mut shown = self.lock();
+        for claim in claims {
+            if claim.is_open() || !is_recorded {
+                let claim = Claim {
+                    is_recorded,
+                    ..claim.clone()
+                };
+                shown.claims.insert(claim.id, claim);
+            } else {
+                shown.claims.remove(&claim.id);
+            }
+        }
+    }
+
     /// The claim with `id`. It blocks for as long as the disk takes, unless the claim is open.
     pub(super) fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
         // A claim leaves this list only once it is on the disk.

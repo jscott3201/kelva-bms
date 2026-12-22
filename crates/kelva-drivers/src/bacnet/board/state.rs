@@ -17,6 +17,8 @@ use crate::contract::{
 pub(super) struct State {
     pub(super) network: NetworkState,
     pub(super) since: Moment,
+    /// How often [`network`](Self::network) has changed.
+    pub(super) changes: u64,
     pub(super) restarts: u64,
     pub(super) reopened: u64,
     pub(super) last_failure: Option<Failure>,
@@ -48,6 +50,8 @@ pub(in crate::bacnet) struct Mark {
 pub(super) struct Device {
     pub(super) state: DeviceState,
     pub(super) since: Moment,
+    /// How often [`state`](Self::state) has changed.
+    pub(super) changes: u64,
     pub(super) last_answer: Option<Moment>,
     /// The time of the newest sample of it that was handed on beside the regular reads: what a write read
     /// back. A regular read moves [`last_answer`](Self::last_answer), and its samples arrived no later.
@@ -131,6 +135,7 @@ impl Device {
         Self {
             state: DeviceState::NotAsked,
             since: now,
+            changes: 0,
             last_answer: None,
             handed_on: None,
             missed: 0,
@@ -358,6 +363,7 @@ impl State {
         if self.device.state != device {
             self.device.state = device;
             self.device.since = at;
+            self.device.changes = self.device.changes.saturating_add(1);
         }
     }
 
@@ -365,6 +371,7 @@ impl State {
         if self.network != network {
             self.network = network;
             self.since = at;
+            self.changes = self.changes.saturating_add(1);
         }
     }
 

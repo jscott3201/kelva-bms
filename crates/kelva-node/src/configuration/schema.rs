@@ -451,11 +451,11 @@ fn api(section: &Section<'_>) -> Option<Api> {
     })
 }
 
+/// Port 0 is one that the operating system chooses. Nobody has to find the API again by its port, as a device has to
+/// find the node, and the log says which one it is.
 fn loopback(field: &Field<'_>) -> Option<SocketAddr> {
     const ADDRESS: &str = "an IP address and a TCP port, such as 127.0.0.1:8080";
-    let address: SocketAddr = field
-        .parsed(ADDRESS, |address: &SocketAddr| address.port() != 0)?
-        .value;
+    let address: SocketAddr = field.parsed(ADDRESS, |_| true)?.value;
     if !address.ip().is_loopback() {
         field.refuse(Problem::NotLoopback);
         return None;

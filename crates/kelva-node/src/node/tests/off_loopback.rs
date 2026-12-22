@@ -26,9 +26,8 @@ async fn a_refused_write_has_one_line_with_its_ids_and_its_rule_and_no_word_of_a
     let (status, problem) = node.api.command(fan(), on).await;
     assert_eq!((status, &problem["code"]), (403, &json!("not_on_loopback")));
     let claim = problem["claim"]["id"].as_str().unwrap();
-    let device = building.configuration().network().device.id;
     let line = format!(
-        "INFO a write is refused claim={claim} point={} device={device} rule=\"not_on_loopback\"",
+        "INFO a write is refused claim={claim} point={} level=\"operator\" rule=\"not_on_loopback\"",
         fan()
     );
     assert_eq!(log.with("a write is refused"), [line]);

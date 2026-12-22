@@ -260,6 +260,45 @@ fn a_release_is_held_back_by_another_device_and_by_a_driver_that_stands_still_an
     assert_eq!(board.may_release(device, None), stands_still);
 }
 
+/// Whoever looks now and then sees the state at that moment, and by the count what came and went in between.
+#[test]
+fn each_change_of_a_state_is_counted_and_what_stays_as_it_was_is_not() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let limits = Limits {
+        misses_before_offline: 1,
+        ..Limits::default()
+    };
+    let board = board_with(&clock, limits);
+    let changes = || {
+        let health = board.health();
+        (health.changes, health.devices[0].changes)
+    };
+    assert_eq!(changes(), (0, 0));
+    board.starting();
+    assert_eq!(changes(), (0, 0));
+    board.started();
+    assert_eq!(changes(), (1, 0));
+    let _updates = board.watch(inputs(1)).unwrap();
+    let answers = || {
+        let targets = due(&board);
+        board.answered(values(&board, poll(&board), &targets), &targets)
+    };
+    let misses = || {
+        clock.advance(SECOND * 60);
+        board.missed(&failed(&board, Why::NoAnswer), &due(&board), Blame::Device)
+    };
+    assert!(answers());
+    assert_eq!(changes(), (1, 1));
+    for lost in 1..=3 {
+        misses();
+        assert_eq!(changes(), (2 * lost, 2 * lost));
+        misses();
+        assert_eq!(changes(), (2 * lost, 2 * lost));
+        assert!(answers());
+        assert_eq!(changes(), (2 * lost + 1, 2 * lost + 1));
+    }
+}
+
 #[test]
 fn a_call_that_is_dropped_is_in_the_log_as_one_that_was_given_up() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
