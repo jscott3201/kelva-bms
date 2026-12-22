@@ -232,6 +232,17 @@ address = "{api}"
         command
     }
 
+    /// What runs the node where no file may grow past so many `blocks` of the shell, which is what a full disk does.
+    /// The shell lets the node see the error instead of ending it.
+    ///
+    /// In a coverage build each node leaves a profile, and one that was cut off here would break the whole report. So
+    /// this node leaves none.
+    pub fn command_on_a_full_disk(&self, blocks: u32) -> Command {
+        let mut command = self.command_in_a_shell(&format!("trap '' XFSZ; ulimit -f {blocks}"));
+        command.env("LLVM_PROFILE_FILE", "/dev/null");
+        command
+    }
+
     /// Starts the node and waits until it runs and has read the fan.
     pub fn start(&self) -> Node {
         self.start_by(self.command())
