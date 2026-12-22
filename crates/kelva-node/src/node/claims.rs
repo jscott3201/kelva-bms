@@ -94,7 +94,7 @@ impl ClaimsLeft {
             match (left.state.is_open(), left.is_recorded) {
                 (true, true) => warn!(
                     %claim, %point, state,
-                    "a claim is not released; the next start goes on with it"
+                    "a claim is not released; the next start goes on with it if its device is on the loopback interface"
                 ),
                 (true, false) => error!(
                     %claim, %point, state,

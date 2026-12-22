@@ -9,12 +9,15 @@ use crate::point::{Accepts, Kind, Point, PointUnit, Scale};
 use crate::sample::Value;
 
 /// Checks `request` for a point that is `allowed`, or not allowed when there is none, and gives how long
-/// the write lasts. `now` is the civil time.
+/// the write lasts. `now` is the civil time. `on_loopback` is what [`loopback::check`] says of the point.
+///
+/// [`loopback::check`]: super::loopback::check
 pub(super) fn check(
     request: &WriteRequest,
     table: &LevelTable,
     allowed: Option<&Point>,
     now: SystemTime,
+    on_loopback: Result<(), Refused>,
 ) -> Result<Duration, Refused> {
     if table.confirmation().is_none() {
         let text = "nobody has confirmed the level table for this site";
@@ -24,6 +27,7 @@ pub(super) fn check(
         let text = "the point is not on the list of those that may be written";
         return Err(refused(Refusal::PointNotAllowed, text));
     };
+    on_loopback?;
     if !request.level.is_offered() {
         let text = format!("nothing is written at the level {}", request.level.code());
         return Err(refused(Refusal::LevelNotOffered, text));
@@ -193,7 +197,7 @@ mod tests {
     fn rule(change: impl FnOnce(&mut WriteRequest)) -> Option<Refusal> {
         let mut request = request();
         change(&mut request);
-        let checked = check(&request, &table(), Some(&setpoint()), NOW);
+        let checked = check(&request, &table(), Some(&setpoint()), NOW, Ok(()));
         checked.err().map(|refused| refused.rule)
     }
 
@@ -295,14 +299,20 @@ mod tests {
         worst.level = Level::Agent;
         worst.value = Value::Number(f64::NAN);
         worst.reason = FieldText::new("");
-        let rule = |table: &LevelTable, point: Option<&Point>| {
-            let checked = check(&worst, table, point, NOW);
+        let off = || Err(refused(Refusal::NotOnLoopback, ""));
+        let rule = |table: &LevelTable, point: Option<&Point>, on_loopback| {
+            let checked = check(&worst, table, point, NOW, on_loopback);
             checked.unwrap_err().rule
         };
         let unconfirmed = LevelTable::shipped();
-        assert_eq!(rule(&unconfirmed, None), Refusal::LevelTableNotConfirmed);
-        assert_eq!(rule(&table(), None), Refusal::PointNotAllowed);
-        assert_eq!(rule(&table(), Some(&setpoint())), Refusal::LevelNotOffered);
+        let (none, setpoint) = (None, Some(&setpoint()));
+        assert_eq!(
+            rule(&unconfirmed, none, off()),
+            Refusal::LevelTableNotConfirmed
+        );
+        assert_eq!(rule(&table(), none, off()), Refusal::PointNotAllowed);
+        assert_eq!(rule(&table(), setpoint, off()), Refusal::NotOnLoopback);
+        assert_eq!(rule(&table(), setpoint, Ok(())), Refusal::LevelNotOffered);
     }
 
     #[test]
@@ -318,7 +328,7 @@ mod tests {
         let text = |change: &dyn Fn(&mut WriteRequest)| {
             let mut request = request();
             change(&mut request);
-            let checked = check(&request, &table(), Some(&setpoint()), NOW);
+            let checked = check(&request, &table(), Some(&setpoint()), NOW, Ok(()));
             checked.unwrap_err().text
         };
         assert_eq!(

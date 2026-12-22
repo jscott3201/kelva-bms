@@ -126,7 +126,10 @@ pub(super) struct Checked {
     pub(super) device: DeviceId,
     /// The device's own Device object. Its instance is the one configured.
     pub(super) identity: ObjectIdentifier,
+    /// Where the device is, as the stack takes it.
     pub(super) address: DeviceAddress,
+    /// The same as it was configured.
+    pub(super) station: StationAddress,
     pub(super) exchanges_kept: NonZeroUsize,
     pub(super) limits: Limits,
 }
@@ -149,6 +152,7 @@ impl NetworkSettings {
             device: id,
             identity,
             address: station(&address)?,
+            station: address,
             exchanges_kept,
             limits,
         })
@@ -282,6 +286,7 @@ mod tests {
     fn the_default_limits_are_valid() {
         let checked = settings().check().unwrap();
         assert_eq!(checked.address.mac(), [192, 0, 2, 7, 0xBA, 0xC0]);
+        assert_eq!(checked.station, settings().device.address);
         assert_eq!(checked.identity.instance_number(), 1001);
     }
 

@@ -1,6 +1,7 @@
 //! An in-memory link that both ends can leave and take up again.
 
 use std::io;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -11,10 +12,11 @@ use bacnet_types::error::Error;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-/// The data link addresses of the two ends. They have the length of BACnet/IP ones: the stack takes
-/// an address of one octet for an MS/TP station and refuses it on any other link.
-const NODE_MAC: [u8; 6] = [192, 0, 2, 1, 0xBA, 0xC0];
-const DEVICE_MAC: [u8; 6] = [192, 0, 2, 2, 0xBA, 0xC0];
+/// The data link addresses of the two ends. They are BACnet/IP ones: the stack takes an address of one
+/// octet for an MS/TP station and refuses it on any other link. And they are on loopback, because the
+/// node writes to no other device yet.
+const NODE_MAC: [u8; 6] = [127, 0, 0, 1, 0xBA, 0xC0];
+const DEVICE_MAC: [u8; 6] = [127, 0, 0, 2, 0xBA, 0xC0];
 
 /// Frames that wait for the node, as many as the transports queue.
 const QUEUE_FRAMES: usize = 256;
@@ -43,10 +45,19 @@ struct Ends {
     silenced: Mutex<Option<mpsc::Sender<ReceivedNpdu>>>,
     sent_by_node: Mutex<Vec<Bytes>>,
     node_cut_off: AtomicBool,
+    /// Where the device is, once a test has moved it.
+    moved_to: Mutex<Option<[u8; 6]>>,
+}
+
+impl Ends {
+    fn device_mac(&self) -> [u8; 6] {
+        lock(&self.moved_to).unwrap_or(DEVICE_MAC)
+    }
 }
 
 impl InMemoryLink {
-    /// The data link address of whatever device is on the link, also before there is one.
+    /// The data link address of whatever device is on the link, also before there is one, until
+    /// [`Self::move_device`] gives it another.
     pub const DEVICE_MAC: [u8; 6] = DEVICE_MAC;
 
     /// A link with nothing at either end.
@@ -60,6 +71,21 @@ impl InMemoryLink {
     #[must_use]
     pub fn node_port(&self) -> NodePort {
         NodePort(self.clone())
+    }
+
+    /// The address of whatever device is on the link now, also before there is one.
+    #[must_use]
+    pub fn device_address(&self) -> SocketAddrV4 {
+        let [a, b, c, d, high, low] = self.0.device_mac();
+        SocketAddrV4::new(Ipv4Addr::new(a, b, c, d), u16::from_be_bytes([high, low]))
+    }
+
+    /// Gives the device on the link another address, and whatever device comes after it. It keeps what it
+    /// holds, hears nothing at the address before, and nothing leaves this process.
+    pub fn move_device(&self, to: SocketAddrV4) {
+        let [a, b, c, d] = to.ip().octets();
+        let [high, low] = to.port().to_be_bytes();
+        *lock(&self.0.moved_to) = Some([a, b, c, d, high, low]);
     }
 
     /// Makes the node's socket fail: an open port refuses to send and a new one does not start.
@@ -88,7 +114,7 @@ impl InMemoryLink {
     /// Hands the node a frame that seems to come from the device's address. Anyone on a real network
     /// can send one.
     pub fn hand_to_node(&self, npdu: Bytes) {
-        self.hand_to_node_from(DEVICE_MAC, npdu);
+        self.hand_to_node_from(self.0.device_mac(), npdu);
     }
 
     /// Hands the node a frame that comes from the station at `mac`.
@@ -114,7 +140,8 @@ impl InMemoryLink {
         let ends = Arc::clone(&self.0);
         // It ends with the device, which holds the other side of the channel.
         tokio::spawn(async move {
-            while let Some(frame) = from_device.recv().await {
+            while let Some(mut frame) = from_device.recv().await {
+                frame.source_mac = ends.device_mac().into();
                 let node = lock(&ends.node).clone();
                 if let Some(node) = node {
                     // A frame that finds the queue full is lost, as on the real links.
@@ -167,8 +194,8 @@ impl TransportPort for NodePort {
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
         match self.0.send(npdu)? {
             // A device that stopped does not take the frame, and the node does not learn of it.
-            Some(device) if mac == DEVICE_MAC => {
-                let _ = device.send_unicast(npdu, mac).await;
+            Some(device) if mac == self.0.0.device_mac() => {
+                let _ = device.send_unicast(npdu, &DEVICE_MAC).await;
             }
             _ => {}
         }
