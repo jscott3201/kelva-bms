@@ -29,7 +29,7 @@ fn a_frame_that_is_late_by_exactly_a_bound_is_within_it_and_one_a_nanosecond_lat
 fn a_copy_of_a_meter_reads_the_same_counters() {
     let meter = ThreadMeter::default();
     let copy = meter.clone();
-    meter.count_overrun();
+    meter.count_overruns(3);
     meter.count_start(Duration::from_secs(2), Period::of_seconds(5));
-    assert_eq!((copy.overruns(), copy.starts()), (1, [0, 0, 0, 0, 1, 0]));
+    assert_eq!((copy.overruns(), copy.starts()), (3, [0, 0, 0, 0, 1, 0]));
 }

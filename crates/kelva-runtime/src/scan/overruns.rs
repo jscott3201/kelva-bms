@@ -1,4 +1,4 @@
-//! A run of overruns: from the first frame that overran until its thread has caught up and waits again.
+//! A run of overruns: from the first loss that is seen until the thread has caught up and waits again.
 
 use std::time::Duration;
 
@@ -21,9 +21,10 @@ pub(super) struct Overruns {
 
 #[derive(Debug)]
 struct Run {
-    /// When the first frame that overran had ended.
+    /// When the first loss was seen.
     began: MonotonicTime,
-    frames: u64,
+    /// How many instants were lost, and so how many frames there are not.
+    lost: u64,
     longest_delay: Duration,
     /// Whether the log has it.
     is_told: bool,
@@ -60,14 +61,14 @@ impl Overruns {
         }
     }
 
-    /// A frame has ended at `now`. `delay` is the longest time for which one of its instance's instants had
-    /// waited for the thread, before the frame or at its end.
-    pub(super) fn frame(&mut self, now: MonotonicTime, delay: Duration, overran: bool) {
-        if overran {
-            self.meter.count_overrun();
+    /// A frame begins at `now`, for which its instance has waited for the thread for as long as `delay`. `lost`
+    /// is how many instants it has lost meanwhile.
+    pub(super) fn frame(&mut self, now: MonotonicTime, delay: Duration, lost: u64) {
+        if lost > 0 {
+            self.meter.count_overruns(lost);
             self.run.get_or_insert(Run {
                 began: now,
-                frames: 0,
+                lost: 0,
                 longest_delay: Duration::ZERO,
                 is_told: false,
             });
@@ -75,7 +76,7 @@ impl Overruns {
         let Some(run) = &mut self.run else {
             return;
         };
-        run.frames += u64::from(overran);
+        run.lost = run.lost.saturating_add(lost);
         run.longest_delay = run.longest_delay.max(delay);
         let lasts = now.checked_duration_since(run.began).unwrap_or_default();
         if lasts >= LONGEST_UNTOLD {
@@ -98,7 +99,7 @@ impl Run {
             return;
         }
         self.is_told = true;
-        let (frames, longest_delay_s) = (self.frames, self.longest_delay.as_secs_f64());
+        let (frames, longest_delay_s) = (self.lost, self.longest_delay.as_secs_f64());
         let run = stage.code();
         warn!(
             thread,

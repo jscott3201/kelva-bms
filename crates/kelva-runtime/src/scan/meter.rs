@@ -26,7 +26,7 @@ impl ThreadMeter {
     /// its period is one of at most 25 %, as it is for the engine.
     pub const BOUNDS: [u32; 5] = [1, 5, 10, 25, 50];
 
-    /// How many frames [overran](crate::scan#an-overrun).
+    /// How many instants were lost while the thread was at work: its [overruns](crate::scan#an-overrun).
     #[must_use]
     pub fn overruns(&self) -> u64 {
         self.0.overruns.load(Ordering::Relaxed)
@@ -53,8 +53,8 @@ impl ThreadMeter {
         self.0.starts[over].fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn count_overrun(&self) {
-        self.0.overruns.fetch_add(1, Ordering::Relaxed);
+    pub(super) fn count_overruns(&self, lost: u64) {
+        self.0.overruns.fetch_add(lost, Ordering::Relaxed);
     }
 }
 

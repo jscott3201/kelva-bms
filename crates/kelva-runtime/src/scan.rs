@@ -25,17 +25,19 @@
 //!
 //! # An overrun
 //!
-//! A frame has overrun when the thread, at work, did not get to an instant of the frame's instance before the
-//! next one came. There are two ways to see that:
-//!
-//! - At the end of the frame the next instant has come already. The frame was slow, or it began late behind
-//!   others.
-//! - The frame has [skipped](crate::frame::Frame::skipped) an instant that was lost behind others. When the
-//!   frame before it had overrun by its end, that one stands for the loss, and it is not counted twice.
+//! An overrun is an instant that an instance loses while its thread is at work, and each counts once. An instant
+//! is lost when the next one of its instance comes and its frame has not begun. Whether a slow frame of the
+//! instance itself was in the way or its neighbours were makes no difference. An instant whose frame only begins
+//! late is not lost.
 //!
 //! The thread is at work from the end of one wait to the beginning of the next. One that wakes late, as after a
-//! suspend, has lost its instants asleep: they are skipped, and no overrun. A machine that is suspended in the
-//! middle of a frame cannot be told from a slow frame, and counts as one.
+//! suspend, has lost instants asleep: they are [skipped](crate::frame::Frame::skipped), and no overruns. Nor are
+//! those that an instance lost before it was added. A machine that is suspended in the middle of a frame cannot be
+//! told from a slow frame, and all that it costs counts.
+//!
+//! The next frame of the instance tells what was lost, and nothing does before. A thread that is behind never
+//! waits before it has run that frame, so its run of overruns is still open when the loss is seen. When the thread
+//! stops before that frame, or gives the instance back, nobody has seen the loss, and it is not counted.
 //!
 //! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run, at
 //! its end or when it has lasted for a minute. A [`ThreadMeter`] has the count, and how late the frames started.
@@ -135,7 +137,6 @@ impl ScanPool {
             instance,
             sink: Box::new(sink),
             since,
-            was_behind: false,
             place,
         };
         let asked = requests.send(Request::Run(Box::new(entry)));

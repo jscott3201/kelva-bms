@@ -14,7 +14,7 @@ fn the_frame_that_is_due_first_runs_first_and_then_the_instance_that_was_added_f
     thread.add("b", 5, |frame| if frame == 1 { 16 } else { 0 });
     thread.add("c", 10, |_| 0);
     thread.add("d", 15, |_| 0);
-    let frames = thread.run(26, None);
+    let frames = thread.run(26, &[]);
     let ran: Vec<_> = frames
         .iter()
         .map(|(name, frame)| (*name, frame.due.since_origin().as_secs()))

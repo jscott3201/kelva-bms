@@ -16,7 +16,7 @@ use kelva_base::clock::SimulatedClock;
 use kelva_base::id::EquipmentId;
 
 use super::*;
-use crate::frame::{Answer, Frame, NotEvaluated, RunStart};
+use crate::frame::{Answer, NotEvaluated, RunStart};
 use crate::scan::placement::Placement;
 use crate::tests::made_up_rule::{Table, engine_of, program};
 
@@ -83,7 +83,6 @@ impl Simulated {
             instance,
             sink: Box::new(sink),
             since: self.table.now().monotonic(),
-            was_behind: false,
             place,
         }))
     }
@@ -108,9 +107,19 @@ impl Simulated {
         self.worker.answer(request);
     }
 
-    /// Lets the thread work until this second. The machine is suspended from the first second of `asleep` to
-    /// the other. Gives the frames in their order.
-    fn run(self, until: u64, asleep: Option<(u64, u64)>) -> Vec<(&'static str, Frame)> {
+    /// Lets the thread work until this second. The machine is suspended from the first second of each of
+    /// `asleep` to the other, where the thread waits then. Gives the frames in their order.
+    fn run(self, until: u64, asleep: &[(u64, u64)]) -> Vec<(&'static str, Frame)> {
+        self.run_and_tell(until, asleep, |_, _| {})
+    }
+
+    /// The same, and tells of each wait at its beginning: when that is, and when the wait will end.
+    fn run_and_tell(
+        self,
+        until: u64,
+        asleep: &[(u64, u64)],
+        mut waits: impl FnMut(Duration, Duration),
+    ) -> Vec<(&'static str, Frame)> {
         let Self {
             table,
             worker,
@@ -118,14 +127,18 @@ impl Simulated {
             ..
         } = self;
         worker.work(|wait| {
-            let since_start = || table.now().monotonic().since_origin();
-            let ends = since_start() + wait;
-            let wakes = match asleep.map(|(from, to)| (seconds(from), seconds(to))) {
-                Some((from, to)) if since_start() < to && ends > from => to,
-                _ => ends,
-            };
-            table.clock.advance(wakes - since_start());
-            if since_start() >= seconds(until) {
+            let now = table.now().monotonic().since_origin();
+            let ends = now + wait;
+            let mut asleep = asleep
+                .iter()
+                .map(|&(from, to)| (seconds(from), seconds(to)));
+            let sleep = asleep.find(|&(from, to)| now < to && ends > from);
+            let wakes = sleep.map_or(ends, |(_, to)| to);
+            if !wait.is_zero() {
+                waits(now, wakes);
+            }
+            table.clock.advance(wakes - now);
+            if wakes >= seconds(until) {
                 Heard::Stop
             } else {
                 Heard::Nothing

@@ -58,12 +58,9 @@ fn add(pool: &mut ScanPool, table: &Table, number: u8) -> (InstanceHandle, Frame
     (handle, frames)
 }
 
-/// Lets a period pass for these threads. The test has every frame of theirs that was due, or one could still
-/// run while the time passes, and would count as an overrun. They look at the clock at once then, and not at
-/// the end of a wait of up to a second.
+/// Lets a period pass for these threads. The test has every frame of theirs that was due, or one could be lost.
+/// They look at the clock at once then, and not at the end of a wait of up to a second.
 fn pass(pool: &ScanPool, table: &Table, threads: &[usize]) {
-    // A thread reads the clock once more when it has delivered a frame, so the time stands until it has.
-    answer(pool, threads);
     table.clock.advance(PERIOD);
     table.take(HIGH, None);
     answer(pool, threads);
@@ -347,11 +344,12 @@ fn an_instance_that_hangs_changes_no_frame_on_the_other_threads() {
     drop(held.let_go);
     let (instance, _, frame) = frames.recv_timeout(PATIENCE).unwrap();
     assert_eq!((on[instance], frame.skipped), (0, 3));
+    // It lost the instants at 5 s and 10 s itself, and has them counted when its second frame begins.
+    held.began.recv_timeout(PATIENCE).unwrap();
     let meters: Vec<_> = pool.meters().cloned().collect();
     assert_eq!(pool.stop(), Ok(()));
-    // Its own frame and the one of the neighbour.
     let overruns: Vec<_> = meters.iter().map(ThreadMeter::overruns).collect();
-    assert_eq!(overruns, [2, 0, 0, 0]);
+    assert_eq!(overruns, [3 + 2, 0, 0, 0]);
 }
 
 /// The rule finds what it looks for from the start, and says so after 15 s. An instance that began anew
@@ -399,7 +397,6 @@ fn an_instance_that_is_taken_back_goes_on_elsewhere_with_its_state_and_its_grid(
             assert_eq!(next(frames).0, (1, number - 1, 0));
         }
     }
-    answer(&pool, &[0, 1]);
     let overruns: u64 = pool.meters().map(ThreadMeter::overruns).sum();
     assert_eq!((overruns, pool.stop()), (0, Ok(())));
 }

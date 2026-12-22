@@ -1,4 +1,4 @@
-//! Which frames count as overruns, and what the log says of them.
+//! Which instants count as overruns, and what the log says of them.
 
 use proptest::prelude::*;
 
@@ -26,7 +26,7 @@ struct Case {
     what: &'static str,
     instances: &'static [Runs],
     /// From when to when the machine is suspended.
-    asleep: Option<(u64, u64)>,
+    asleep: &'static [(u64, u64)],
     overruns: u64,
     /// The frames that were skipped, of all instances together.
     skipped: u64,
@@ -34,91 +34,101 @@ struct Case {
 
 const CASES: &[Case] = &[
     Case {
-        what: "a frame from 5 s to 17 s: the end of it counts, and what it cost does not count again",
+        what: "a frame from 5 s to 17 s costs the instant at 10 s",
         instances: &[("slow", 5, &[(1, 12)])],
-        asleep: None,
+        asleep: &[],
         overruns: 1,
         skipped: 1,
     },
     Case {
-        what: "a frame that ends on the next instant costs none, and has overrun",
-        instances: &[("slow", 5, &[(1, 5)])],
-        asleep: None,
-        overruns: 1,
-        skipped: 0,
+        what: "a frame from 5 s to 32 s costs four",
+        instances: &[("slow", 5, &[(1, 27)])],
+        asleep: &[],
+        overruns: 4,
+        skipped: 4,
     },
     Case {
-        what: "a frame that ends before the next instant",
-        instances: &[("slow", 5, &[(1, 4)])],
-        asleep: None,
+        what: "a frame from 5 s to 12 s: the next one starts late, and nothing is lost",
+        instances: &[("slow", 5, &[(1, 7)])],
+        asleep: &[],
         overruns: 0,
         skipped: 0,
     },
     Case {
-        what: "short frames behind a neighbour that takes 12 s: each lost the instant at 5 s, and at the end \
-               of neither the next one was due",
+        what: "a frame that ends on the next instant",
+        instances: &[("slow", 5, &[(1, 5)])],
+        asleep: &[],
+        overruns: 0,
+        skipped: 0,
+    },
+    Case {
+        what: "short frames behind a neighbour that takes 12 s: each lost the instant at 5 s",
         instances: &[
             ("short", 5, &[]),
             ("other", 5, &[]),
             ("slow", 60, &[(0, 12)]),
         ],
-        asleep: None,
+        asleep: &[],
         overruns: 2,
         skipped: 2,
     },
     Case {
-        what: "a short frame behind a neighbour that takes 7 s is 2 s late and lost nothing",
+        what: "a short frame behind a neighbour that takes 7 s is 2 s late",
         instances: &[("short", 5, &[]), ("slow", 60, &[(0, 7)])],
-        asleep: None,
+        asleep: &[],
         overruns: 0,
         skipped: 0,
     },
     Case {
-        what: "a frame that lost an instant before it and passes one itself is one frame",
-        instances: &[("both", 5, &[(1, 4)]), ("slow", 60, &[(0, 12)])],
-        asleep: None,
-        overruns: 1,
-        skipped: 1,
+        what: "a frame that lost an instant to its neighbour and costs the next one itself",
+        instances: &[("both", 5, &[(1, 12)]), ("slow", 60, &[(0, 12)])],
+        asleep: &[],
+        overruns: 2,
+        skipped: 2,
     },
     Case {
         what: "a suspend of an hour",
         instances: &[("one", 5, &[]), ("other", 1, &[])],
-        asleep: Some((7, 3607)),
+        asleep: &[(7, 3607)],
         overruns: 0,
         skipped: 719 + 3599,
     },
     Case {
         what: "a suspend that ends on an instant: the one before was lost asleep",
         instances: &[("one", 5, &[])],
-        asleep: Some((7, 15)),
+        asleep: &[(7, 15)],
         overruns: 0,
         skipped: 1,
     },
     Case {
-        what: "the first frame after a suspend takes 12 s, and its neighbour loses more behind it",
+        what: "the first frame after a suspend is from 3607 s to 3619 s. It costs its own instance the one at \
+               3610 s, and its neighbour the one at 3605 s too",
         instances: &[("slow", 5, &[(2, 12)]), ("short", 5, &[])],
-        asleep: Some((7, 3607)),
-        overruns: 2,
-        skipped: 719 + 721 + 1,
+        asleep: &[(7, 3607)],
+        overruns: 1 + 2,
+        skipped: 719 + 1 + 721,
     },
     Case {
-        what: "an instant that came asleep, and was lost at work",
+        what: "the instant at 10 s came asleep, and was lost at work at 20 s",
         instances: &[("slow", 5, &[(2, 7)]), ("short", 10, &[])],
-        asleep: Some((8, 15)),
-        overruns: 2,
+        asleep: &[(8, 15)],
+        overruns: 1,
         skipped: 1 + 1,
     },
 ];
 
+fn skipped(frames: &[(&str, Frame)]) -> u64 {
+    frames.iter().map(|(_, frame)| frame.skipped).sum()
+}
+
 #[test]
-fn a_frame_overruns_when_its_instance_loses_an_instant_while_the_thread_is_at_work() {
+fn each_instant_that_is_lost_while_the_thread_is_at_work_counts_once_and_a_late_one_does_not() {
     for case in CASES {
         let thread = with(case.instances);
         let meter = thread.meter.clone();
-        let until = case.asleep.map_or(0, |(_, woken)| woken) + 50;
+        let until = case.asleep.last().map_or(0, |(_, woken)| *woken) + 50;
         let frames = thread.run(until, case.asleep);
-        let skipped: u64 = frames.iter().map(|(_, frame)| frame.skipped).sum();
-        let counted = (meter.overruns(), skipped);
+        let counted = (meter.overruns(), skipped(&frames));
         assert_eq!(counted, (case.overruns, case.skipped), "{}", case.what);
         assert_eq!(meter.starts().iter().sum::<u64>(), frames.len() as u64);
     }
@@ -142,7 +152,7 @@ fn what_an_instance_lost_before_the_thread_had_it_is_no_overrun() {
     let request = thread.entry(lying, sink);
     thread.worker.answer(request);
     let meter = thread.meter.clone();
-    let frames = thread.run(30, None);
+    let frames = thread.run(30, &[]);
     assert_eq!((frames[0].1.skipped, meter.overruns()), (23, 0));
 }
 
@@ -151,7 +161,7 @@ fn the_meter_has_how_late_each_frame_started() {
     // The short one runs at 7 s for 5 s, which is 40 % of its period, and is on time in all others.
     let thread = with(&[("short", 5, &[]), ("slow", 60, &[(0, 7)])]);
     let meter = thread.meter.clone();
-    let frames = thread.run(21, None);
+    let frames = thread.run(21, &[]);
     assert_eq!(frames.len(), 1 + 5);
     assert_eq!(meter.starts(), [5, 0, 0, 0, 1, 0]);
 }
@@ -167,77 +177,134 @@ fn line(run: &str, frames: u64, longest_delay_s: f64) -> String {
 #[test]
 fn a_run_of_overruns_has_one_line_at_its_end_and_the_next_run_has_its_own() {
     let log = Log::new();
-    // Three frames in a row take 12 s. The third begins at 29 s for 25 s, and ends 11 s after 30 s.
-    let slow = &[(1, 12), (2, 12), (3, 12), (6, 6)];
+    // Three frames in a row take 12 s. They cost one instant, one and two, and the last of these losses is seen
+    // at 41 s, when the instance has waited since 30 s. The fourth is from 50 s to 62 s.
+    let slow = &[(1, 12), (2, 12), (3, 12), (6, 12)];
     let thread = with(&[("slow", 5, slow)]);
     let meter = thread.meter.clone();
-    thread.run(100, None);
-    assert_eq!(meter.overruns(), 4);
-    assert_eq!(log.lines(), [line("ended", 3, 11.0), line("ended", 1, 1.0)]);
+    thread.run(100, &[]);
+    assert_eq!(meter.overruns(), 5);
+    assert_eq!(log.lines(), [line("ended", 4, 11.0), line("ended", 1, 7.0)]);
 }
 
 #[test]
 fn the_longest_delay_leaves_out_the_time_asleep() {
     let log = Log::new();
     let thread = with(&[("slow", 5, &[(2, 12)]), ("short", 5, &[])]);
-    thread.run(3700, Some((7, 3607)));
+    thread.run(3700, &[(7, 3607)]);
     // The short one was due at 10 s. The thread had it on its hands from 3607 s to 3619 s.
-    assert_eq!(log.lines(), [line("ended", 2, 12.0)]);
+    assert_eq!(log.lines(), [line("ended", 3, 12.0)]);
 }
 
 #[test]
 fn a_thread_that_does_not_catch_up_is_told_of_after_a_minute_and_not_again_at_the_end() {
     let log = Log::new();
     let mut thread = Simulated::new();
-    // The first ends at 12 s and the sixth at 72 s. Ten are slow, and one more long after them.
+    // The first loss is seen at 12 s, and at 72 s there are eight. Ten frames are slow, and one long after them.
     let is_slow = |frame| frame < 10 || frame == 20;
     thread.add("slow", 5, move |frame| if is_slow(frame) { 12 } else { 0 });
     let meter = thread.meter.clone();
-    thread.run(300, None);
-    assert_eq!(meter.overruns(), 11);
+    let frames = thread.run(300, &[]);
+    assert_eq!(meter.overruns(), skipped(&frames));
     assert_eq!(
         log.lines(),
-        [line("goes_on", 6, 11.0), line("ended", 1, 7.0)]
+        [line("goes_on", 8, 11.0), line("ended", 1, 7.0)]
     );
 }
 
 #[test]
-fn a_thread_that_stops_while_it_is_behind_says_so() {
+fn a_thread_that_stops_while_it_is_behind_says_what_it_has_seen_of_its_losses() {
     let log = Log::new();
-    let thread = with(&[("slow", 5, &[(1, 12)])]);
-    thread.run(17, None);
+    let slow: &[Runs] = &[("slow", 5, &[(1, 12), (2, 12)])];
+    // The frame that would tell of the first loss does not begin any more.
+    let thread = with(slow);
+    let meter = thread.meter.clone();
+    thread.run(17, &[]);
+    assert_eq!((meter.overruns(), log.lines().len()), (0, 0));
+    // Here it does, and the one after it does not.
+    let thread = with(slow);
+    let meter = thread.meter.clone();
+    thread.run(29, &[]);
+    assert_eq!(meter.overruns(), 1);
     assert_eq!(log.lines(), [line("stopped", 1, 7.0)]);
+}
+
+/// The periods of the instances in the histories that are made up.
+const PERIODS: [(&str, u64); 3] = [("one", 1), ("two", 5), ("three", 10)];
+
+/// A thread with an instance of each of [`PERIODS`], whose frames take these seconds, in turn and then none.
+fn made_up(takes: Vec<Vec<u64>>) -> Simulated {
+    let mut thread = Simulated::new();
+    for ((name, period), takes) in PERIODS.into_iter().zip(takes) {
+        thread.add(name, period, move |frame| {
+            takes.get(frame).copied().unwrap_or_default()
+        });
+    }
+    thread
+}
+
+/// How long the first frames of each of the instances take.
+fn any_takes() -> impl Strategy<Value = Vec<Vec<u64>>> {
+    // Most take no time, so that the thread catches up now and then.
+    let takes = prop_oneof![3 => Just(0), 1 => 0_u64..25];
+    proptest::collection::vec(proptest::collection::vec(takes, 0..12), PERIODS.len())
+}
+
+/// What is lost at work by the definition: walks every instant of the instances up to the last that ran, and
+/// asks for each that has no frame where the thread was when the next one came.
+fn lost_at_work(frames: &[(&str, Frame)], waits: &[(Duration, Duration)]) -> u64 {
+    let mut lost = 0;
+    for (name, period) in PERIODS {
+        let own = frames.iter().filter(|(of, _)| *of == name);
+        let ran: Vec<Duration> = own.map(|(_, frame)| frame.due.since_origin()).collect();
+        let mut instant = Duration::ZERO;
+        while instant < *ran.last().unwrap() {
+            let next = instant + seconds(period);
+            let is_asleep = |(from, to): &(Duration, Duration)| *from < next && next <= *to;
+            if !ran.contains(&instant) && !waits.iter().any(is_asleep) {
+                lost += 1;
+            }
+            instant = next;
+        }
+    }
+    lost
 }
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: 64,
+        cases: 128,
         failure_persistence: None,
         ..ProptestConfig::default()
     })]
 
-    /// However long the machine sleeps and wherever it wakes.
+    /// And no loss is left to be seen when the thread waits, so it belongs to the run that is open.
     #[test]
-    fn frames_that_take_no_time_never_overrun(from in 0_u64..40, lasts in 1_u64..400) {
-        let thread = with(&[("one", 1, &[]), ("two", 5, &[]), ("three", 15, &[])]);
-        let meter = thread.meter.clone();
-        thread.run(from + lasts + 40, Some((from, from + lasts)));
-        prop_assert_eq!(meter.overruns(), 0);
+    fn on_a_machine_that_never_sleeps_the_overruns_are_the_skipped_frames(takes in any_takes()) {
+        let thread = made_up(takes);
+        let (meter, seen) = (thread.meter.clone(), Arc::clone(&thread.seen));
+        let frames = thread.run_and_tell(400, &[], |now, _| {
+            let came = PERIODS.map(|(_, period)| now.as_secs() / period + 1);
+            let ran = seen.lock().unwrap().len() as u64;
+            assert_eq!(meter.overruns(), came.iter().sum::<u64>() - ran, "at {now:?}");
+        });
+        prop_assert_eq!(meter.overruns(), skipped(&frames));
     }
 
-    /// Whatever its neighbour does. A loss that nobody counts would leave a rule without its frames unseen.
     #[test]
-    fn a_machine_that_never_sleeps_skips_no_frame_without_an_overrun(
-        slow in proptest::collection::vec(0_u64..25, 1..8),
+    fn on_a_machine_that_sleeps_the_overruns_are_those_that_a_walk_over_the_instants_finds(
+        takes in any_takes(),
+        sleeps in proptest::collection::vec((0_u64..30, 1_u64..60), 1..5),
     ) {
-        let mut thread = Simulated::new();
-        thread.add("short", 5, |_| 0);
-        thread.add("slow", 10, move |frame| slow.get(frame).copied().unwrap_or_default());
+        let mut now = 0;
+        let mut asleep = Vec::new();
+        for (awake, lasts) in sleeps {
+            asleep.push((now + awake, now + awake + lasts));
+            now += awake + lasts;
+        }
+        let thread = made_up(takes);
         let meter = thread.meter.clone();
-        let frames = thread.run(200, None);
-        let lossy = frames.iter().filter(|(_, frame)| frame.skipped > 0).count() as u64;
-        // A frame can stand for the loss before it and for the one after it.
-        prop_assert!(meter.overruns() * 2 >= lossy, "{} for {lossy}", meter.overruns());
-        prop_assert!(meter.overruns() <= frames.len() as u64);
+        let mut waits = Vec::new();
+        let frames = thread.run_and_tell(500, &asleep, |from, to| waits.push((from, to)));
+        prop_assert_eq!(meter.overruns(), lost_at_work(&frames, &waits));
     }
 }

@@ -13,7 +13,9 @@ use kelva_points::table::LatestValues;
 use super::meter::ThreadMeter;
 use super::overruns::{Overruns, Stage};
 use super::placement::Place;
+use crate::frame::Frame;
 use crate::instance::Instance;
+use crate::period::Period;
 use crate::sink::FrameSink;
 
 /// The longest wait before the clock is read again. The operating system's timers need not count the
@@ -53,9 +55,6 @@ pub(super) struct Entry {
     pub(super) sink: Box<dyn FrameSink>,
     /// When it was handed over. What it lost before is not the thread's doing.
     pub(super) since: MonotonicTime,
-    /// Whether its next frame was due when its last one ended. Then that one was counted as an overrun, and
-    /// what is skipped next is the same loss.
-    pub(super) was_behind: bool,
     pub(super) place: Place,
 }
 
@@ -180,20 +179,14 @@ impl Worker {
         if let Some(frame) = entry.instance.step(|| self.clock.now(), &self.latest) {
             self.meter
                 .count_start(frame.late_by(), entry.instance.period());
-            // An instant is lost when the one after it comes. Before this time nothing was the thread's doing:
-            // it slept, or it did not have the instance yet.
+            // Before this time nothing was the thread's doing: it slept, or it did not have the instance yet.
             let at_work_since = self.woke.max(entry.since);
-            let lost_one = frame.skipped > 0 && frame.due > at_work_since && !entry.was_behind;
+            let lost = lost_since(at_work_since, &frame, entry.instance.period());
             let read_at = frame.read_at.monotonic();
-            let waited = read_at.checked_duration_since(was_due.max(at_work_since));
+            let delay = read_at.checked_duration_since(was_due.max(at_work_since));
+            self.overruns
+                .frame(read_at, delay.unwrap_or_default(), lost);
             entry.sink.deliver(frame);
-
-            let ended = self.now();
-            let behind = ended.checked_duration_since(entry.instance.next_due());
-            entry.was_behind = behind.is_some();
-            let delay = waited.max(behind).unwrap_or_default();
-            let overran = lost_one || entry.was_behind;
-            self.overruns.frame(ended, delay, overran);
         }
         self.put(entry);
     }
@@ -201,6 +194,18 @@ impl Worker {
     fn now(&self) -> MonotonicTime {
         self.clock.now().monotonic()
     }
+}
+
+/// How many of the instants that `frame` skipped were lost after `since`. An instant is lost when the one after
+/// it comes, and one that comes at `since` itself came before the thread was at work.
+fn lost_since(since: MonotonicTime, frame: &Frame, period: Period) -> u64 {
+    let Some(until_due) = frame.due.checked_duration_since(since) else {
+        return 0;
+    };
+    // Those that came after `since`, up to the frame's own. There is one for each period that has begun.
+    let period = Duration::from_secs(period.seconds());
+    let came = until_due.as_nanos().div_ceil(period.as_nanos());
+    frame.skipped.min(u64::try_from(came).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]
