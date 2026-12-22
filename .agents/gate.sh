@@ -24,6 +24,7 @@
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+repo=$(pwd -P)
 mode=${1:-all}
 
 hygiene() {
@@ -89,8 +90,20 @@ node_notice() {
 
 # The npm licence check (scripts/check-npm-licences.py, npm-licences.toml) learns which packages'
 # code a build holds from a second build with source maps, written to a folder of its own outside
-# dist/. Its physical path, so the paths in the maps lead back into the workspace.
-maps_folder() { cd "$(mktemp -d)" && pwd -P; }
+# dist/. This sets maps to that folder's physical path, so the paths in the maps lead back into the
+# workspace. It is called directly, never in $(...), where bash clears set -e: a failed mktemp stops
+# the gate here. A path that is empty, the root or inside the repository is refused before anything
+# is built into it or the trap removes it.
+make_maps_folder() {
+  local made
+  made=$(mktemp -d)
+  maps=$(cd "$made" && pwd -P) || maps=''
+  case $maps in
+    '' | / | "$repo" | "$repo"/*)
+      echo "gate: refused '$maps' as the folder for the source maps: it must be new and outside the repository" >&2
+      exit 1 ;;
+  esac
+}
 
 web() (
   cd web
@@ -99,9 +112,11 @@ web() (
   npm run lint
   npm run build
   npm test
-  maps=$(maps_folder)
+  make_maps_folder
   trap 'rm -rf "$maps"' EXIT
-  npm run --silent build -- --sourcemap --outDir "$maps" --emptyOutDir --logLevel warn
+  # Errors only: the build above showed its warnings, and this one adds Vite's note that it will
+  # not empty a folder outside the workspace, which names the temporary path.
+  npm run --silent build -- --sourcemap --outDir "$maps" --logLevel error
   python3 ../scripts/check-npm-licences.py web "$maps"
 )
 
@@ -110,7 +125,7 @@ guide() (
   npm ci --no-audit --no-fund
   npm run check
   npm run build
-  maps=$(maps_folder)
+  make_maps_folder
   trap 'rm -rf "$maps"' EXIT
   GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --silent
   python3 ../scripts/check-npm-licences.py guide "$maps"

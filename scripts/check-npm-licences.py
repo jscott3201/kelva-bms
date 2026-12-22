@@ -20,7 +20,9 @@ has maps; npm-licences.toml's header says what that leaves to a person.
 It fails closed. A lockfile, source map, deny.toml or npm-licences.toml it cannot read fails, and
 so does a package with no licence or one it cannot parse, a file under node_modules that a map names
 but no package in the lockfile holds, a build that wrote no map or whose maps name no file of the
-workspace, and a build-only entry that names no package.
+workspace or no package under node_modules, and a build-only entry that names no package. So does a
+pattern that starts with a wildcard, and one that matches more than WIDE packages without a `wide`
+reason saying why. The check prints what each build-only entry matches.
 """
 
 from __future__ import annotations
@@ -42,6 +44,9 @@ POLICY = "npm-licences.toml"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_EXPRESSION = 512
 MAX_DEPTH = 16
+# A build-only pattern that matches more packages than this needs a reason saying why.
+WIDE = 16
+WILDCARD = re.compile(r"[*?\[]")
 IDENTIFIER = re.compile(r"[A-Za-z0-9.+-]+")
 WORKSPACE = re.compile(r"[a-z][a-z0-9-]*")
 
@@ -221,21 +226,49 @@ def evidence(maps: Path, workspace: Path) -> dict[str, str]:
         raise Refused("the build with source maps wrote no source map")
     if not in_workspace:
         raise Refused("the source maps name no file in the workspace, so their paths lead nowhere")
+    if not seen:
+        # A workspace always bundles some package; none seen means the maps cannot be followed into
+        # node_modules (a linked folder, say), and then no build-only claim was tested.
+        raise Refused("the source maps name no package under node_modules, so they test no claim")
     return seen
 
 
 # The rule -------------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class BuildOnly:
+    """One [<workspace>.build-only] entry: why the packages it names run only while the workspace
+    is built or checked, and, for a pattern allowed to match more than WIDE packages, why."""
+
+    reason: str
+    wide: str | None = None
+
+
+def label(package: Package) -> str:
+    """A package as a message names it: its name, and its folder when that is not the usual one."""
+    if package.key == f"node_modules/{package.name}":
+        return package.name
+    return f"{package.name} ({package.key})"
+
+
+def matched(packages: list[Package], build_only: dict[str, BuildOnly]) -> dict[str, list[Package]]:
+    """The packages each build-only pattern names."""
+    return {
+        pattern: [p for p in packages if fnmatch.fnmatchcase(p.name, pattern)]
+        for pattern in build_only
+    }
+
+
 def failures_of(
     packages: list[Package],
     strict: frozenset[str],
     extra: frozenset[str],
-    build_only: dict[str, str],
+    build_only: dict[str, BuildOnly],
     seen: dict[str, str],
 ) -> list[str]:
     """What the rule refuses in one workspace. strict is deny.toml's list, extra the build-only
-    licences, build_only the workspace's name patterns and seen the evidence of its source maps."""
+    licences, build_only the workspace's entries and seen the evidence of its source maps."""
     failures = []
     held = {package.key for package in packages}
     for key, map_name in sorted(seen.items()):
@@ -243,44 +276,50 @@ def failures_of(
             failures.append(
                 f"FAIL: {map_name} names a file in {key}, which no package in the lockfile holds"
             )
-    used: set[str] = set()
     for package in packages:
         named = [pattern for pattern in build_only if fnmatch.fnmatchcase(package.name, pattern)]
-        used.update(named)
-        label = package.name
-        if package.key != f"node_modules/{package.name}":
-            label = f"{package.name} ({package.key})"
+        name = label(package)
         licence = package.licence
         if not isinstance(licence, str):
-            failures.append(f"FAIL: {label} states no licence")
+            failures.append(f"FAIL: {name} states no licence")
             continue
         try:
             fits = satisfied(licence, (strict | extra) if named else strict)
             fits_build_only = satisfied(licence, strict | extra)
         except Refused as error:
-            failures.append(f"FAIL: {label} states the licence {licence!r}: {error}")
+            failures.append(f"FAIL: {name} states the licence {licence!r}: {error}")
             continue
         if not fits and named:
             failures.append(
-                f"FAIL: {label} is under {licence}, which neither deny.toml nor "
+                f"FAIL: {name} is under {licence}, which neither deny.toml nor "
                 f"[build-only-licences] in {POLICY} allows"
             )
         elif not fits and fits_build_only:
             failures.append(
-                f"FAIL: {label} is under {licence}, which only a build-only package may use, and "
+                f"FAIL: {name} is under {licence}, which only a build-only package may use, and "
                 f"{POLICY} does not name it build-only"
             )
         elif not fits:
-            failures.append(f"FAIL: {label} is under {licence}, which deny.toml does not allow")
+            failures.append(f"FAIL: {name} is under {licence}, which deny.toml does not allow")
         if named and package.key in seen:
             failures.append(
-                f"FAIL: {label} is named build-only, but {seen[package.key]} names its files: its "
+                f"FAIL: {name} is named build-only, but {seen[package.key]} names its files: its "
                 f"code is in the build"
             )
-    for pattern in build_only:
-        if pattern not in used:
+    for pattern, found in matched(packages, build_only).items():
+        if WILDCARD.search(pattern) and len(WILDCARD.split(pattern, maxsplit=1)[0]) < 2:
+            failures.append(
+                f"FAIL: the build-only entry {pattern!r} starts with a wildcard: begin it with at "
+                f"least two characters of the package names it stands for"
+            )
+        if not found:
             failures.append(
                 f"FAIL: the build-only entry {pattern!r} names no package in the lockfile"
+            )
+        elif len(found) > WIDE and build_only[pattern].wide is None:
+            failures.append(
+                f"FAIL: the build-only entry {pattern!r} matches {len(found)} packages, more than "
+                f"{WIDE}: give it a `wide` reason that says why, or narrow it"
             )
     return failures
 
@@ -295,7 +334,25 @@ def reasons(table: object, what: str) -> dict[str, str]:
     return table
 
 
-Policy = tuple[frozenset[str], frozenset[str], dict[str, str]]
+Policy = tuple[frozenset[str], frozenset[str], dict[str, BuildOnly]]
+
+
+def build_only_entries(table: object, what: str) -> dict[str, BuildOnly]:
+    """A [<workspace>.build-only] table: each pattern gives a reason, or a table of `reason` and
+    `wide`."""
+    if not isinstance(table, dict):
+        raise Refused(f"{what} is missing")
+    entries = {}
+    for pattern, value in table.items():
+        fields = {"reason": value} if isinstance(value, str) else value
+        shaped = isinstance(fields, dict) and "reason" in fields
+        if not shaped or set(fields) - {"reason", "wide"}:
+            raise Refused(f"{what} gives {pattern!r} neither a reason nor a table of reason, wide")
+        for field, text in fields.items():
+            if not isinstance(text, str) or not text.strip():
+                raise Refused(f"{what} gives {pattern!r} no {field}")
+        entries[pattern] = BuildOnly(fields["reason"], fields.get("wide"))
+    return entries
 
 
 def read_policy(root: Path, workspace: str) -> Policy:
@@ -312,7 +369,7 @@ def read_policy(root: Path, workspace: str) -> Policy:
             raise Refused(f"{POLICY} has a table [{table}] that is not [<workspace>.build-only]")
     extra = reasons(policy.get("build-only-licences"), f"[build-only-licences] in {POLICY}")
     section = policy.get(workspace, {}).get("build-only")
-    build_only = reasons(section, f"[{workspace}.build-only] in {POLICY}")
+    build_only = build_only_entries(section, f"[{workspace}.build-only] in {POLICY}")
     return frozenset(allow), frozenset(extra), build_only
 
 
@@ -326,6 +383,8 @@ def check(root: Path, workspace: str, maps: Path) -> None:
         seen = evidence(maps.resolve(), (root / workspace).resolve())
     except Refused as error:
         sys.exit(f"FAIL: {error}, so the npm licences of {workspace} were not checked")
+    for pattern, found in matched(packages, build_only).items():
+        print(f"{workspace} build-only {pattern}: {', '.join(map(label, found)) or 'nothing'}")
     failures = failures_of(packages, strict, extra, build_only, seen)
     if failures:
         sys.exit("\n".join(failures))
@@ -348,7 +407,12 @@ def package(name: str, licence: object) -> Package:
 
 # Each case: the packages, the build-only patterns, the folders the maps name, and the words each
 # failure it must give contains, in order.
-RULE_CASES: dict[str, tuple[list[Package], dict[str, str], dict[str, str], list[str]]] = {
+def packages_named(prefix: str, count: int) -> list[Package]:
+    return [package(f"{prefix}{n}", "MIT") for n in range(count)]
+
+
+# A build-only table is written as it is in npm-licences.toml and read by the same parser.
+RULE_CASES: dict[str, tuple[list[Package], dict[str, object], dict[str, str], list[str]]] = {
     "a_shipped_package_under_a_strict_licence_passes": (
         [package("react", "MIT")], {}, {"node_modules/react": "a.js.map"}, []),
     "a_shipped_package_under_a_build_only_licence_fails": (
@@ -404,6 +468,20 @@ RULE_CASES: dict[str, tuple[list[Package], dict[str, str], dict[str, str], list[
     "a_map_that_names_a_folder_no_package_holds_fails": (
         [package("react", "MIT")], {}, {"node_modules/ghost": "a.js.map"},
         ["a.js.map names a file in node_modules/ghost, which no package in the lockfile holds"]),
+    "a_bare_wildcard_fails": (
+        [package("react", "MIT")], {"*": "everything"}, {},
+        ["the build-only entry '*' starts with a wildcard"]),
+    "a_pattern_that_starts_with_a_wildcard_fails": (
+        [package("x-cli", "MIT")], {"?-cli": "a tool"}, {},
+        ["the build-only entry '?-cli' starts with a wildcard"]),
+    "a_pattern_at_the_wide_limit_passes": (
+        packages_named("p-", WIDE), {"p-*": "one per platform"}, {}, []),
+    "a_pattern_past_the_wide_limit_fails_without_a_reason": (
+        packages_named("p-", WIDE + 1), {"p-*": "one per platform"}, {},
+        [f"the build-only entry 'p-*' matches {WIDE + 1} packages, more than {WIDE}"]),
+    "a_pattern_past_the_wide_limit_passes_with_a_reason": (
+        packages_named("p-", WIDE + 1), {"p-*": {"reason": "a tool", "wide": "one per platform"}},
+        {}, []),
 }
 
 UNREADABLE_EXPRESSIONS = [
@@ -425,7 +503,8 @@ PACKAGE_KEYS: list[tuple[str, str | None]] = [
 
 def rule_failures() -> list[str]:
     failures = []
-    for case, (packages, build_only, seen, wanted) in RULE_CASES.items():
+    for case, (packages, table, seen, wanted) in RULE_CASES.items():
+        build_only = build_only_entries(table, case)
         got = failures_of(packages, STRICT, EXTRA, build_only, seen)
         if len(got) != len(wanted) or not all(w in g for w, g in zip(wanted, got)):
             failures.append(f"FAIL: check-npm-licences {case}: want {wanted}, got {got}")
@@ -438,6 +517,20 @@ def rule_failures() -> list[str]:
     for path, want in PACKAGE_KEYS:
         if package_key(path.split("/")) != want:
             failures.append(f"FAIL: check-npm-licences package_key({path!r}) is not {want!r}")
+    # The read bound: a file of MAX_FILE_BYTES is read, one byte more is refused. Sparse files.
+    with tempfile.TemporaryDirectory() as folder:
+        large = Path(folder, "large.json")
+        with large.open("wb") as file:
+            file.truncate(MAX_FILE_BYTES)
+        if len(read_bytes(large, "a file at the bound")) != MAX_FILE_BYTES:
+            failures.append("FAIL: check-npm-licences did not read a file at the bound whole")
+        with large.open("r+b") as file:
+            file.truncate(MAX_FILE_BYTES + 1)
+        try:
+            read_bytes(large, "a file past the bound")
+            failures.append("FAIL: check-npm-licences read a file past the bound")
+        except Refused:
+            pass
     # The repository's own lists parse, so a broken allow file fails hygiene before any lane runs.
     for workspace in ("web", "guide"):
         try:
@@ -498,8 +591,25 @@ def program_failures() -> list[str]:
         unread = "so the npm licences of ws were not checked"
         lay_out()
         run("a_good_tree_passes", 0, "npm licences hold in ws: 2 packages, 1 of them build-only")
+        run("the_output_lists_what_each_entry_matches", 0, "ws build-only tool: tool")
         lay_out({MAP: json.dumps({"sources": [source("node_modules/tool/a.js")]})})
         run("a_build_only_package_in_the_maps_fails", 1, "tool is named build-only, but assets/")
+        lay_out({MAP: json.dumps({"sources": [source("node_modules/lib") + "/../tool/a.js"]})})
+        run("a_path_through_dot_dot_is_followed", 1, "tool is named build-only, but assets/")
+        lay_out({
+            LOCK: json.dumps({"lockfileVersion": 3, "packages": {
+                "node_modules/lib": {"license": "MIT"},
+                "node_modules/alias": {"name": "tool", "license": "MPL-2.0"}}}),
+            MAP: json.dumps({"sources": [source("node_modules/alias/a.js")]}),
+        })
+        run("an_alias_folder_in_the_maps_is_its_package", 1, "tool (node_modules/alias) is named")
+        lay_out({MAP: json.dumps({"sources": [source("src/main.ts")]})})
+        run("maps_that_name_no_package_fail", 1, "name no package under node_modules")
+        lay_out({POLICY: '[build-only-licences]\n"MPL-2.0" = "a tool"\n'})
+        run("a_missing_build_only_table_fails", 1, f"[ws.build-only] in {POLICY} is missing")
+        lay_out({POLICY: '[build-only-licences]\n"MPL-2.0" = "a tool"\n'
+                 '[ws.build-only]\n"tool" = { reason = "a tool", broad = "x" }\n'})
+        run("an_entry_with_an_unknown_field_fails", 1, "neither a reason nor a table")
         lay_out({LOCK: None})
         run("a_missing_lockfile_fails", 1, "ws/package-lock.json cannot be read")
         lay_out({LOCK: "{"})
