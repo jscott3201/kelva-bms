@@ -185,16 +185,53 @@ Twenty VAV dampers of one class can be stroked as one step: the person picks the
 
 ### The states of a run
 
-A checkout run is in one of four states (design lead, 2026-12-22, AIO-252, AIO-521). The node decides the state and every page shows the same one.
+A checkout run is in one of four states (design lead, 2026-12-22, AIO-252, AIO-521). The node decides the state, stores it with the people in the run, and every page shows the same one.
 
 | State | What it means | What moves it on |
 | --- | --- | --- |
-| Under way | Steps may be applied | To paused, when a person writes from a remote session and no local witness is in the run and answering. To finishing or sealed, when its last step is released, the person's own end of the run included |
-| Paused | No test write is applied. Whatever a step had applied is released at once, through the ordinary release, and that step is recorded as stopped, because nobody on site is watching the equipment | To under way, when a local witness is in the run and answering again. To finishing or sealed, when a person ends the run |
-| Finishing | Every step is released, and an observation window is still open (“When a run's record is sealed”) | To sealed, when the last window closes, or at a restart of the node |
+| Under way | Steps may be applied | To paused, when the run has a remote writer and its local witness leaves or stops answering. To finishing or sealed, when a person ends the run |
+| Paused | No test write is applied and none is accepted. The release of whatever a step had applied was asked for at once, and that step is recorded as stopped | To under way, when a local witness has answered for 30 seconds without a miss, or when the last remote writer leaves the run. To finishing or sealed, when a person ends the run |
+| Finishing | The run has ended. A release has not landed yet, or an observation window is still open (“When a run's record is sealed”) | To sealed, when the last release has landed or is marked abandoned and the last window has closed |
 | Sealed | The record is complete and never changes | Nothing |
 
-Only a run with a remote writer can pause. A person on site who does both jobs and locks the phone leaves the run under way: nothing new is applied without them, and a step already applied is released at its own expiry.
+**A remote writer.** A run has one from the first test write the node accepts from a remote session until that person leaves the run. Only such a run can pause. A remote write with no local witness answering is refused and changes no state. Where a site has waived the witness for a class of point ([remote-administration.md](remote-administration.md)), a run that has taken only points of that class never pauses; in any other run a pause holds every step.
+
+**Answering.** The witness's run page answers each heartbeat of the event stream, one every 15 seconds, with a small request of its own, and only while the page is on the screen. The witness is answering while the node received the last of these, from a local session, no more than 30 seconds ago on its own monotonic clock. That is the two missed heartbeats of the “not live” rule ([operator-workspace.md](operator-workspace.md)). The 30 seconds, here and before a run resumes, are constants and not settings. An answer is not an act: it is not journaled and does not hold off the session's idle limit. It shows that the page is in front of the person, not that they are looking at the equipment.
+
+- **A locked phone is not answering.** Neither is a phone showing another app, its camera included, a hidden browser tab, or a phone with no signal. The run pauses at most 30 seconds after the last answer.
+- **Leaving counts at once:** the witness leaves the run, signs out, loses the right to witness, or their session ends or turns remote.
+- **The page says so first.** While a person is the witness, the run page keeps the screen on where the browser allows it, and says that locking the phone or opening another app pauses the run and releases the step.
+
+**What a pause does.** Nobody on site is watching the equipment, so the node ends the step's claim at once, through the ordinary release of [command-authority.md](command-authority.md), and commits “stopped” with it. The release may land later. On a binary or multistate point of a virtual array it waits for the point's minimum interval, so a pause cannot short-cycle a fan or a compressor. If the device does not answer, the step reads “stopped, release pending” until the release lands or is marked abandoned. The record keeps when the release was asked for and when it landed.
+
+**Resuming applies nothing.** A step that a pause stopped is made again only by a person's new act, once the run is under way. The 30 steady seconds keep a witness on a weak signal from swinging the run between states.
+
+**The remote writer drops and the witness stays.** The run stays under way, because somebody on site is watching. The step is released at its own expiry, or earlier by anyone in the run.
+
+**Nobody remote.** A person on site who does both jobs and locks the phone leaves the run under way: nothing new is applied without them, and a step already applied is released at its own expiry.
+
+**A restart of the node.** While the node is down the device keeps what the step wrote. When it starts:
+
+- A run with a remote writer that was under way or paused comes back paused, because its witness has to answer again. An applied step is recorded as stopped and its release is asked for as soon as its claim has been checked against the device, with no wait for the time sync (“Leases across a restart” in [command-authority.md](command-authority.md)).
+- A run with nobody remote comes back under way. Its step keeps its claim to its own expiry, as the ledger decides after a restart. A step the node was judging from feedback is recorded as stopped, since the samples have a gap; one that waits for an observation can still receive it while it is open.
+- A finishing run has its windows closed, and is sealed once no release is pending.
+
+**A run left open.** A run with nothing applied and no act by a person for 12 hours, a constant, ends by itself, so a forgotten run is sealed and its line leaves Now.
+
+The tests must cover, by these names or better ones:
+
+| Scenario | Required behaviour |
+| --- | --- |
+| The witness locks the phone in the middle of a step | Paused within 30 seconds; the release asked for at once; the step recorded as stopped |
+| The witness unlocks the phone | Still paused until they have answered for 30 seconds; the step is not applied again |
+| The witness's signal comes and goes | No resume until 30 seconds without a miss |
+| The witness's answers start to come from a remote session | They do not count; paused |
+| The remote engineer writes while no witness is answering | Refused; the state does not change |
+| The remote engineer's connection drops while the witness answers | Under way; the step released at its own expiry |
+| The node restarts in the middle of a step of a remote run | Paused; the step stopped and released without waiting for the time sync |
+| The node restarts in the middle of a step with nobody remote | Under way; the step released at its own expiry; a feedback judgement ends as stopped |
+| A pause comes while the device is not answering | “Stopped, release pending”; the run is not sealed until the release lands or is marked abandoned |
+| A pause comes inside a binary point's minimum interval | The release is recorded at once and written after the interval |
 
 ### The record
 
@@ -219,7 +256,7 @@ The checkout record (`ck_`) is the test write record of AIO-185, extended. One r
 
 A photo is an attachment that names the record, never a field of it, so either record is whole without one ([file-store.md](file-store.md)). The run's id is made when the run starts, so a photo taken during a step has a record to name.
 
-**When a run's record is sealed.** At the later of two moments: the release of its last step, and the close of every observation window still open. A step whose feedback judgement failed opens one for 2 minutes, which closes early when the observation arrives, so an earlier step can hold the record open as well as the last one. Until then the run shows “finishing” and its verdict is the one the feedback gave, failed, so nothing is qualified early. A restart of the node inside the window seals the record as it stands. A sealed record never changes: a later observation or photo is added beside it. A sign-off covers the records and files the node received before it.
+**When a run's record is sealed.** At the later of two moments: the release of its last step has landed or is marked abandoned, and every observation window has closed. A step whose feedback judgement failed opens one for 2 minutes, which closes early when the observation arrives, so an earlier step can hold the record open as well as the last one. Until then the run shows “finishing” and its verdict is the one the feedback gave, failed, so nothing is qualified early. A restart of the node closes every window, so a record that waited only for one is sealed as it stands. A sealed record never changes: a later observation or photo is added beside it. A sign-off covers the records and files the node received before it.
 
 Each check writes the journal kind `checkout.sensor_checked` in the same transaction, with the point, the verdict, whether it is late and whether it became current.
 
@@ -227,7 +264,7 @@ A record stops being current when the device is replaced (decided), when a resca
 
 ### Who and where
 
-A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run, and pauses the run when the witness leaves or their session stops answering (“The states of a run”). Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
+A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run and answering, and pauses the run when the witness leaves or stops answering (“The states of a run” says what answering is). Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
 
 A sensor check needs the same role, and always a local session: the person who records it is the person who measured. “Where it is recorded from” above says how the node decides that. A remote engineer can follow the run but cannot record a check, and agents and service tokens never do.
 
