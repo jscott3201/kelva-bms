@@ -97,7 +97,12 @@ the register and the segment reader live in `kelva-base`, so the offline `kelva 
 without the node.
 
 **Field types that redact themselves.** A class catches an unclassed field, not a misclassed one, so the
-values most likely to carry a secret have types whose written form is already safe:
+values most likely to carry a secret have types whose written form is already safe. Two wrapper types in
+`kelva-base` come first (AIO-473): one for a secret and one for a personal value, which is a person's name,
+email, telephone number or the network address they sign in from. Both print a fixed marker, and the raw
+value needs a call that the gate allows only in a short list of places. A device's address and the node's own
+are no personal value: an operator needs them to find a fault. AIO-798 adds the one road by which a classed
+personal field is written, for somebody with Read audit; a secret never has one. It also builds these five, each with its first caller:
 
 | Type | Written as |
 | --- | --- |
@@ -457,7 +462,7 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 
 | Issue | Milestone | What it builds |
 | --- | --- | --- |
-| AIO-798 | v0.3 Collect | The log event register, the record, templates, field classes and self-redacting types, the two-lane queue and flood limits, the gate check |
+| AIO-798 | v0.3 Collect | The log event register, the record, templates, field classes and the five types of “Field types that redact themselves”, the two-lane queue and flood limits, the gate check |
 | AIO-799 | v0.3 Collect | The log store, epochs, cursors, limits, the daily share and ceiling, the system-journal threshold, the offline reader, the segment and index fuzz targets |
 | AIO-800 | v0.4 Serve | Levels as operated site settings with their order, and timed raises |
 | AIO-801 | v0.4 Serve | `logs.read` with its search budget, `logs.tail`, the Read logs right, `kelva logs` |

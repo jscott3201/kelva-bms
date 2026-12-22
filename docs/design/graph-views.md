@@ -240,7 +240,7 @@ A replay run is sealed off from the running site:
 - **One at a time, and never in a queue.** A canvas run is a job (`agent-tools.md`, “Long work is a
   job”) and holds the node's one canvas slot from its start until its trace is dropped, so at most one
   such trace is in memory. A second caller, or one that comes while a run for site evidence is being
-  computed, is refused with `replay.busy`, which says since when, and whose run it is if the caller may
+  computed, is refused with `replay_busy`, which says since when, and whose run it is if the caller may
   read its subject. Its owner frees it by closing the run; a person with Run replay may cancel it, which
   on a finished run drops the trace and frees the slot at once. A run for site evidence has no canvas
   slot: it waits as a queued job while another run is being computed, and its trace goes to its record.

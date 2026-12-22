@@ -17,7 +17,7 @@ bench. No real controller and no building management system (BMS) are used: the 
 | Decision | Follow-up issues |
 | --- | --- |
 | Two plants behind one adapter: a Rust gate plant on every pull request, and a Modelica Buildings FMU as the fidelity plant, nightly and by hand. | AIO-213, AIO-222, AIO-221 |
-| The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
+| The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate refuses it in a release build, and a clock read around the port in the code. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
 | v0.5.1 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |

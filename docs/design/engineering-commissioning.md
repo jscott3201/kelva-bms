@@ -229,7 +229,7 @@ The tests must cover, by these names or better ones:
 | The witness's answers start to come from a remote session | They do not count; paused |
 | The remote engineer writes while no witness is answering | Refused; the state does not change |
 | The remote engineer's connection drops while the witness answers | Under way; the step released at its own expiry |
-| The node restarts in the middle of a step of a remote run | Paused; the step stopped and released without waiting for the time sync |
+| The node restarts in the middle of a step of a remote run | Paused; the step stopped and released without waiting for a trusted clock |
 | The node restarts in the middle of a step with nobody remote | Under way; the step released at its own expiry; a feedback judgement ends as stopped |
 | The node restarts while a step with no feedback waits for its observation | With nobody remote, the step stays open and an observation before its release judges it. In a remote run the step is stopped, and a later observation is a note |
 | The node restarts in the 2 minutes after a failed feedback judgement | The window closes; the verdict stays failed; a later observation is a note |

@@ -86,7 +86,7 @@ needs no screen recording to be fully auditable.
 - **They cannot be changed remotely.** Interface roles live in the node settings file, so they
   change only at the console (AIO-177). Remote ranges are a store setting changed by an
   Administrator from a local session or the console, a reachability change with the confirm window.
-  From a remote session a range change is refused as a fixed floor (`setting.fixed_floor`); interface
+  From a remote session a range change is refused as a fixed floor (`setting_fixed_floor`); interface
   roles cannot be reached from any session at all. Either would otherwise let a remote session make
   itself local.
 - **The honest limit.** The node sees only the address a request comes from. A VPN the site never
@@ -153,16 +153,16 @@ at once, and is given with each request as the stop switches are. So a flag that
 other way does nothing while the setting is off, and:
 
 - a publish that puts the flag on an outside grant while the setting is off is refused
-  (`access.standing_remote_off`), whether the draft came from a person, a site directory or a profile;
+  (`access_standing_remote_off`), whether the draft came from a person, a site directory or a profile;
 - a restored bundle comes back with the setting off and no flag on any outside grant;
 - marking a person, application, service or standalone agent as an outside party, or disabling one,
   takes the flag off its grants in the same change, so turning it back on never brings remote access back.
 
 **Acts kept for an owner administrator.** Each needs a fresh sign-in and a reason. Anyone else is
-refused, an outside Administrator included (`access.needs_owner_administrator`,
+refused, an outside Administrator included (`access_needs_owner_administrator`,
 [settings-and-rights.md](settings-and-rights.md)), and an agent is refused as for every authority
 change. Each one also widens remote reach, so it is refused to an owner administrator in a remote
-session (`setting.remote_cannot_widen`):
+session (`setting_remote_cannot_widen`):
 
 1. Turning the setting on, or raising the longest flag length.
 2. Setting the flag on an outside party's grant, or moving the flag's end later.
@@ -313,7 +313,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)). The device actions not listed here (time sync, reinitialize, communication control, acknowledging on a controller and a field schedule write) run outside engineering mode and need only their own right (AIO-899).
 
-**Off until enabled for the device** (design lead, 2026-12-22, AIO-895). An act of items 1, 4 and 5 that changes a device is off by default, as every device action is. An Administrator enables engineering writes per network or device, and at a site with a BMS for one device at a time, in the Device actions settings group. The right and the mode do not replace that: without it the write is refused with `device.engineering_write_off`, which names the device and the setting. Reading a File object changes nothing and needs only the right and the mode. An engineering write names a device's property, not a point, so it needs no allow list entry. Where that property is one that a point of the site carries, the point's allow list entry, its limits and the claim rules hold as well, so the mode is never a way round them.
+**Off until enabled for the device** (design lead, 2026-12-22, AIO-895). An act of items 1, 4 and 5 that changes a device is off by default, as every device action is. An Administrator enables engineering writes per network or device, and at a site with a BMS for one device at a time, in the Device actions settings group. The right and the mode do not replace that: without it the write is refused with `device_engineering_write_off`, which names the device and the setting. Reading a File object changes nothing and needs only the right and the mode. An engineering write names a device's property, not a point, so it needs no allow list entry. Where that property is one that a point of the site carries, the point's allow list entry, its limits and the claim rules hold as well, so the mode is never a way round them.
 
 The items:
 
@@ -524,12 +524,12 @@ Every control above is a site setting with the owner's answers as defaults, in t
 group of the settings register ([settings-and-rights.md](settings-and-rights.md), AIO-548). That
 note owns the mechanics: changing one needs Administrator; every change needs a fresh
 sign-in and a written reason, since the group is a safety group; agents change none. The shipped Cedar forbid rule
-`setting.remote_cannot_widen` refuses, from a remote session, a change that widens remote reach,
+`setting_remote_cannot_widen` refuses, from a remote session, a change that widens remote reach,
 and only that: a setting the register marks as widening remote reach, such as those marked below,
 moved in its looser direction. The mark lives in the register, and any owning note may set it: certificates-and-keys.md
 marks every looser change in its group, adding a trust anchor included. Other looser settings may be
 changed remotely under the register's usual rules. A remote range change from a remote session is
-refused as a fixed floor (`setting.fixed_floor`,
+refused as a fixed floor (`setting_fixed_floor`,
 case 48 of settings-and-rights.md).
 
 **Direction, scope and home of the rows below** (design lead, 2026-12-22, AIO-915). The safer
@@ -584,7 +584,7 @@ it open.
 | Routing-session router's field port (any change widens remote reach) | 47810 | A UDP port on the field interface other than the driver's and every other field port |
 
 A port number and a network number have no looser direction, so the register marks every change to
-either as widening remote reach, and `setting.remote_cannot_widen` refuses it from a remote session.
+either as widening remote reach, and `setting_remote_cannot_widen` refuses it from a remote session.
 
 **Fixed floors, not settings.** The Emergency level is never remote. Restore and rollback are
 never remote. Node settings, interface roles, recovery and decommission stay at the console. Remote

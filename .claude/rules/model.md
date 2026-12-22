@@ -64,7 +64,7 @@ wins: tell the lead so this file is corrected.
   A full file store refuses the file, never the record, and deletes nothing to make room. A removal
   takes a reason, commits the row, then deletes the bytes when no other present or replaced attachment
   names them. After a sign-off only an owner administrator who is vouched for removes a file
-  (`access.not_vouched_for`). Only a person in a session adds or removes a file or reads its bytes;
+  (`access_not_vouched_for`). Only a person in a session adds or removes a file or reads its bytes;
   every token is refused. A key sent again with other bytes or other query fields is a different body. The driver never writes the store: the device action that asked does.
 - Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
   it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
