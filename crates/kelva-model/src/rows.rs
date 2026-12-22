@@ -1,7 +1,7 @@
 //! What a revision says, as records by id.
 //!
-//! This is the one place that knows how a section is stored. A [draft](crate::draft) reads rows, and
-//! never the document of a section.
+//! This is the one place that knows how a section is stored. The [plan](crate::plan) and a [draft](crate::draft) read
+//! rows, and never the document of a section.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -10,6 +10,7 @@ use rusqlite::Transaction;
 use serde_json::{Map, Value};
 
 use crate::canonical;
+use crate::document::{DocumentRefused, SectionDocument};
 use crate::record::Record;
 use crate::revision::{self, Digests, Part, Unreadable};
 use crate::section::Section;
@@ -27,10 +28,13 @@ pub struct RowId {
 }
 
 /// The rows of a section: by the name of their record, and then by what they are found by.
-type Records = BTreeMap<String, BTreeMap<String, Fields>>;
+pub(crate) type Records = BTreeMap<String, BTreeMap<String, Fields>>;
 
 /// The rows of a revision, or of a site without one. A section is read when it is first asked for, and held against
 /// its digest then.
+///
+/// They are always those that the revision has. Whoever wants others takes [all of them](Self::all) out and changes
+/// those.
 pub(crate) struct Rows<'a, 'c> {
     moment: &'a Transaction<'c>,
     of: Option<&'a Digests>,
@@ -48,7 +52,7 @@ impl<'a, 'c> Rows<'a, 'c> {
     }
 
     /// The rows of `section`.
-    fn section(&mut self, section: Section) -> Result<&mut Records, Unreadable> {
+    fn section(&mut self, section: Section) -> Result<&Records, Unreadable> {
         match self.sections.entry(section) {
             Entry::Occupied(records) => Ok(records.into_mut()),
             Entry::Vacant(place) => {
@@ -74,6 +78,27 @@ impl<'a, 'c> Rows<'a, 'c> {
         let records = self.section(record.section)?;
         Ok(records.get(record.name).and_then(|rows| rows.get(key)))
     }
+
+    /// The row that is found by `key`, of a record that nobody has declared here. It can be in any section.
+    pub(crate) fn row_anywhere(
+        &mut self,
+        record: &str,
+        key: &str,
+    ) -> Result<Option<&Fields>, Unreadable> {
+        for section in Section::ALL {
+            self.section(section)?;
+        }
+        let mut sections = self.sections.values();
+        Ok(sections.find_map(|records| records.get(record)?.get(key)))
+    }
+
+    /// Every section, also one without a row. They belong to the caller then.
+    pub(crate) fn all(mut self) -> Result<BTreeMap<Section, Records>, Unreadable> {
+        for section in Section::ALL {
+            self.section(section)?;
+        }
+        Ok(self.sections)
+    }
 }
 
 fn read(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<Records, Unreadable> {
@@ -98,3 +123,22 @@ fn records(document: Value) -> Option<Records> {
     };
     object(document)?.into_iter().map(rows).collect()
 }
+
+/// What `section` says when it has these rows, to be published.
+pub(crate) fn document(
+    declared: &[Record],
+    section: Section,
+    records: Records,
+) -> Result<SectionDocument, DocumentRefused> {
+    // A record without a row is left out.
+    let records = records.into_iter().filter(|(_, rows)| !rows.is_empty());
+    let records = records.map(|(name, rows)| {
+        let rows = rows.into_iter();
+        let rows = rows.map(|(key, fields)| (key, Value::Object(fields)));
+        (name, Value::Object(rows.collect()))
+    });
+    SectionDocument::of(declared, section, &Value::Object(records.collect()))
+}
+
+#[cfg(test)]
+mod tests;

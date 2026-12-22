@@ -174,7 +174,12 @@ failed versions unless the request carries `retry_failed`. Unpacking:
 **Preflight.** The updater starts the new build in check mode, as `kelva`, in a transient unit with the node's
 sandbox, on copies of the store and of the history SQLite file the check makes for itself, so a broken conversion of either shows before the node stops. It captures the check's output into its own directory
 and keeps a preflight record binding the release digest, the running build, the store's published head revision as
-the check reported it, and the output's digest. The node shows that output to a person. A `switch` is accepted only
+the check reported it, and the output's digest. The node shows that output to a person. The output also
+lists what each built-in role gains and loses, against the role table that the running build left in the store. Any
+difference in who may do what the running build can do counts as not "same", and so does a missing table
+([`configuration-identity.md`](configuration-identity.md), "Built-in roles"). It names each flagged grant of an outside
+party that could do more after the update, since only an owner administrator on site may accept that
+([`remote-administration.md`](remote-administration.md), "An update is no way round this"). A `switch` is accepted only
 against a preflight record of the same version less than 24 hours old, and, when the output was not all "same", only
 with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
@@ -223,7 +228,7 @@ The updater itself never opens the store: every step on node data runs as `kelva
   against the fixed fields and events of the supervision note (`start`, `opened` with the store's start counter,
   `intent` for a planned restart, `end`, `cleared`); a line that fails is counted, and a log that fails as a whole
   counts as unhealthy;
-- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API answered,
+- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API (`/healthz`) answered `ok` (three missed in a row, 10 s each, count as unhealthy),
   clock trusted, each driver network back to its pre-update link state, each deployment back to its state or the one
   requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
   60 seconds counts as unhealthy.
@@ -250,7 +255,8 @@ kept until the next update is staged, for a rollback.
 - The returned build runs a **return window** of 15 minutes. It has nowhere further to return to: an unclean end in
   it counts toward restricted start (supervision note), and the updater stays out of the way.
 - Audit and journal records of the failed window are exported from the failed store by a `kelva` step, and one record
-  naming that file and its hash is appended to the restored chain (lifecycle note, step 10).
+  naming that file and its hash is appended to the restored chain (lifecycle note, step 10). The step also compares the
+  access and the role tables of the two stores and carries over security notices not yet sent, as a rollback does.
 
 A return and a rollback put an older copy of the store in place, so the `kelva` step gives its journal a new id, as a restore does: the older copy gives numbers a second time that a reader may have seen ([data-and-service-patterns.md](data-and-service-patterns.md)). Only the store that a restore displaced keeps its id.
 
@@ -258,8 +264,8 @@ A return, a restore or a rollback only ever activates `current`, `previous` or a
 build is ever installed.
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
-the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
-are released, paced, because the restored ledger replaces the running one. A `kelva` step keeps the displaced store
+the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. Until then the bundle waits in `/var/lib/kelva/incoming/` ([api-agent-interface.md](api-agent-interface.md), “A file coming in”). On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
+are released, paced, because the restored ledger replaces the running one. The node's `end` line says how many claims are left and how many of them it never tried to release ([supervision-recovery.md](supervision-recovery.md), "The start log"). The updater goes on only when the node wrote that line itself and the second number is 0. In every other case it abandons the restore before the swap, the node starts again on its own store, and the outcome says how many claims were not tried, so that a person releases them first and asks again. A rollback does the same. A `kelva` step keeps the displaced store
 as `store/displaced/` for 7 days and at least until the next successful bundle, and moves the prepared store into place, and the
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
 update; a failure in it returns to the displaced store and the build that ran it.
@@ -281,15 +287,16 @@ settings"; AIO-915):
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
 switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
+The screen also lists what each built-in role gains and loses, from the role tables of the two stores, since a rollback gives back what the update took away.
 A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
-never overwrites or deletes a file its manifest does not list. Hot samples of the failed window stay in the
+never overwrites or deletes a file its manifest does not list: the health condition names it until a person takes it in or removes it ([histories.md](histories.md), “Sealed files”). Hot samples of the failed window stay in the
 displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
 planned shutdown that releases claims, it keeps the displaced store and history SQLite file as `displaced/` in each directory, the node starts with
 automation stopped, and it opens a window that returns to the displaced store on failure. The rolled-back version
 joins the updater's list of failed versions, so an unattended update window never installs it again; a person may,
 with `retry_failed`. Audit and journal records written since the update are exported from the displaced store by a
 `kelva` step, and one record naming that file and its hash is appended to the rolled-back chain, as a return does.
-That step also compares the access of the two stores and carries over security notices not yet sent, as a restore
+That step also compares the access and the role tables of the two stores and carries over security notices not yet sent, as a restore
 does ([`notifications-escalation.md`](notifications-escalation.md), "Security notices").
 Everything else changed since the update (configuration published, settings, cases) is lost from the running node
 and stays only in the displaced store, as a restore loses what came after its bundle (configuration note). The

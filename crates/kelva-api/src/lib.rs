@@ -12,7 +12,7 @@
 //!
 //! ```no_run
 //! use kelva_api::{COMMANDS_PER_MINUTE, State, WatchedRule, serve};
-//! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId};
+//! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId, supervision::Heartbeat};
 //! # use kelva_faults::{reader::EventReader, recorder::Recording};
 //! # use kelva_points::{command::Commands, table::Intake};
 //! # async fn start(
@@ -23,6 +23,7 @@
 //! #     recording: Recording,
 //! #     commands: Commands,
 //! #     boot: BootId,
+//! #     heartbeat: Heartbeat,
 //! #     stop: tokio::sync::oneshot::Receiver<()>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
 //! let state = State {
@@ -42,7 +43,7 @@
 //! let stop = async {
 //!     let _ = stop.await;
 //! };
-//! serve(listener, state, stop).await?;
+//! serve(listener, state, heartbeat, stop).await?;
 //! # Ok(())
 //! # }
 //! ```

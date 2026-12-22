@@ -135,6 +135,10 @@ impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
         self.network.board.settings.limits.request_timeout * 2
     }
 
+    fn longest_order(&self) -> Duration {
+        self.network.board.settings.limits.longest_order()
+    }
+
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
         Ok(Spot::of(&self.network.board, point)?.place)
     }

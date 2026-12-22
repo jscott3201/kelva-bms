@@ -48,11 +48,12 @@ The process is started and restarted by the operating system’s service manager
 
 | Thread | Count | What runs there | May it block |
 | --- | --- | --- | --- |
-| Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the supervisor, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
+| Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
 | Scan threads | 1 by default, more by configuration | Engine instances: gate inputs, run the frame, hand off outputs | Never. No network, no disk, no waiting on another thread. The latest-value table’s lock for one point, held only to copy or swap one pointer, is the one it may take |
 | Loader | 1 | Reading and checking a program, building the engine, restoring a snapshot | Yes |
 | State writer | 1 | Writing snapshots and run records to disk | Yes |
 | Watchdog | 1 | Checks that each scan thread is still making progress and reports it to the node's supervisor | No |
+| Supervisor | 1 | Looks at every part once a second, sends the watchdog ping, and ends the process on a core fault (supervision note) | No. It takes no lock of a part |
 
 The engine handle can be moved between threads (the engine states and compile-checks that it is `Send + Sync`), so the loader builds an instance and hands it to a scan thread ready to run. Loading a large Guideline 36 controller took 2 to 3 ms on a desktop processor in the engine’s own measurements, and far longer than a frame; keeping it off the scan thread means admitting a deployment never delays a running one.
 
@@ -174,7 +175,7 @@ Missed frames are never replayed. The engine’s documentation says the same in 
 
 Until the library’s engine pin reaches 0.13.0, the host carries this rule itself, behind a trait with the names of the engine’s crate. The crate takes its place with the pin advance (AIO-283). The names are final since engine `837b7a63` (pull request #1282, in 0.13.0): one `FrameContinuity` per schedule, built from `Schedule::Cadence` or `Schedule::MaxGap` (`MaxGap::reported(start, gap)` for an input); each frame reads `EngineMarks::new(Engine::last_frame_time())`, takes `verdict(time, marks)` (or the total `flag`), and after the engine accepts the frame calls `accept` with the verdict’s `Token`; a refused frame gets no `accept`. Breaks are reported with `report(Break::…)`: `MissedPoll`, `LapsedSubscription`, `Restore`, `Reanchor`, `ClockStep`, `Refused` and `Other`. Sightings go in with `sighted(time)` and come out with `last_sighting()`. A verdict’s `Reason` is `Continuous`, `Pending`, `Missed` or `Unplaced`; errors are `ContinuityError`. The engine’s host responsibilities document, “Frame continuity is host-computed”, is the reference.
 
-**Gaps** run from the last accepted frame to the first frame that the instance would run next. After a restart the last accepted frame is the one in the snapshot, which after a crash can be older than the last that really ran. The loader checks the limit, and the instance checks it again at that first frame: when warming took so long that the frame falls outside the limit, the saved state is dropped and the instance starts fresh. A confirmed loss since the last accepted frame counts as part of the gap. A possible loss adds nothing, because its size is unknown. Within one boot the boot clock measures them, which nobody sets and which keeps counting while the operating system is suspended; a suspended machine is seen as a gap and not as an instant. Across a reboot UTC measures them, and only if the clock was trusted at both ends. Otherwise the gap is unknown, and the instance starts fresh.
+**Gaps** run from the last accepted frame to the first frame that the instance would run next. After a restart the last accepted frame is the one in the snapshot, which after a crash can be older than the last that really ran. The loader checks the limit, and the instance checks it again at that first frame: when warming took so long that the frame falls outside the limit, the saved state is dropped and the instance starts fresh. A confirmed loss since the last accepted frame counts as part of the gap. A possible loss adds nothing, because its size is unknown. Within one boot the boot clock measures them, which nobody sets and which keeps counting while the operating system is suspended; a suspended machine is seen as a gap and not as an instant. Across a reboot UTC measures them, and only if the clock was trusted at both ends. Otherwise the gap is unknown, and the instance starts fresh. A clock that reads earlier than the last accepted frame measures nothing either, trusted or not: the gap is unknown, never zero, and the instance starts fresh. That is an ordinary case on a box without a time server, whose clock chip can fall behind ([units-locale-time.md](units-locale-time.md), “Clock trust and steps”). There a gap can also read short, by as much as the chip fell behind.
 
 **Lost time.** A hypervisor can pause a virtual machine, and then no clock inside it counts: after an hour’s pause every age would read a few seconds. The node finds such a pause when the wall clock is corrected. The clock port compares how far the two clocks moved. When wall time went forward by more than a limit that the boot clock did not see, time may have been lost. The limit is a site setting, 2 seconds by default. A person who sets the clock forward triggers it too, which errs on the safe side. A step back is not lost time; the existing clock event covers it (decided 2026-12-19, AIO-361; built in AIO-405). There are two degrees:
 
@@ -402,7 +403,7 @@ Scheduling stops. Each instance is captured after its last frame, one at a time,
 
 ## Resource limits on ARM
 
-No hardware has been chosen (AIO-21). This section assumes a 64-bit ARM board with four cores, 2 to 8 GB of memory and eMMC or SSD storage, running Linux, and it sets rules that hold on that class and on a server. None of the figures below was measured on ARM hardware.
+The edge reference box is chosen (owner, 2026-12-22, AIO-21; [performance-budget.md](performance-budget.md), “The three hardware classes”). This section was written before that choice, for a 64-bit ARM board with four cores, 2 to 8 GB of memory and eMMC or SSD storage, running Linux. Its rules hold on the chosen board and on a server. None of the figures below was measured on ARM hardware.
 
 ### What is known
 
@@ -531,7 +532,7 @@ The two engine items were filed on 2026-12-19 after the owner’s approval. The 
 
 - [Engine #1243](https://github.com/jscott3201/open-control-engine/issues/1243), filed: observations for memory per instance, snapshot size and snapshot cost on 64-bit ARM, and a readable footprint.
 - [Engine #1244](https://github.com/jscott3201/open-control-engine/issues/1244), filed: documentation of classes that depend on absolute model time.
-- AIO: a measurement pass on the chosen board once AIO-21 names it (frame time tail, memory, snapshot size, start-up time).
+- AIO: a measurement pass on the edge reference box (AIO-200) (frame time tail, memory, snapshot size, start-up time).
 - AIO: implementation issues for `kelva-runtime`, cut in AIO-20.
 
 ## Follow-up after the engine’s review (2026-12-19)
@@ -540,7 +541,7 @@ The engine side reviewed both new issues (OCE-1223 is GitHub #1243, OCE-1224 is 
 
 **No footprint method yet.** #1243 keeps only the published byte figures: a loaded engine, one child engine, snapshot length and allocations per capture. A way for a host to read an engine’s footprint becomes a separate design-note-first issue in the engine’s 0.19.0 facade pass (engine #1252; it was planned for 0.14.0). The host is not designed against such a method. For the memory budget it uses what exists today: the load-retained and load-peak byte columns in the engine’s benchmarks and the test census of the bytes a child engine adds beside the shared graph, plus its own one-time measurement per program revision.
 
-**No ARM timing from the engine for now.** Byte counts are the same on any 64-bit target and are published first. Frame timing on ARM waits for target hardware, because the hosted ARM runner is a shared virtual machine and would not represent a device. The measurement pass on the chosen board (after AIO-21) is therefore the only source of ARM timing, and the processor budget stays a rule without numbers until then.
+**No ARM timing from the engine for now.** Byte counts are the same on any 64-bit target and are published first. Frame timing on ARM waits for target hardware, because the hosted ARM runner is a shared virtual machine and would not represent a device. The measurement pass on the edge reference box (AIO-200) is therefore the only source of ARM timing, and the processor budget stays a rule without numbers until then.
 
 **Time base by class kind.** The engine will add a per-class catalog field with three kinds, design note first. The class lists below were read from class names and are not yet verified per implementation.
 

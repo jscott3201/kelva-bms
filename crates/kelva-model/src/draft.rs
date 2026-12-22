@@ -2,7 +2,7 @@
 //!
 //! Nothing that runs is touched by a draft. It has a title, an author and a list of [changes](DraftChange), each of
 //! which is one row: what it was and what it is to be. What comes of the changes together is in the
-//! plan.
+//! [plan](crate::plan).
 //!
 //! # A ledger record
 //!
@@ -65,6 +65,7 @@ use serde_json::{Value, json};
 
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
+pub(crate) use self::table::{Drafted, drafted, numbers_and_rows, other_open, size};
 use crate::canonical::{self, Reason};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
@@ -92,6 +93,18 @@ pub const MOST_IN_A_DRAFT: usize = 60_000;
 /// The most bytes in one draft, counted as in one call and with the changes that were taken back: twice what one section
 /// has at most. It bounds the memory that a plan takes.
 pub const LARGEST_DRAFT: usize = 2 * canonical::MAX_BYTES;
+
+/// The most values in the rows of one draft that a plan reads, before and after each change together and with every list
+/// and object as one. More is refused when the draft is planned, until enough of it is taken back.
+///
+/// A value takes many times the memory of its text, so the bytes alone are no bound. This one is twice what one section
+/// has at most, as [`LARGEST_DRAFT`] is, and above what an honest draft can have: a point of 300 bytes has 15 values, so
+/// there are 900,000 in the most changes and 840,000 in the most bytes. When it was measured, a plan took 0.66 GB of
+/// resident memory for the values that take the most, and 0.21 GB for 60,000 ordinary changes.
+///
+/// Both were on a site without a revision. The head comes on top, because a plan has every section of it in memory: one
+/// change of a site with 27,000 points and what they mean took 81 MB, and 24,000 edited points of it took 188 MB.
+pub const MOST_VALUES_IN_A_DRAFT: usize = 2 * canonical::MAX_VALUES;
 
 /// The most bytes in one row, as its canonical text. A point has about 300.
 pub const LONGEST_ROW: usize = 64 * 1024;
@@ -331,7 +344,7 @@ pub fn open(id: DraftId, title: &str, by: &By) -> Result<Prepared, DraftRefused>
 /// the row before. What else has changed since does not matter.
 ///
 /// Only the form is checked here: the record and the fields are declared, and the row has a canonical text. What the
-/// values are and where they lead is in the findings of the plan, so a draft can hold what is not right
+/// values are and where they lead is in the findings of the [plan](crate::plan), so a draft can hold what is not right
 /// yet.
 ///
 /// # Errors
@@ -350,7 +363,7 @@ pub fn add(
 }
 
 /// Like [`add`], for the rows of these records.
-fn add_of(
+pub(crate) fn add_of(
     declared: &[Record],
     moment: &Transaction<'_>,
     draft: DraftRef,
@@ -630,7 +643,10 @@ fn raise(
 }
 
 /// The draft, when it is open and has exactly this revision.
-fn expect_open(moment: &Transaction<'_>, draft: DraftRef) -> Result<Draft, DraftRefused> {
+pub(crate) fn expect_open(
+    moment: &Transaction<'_>,
+    draft: DraftRef,
+) -> Result<Draft, DraftRefused> {
     let found = read_open(moment, draft.id)?;
     if found.at != draft {
         return Err(DraftRefused::Moved {
@@ -642,7 +658,7 @@ fn expect_open(moment: &Transaction<'_>, draft: DraftRef) -> Result<Draft, Draft
 }
 
 /// The draft, when it is open.
-fn read_open(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
+pub(crate) fn read_open(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
     let found = read(moment, id)?;
     match found.state {
         State::Open => Ok(found),
@@ -688,4 +704,4 @@ fn changes_of(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

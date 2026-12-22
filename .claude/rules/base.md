@@ -35,13 +35,15 @@ lead moves the rules in when the release opens.
   (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
   service writes alarm entries and reads the rest by sequence number, with no copies. A cursor names the
   journal (`jn_`) and a number; a page ends before a damaged or missing entry (AIO-617).
+  The chain check goes on after a break, from a place that also has a break still open (AIO-1060).
 - A service never runs its own code inside a store transaction: it hands the writer a prepared
   change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
   Every change checks its writer's generation, so an abandoned writer cannot commit.
 - Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
   halfway, and never hold a lock across an await.
-- A core write that would raise authority fails with a typed busy error when the lock is taken;
-  a release goes ahead from memory.
+- A core write that would raise authority waits its turn in the store's queue, at most its own limit
+  (800 ms for its turn and the lock together), and then fails with a typed busy error; a release goes
+  ahead from memory.
 
 ## The registers
 
@@ -56,7 +58,10 @@ lead moves the rules in when the release opens.
   `kelva-base` and physical units named by unit-register key.
 - Rights: every right is declared once in the rights register, with whether an agent may ever
   hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
-  role never holds a by-name right, and editing a role you hold is refused.
+  role never holds a by-name right, and editing a role you hold is refused. The built-in roles come with the
+  build and are never rows: a grant names one by its code, and a site-defined role by its id (`rl_`).
+  A code is never used again. A start whose role table is not the newest one stored keeps it in
+  `base_role_table`, with a journal entry, and an update's check compares with that.
 
 ## Logs
 
@@ -81,6 +86,7 @@ lead moves the rules in when the release opens.
 
 | Release | What | Note |
 | --- | --- | --- |
+| v0.4 Serve | After damage to one row the node starts and stores: the end of the journal is read on a second connection, and is the highest number that counts of the table and its index by kind (AIO-1057). No reader goes past entries that the disk cannot read before the node has stored their range (AIO-1058) | [`data-and-service-patterns.md`](../../docs/design/data-and-service-patterns.md) |
 | v0.4 Serve | The log level settings, timed raises and reading the log | [`logging.md`](../../docs/design/logging.md) |
 | v0.9 Notify | Log destinations, which push from a cursor through the egress guard | [`logging.md`](../../docs/design/logging.md) |
 | v0.12 First release | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md) |

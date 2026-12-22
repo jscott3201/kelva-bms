@@ -112,12 +112,7 @@ fn rows_of_two_records_with_the_same_key_are_two_rows() {
 
 #[test]
 fn a_change_on_a_site_without_a_revision_brings_a_new_row() {
-    let folder = Folder::new();
-    let mut site = Site {
-        writer: writer(&folder),
-        folder,
-        ..Site::new()
-    };
+    let mut site = Site::empty();
     let draft = site.open(1);
     let blower = named("Blower");
     let gone = site.prepared(draft, &[point("pt_1", None)]);

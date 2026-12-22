@@ -45,7 +45,7 @@ These are settled and the note builds on them without reopening any.
 | The test write must also show a physical effect where a feedback point exists, and recorded commissioning evidence where none does | Yes, 2026-12-19 | AIO-185 |
 | Level table shipped as 7, 8, 10, 12, 13, 14, 15, writes off until confirmed on site; Emergency is local only; two stop switches | Yes | AIO-15 |
 | Priority slot survey before the table is confirmed; one automation owner per piece of equipment; five stages beside a building management system (BMS) that is already there | Yes | AIO-19 |
-| The store is the authority, the site directory a two-way text view; change classes; fixed roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
+| The store is the authority, the site directory a two-way text view; change classes; built-in roles, with test writes and commissioning actions in Technician; outside-party grants end (90 days default); the handover checklist | Yes | AIO-17 |
 | A fault rule goes live after a trial and a named person, with a gate or a named waiver | Yes | AIO-16 |
 | An alarm can be set out of service, a separate right with a review date | Yes | AIO-10 |
 | First release graphics: generated pages and simple floor plans; drawn editor later | Yes | AIO-175 |

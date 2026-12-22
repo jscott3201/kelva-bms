@@ -19,7 +19,7 @@ async fn nothing_is_sent_to_the_device_when_the_ledger_does_not_open() {
     let _ = node.node.stop().await;
     let path = building.store();
     let spoiling = on_each_line(move |line| {
-        if line.contains("started part=store") {
+        if line.contains("part=store before=starting after=running") {
             let store = rusqlite::Connection::open(&path).unwrap();
             let spoil = "ALTER TABLE points_claim ADD COLUMN colour TEXT";
             store.execute_batch(spoil).unwrap();

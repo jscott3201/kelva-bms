@@ -14,6 +14,8 @@
 //!    are the only entries yet. It is there with the feature `store` too.
 //! 7. `cases`: a test of what turns on time, written as rows on a clock that the test steps. For tests only: it is
 //!    there with the feature `simulated-clock`, as that clock is.
+//! 8. [`supervision`]: what a part of the node declares of how it is supervised, the heartbeat by which it shows that it
+//!    is alive, and the states that it goes through. The supervisor itself is in `kelva-node`.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -31,4 +33,5 @@ pub mod journal;
 pub mod site_revision;
 #[cfg(feature = "store")]
 pub mod store;
+pub mod supervision;
 pub mod text;

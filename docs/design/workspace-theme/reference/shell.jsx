@@ -130,7 +130,7 @@ export function SinceSummary({ since, sections = {}, ai = false, shiftNote, onMa
   );
 }
 
-// ---------- Generated schematic strip (air handlers and terminal units) ----------
+// ---------- Generated schematic strip: the look of a stage only; equipment-views.md (AIO-242) holds the contract ----------
 export function SchematicStrip({ stages = [], label = 'Airflow' }) {
   return (
     <figure className="kv-strip" aria-label={label}>

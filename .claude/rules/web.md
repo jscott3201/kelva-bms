@@ -10,7 +10,8 @@ Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspa
 [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176),
 [`device-onboarding.md`](../../docs/design/device-onboarding.md) (AIO-871),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
-[`graph-views.md`](../../docs/design/graph-views.md) (AIO-258) and the
+[`graph-views.md`](../../docs/design/graph-views.md) (AIO-258),
+[`equipment-views.md`](../../docs/design/equipment-views.md) (AIO-242) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -78,8 +79,18 @@ decision, the note wins: tell the lead so this file is corrected.
   classification review by equipment and naming rules as checked text, gains the allow list editor, slot survey and level table at v0.6 and
   template apply and bulk accept at v0.7.1; the guided "Add a device" flow (v0.7.1) stores no state of its own
   (`device-onboarding.md`).
-- Equipment pages lead with the generated schematic and live values where the class has parts;
-  other classes fall back to key values by role and a 24 hour trend (AIO-242).
+- Air handler and terminal unit pages lead with the generated picture where the unit has parts (v0.10);
+  every other equipment page, and a unit with no part to draw, shows key values by role and a 24 hour
+  trend (AIO-242). Both drawings, flat and 3D, read one drawing state and decide nothing. 3D waits for the tablet test (AIO-776).
+  - Only an ok feedback reading moves a part. A command draws an outline, never a position or a state.
+  - A fan is running, off or not known, with the word beside it. Not known never looks like off.
+  - Stale, bad, down, disabled, never read, or a device that says fault or out of service: grey and
+    hatched, moving and colouring nothing. A position may stay where it last was, grey, hatched and
+    with its age.
+  - A point that could belong to two parts belongs to none: on an air handler, a status, speed, start
+    command or damper position that does not say which fan or damper is only listed. A wheel stands
+    still where status and speed disagree. Every value is also in the list. The picture never writes.
+  - The part kit in `web/part-kit/` changes through its build, never by hand, and holds no drawing tool.
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
 - Writes show the plan first and wait for the node; no optimistic updates.

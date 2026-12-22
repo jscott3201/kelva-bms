@@ -206,13 +206,10 @@ async fn a_start_leaves_no_entry_in_a_journal_without_an_id_wherever_it_is_cut_o
         let frames = (log.len() - HEAD) / FRAME;
         let left = |frames: usize| {
             let cut_off = Folder::new();
-            let path = cut_off.path().join("node.db");
+            let path = cut_off.store();
             fs::write(&path, &store).unwrap();
-            fs::write(
-                cut_off.path().join("node.db-wal"),
-                &log[..HEAD + frames * FRAME],
-            )
-            .unwrap();
+            let log = &log[..HEAD + frames * FRAME];
+            fs::write(path.with_file_name("node.db-wal"), log).unwrap();
             let is_there = tables(&path);
             let store = rusqlite::Connection::open(&path).unwrap();
             let count = |table: &str, which: &str| -> i64 {

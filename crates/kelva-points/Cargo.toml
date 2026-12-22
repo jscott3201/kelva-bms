@@ -11,7 +11,7 @@ publish.workspace = true
 
 [dependencies]
 getrandom = "0.4.4"
-kelva-base = { path = "../kelva-base", features = ["store"] }
+kelva-base = { path = "../kelva-base", features = ["store", "tokio"] }
 kelva-drivers = { path = "../kelva-drivers" }
 rusqlite.workspace = true
 tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }

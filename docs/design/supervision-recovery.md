@@ -89,8 +89,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
   comes round, at least every 2 s, so a scan thread needs no figure of its own whatever its periods are; a writer
   thread marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
   device's answer, but only for as long as that call's own time limit: a call that outlives its limit marks no more.
-  One try at the store, up to its 5 s busy timeout, is one unit of work. A child that is stopping is judged by its
-  stop limit. The node store has a specification and states and no heartbeat, because it runs nothing of its own: a
+  So is the wait for a second look at a damaged place in the journal, for 30 s at most, and it ends at once when the
+  part is to stop.
+  One try at the store, with its wait of up to 5 s for the turn and the lock together, is one unit of work. A child that is stopping is judged by its
+  stop limit. The node store has a specification and states and no heartbeat. All that it runs of its own is
+  its checkpoint thread, and one that hangs holds up nobody (data patterns note, AIO-1041). A
   writer that hangs on it is the one that goes silent (AIO-744). The supervisor looks once a second on the boot clock. A child
   whose task is alive but whose heartbeat is silent is stalled: this catches a deadlock, a blocking call on a worker and
   a loop that never yields. The supervisor subtracts its own lateness from each silence: when its tick runs late (a
@@ -109,23 +112,23 @@ services; the core keeps that rule. A child is declared once, when the node is w
   its ping decision. Every change checks its generation inside its transaction and is refused with a typed error when
   it is stale.
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
-  transaction would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
+  transaction, which is its turn in the store's queue, would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
   stops only a running statement. So a service writes without running its own code inside the transaction: it builds
   a change (the rows and statements, bound and checked) before it asks, and its writer thread runs only that SQL.
   The type the service crates get admits no closure, so the rule is held by the API's shape, not by review. The
   closure form stays for the core crates, whose stall is a core stall in any case. The store layer times each write
-  transaction; a service transaction that holds the lock for more than 2 s is interrupted, rolls back with a typed
+  transaction; a service transaction that holds its turn for more than 2 s is interrupted, rolls back with a typed
   error, and counts as a fault of that service. The data patterns note's 50 ms per transaction stays the target; 2 s
   is a guard.
-- **A core write that finds the lock taken.** A write that would raise authority (a new claim, a higher level)
-  waits at most its own short limit and then fails with a typed busy error: the write is
-  not sent, and the caller sees why. A release never waits on the store: it goes to the device from memory and is
-  recorded when the lock frees, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
+- **A core write that has to wait.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
+  waits at most its own short limit, 800 ms for its turn and the lock together, and then fails with a typed busy error: the write is
+  not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never waits on the store: it goes to the device from memory and is
+  recorded when its turn comes, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. Only a
   core write that cannot finish inside the
-  store's busy timeout while no service holds the lock counts as a core stall. The residual path, stated plainly: a
-  service statement that SQLite cannot interrupt in time still delays core writes for up to the busy timeout; the
+  store's longest wait, 5 s, while no service holds the turn counts as a core stall. The residual path, stated plainly: a
+  service statement that SQLite cannot interrupt in time still delays core writes for up to their limit; the
   guard then faults that service, and a second trip of the guard parks it (the log writer: restarted, then wedged
   after its third abandoned thread).
 - **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
@@ -137,14 +140,47 @@ services; the core keeps that rule. A child is declared once, when the node is w
   kind for it, `node.part.changed`, by the service `node`, which is also its subject: the part's code, the state
   before and after, and the cause as a code, with no free text. The changes that belong to an ordinary start or stop
   of the whole node are in the log only, because the node's own start and stop entries say the same. An entry that the
-  store cannot take is said in the log and not tried again, and nothing waits for it; the next one that is stored says
-  how many before it were not (AIO-744).
+  store cannot take is said in the log and not kept, and nothing waits for it; the next one that is stored says
+  how many before it were not (AIO-744). The part's state then counts as not told: a minute later one entry is tried
+  with the state of that moment, and so on once a minute until one is stored. Otherwise the journal could say
+  "running" for as long as the part hangs (AIO-745).
+- **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
+  days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
+  over, one entry is written with the state that holds then and how many were held back; where that state is the one
+  the newest entry has, it is written all the same, for the count. Three changes are never held back and take the
+  count with them: ended unasked, parked, and stopped by a person. What is held back when the node stops is in the
+  log only, so that the stop does not wait for the store (design lead, 2026-12-22).
+- **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
+  order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
+  part (AIO-758).
+- **The exit for a core fault is the supervisor's own act** (design lead, 2026-12-22, AIO-758). Its thread belongs to
+  no runtime and takes no lock of a part, so it goes on when every task of the node hangs. It writes the line that
+  names the part, gives the log 1 s for its last lines and ends the process with exit code 3. The crash record, once
+  there is one (AIO-541), is written by another thread, and the exit waits for it only inside its 5 s. The one
+  fault that it cannot see is its own end; the node's task sees that and ends the process the same way.
+- **What a hung part must not hold up.** A part that hangs can hold the lock of its own state, and a limit on a task
+  does not interrupt a wait for a lock. So the task that waits for a stop, and the one that runs it, read nothing from a
+  part themselves: each such read, the health for the log among them, runs in a task or thread of its own that they can
+  give up at a limit. The health for the log has a thread of its own, with one read at a time, because a read that
+  hangs on a runtime would take one of its workers. What a stop could not read in time is "not known" in its last line
+  and in its journal entry.
+- **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
+  goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
+  stop, from the look that sees the request, also when the node is still starting. After four minutes, which is more
+  than all steps together may take, it ends the process as for a core fault. During the start the stop first waits for
+  the step under way, 20 s at most, and the four minutes count from there.
+- **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
+  node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
+  `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
+  keeps its claims, and the stop entry, once a core fault writes one (AIO-541), has the cause of a core fault with the
+  same part. The code `supervisor` is in the stop entry only.
 
 ## Bulkheads
 
 | Runs on | What | Why apart |
 | --- | --- | --- |
-| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the supervisor, the console socket, the watchdog ping | Nothing a person or a service does can delay a lease timer, a field reply or a release |
+| The supervisor's own thread | The look at the parts, the exit for a core fault, the watchdog ping | It goes on when every worker of both runtimes is stuck |
+| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket | Nothing a person or a service does can delay a lease timer, a field reply or a release |
 | Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, schedules, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
 | One writer thread per crate | Store writes | Unchanged, now with heartbeats |
@@ -153,7 +189,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 The runtimes meet only through bounded channels and the one-way handles that already exist. A service never awaits a
 core future: it sends and waits on its own side with a deadline. Every release, by a person,
 an agent or a service, and the stop switches have a reserved lane: lowering authority is never held back by a budget,
-so their own admission queue on the service runtime admits all of them, and the console socket, on the core runtime,
+so their own admission queue on the service runtime admits all of them, within the count and the turns of [`api-agent-interface.md`](api-agent-interface.md) (“How the node serves a request”), and the console socket, on the core runtime,
 offers the same actions to people. The lane runs on the service runtime; when that runtime is wedged, the console
 socket is the only route.
 
@@ -166,11 +202,14 @@ socket is the only route.
 3. **The supervisor** pings only while every core child has shown progress inside its stall limit: each scan thread,
    command authority's lease tick, collection, the core crates' writers, and a heartbeat task on each runtime that
    measures how late it is scheduled. A core stall found here ends the process within about 5 s, with a crash record
-   that names the silent child.
+   that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
+   minutes: without it the service manager would cut off the releases that still work.
 4. **A service stall never stops the ping.** It restarts or parks the service.
 
 The node heartbeat object on BACnet (question 5) advances under exactly the condition that feeds the ping, from the
-same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating.
+same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating. The one
+difference is a stop: the ping goes on for the sake of the releases, and the object does not advance while a core part is
+silent.
 
 An orderly stop with many claims takes up to about four minutes, which is longer than a usual stop timeout. The node
 sends `EXTEND_TIMEOUT_USEC` while releases make progress, and the unit's `TimeoutStopSec` is set above the stop budget.
@@ -200,11 +239,17 @@ itself:
 | What ends the process | Claims |
 | --- | --- |
 | A planned restart (`node.restart`, its own exit code) | Kept and checked at the next start (command authority) |
-| A core fault, ending the process from inside | Kept and checked at the next start (question 1) |
+| A core fault, ending the process from inside, and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
 | A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
+
+For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
+line says ("The start log"). Command authority can hang, or have more claims than fit into its limit, and the stop still
+finishes inside its four minutes. In every such case the updater abandons the act before the swap, so the store that
+knows these claims stays, and the node checks them at its next start. A claim that was tried and is left on a device
+which does not answer does not hold the act up: the next start lists it as an orphan.
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
@@ -218,7 +263,8 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
 
 - `time` (UTC, RFC 3339; a reader trusts it only as the units, locale and time note says), `boot` (kernel boot id),
   `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
-  (short text, at most 200 bytes).
+  (short text, at most 200 bytes). For a restore or a rollback the node's own `end` also has `claims_left`, how many
+  claims are left, and `claims_not_tried`, how many of them it never tried to release.
 - Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
   journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
   claims); `end`; `cleared` (a person cleared the stop
@@ -235,8 +281,10 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   node alarm once the store opens, and the missing line counts as nothing.
 - `kelva-updater` runs as root and reads a file the `kelva` user writes, so it treats the log as hostile input: it opens
   it without following links, refuses a file over 512 lines of 512 bytes, parses each line against the fixed fields,
-  skips any line that fails, and acts on nothing but the counts below. What a forged log can do is bounded: at most
-  make the updater return to the previous build, which the node's own account could also cause by crashing.
+  skips any line that fails, and acts on nothing but the counts below and the two numbers of claims at a restore or a
+  rollback, where a line without them counts as not tried. What a forged log can do is bounded: at most make the
+  updater return to the previous build, or go on with or abandon a restore that a person asked for. The node's own
+  account could cause the same by crashing or by not releasing.
 
 Reading the log, a start that follows a `start` with no `end`:
 
@@ -254,7 +302,7 @@ window after a return counts, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
 in 30 minutes, counted since the last `cleared` line, it starts restricted. The 30 minutes run on the boot clock
-within one boot; across a reboot no clock can be trusted on a board without a real-time clock, so only the runs' own
+within one boot; across a reboot no clock can be trusted on a board whose clock has no battery, so only the runs' own
 lengths count there, which can make the window look shorter but never longer. One crash never leads to a restricted
 start.
 
@@ -314,8 +362,10 @@ Tokio's stable runtime metrics, scan load, queue depths and drop counts, writer 
 reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`, the outbox
 holds notifications in its bounded queue, slow stream readers are cut off as the API note already says, and the
 reserved lane still passes.
-`MemoryHigh` throttles and raises a node alarm, and the node drops what it can rebuild (graph query cache, history read
-cache). `MemoryMax` with `OOMPolicy=kill` ends the whole unit, which then restarts like any core fault. The scan
+`MemoryHigh` throttles where the limit is in force ([`node-lifecycle-security.md`](node-lifecycle-security.md), “The
+service unit”). The node compares its own resident memory with that figure itself, so without the kernel's limit it
+still raises a node alarm and drops what it can rebuild (graph query cache, history read
+cache). `MemoryMax` with `OOMPolicy=kill`, where it is in force, ends the whole unit, which then restarts like any core fault. The scan
 threads keep their own shedding order (AIO-7).
 
 ## Managing and watching the parts
@@ -397,7 +447,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes | Live |
 | Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
 | Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
-| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's 5 s busy timeout | Yes | Live |
+| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's longest wait of 5 s | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |
 | systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No | Unit |
@@ -437,7 +487,8 @@ it, a crash loop can leave no automated write on real equipment.
 A fault-injection kit in test builds makes any child panic, stall, block a worker, hold the store lock or grow its
 memory. Each issue that adds a child ships its tests with it. The bench proves at each milestone that a stalled or
 panicking service never stops a lease renewal, a release or a frame; that a core stall restarts the process in the
-stated time with claims kept; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
+stated time with claims kept, also when the part holds its lock; that a stop asked for meanwhile ends inside its
+limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation; a stop signal releases
 automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a

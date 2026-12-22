@@ -19,6 +19,7 @@ use bacnet_types::primitives::ObjectIdentifier;
 use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::{DeviceId, NetworkId, PersonId, PointId};
+use kelva_base::supervision::{Heartbeat, Pulse};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, Point, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
@@ -173,6 +174,8 @@ pub struct Bench {
     pub write: Box<dyn WriteHalf>,
     pub diagnose: Arc<dyn DiagnoseHalf>,
     pub task: DriverTask,
+    /// Where a look sees whether the task of the network goes on.
+    pub pulse: Pulse,
     /// While it is set, the driver panics when it sends.
     pub defect: Arc<AtomicBool>,
     /// Set once the driver has closed its port and waited for it.
@@ -193,6 +196,8 @@ impl Bench {
 
     pub fn on(link: InMemoryLink, limits: Limits) -> Self {
         let clock = SimulatedClock::starting_at(start());
+        let heartbeat = Heartbeat::default();
+        let pulse = heartbeat.pulse();
         let defect = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
         let stuck = Arc::new(AtomicBool::new(false));
@@ -207,7 +212,7 @@ impl Bench {
             write,
             diagnose,
             task,
-        } = start_on(settings(limits), clock.clock(), move || {
+        } = start_on(settings(limits), clock.clock(), heartbeat, move || {
             Ok(Trapped {
                 port: port.node_port(),
                 trap: Arc::clone(&trap),
@@ -225,6 +230,7 @@ impl Bench {
             write,
             diagnose,
             task,
+            pulse,
             defect,
             closed,
             stuck,

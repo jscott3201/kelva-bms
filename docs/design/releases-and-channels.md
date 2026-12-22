@@ -325,7 +325,7 @@ The version is chosen before anything reaches the box.
 4. **Install.** Copy to the box and `apt install ./kelva_<version>_<arch>.deb`. The package asks the updater to
    install its seed build, which the updater verifies again before anything runs. A box that opts in to the
    assistant installs `kelva-assistant` too, and the node then asks for `stage-assistant` as that note says.
-5. **`kelva setup`** at the box: interface roles, **Version**, certificates ([`certificate-tooling.md`](certificate-tooling.md)), then the
+5. **`kelva setup`** at the box: the check of the box ([`terminal-screens.md`](terminal-screens.md)), interface roles, **Version**, certificates ([`certificate-tooling.md`](certificate-tooling.md)), then the
    address, setup code, fingerprint and QR code.
 
 A box with internet can run `kelva release fetch` itself, as an ordinary user, with the same checks.
@@ -354,7 +354,7 @@ Version step does the rest on site.
 | Find | The channel's releases newer than the running one, from the index or an uploaded release file; security fixes first; engine or library changes marked "requalifies sequences"; on a box with the assistant marker, whether each version's assistant release is present | none |
 | Get | Download progress for the node release file and, with the marker, the assistant's; or the upload | none |
 | Verify | Signer, tag, commit, timestamp, bill of materials, release notes, for each product; a refusal with its typed reason | `stage` (both files when both are present) |
-| Preflight | Per deployment: same, changed or cannot load; the store conversion; the settings check; the assistant's check mode; the expected stopped time | `preflight` |
+| Preflight | Per deployment: same, changed or cannot load; what each built-in role gains and loses; the store conversion; the settings check; the assistant's check mode; the expected stopped time | `preflight` |
 | Apply | Now or at the next update window; fresh sign-in; what keeps running meanwhile. A missing or failed assistant build does not block (decided) | `switch` |
 | Watch | The 15-minute health window as a checklist that fills: store open, API answering, each network back, each deployment back, clock trusted; then committed or returned | window |
 
