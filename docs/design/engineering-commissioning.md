@@ -181,6 +181,19 @@ Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7
 
 Twenty VAV dampers of one class can be stroked as one step: the person picks the points, the node paces the writes inside the network’s request budget, at most 10 at once by default (site setting), and judges each from its feedback. Points without feedback cannot be batched, because each needs its own observation, and neither can sensor checks. The person chooses the batch, since stroking many dampers at once moves the air system.
 
+### The states of a run
+
+A checkout run is in one of four states (design lead, 2026-12-22, AIO-252, AIO-521). The node decides the state and every page shows the same one.
+
+| State | What it means | What moves it on |
+| --- | --- | --- |
+| Under way | Steps may be applied | To paused, when a person writes from a remote session and no local witness is in the run and answering. To finishing or sealed, when its last step is released, the person's own end of the run included |
+| Paused | No test write is applied. Whatever a step had applied is released at once, through the ordinary release, and that step is recorded as stopped, because nobody on site is watching the equipment | To under way, when a local witness is in the run and answering again. To sealed, when a person ends the run |
+| Finishing | Every step is released, and an observation window is still open (“When a run's record is sealed”) | To sealed, when the last window closes, or at a restart of the node |
+| Sealed | The record is complete and never changes | Nothing |
+
+Only a run with a remote writer can pause. A person on site who does both jobs and locks the phone leaves the run under way: nothing new is applied without them, and a step already applied is released at its own expiry.
+
 ### The record
 
 The checkout record (`ck_`) is the test write record of AIO-185, extended. One record per run, append-only; the latest passing record is the current one. A sensor check is a separate kind of record (`sk_`), append-only, one per check.
@@ -212,7 +225,7 @@ A record stops being current when the device is replaced (decided), when a resca
 
 ### Who and where
 
-A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run, and pauses the run when the witness leaves or their session stops answering. Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
+A test write needs the Technician role or above. Decided (owner, 2026-12-19, question 1): a remote engineer may make test writes while a named person on site watches. The witness signs in from a local session (site network or console, as the Emergency level defines local), holds Operator or above (proposed), and joins the checkout run on a phone. The node refuses a test write from a remote session while no local witness is in the run, and pauses the run when the witness leaves or their session stops answering (“The states of a run”). Where a point has no feedback, the observation is the witness’s, not the remote engineer’s. The record carries both names and both origins; one person on site may be both. Agents never make a test write or record an observation.
 
 A sensor check needs the same role, and always a local session: the person who records it is the person who measured. “Where it is recorded from” above says how the node decides that. A remote engineer can follow the run but cannot record a check, and agents and service tokens never do.
 
