@@ -196,9 +196,9 @@ A checkout run is in one of four states (design lead, 2026-12-22, AIO-252, AIO-5
 
 **A remote writer.** A run has one from the first test write the node accepts from a remote session until that person leaves the run. Only such a run can pause. A remote write with no local witness answering is refused and changes no state. Where a site has waived the witness for a class of point ([remote-administration.md](remote-administration.md)), a run that has taken only points of that class never pauses; in any other run a pause holds every step.
 
-**Answering.** The witness's run page answers each heartbeat of the event stream, one every 15 seconds, with a small request of its own, and only while the page is on the screen. The witness is answering while the node received the last of these, from a local session, no more than 30 seconds ago on its own monotonic clock. That is the two missed heartbeats of the “not live” rule ([operator-workspace.md](operator-workspace.md)). The 30 seconds, here and before a run resumes, are constants and not settings. An answer is not an act: it is not journaled and does not hold off the session's idle limit. It shows that the page is in front of the person, not that they are looking at the equipment.
+**Answering.** The witness's run page answers each heartbeat of the event stream, one every 15 seconds, with a small request of its own, and only while the page is on the screen. The witness is answering while the node received the last of these, from a local session, no more than 35 seconds ago on its own monotonic clock. That is the two missed heartbeats of the “not live” rule ([operator-workspace.md](operator-workspace.md)) and 5 seconds for a slow network, so one lost answer costs no step and two do. The 35 seconds, and the 30 before a run resumes, are constants and not settings. An answer is not an act: it is not journaled and does not hold off the session's idle limit. Recording an observation is an act and does. The run page warns the witness 2 minutes before that limit and offers one button to stay, which is an act too. It shows that the page is in front of the person, not that they are looking at the equipment.
 
-- **A locked phone is not answering.** Neither is a phone showing another app, its camera included, a hidden browser tab, or a phone with no signal. The run pauses at most 30 seconds after the last answer.
+- **A locked phone is not answering.** Neither is a phone showing another app, its camera included, a hidden browser tab, or a phone with no signal. The run pauses at most 35 seconds after the last answer.
 - **Leaving counts at once:** the witness leaves the run, signs out, loses the right to witness, or their session ends or turns remote.
 - **The page says so first.** While a person is the witness, the run page keeps the screen on where the browser allows it, and says that locking the phone or opening another app pauses the run and releases the step.
 
@@ -213,8 +213,8 @@ A checkout run is in one of four states (design lead, 2026-12-22, AIO-252, AIO-5
 **A restart of the node.** While the node is down the device keeps what the step wrote. When it starts:
 
 - A run with a remote writer that was under way or paused comes back paused, because its witness has to answer again. An applied step is recorded as stopped and its release is asked for as soon as its claim has been checked against the device, with no wait for the time sync (“Leases across a restart” in [command-authority.md](command-authority.md)).
-- A run with nobody remote comes back under way. Its step keeps its claim to its own expiry, as the ledger decides after a restart. A step the node was judging from feedback is recorded as stopped, since the samples have a gap; one that waits for an observation can still receive it while it is open.
-- A finishing run has its windows closed, and is sealed once no release is pending.
+- A run with nobody remote comes back under way. Its step keeps its claim to its own expiry, as the ledger decides after a restart. A step the node was judging from feedback is recorded as stopped, since the samples have a gap. A step with no feedback stays open and can still receive its observation until its release.
+- In either run a restart closes every observation window, the 2 minutes that follow a failed feedback judgement, and nothing else: a step that is not released yet has no such window. A finishing run is therefore sealed once no release is pending.
 
 **A run left open.** A run with nothing applied and no act by a person for 12 hours, a constant, ends by itself, so a forgotten run is sealed and its line leaves Now.
 
@@ -222,14 +222,18 @@ The tests must cover, by these names or better ones:
 
 | Scenario | Required behaviour |
 | --- | --- |
-| The witness locks the phone in the middle of a step | Paused within 30 seconds; the release asked for at once; the step recorded as stopped |
+| The witness locks the phone in the middle of a step | Paused within 35 seconds; the release asked for at once; the step recorded as stopped |
 | The witness unlocks the phone | Still paused until they have answered for 30 seconds; the step is not applied again |
+| One answer is lost, and later two in a row | Still under way after the one; paused after the two |
 | The witness's signal comes and goes | No resume until 30 seconds without a miss |
 | The witness's answers start to come from a remote session | They do not count; paused |
 | The remote engineer writes while no witness is answering | Refused; the state does not change |
 | The remote engineer's connection drops while the witness answers | Under way; the step released at its own expiry |
 | The node restarts in the middle of a step of a remote run | Paused; the step stopped and released without waiting for the time sync |
 | The node restarts in the middle of a step with nobody remote | Under way; the step released at its own expiry; a feedback judgement ends as stopped |
+| The node restarts while a step with no feedback waits for its observation | With nobody remote, the step stays open and an observation before its release judges it. In a remote run the step is stopped, and a later observation is a note |
+| The node restarts in the 2 minutes after a failed feedback judgement | The window closes; the verdict stays failed; a later observation is a note |
+| The witness's session reaches its idle limit | The page warned 2 minutes before; the session ends and the run pauses |
 | A pause comes while the device is not answering | “Stopped, release pending”; the run is not sealed until the release lands or is marked abandoned |
 | A pause comes inside a binary point's minimum interval | The release is recorded at once and written after the interval |
 
@@ -256,7 +260,7 @@ The checkout record (`ck_`) is the test write record of AIO-185, extended. One r
 
 A photo is an attachment that names the record, never a field of it, so either record is whole without one ([file-store.md](file-store.md)). The run's id is made when the run starts, so a photo taken during a step has a record to name.
 
-**When a run's record is sealed.** At the later of two moments: the release of its last step has landed or is marked abandoned, and every observation window has closed. A step whose feedback judgement failed opens one for 2 minutes, which closes early when the observation arrives, so an earlier step can hold the record open as well as the last one. Until then the run shows “finishing” and its verdict is the one the feedback gave, failed, so nothing is qualified early. A restart of the node closes every window, so a record that waited only for one is sealed as it stands. A sealed record never changes: a later observation or photo is added beside it. A sign-off covers the records and files the node received before it.
+**When a run's record is sealed.** At the later of two moments: the release of its last step has landed or is marked abandoned, and every observation window has closed. A step whose feedback judgement failed opens one for 2 minutes, which closes early when the observation arrives, so an earlier step can hold the record open as well as the last one. Until then the run shows “finishing” and its verdict is the one the feedback gave, failed, so nothing is qualified early. A restart of the node closes every such window (a step not released yet has none), so a record that waited only for one is sealed as it stands. A sealed record never changes: a later observation or photo is added beside it. A sign-off covers the records and files the node received before it.
 
 Each check writes the journal kind `checkout.sensor_checked` in the same transaction, with the point, the verdict, whether it is late and whether it became current.
 
