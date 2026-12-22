@@ -90,8 +90,15 @@ fn a_late_frame_tells_the_program_when_it_really_ran() {
 
 #[test]
 fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_the_hosts_own() {
-    // From just past the quarter to just before the next frame. The last two are nearest to that one.
-    for late_by in [1_250_000_001, 2_345_678_901, 4_900_000_000, 4_999_999_999] {
+    // How long the thread is held up, and the first instant after the late frame. The third and the fourth
+    // run in the window of the next instant, and the last one runs past that instant.
+    for (late_by, following) in [
+        (1_250_000_001, 1),
+        (2_345_678_901, 1),
+        (4_900_000_000, 1),
+        (4_999_999_999, 1),
+        (5_500_000_000, 2),
+    ] {
         let late_by = Duration::from_nanos(late_by);
         let table = Table::new();
         let mut instance = start(&table);
@@ -99,8 +106,7 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
             frame(&mut instance, &table, HIGH);
             table.clock.advance(PERIOD);
         }
-        table.clock.advance(late_by);
-        let late = frame(&mut instance, &table, HIGH);
+        let late = held_up(&mut instance, &table, HIGH, late_by).unwrap();
         assert_eq!(
             (late.run.cause, late.continuous),
             (RunStart::FrameLate, false)
@@ -109,8 +115,8 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
         assert_eq!(late.engine_time, late_by);
         assert_eq!(told(&late).to_bits(), late_by.as_secs_f64().to_bits());
 
-        // Nothing was lost up to the next instant, says the tracker.
-        let on_time = instance.rule.grid.place(1, Duration::ZERO).unwrap();
+        // Nothing was lost up to the following instant, says the tracker.
+        let on_time = instance.rule.grid.place(following, Duration::ZERO).unwrap();
         let Running {
             continuity, engine, ..
         } = &mut instance.program;
@@ -118,7 +124,7 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
         assert_eq!(last, Some(told(&late)));
         assert!(continuity.judge(&on_time, last).continuous, "{late_by:?}");
 
-        table.clock.advance(PERIOD - late_by);
+        table.clock.advance(PERIOD.saturating_sub(late_by));
         let next = frame(&mut instance, &table, HIGH);
         assert_eq!((next.number, next.run.number), (0, late.run.number + 1));
         assert_eq!(
