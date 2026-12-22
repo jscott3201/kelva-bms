@@ -45,6 +45,28 @@ async fn a_claim_that_cannot_be_stored_is_refused_and_nothing_is_sent() {
     assert_eq!(site.sent(), (2, 0));
 }
 
+/// The ledger was as it should be at the start. A value that is held is let go all the same.
+#[tokio::test(start_paused = true)]
+async fn a_ledger_that_is_altered_while_the_node_runs_is_named_and_takes_no_new_claim() {
+    let (site, node) = Site::with_node().await;
+    let held = site.claim(&node, set("a", 20.0)).await;
+    let other = Connection::open(site.folder.file()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    other.execute_batch(alters).unwrap();
+    let answer = site.write(&node, turn("b", true)).await;
+    let Outcome::Refused(why) = &answer.outcome else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(why.rule.code(), "storage_failed");
+    assert_eq!(answer.sent, Sent::No);
+    let altered = StoreError::OtherShape("points_claim");
+    assert_eq!(node.commands.storage_error(), Some(altered));
+    site.wire.storage_fails(true);
+    let over = site.release(&node, held.id).await.unwrap();
+    assert_eq!(over.state, ClaimState::Over(EndCause::Released));
+    assert_eq!(site.held().await, None);
+}
+
 /// From here on the last step of every change of the claims fails, after which nobody can know whether it is
 /// stored. SQLite looks only then at what such a reference points to.
 const FAIL_AT_THE_END: &str = "\
