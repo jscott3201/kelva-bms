@@ -178,7 +178,7 @@ A security team that watches many products reads advisories with tools, and a si
 | `document.title` | Title | 256 characters |
 | `document.aggregate_severity.text` | Severity | One of low, medium, high, critical; anything else is shown as unknown |
 | `document.tracking.initial_release_date`, `current_release_date` | Dates, and the order | RFC 3339 |
-| `document.notes[]` titled Summary, Affected versions, Fixed version and What to do | Those four parts | 4 notes; 4 KiB each |
+| `document.notes[]` titled Summary, Affected versions, Fixed version and What to do | Those four parts | One note of each title, 4 KiB each; a title that comes twice makes the file unreadable. Other notes are ignored and do not count |
 | `vulnerabilities[].cve` | CVE ids | 16 |
 
 - **On the screen** an advisory is plain text. A field over its bound makes the file unreadable, as above; nothing is

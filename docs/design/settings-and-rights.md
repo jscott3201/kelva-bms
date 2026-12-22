@@ -497,7 +497,7 @@ Read on `development` at 9e12b39. These move to the register; the issue for each
 | `kelva-points` `command/path.rs` | Retry 1 s doubling to 60 s; 5 min while a device is lost; claim abandoned after 24 h | Command settings with floors |
 | `kelva-api` `limits.rs` | Page 100, at most 500; commands per minute 30 | Settings under ceilings |
 
-These stay constants, listed as fixed floors: the ledger's pauses and queue sizes, the API's request head limits (64 KB, 256 fields), protocol ranges (instance and property numbers), the bounds on an ID token and its group claims ([configuration-identity.md](configuration-identity.md), “Roles from a provider group”), the folding times and the name count of a security notice ([notifications-escalation.md](notifications-escalation.md)), and the identifier layout.
+These stay constants, listed as fixed floors: the ledger's pauses and queue sizes, the API's request head limits (64 KB, 256 fields), protocol ranges (instance and property numbers), the bounds on an ID token and its group claims ([configuration-identity.md](configuration-identity.md), “Roles from a provider group”), the folding times and the name count of a security notice and the 24 hours for which the notice of a mail change may still use the old relay ([notifications-escalation.md](notifications-escalation.md)), and the identifier layout.
 
 ## Owner decisions
 

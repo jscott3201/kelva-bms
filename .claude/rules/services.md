@@ -86,11 +86,13 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - Security notices (AIO-971, v0.9): changes in who can control the building, told at once, by email only,
   never an alarm, a push, a webhook or a page. Recipients are the Security administrators who can be reached,
   else the Administrators, held before or after the change; on an owner-held site also the owner
-  administrators when nobody of the owner's side is among them; and one proved security contact, whose
-  copy names nobody unless the full text was chosen. Not a role default, and a person turns off only
-  their own, while somebody else (on an owner-held site, of the owner's side) still gets them. Folded per
-  kind, never across kinds. A change to the mail relay is told through the old relay too, and a restore
-  or rollback compares both stores and carries unsent notices over. A new way into the node adds its row.
+  administrators when nobody of the owner's side is among them; and one proved security contact. A
+  recovery at the box goes to every Administrator. The contact's copy names nobody; on an owner-held site
+  only an owner administrator chooses its full text, and one not confirmed by them stays nameless. Not a
+  role default, and a person turns off only their own, while somebody else or the security contact (on an
+  owner-held site, of the owner's side or confirmed) still gets them. Folded per kind, never across kinds.
+  A change to the mail relay is told through the old relay too, and a restore or rollback compares both
+  stores and carries unsent notices over. A new way into the node adds its row.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
   step runs. Rotas are built in (v0.10 Sequences).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
