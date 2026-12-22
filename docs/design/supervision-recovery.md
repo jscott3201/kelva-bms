@@ -168,7 +168,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 The runtimes meet only through bounded channels and the one-way handles that already exist. A service never awaits a
 core future: it sends and waits on its own side with a deadline. Every release, by a person,
 an agent or a service, and the stop switches have a reserved lane: lowering authority is never held back by a budget,
-so their own admission queue on the service runtime admits all of them, and the console socket, on the core runtime,
+so their own admission queue on the service runtime admits all of them, within the count and the turns of [`api-agent-interface.md`](api-agent-interface.md) (“How the node serves a request”), and the console socket, on the core runtime,
 offers the same actions to people. The lane runs on the service runtime; when that runtime is wedged, the console
 socket is the only route.
 

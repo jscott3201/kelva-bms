@@ -264,7 +264,7 @@ Three rights are granted separately, and nothing is granted by default.
 | Write | Place or release a claim on a point, up to a named level | An operator overrides a setpoint for two hours |
 | Invoke | Run a named action whose effect and limits the node defines | An occupant asks for one more degree for two hours |
 
-Invoke without Write is the point of the split. An occupant request, “release every override on this air handler”, the stop switch and a commissioning test write are all actions. The holder can run the action and cannot write the points it touches. The action’s own definition sets its bounds, and says whether an agent may run it, propose it or neither; neither is the default ([agent-tools.md](agent-tools.md), “Named actions”).
+Invoke without Write is the point of the split. An occupant request, “release every override on this air handler”, the stop switch and a commissioning test write are all actions. An action that releases runs as a release of a list of claims, without a plan and never through `actions.commit` ([api-agent-interface.md](api-agent-interface.md), “Changes: plan, commit and propose”; amended 2026-12-22, AIO-1055). The holder can run the action and cannot write the points it touches. The action’s own definition sets its bounds, and says whether an agent may run it, propose it or neither; neither is the default ([agent-tools.md](agent-tools.md), “Named actions”).
 
 ### What a grant contains
 

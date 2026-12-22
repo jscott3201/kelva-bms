@@ -435,7 +435,7 @@ Local accounts are a product requirement here, not a fallback. Building control 
 
 - No default password and no shared account.
 - Passwords are stored as Argon2id hashes. A second factor by one-time code is available and can be required by role.
-- Failed attempts slow down and then lock for a time. A lockout never blocks a stop switch for a signed-in session.
+- Failed attempts slow down and then lock for a time. A lockout never touches a session that is signed in, so it never blocks a release or a stop switch there. Failed attempts over the network and at the console count apart, and a lockout made over the network does not hold at the console: a stranger who guesses passwords cannot keep a person from the box itself (amended 2026-12-22, AIO-1055).
 - Passkeys are left for later. The browser standard ties them to a domain name, and many nodes are reached by address on a private network.
 
 ### Roles from a provider group
