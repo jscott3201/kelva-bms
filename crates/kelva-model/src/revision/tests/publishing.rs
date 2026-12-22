@@ -111,6 +111,33 @@ fn a_revision_says_who_published_it_when_and_what_checked_it() {
     }
 }
 
+#[test]
+fn the_head_is_the_last_one_published_also_when_the_clock_was_set_back() {
+    let folder = Folder::new();
+    let mut writer = writer(&folder);
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
+    let checked_by = build();
+    for (base, right) in [(None, "publish"), (Some(1), "read")] {
+        let publication = Publication {
+            base,
+            at: clock.clock().now(),
+            publisher: "J. Meyer",
+            summary: "A grant",
+            checked_by: &checked_by,
+            sections: &[grant(right)],
+        };
+        assert!(
+            writer
+                .change(|change| publish(change, &publication))
+                .is_ok()
+        );
+        clock.set_civil(UNIX_EPOCH);
+    }
+    let head = head_of(&mut writer).unwrap().unwrap();
+    assert_eq!(head.digests.revision(), 2);
+    assert_eq!(head.document(Section::Access), &grant("read"));
+}
+
 /// With a service that keeps what it changes directly in a table of its own, as each of them does.
 #[test]
 fn an_edit_of_an_operated_field_moves_neither_the_head_nor_a_digest() {
@@ -245,33 +272,94 @@ fn what_is_stored_with_a_revision_is_there_with_it_or_neither_is() {
     assert_eq!(numbers, [4, 4]);
 }
 
+/// Publishes nothing but these words and pins on `base`.
+fn publish_words(
+    writer: &mut Writer,
+    base: Option<u64>,
+    [publisher, summary, node_version]: [&str; 3],
+    pins: BTreeMap<String, String>,
+) -> Result<Digests, ChangeError<NotPublished>> {
+    let node_version = node_version.to_owned();
+    let checked_by = Build { node_version, pins };
+    let publication = Publication {
+        base,
+        at: Clock::system().now(),
+        publisher,
+        summary,
+        checked_by: &checked_by,
+        sections: &[],
+    };
+    writer.change(|change| publish(change, &publication))
+}
+
+/// What is published can also be read: the bounds of the two are the same.
 #[test]
 fn a_publication_that_says_too_little_or_too_much_is_refused() {
     let (_folder, mut writer) = site();
     let before = head_of(&mut writer).unwrap();
-    let checked_by = build();
-    let longest = "x".repeat(MAX_WORDS);
+    // Two bytes for each character.
+    let longest = "ü".repeat(MAX_WORDS / 2);
     let longer = format!("{longest}y");
     for words in ["", "two\nlines", "\u{1b}[2J", "\u{85}", &longer] {
-        for (publisher, summary, what) in [
-            (words, &longest[..], "publisher"),
-            (&longest[..], words, "summary"),
-        ] {
-            let publication = Publication {
-                base: Some(3),
-                at: Clock::system().now(),
-                publisher,
-                summary,
-                checked_by: &checked_by,
-                sections: &[],
-            };
-            let answer = writer.change(|change| publish(change, &publication));
+        for (at, what) in ["publisher", "summary", "node version"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut all = [&longest[..]; 3];
+            all[at] = words;
+            let answer = publish_words(&mut writer, Some(3), all, BTreeMap::new());
             assert_eq!(answer, refused(NotPublished::NotOneLine(what)), "{words:?}");
         }
     }
+    // With the `{"":""}` around it.
+    let pins = |bytes| BTreeMap::from([(String::new(), "x".repeat(bytes - 7))]);
+    let answer = publish_words(&mut writer, Some(3), [&longest; 3], pins(MAX_PINS + 1));
+    assert_eq!(answer, refused(NotPublished::TooManyPins));
     let twice = publish_on(&mut writer, Some(3), &[grant("read"), grant("publish")]);
     assert_eq!(twice, refused(NotPublished::SectionTwice(Section::Access)));
     assert_eq!(head_of(&mut writer).unwrap(), before);
+
+    publish_words(&mut writer, Some(3), [&longest; 3], pins(MAX_PINS)).unwrap();
+    let head = head_of(&mut writer).unwrap().unwrap();
+    assert_eq!((&head.publisher, &head.summary), (&longest, &longest));
+    assert_eq!(head.checked_by.pins, pins(MAX_PINS));
+}
+
+#[test]
+fn a_refusal_says_what_is_wrong() {
+    let (base, head) = (None, Some(4));
+    let (revision, part) = (3, Part::Last);
+    let altered = Unreadable::Altered { revision, part };
+    for (refusal, said) in [
+        (
+            NotPublished::HeadMoved { base, head },
+            "the site revision none, and the head is 4",
+        ),
+        (
+            NotPublished::NotOneLine("summary"),
+            "the summary of a site revision is one line",
+        ),
+        (NotPublished::TooManyPins, "more than 4096 bytes"),
+        (
+            NotPublished::SectionTwice(Section::Access),
+            "the section access is there twice",
+        ),
+        (
+            NotPublished::OtherContent(Section::Model),
+            "of the section model: it was altered",
+        ),
+        (
+            altered.into(),
+            "the site revision 3 is not as it was published",
+        ),
+        (
+            Unreadable::NeverPublished(5).into(),
+            "there is no site revision 5",
+        ),
+    ] {
+        let text = refusal.to_string();
+        assert!(text.contains(said) && !text.contains('\n'), "{text}");
+    }
 }
 
 #[test]

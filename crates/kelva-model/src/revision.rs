@@ -1,7 +1,7 @@
 //! The site revisions: the one stream of numbered revisions that all site configuration is in.
 //!
 //! A revision has the [document](crate::document) of every [section](crate::section), a digest for each, and one
-//! digest over the list of those. [`publish`] adds the next one, and nothing ever changes or removes one.
+//! digest over the list of those. [`publish`] adds the next one, and nothing in the node changes or removes one.
 //!
 //! # The tables
 //!
@@ -11,18 +11,31 @@
 //!   Most changes touch one section of the seven.
 //! - `model_revision` has a row for each revision. `sections` is the list of the section digests, as the
 //!   canonical text of an object with the sections' names, and `digest` is the SHA-256 of exactly that text.
-//!   `record_digest` is that of the row itself, so that who published it and when cannot be altered unseen
-//!   either.
+//!   `record_digest` is that of the row itself, so that another publisher or time shows as well.
 //!
 //! # Altered by hand
 //!
 //! SQLite lets anybody who may write to the file change a row. So whatever is read is held against its digests.
 //! What does not match is [`Unreadable::Altered`], with the revision and what of it is altered, and none of its
-//! content comes out. The head is no exception: a reader gets that error and never an older revision in its
-//! place, because an older one may allow what the head no longer does. Nothing can be published on a head whose
-//! record is altered, and the way out is a restore. When it is the document of a section, a revision with
-//! another document for that section can be read again. Somebody who also works every digest out again is not
-//! noticed here; the node journal is what tells then.
+//! content comes out. The head is no exception: its reader gets that error and no older revision in its place,
+//! because an older one may allow what the head no longer does. SQLite also keeps the highest number that it ever
+//! gave. The head has to have exactly that one, so a last revision that is gone is missed.
+//!
+//! These tables cannot tell everything. Nobody notices here when somebody
+//!
+//! - removes the last revision and sets that number back to the one before, which is the head then,
+//! - removes everything, that number too, as if nothing had been published, or
+//! - works every digest out again.
+//!
+//! The node journal is what tells then, once it has an entry for each publication.
+//!
+//! # The way out
+//!
+//! Nothing in these tables is ever written over, also when it is altered. A head whose record is altered takes no
+//! next revision, and the way out is a restore. When it is the document of a section, the next revision has to
+//! bring another one for that section: a publication that leaves the section as it is would make a head that
+//! nobody can read, and is refused. The section cannot go back to the content that was altered, because another
+//! text has its digest. That takes a restore as well.
 //!
 //! # Outside of a transaction
 //!
@@ -50,15 +63,18 @@ use crate::section::Section;
 /// The tables of the site revisions.
 pub const SHAPES: [Shape; 2] = [row::DOCUMENTS, row::REVISIONS];
 
-/// The most bytes in the publisher and in the summary of a revision.
+/// The most bytes in each of the publisher, the summary and the version of the node.
 pub const MAX_WORDS: usize = 256;
+
+/// The most bytes in the pins of a build, as the JSON object that is stored.
+pub const MAX_PINS: usize = 4096;
 
 /// The build of the node that checked a revision: its version, and what it was built from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Build {
-    /// The version of the node, such as `0.2.0`.
+    /// The version of the node, such as `0.2.0`. One line of at most [`MAX_WORDS`] bytes.
     pub node_version: String,
-    /// The commit or the version of everything that the build pins, by its name.
+    /// The commit or the version of everything that the build pins, by its name. At most [`MAX_PINS`] bytes.
     pub pins: BTreeMap<String, String>,
 }
 
@@ -144,11 +160,15 @@ impl Revision {
 /// [stored](kelva_base::store::Writer::change).
 ///
 /// The writer of the change has the tables of [`SHAPES`]. The number is always the one after the head, so none is
-/// given twice and none is left out. When nobody knows whether a change was stored, the same publication can be
-/// tried again: it is refused with [`NotPublished::HeadMoved`] when the first one is there.
+/// given twice and none is left out. Each section that stays as it is in the base is read and held against its
+/// digest, so that whoever is told of a new revision can read it.
 ///
-/// The documents of the base are not read again here. One that somebody has altered shows when the revision is
-/// read.
+/// # When nobody knows whether it was stored
+///
+/// The same publication can be given again. It is published when the first try was not, and nobody else has
+/// published. [`NotPublished::HeadMoved`] says only that there is a next revision by now, and that can be somebody
+/// else's. To find out, [read](fn@read) the revision after the base, and compare its publisher, its time to the
+/// microsecond, its summary and the digests of the sections that were to change.
 ///
 /// # Errors
 ///
@@ -160,6 +180,7 @@ pub fn publish(
     for (what, words) in [
         ("publisher", publication.publisher),
         ("summary", publication.summary),
+        ("node version", &publication.checked_by.node_version),
     ] {
         if words.is_empty() || words.len() > MAX_WORDS || words.contains(char::is_control) {
             return Err(NotPublished::NotOneLine(what));
@@ -181,10 +202,13 @@ pub fn publish(
     for section in Section::ALL {
         let touched = publication.sections.iter();
         let mut touched = touched.filter(|document| document.section() == section);
-        let document = match touched.next() {
-            Some(document) => document,
-            None if base.is_none() => &nothing[section as usize],
-            None => continue,
+        let document = match (touched.next(), &base) {
+            (Some(document), _) => document,
+            (None, None) => &nothing[section as usize],
+            (None, Some(base)) => {
+                row::document(change, base, section)?;
+                continue;
+            }
         };
         if touched.next().is_some() {
             return Err(NotPublished::SectionTwice(section));
@@ -199,13 +223,14 @@ pub fn publish(
     row.digests().map_err(NotPublished::Unreadable)
 }
 
-/// The newest revision. `None` when nothing was ever published.
+/// The newest revision. `None` when nothing was published.
 ///
 /// `moment` is a transaction, because the answers of several statements have to be of one moment.
 ///
 /// # Errors
 ///
-/// [`Unreadable`], also when the last revision that was published is gone. Nothing older stands in for the head.
+/// [`Unreadable`], also when the last revision is gone. The one before it is given only when somebody has also set
+/// back the number that SQLite keeps, and `None` when nothing at all is left. The node journal is what tells then.
 pub fn head(moment: &Transaction<'_>) -> Result<Option<Revision>, Unreadable> {
     let row = row::head(moment)?;
     row.map(|row| row.revision(moment)).transpose()
@@ -215,7 +240,8 @@ pub fn head(moment: &Transaction<'_>) -> Result<Option<Revision>, Unreadable> {
 ///
 /// # Errors
 ///
-/// [`Unreadable`], which tells a revision that was never published from one that is gone.
+/// [`Unreadable`], which tells a revision that was never published from one that is gone, as far as
+/// [`head`] can.
 pub fn read(moment: &Transaction<'_>, revision: u64) -> Result<Revision, Unreadable> {
     if let Some(row) = row::find(moment, revision)? {
         return row.revision(moment);
@@ -235,7 +261,7 @@ pub fn read(moment: &Transaction<'_>, revision: u64) -> Result<Revision, Unreada
 pub enum Unreadable {
     /// The node store itself.
     Store(StoreError),
-    /// There never was a revision with this number.
+    /// There is no revision with this number, and the head says that there never was.
     NeverPublished(u64),
     /// The revision is not as it was published: somebody has altered it, or the disk has.
     Altered {
@@ -251,6 +277,8 @@ pub enum Unreadable {
 pub enum Part {
     /// The revision is gone.
     Row,
+    /// That it is the last one: SQLite has not kept its number as the highest. A later one may be gone.
+    Last,
     /// Who published it, when, why, what checked it, or the list of its section digests.
     Record,
     /// What it says in this section.
@@ -269,13 +297,15 @@ pub enum NotPublished {
         /// The number of the head.
         head: Option<u64>,
     },
-    /// The publisher or the summary, as this says, is empty, has more than [`MAX_WORDS`] bytes or a control
-    /// character.
+    /// The publisher, the summary or the version of the node, as this says, is empty, has more than [`MAX_WORDS`]
+    /// bytes or a control character.
     NotOneLine(&'static str),
+    /// The pins of the build have more than [`MAX_PINS`] bytes.
+    TooManyPins,
     /// The same section is there twice.
     SectionTwice(Section),
     /// The store has another text under the digest of the document for this section. An earlier revision has the
-    /// same content there, and somebody has altered it.
+    /// same content there, and somebody has altered it. It is not written over.
     OtherContent(Section),
 }
 
@@ -323,6 +353,9 @@ impl fmt::Display for Unreadable {
                 )?;
                 match part {
                     Part::Row => f.write_str("it is gone"),
+                    Part::Last => {
+                        f.write_str("it may not be the last one, and a later one be gone")
+                    }
                     Part::Record => f.write_str("its record is altered"),
                     Part::Section(section) => {
                         write!(f, "its section {} is altered", section.name())
@@ -350,6 +383,9 @@ impl fmt::Display for NotPublished {
                 f,
                 "the {what} of a site revision is one line of 1 to {MAX_WORDS} bytes"
             ),
+            Self::TooManyPins => {
+                write!(f, "the pins of the build have more than {MAX_PINS} bytes")
+            }
             Self::SectionTwice(section) => {
                 write!(f, "the section {} is there twice", section.name())
             }

@@ -8,7 +8,9 @@ use kelva_base::store::Shape;
 use rusqlite::{Error, OptionalExtension, Transaction, named_params};
 use serde_json::Value;
 
-use super::{Build, Digests, NotPublished, Part, Publication, Revision, Unreadable};
+use super::{
+    Build, Digests, MAX_PINS, MAX_WORDS, NotPublished, Part, Publication, Revision, Unreadable,
+};
 use crate::canonical;
 use crate::document::SectionDocument;
 use crate::section::Section;
@@ -26,6 +28,9 @@ CREATE TABLE model_section_document (
         "CREATE UNIQUE INDEX model_section_document_by_digest ON model_section_document (digest)",
     )],
 };
+
+/// The most bytes in the list of the section digests. It has about half of them.
+const MAX_LIST: usize = 1024;
 
 /// The revisions. With `AUTOINCREMENT` SQLite also keeps the highest number that the table ever had, in a table
 /// of its own, and so a last row that somebody has deleted is missed.
@@ -60,15 +65,17 @@ pub(super) struct Row {
     record_digest: Digest,
 }
 
-/// The row of the newest revision. `None` when there never was one.
+/// The row of the newest revision. `None` when there is none, and SQLite knows of none either.
 pub(super) fn head(moment: &Transaction<'_>) -> Result<Option<Row>, Unreadable> {
     let number = |sql| moment.query_row(sql, [], |row| row.get::<_, Option<i64>>(0));
-    let last = number("SELECT max(number) FROM model_revision")?.unwrap_or(0);
-    let given = number("SELECT max(seq) FROM sqlite_sequence WHERE name = 'model_revision'")?;
-    if let Some(gone) = given.filter(|given| *given > last) {
-        return Err(altered(gone, Part::Row));
+    let last = number("SELECT max(number) FROM model_revision")?;
+    let given = number("SELECT max(seq) FROM sqlite_sequence WHERE name = 'model_revision'");
+    let given = given.map_err(|error| unreadable(error, last.unwrap_or(0), Part::Last))?;
+    match given {
+        _ if given == last => last.map_or(Ok(None), |last| find_row(moment, last)),
+        Some(gone) if given > last => Err(altered(gone, Part::Row)),
+        _ => Err(altered(last.unwrap_or(0), Part::Last)),
     }
-    find_row(moment, last)
 }
 
 /// The row of the revision with this number.
@@ -76,7 +83,23 @@ pub(super) fn find(moment: &Transaction<'_>, revision: u64) -> Result<Option<Row
     i64::try_from(revision).map_or(Ok(None), |number| find_row(moment, number))
 }
 
+/// A row with a value that is longer than the node writes it is altered, and is not even read: SQLite knows the
+/// length without that.
 fn find_row(moment: &Transaction<'_>, number: i64) -> Result<Option<Row>, Unreadable> {
+    let fits = "\
+SELECT max(octet_length(publisher), octet_length(summary), octet_length(node_version)) <= ?2
+    AND octet_length(pins) <= ?3 AND octet_length(sections) <= ?4
+    AND max(octet_length(digest), octet_length(record_digest)) <= 32
+FROM model_revision WHERE number = ?1";
+    let bounds = (number, MAX_WORDS as i64, MAX_PINS as i64, MAX_LIST as i64);
+    match moment
+        .query_row(fits, bounds, |row| row.get(0))
+        .optional()?
+    {
+        None => return Ok(None),
+        Some(false) => return Err(altered(number, Part::Record)),
+        Some(true) => {}
+    }
     let sql = "SELECT * FROM model_revision WHERE number = ?";
     let row = moment.query_row(sql, [number], |row| {
         Ok(Row {
@@ -99,7 +122,10 @@ fn find_row(moment: &Transaction<'_>, number: i64) -> Result<Option<Row>, Unread
 pub(super) fn keep(change: &Transaction<'_>, document: &SectionDocument) -> rusqlite::Result<bool> {
     let digest = document.digest();
     let row = (digest.as_bytes(), document.text());
-    let same = "SELECT document = ?2 FROM model_section_document WHERE digest = ?1";
+    // One of another length is not read.
+    let same = "\
+SELECT CASE WHEN octet_length(document) = octet_length(?2) THEN document = ?2 ELSE FALSE END
+FROM model_section_document WHERE digest = ?1";
     let is_same = change.query_row(same, row, |row| row.get(0)).optional()?;
     if is_same.is_none() {
         let insert = "INSERT INTO model_section_document (digest, document) VALUES (?1, ?2)";
@@ -125,13 +151,17 @@ impl Row {
         let sections = list(sections);
         let pins = publication.checked_by.pins.iter();
         let pins = pins.map(|(name, pin)| (name.clone(), pin.as_str().into()));
+        let pins = Value::Object(pins.collect()).to_string();
+        if pins.len() > MAX_PINS {
+            return Err(NotPublished::TooManyPins);
+        }
         let mut row = Self {
             number,
             published_utc_us: micros(publication.at.civil()),
             publisher: publication.publisher.to_owned(),
             summary: publication.summary.to_owned(),
             node_version: publication.checked_by.node_version.clone(),
-            pins: Value::Object(pins.collect()).to_string(),
+            pins,
             digest: Digest::of(sections.as_bytes()),
             sections,
             record_digest: Digest::from_bytes([0; 32]),
@@ -193,14 +223,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
         let digests = self.digests()?;
         let mut documents = Section::ALL.map(SectionDocument::empty);
         for document in &mut documents {
-            let section = document.section();
-            let digest = digests.cite(section).section_digest;
-            let part = Part::Section(section);
-            let found = find_document(moment, digest);
-            let found = found.map_err(|error| unreadable(error, self.number, part))?;
-            let found = found.map(|text| SectionDocument::with(section, text));
-            let found = found.filter(|found| found.digest() == digest);
-            *document = found.ok_or_else(|| altered(self.number, part))?;
+            *document = self::document(moment, &digests, document.section())?;
         }
         let published_at = time_from_micros(self.published_utc_us);
         let pins = serde_json::from_str(&self.pins).ok();
@@ -221,13 +244,23 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
     }
 }
 
-/// The text that is stored under this digest. One that is longer than any document is not the node's, and is not
-/// even read.
-fn find_document(moment: &Transaction<'_>, digest: Digest) -> rusqlite::Result<Option<String>> {
+/// What the revision with these digests says in `section`, when it is as it was written. A text that is longer
+/// than any document is not the node's, and is not even read.
+pub(super) fn document(
+    moment: &Transaction<'_>,
+    digests: &Digests,
+    section: Section,
+) -> Result<SectionDocument, Unreadable> {
+    let digest = digests.cite(section).section_digest;
     let sql = "\
 SELECT document FROM model_section_document WHERE digest = ?1 AND octet_length(document) <= ?2";
     let row = (digest.as_bytes(), canonical::MAX_BYTES as i64);
-    moment.query_row(sql, row, |row| row.get(0)).optional()
+    let found = moment.query_row(sql, row, |row| row.get(0)).optional();
+    let (number, part) = (digests.revision as i64, Part::Section(section));
+    let found = found.map_err(|error| unreadable(error, number, part))?;
+    let found = found.map(|text| SectionDocument::with(section, text));
+    let found = found.filter(|found| found.digest() == digest);
+    found.ok_or_else(|| altered(number, part))
 }
 
 /// The list of the section digests, of which the digest of the revision is made: the canonical text of an object

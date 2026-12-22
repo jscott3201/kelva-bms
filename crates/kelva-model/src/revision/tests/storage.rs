@@ -1,5 +1,9 @@
 //! A kill, a full disk, and a change of which nobody knows.
 
+use std::time::{Duration, UNIX_EPOCH};
+
+use kelva_base::clock::SimulatedClock;
+
 use super::*;
 
 /// A document that does not fit into what SQLite keeps in memory, so that a part of it is in the log before the
@@ -15,7 +19,8 @@ fn large() -> SectionDocument {
     )
 }
 
-/// SQLite adds to the log and changes nothing before its end, so a kill leaves the beginning of what was added.
+/// SQLite only adds to the log here, because it stays below the thousand pages at which SQLite writes it back into
+/// the file and begins it again. So what a kill leaves is the log as it was and a beginning of what was added.
 #[test]
 fn a_kill_leaves_the_old_head_or_the_new_one_and_it_is_whole() {
     for (what, document) in [("small", point("Exhaust fan")), ("large", large())] {
@@ -95,17 +100,30 @@ fn a_disk_without_room_leaves_the_head_as_it_was() {
     assert_eq!(digests.unwrap().revision(), 4);
 }
 
-/// The same answer, and once the revision is there and once it is not. The same publication finds out.
+/// Whether `revision` is what `publication` made, as the documentation of [`publish`] says to find out.
+fn is_of(revision: &Revision, publication: &Publication<'_>) -> bool {
+    let mut sections = publication.sections.iter();
+    let same = |it: &SectionDocument| revision.document(it.section()).digest() == it.digest();
+    let after = publication.at.civil().duration_since(revision.published_at);
+    revision.publisher == publication.publisher
+        && revision.summary == publication.summary
+        && after.is_ok_and(|after| after < Duration::from_micros(1))
+        && sections.all(same)
+}
+
+/// It is there, or it is not, or it is not and somebody has published the same a little later. The first and the
+/// last give the same answer to a second try, and the revision tells them apart.
 #[test]
-fn a_publication_of_which_nobody_knows_can_be_tried_again() {
-    for is_there in [true, false] {
+fn a_publication_of_which_nobody_knows_is_found_out_by_its_revision() {
+    for (is_there, another) in [(true, false), (false, false), (false, true)] {
         let (folder, mut writer) = site();
         let before = folder.length_of_log();
         let away = folder.0.join("away");
         let checked_by = build();
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
         let publication = Publication {
             base: Some(3),
-            at: Clock::system().now(),
+            at: clock.clock().now(),
             publisher: "J. Meyer",
             summary: "A grant",
             checked_by: &checked_by,
@@ -126,16 +144,22 @@ fn a_publication_of_which_nobody_knows_can_be_tried_again() {
         };
         let left = folder.as_after_a_kill(log);
         let mut writer = super::writer(&left);
+        if another {
+            clock.advance(Duration::from_micros(1));
+            let at = clock.clock().now();
+            let theirs = Publication { at, ..publication };
+            assert!(writer.change(|change| publish(change, &theirs)).is_ok());
+        }
         let again = writer.change(|change| publish(change, &publication));
-        if is_there {
+        if is_there || another {
             let (base, head) = (Some(3), Some(4));
             assert_eq!(again, refused(NotPublished::HeadMoved { base, head }));
         } else {
             assert_eq!(again.unwrap().revision(), 4);
         }
-        let head = head_of(&mut writer).unwrap().unwrap();
-        assert_eq!(head.digests.revision(), 4);
-        assert_eq!(head.document(Section::Access), &grant("publish"));
+        let revision = read_of(&mut writer, 4).unwrap();
+        assert_eq!(is_of(&revision, &publication), !another);
+        assert_eq!(head_of(&mut writer), Ok(Some(revision)));
     }
 }
 

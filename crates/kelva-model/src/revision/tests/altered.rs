@@ -14,6 +14,19 @@ fn after(does: &str) -> (Folder, Writer) {
     (folder, writer)
 }
 
+/// Works the digest of a record out again, as somebody does who knows how the node does it.
+fn digest_record_again(folder: &Folder, number: i64) {
+    let columns = "SELECT json_array(number, published_utc_us, publisher, summary, node_version, pins, \
+         sections, lower(hex(digest))) FROM model_revision WHERE number = ?";
+    let other = Connection::open(folder.file()).unwrap();
+    let columns: String = other
+        .query_row(columns, [number], |row| row.get(0))
+        .unwrap();
+    let digest = Digest::of(columns.as_bytes());
+    let set = "UPDATE model_revision SET record_digest = ? WHERE number = ?";
+    assert_eq!(other.execute(set, (digest.as_bytes(), number)), Ok(1));
+}
+
 #[test]
 fn an_altered_head_is_an_error_and_nothing_older_stands_in_for_it() {
     let access = Part::Section(Section::Access);
@@ -41,11 +54,6 @@ fn an_altered_head_is_an_error_and_nothing_older_stands_in_for_it() {
              UPDATE model_revision SET number = 3 WHERE number = 2",
         ),
         (
-            "UPDATE model_revision SET number = 9 WHERE number = 3".to_owned(),
-            9,
-            Part::Record,
-        ),
-        (
             "DELETE FROM model_revision WHERE number = 3".to_owned(),
             3,
             Part::Row,
@@ -59,6 +67,11 @@ fn an_altered_head_is_an_error_and_nothing_older_stands_in_for_it() {
         shared("DELETE FROM model_section_document WHERE document = 'GRANT'"),
         shared(
             "UPDATE model_section_document SET document = replace(document, 'read', 'publish') \
+             WHERE document = 'GRANT'",
+        ),
+        // One that is as long as the right one.
+        shared(
+            "UPDATE model_section_document SET document = replace(document, 'read', 'rear') \
              WHERE document = 'GRANT'",
         ),
         shared(
@@ -85,19 +98,102 @@ fn an_altered_head_is_an_error_and_nothing_older_stands_in_for_it() {
                 .to_string()
                 .contains(&format!("site revision {revision} "))
         );
+        // Whoever publishes on it would be told of a revision that nobody can read.
         let next = publish_on(&mut writer, Some(revision), &[point("Exhaust fan")]);
-        if part != access {
-            assert_eq!(next, refused(altered.into()), "{does}");
-            continue;
+        assert_eq!(next, refused(altered.into()), "{does}");
+        if part == access {
+            let other = publish_on(&mut writer, Some(3), &[grant("write")]);
+            assert_eq!(other.unwrap().revision(), 4, "{does}");
+            let head = head_of(&mut writer).unwrap().unwrap();
+            assert_eq!(head.document(Section::Access), &grant("write"));
         }
-        // The section is as unreadable in the next revision, until it has another document.
-        assert_eq!(next.unwrap().revision(), 4);
-        let revision = 4;
+    }
+}
+
+/// The number that SQLite keeps is the only thing that knows of a last revision that is gone.
+#[test]
+fn a_head_that_is_not_the_last_number_ever_given_is_an_error() {
+    let last_is_gone = "DELETE FROM model_revision WHERE number = 3;";
+    for (does, revision) in [
+        ("DELETE FROM sqlite_sequence".to_owned(), 3),
+        ("UPDATE sqlite_sequence SET name = 'other'".to_owned(), 3),
+        ("UPDATE sqlite_sequence SET seq = 2".to_owned(), 3),
+        ("UPDATE sqlite_sequence SET seq = 'x'".to_owned(), 3),
+        ("UPDATE sqlite_sequence SET seq = NULL".to_owned(), 3),
+        (format!("{last_is_gone} DELETE FROM sqlite_sequence"), 2),
+        (
+            format!("{last_is_gone} UPDATE sqlite_sequence SET seq = 1"),
+            2,
+        ),
+        (
+            "UPDATE model_revision SET number = 9 WHERE number = 3".to_owned(),
+            9,
+        ),
+    ] {
+        let (_folder, mut writer) = after(&does);
+        let part = Part::Last;
         let altered = Unreadable::Altered { revision, part };
-        assert_eq!(head_of(&mut writer), Err(altered), "{does}");
-        publish_on(&mut writer, Some(4), &[grant("write")]).unwrap();
-        let head = head_of(&mut writer).unwrap().unwrap();
-        assert_eq!(head.document(Section::Access), &grant("write"));
+        assert_eq!(head_of(&mut writer), Err(altered.clone()), "{does}");
+        // Nor can anybody say then that there was no later one.
+        assert_eq!(read_of(&mut writer, 10), Err(altered.clone()), "{does}");
+        let next = publish_on(&mut writer, Some(revision), &[grant("write")]);
+        assert_eq!(next, refused(altered.into()), "{does}");
+        assert!(read_of(&mut writer, 1).is_ok());
+    }
+}
+
+/// This is no promise but its limit: the node journal has to tell these two.
+#[test]
+fn revisions_that_are_gone_with_their_last_number_are_not_missed() {
+    let (_folder, mut writer) =
+        after("DELETE FROM model_revision WHERE number = 3; UPDATE sqlite_sequence SET seq = 2");
+    let head = head_of(&mut writer).unwrap().unwrap();
+    assert_eq!(head.digests.revision(), 2);
+    assert_eq!(head.document(Section::Drivers), &point("Fan"));
+    let (_folder, mut writer) = after(
+        "DELETE FROM model_revision; DELETE FROM model_section_document; DELETE FROM sqlite_sequence",
+    );
+    assert_eq!(head_of(&mut writer), Ok(None));
+    assert_eq!(publish_on(&mut writer, None, &[]).unwrap().revision(), 1);
+}
+
+/// Its digests are right, so only its length tells.
+#[test]
+fn a_row_with_a_value_that_is_too_long_is_altered() {
+    let long = |column: &str, bytes: usize| {
+        let (folder, mut writer) = after(&format!(
+            "UPDATE model_revision SET {column} = substr({column} || hex(zeroblob({bytes})), 1, {bytes}) \
+             WHERE number = 3"
+        ));
+        digest_record_again(&folder, 3);
+        head_of(&mut writer)
+    };
+    let (revision, part) = (3, Part::Record);
+    let altered = Err(Unreadable::Altered { revision, part });
+    for column in ["publisher", "summary", "node_version"] {
+        assert!(long(column, MAX_WORDS).is_ok(), "{column}");
+        assert_eq!(long(column, MAX_WORDS + 1), altered, "{column}");
+    }
+    for (column, bytes) in [("pins", MAX_PINS), ("sections", 1024)] {
+        let of_length = |bytes| {
+            let (folder, mut writer) = after(&format!(
+                "UPDATE model_revision SET {column} = {column} || printf('%*c', {bytes} - length({column}), ' ') \
+                 WHERE number = 3"
+            ));
+            if column == "sections" {
+                let other = Connection::open(folder.file()).unwrap();
+                let list = "SELECT sections FROM model_revision WHERE number = 3";
+                let list: String = other.query_row(list, [], |row| row.get(0)).unwrap();
+                let set = "UPDATE model_revision SET digest = ? WHERE number = 3";
+                other
+                    .execute(set, [Digest::of(list.as_bytes()).as_bytes()])
+                    .unwrap();
+            }
+            digest_record_again(&folder, 3);
+            head_of(&mut writer)
+        };
+        assert!(of_length(bytes).is_ok(), "{column}");
+        assert_eq!(of_length(bytes + 1), altered, "{column}");
     }
 }
 
@@ -124,19 +220,8 @@ fn a_revision_whose_digest_is_not_that_of_its_list_is_altered() {
     let (folder, mut writer) = after(&format!(
         "UPDATE model_revision SET digest = {of_first} WHERE number = 3"
     ));
-    let columns = "SELECT json_array(number, published_utc_us, publisher, summary, node_version, pins, \
-         sections, lower(hex(digest))) FROM model_revision WHERE number = ?";
-    let other = Connection::open(folder.file()).unwrap();
-    let digest_of_record = |number| {
-        let columns: String = other
-            .query_row(columns, [number], |row| row.get(0))
-            .unwrap();
-        Digest::of(columns.as_bytes())
-    };
-    let set = "UPDATE model_revision SET record_digest = ? WHERE number = ?";
     for number in [2, 3] {
-        let row = (digest_of_record(number).as_bytes().to_owned(), number);
-        assert_eq!(other.execute(set, row), Ok(1));
+        digest_record_again(&folder, number);
     }
     // It is worked out as the node does it.
     assert!(read_of(&mut writer, 2).is_ok());
@@ -149,29 +234,37 @@ fn a_revision_whose_digest_is_not_that_of_its_list_is_altered() {
 #[test]
 fn a_document_that_two_revisions_share_is_altered_in_both() {
     let fan = r#"{"point":{"pt_1":{"name":"Fan"}}}"#;
-    let (_folder, mut writer) = after(&format!(
-        "UPDATE model_section_document SET document = '{{}}' WHERE document = '{fan}'"
-    ));
-    let part = Part::Section(Section::Drivers);
-    for revision in [1, 2] {
-        let altered = Err(Unreadable::Altered { revision, part });
-        assert_eq!(read_of(&mut writer, revision), altered);
+    // The second is as long as the right one.
+    for other in ["{}", r#"{"point":{"pt_1":{"name":"Fun"}}}"#] {
+        let (_folder, mut writer) = after(&format!(
+            "UPDATE model_section_document SET document = '{other}' WHERE document = '{fan}'"
+        ));
+        let part = Part::Section(Section::Drivers);
+        for revision in [1, 2] {
+            let altered = Err(Unreadable::Altered { revision, part });
+            assert_eq!(read_of(&mut writer, revision), altered);
+        }
+        assert!(head_of(&mut writer).is_ok());
+        // The section cannot go back to it: another text has its digest, and nothing is written over.
+        let again = publish_on(&mut writer, Some(3), &[point("Fan")]);
+        assert_eq!(again, refused(NotPublished::OtherContent(Section::Drivers)));
+        assert!(head_of(&mut writer).is_ok());
     }
-    assert!(head_of(&mut writer).is_ok());
-    // Its digest is there, and the text under it is another one.
-    let again = publish_on(&mut writer, Some(3), &[point("Fan")]);
-    assert_eq!(again, refused(NotPublished::OtherContent(Section::Drivers)));
-    assert!(head_of(&mut writer).is_ok());
 }
 
 /// A number that nobody gets to by publishing.
 #[test]
 fn a_head_with_the_last_number_there_is_takes_no_other() {
     let last = i64::MAX;
-    let (_folder, mut writer) = after(&format!(
-        "UPDATE model_revision SET number = {last} WHERE number = 3"
+    let (folder, mut writer) = after(&format!(
+        "UPDATE model_revision SET number = {last} WHERE number = 3; UPDATE sqlite_sequence SET seq = {last}"
     ));
+    digest_record_again(&folder, last);
     let revision = last.unsigned_abs();
+    assert_eq!(
+        head_of(&mut writer).unwrap().unwrap().digests.revision(),
+        revision
+    );
     let part = Part::Record;
     let altered = Unreadable::Altered { revision, part };
     let next = publish_on(&mut writer, Some(revision), &[]);

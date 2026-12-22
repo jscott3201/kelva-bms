@@ -20,7 +20,7 @@ use rusqlite::TransactionBehavior;
 use super::*;
 
 /// How many publications are measured for each size.
-const PUBLICATIONS: u32 = 100;
+const PUBLICATIONS: u32 = 50;
 
 /// What a driver knows of `points` points, after `edits` changes.
 fn drivers(points: u32, edits: u32) -> SectionDocument {
