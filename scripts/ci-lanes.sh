@@ -18,9 +18,12 @@ classify() {
     [[ -n $path ]] || continue
     seen=true
     case $path in
-      # The page with the sample of the configuration file. The test module `guide` of kelva-node
-      # (crates/kelva-node/tests/configuration/guide.rs) checks that sample.
-      guide/src/content/docs/configure/write-the-configuration-file.md) rust=true; web=true ;;
+      # The guide pages that a Rust test reads. The test module `guide` of kelva-node
+      # (crates/kelva-node/tests/configuration/guide.rs) checks the sample of the configuration
+      # file, and the one of kelva-api (crates/kelva-api/src/tests/guide.rs) sends the requests of
+      # every page about the API.
+      guide/src/content/docs/configure/write-the-configuration-file.md | \
+        guide/src/content/docs/api/*) rust=true; web=true ;;
       # The user guide shares the web lane: both are Node builds, and the guide will show web's
       # components and theme.
       web/* | guide/*) web=true ;;
@@ -103,6 +106,9 @@ self_test() {
   check 'rust=false web=true' web/src/main.tsx
   check 'rust=false web=true' guide/src/content/docs/index.md guide/package-lock.json
   check 'rust=true web=true' guide/src/content/docs/configure/write-the-configuration-file.md
+  check 'rust=true web=true' guide/src/content/docs/api/command-a-point.md
+  check 'rust=true web=true' guide/src/content/docs/api/a-new-page.md
+  check 'rust=false web=true' guide/src/content/docs/configure/run-and-stop-the-node.md
   check 'rust=false web=true' docs/agents/README.md web/package-lock.json
   check 'rust=false web=true' .node-version
   check 'rust=false web=true' npm-licences.toml
