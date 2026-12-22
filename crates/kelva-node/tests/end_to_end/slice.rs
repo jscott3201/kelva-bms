@@ -122,7 +122,7 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
     site.device.write_slot(fan, SCHEDULE, ACTIVE).await.unwrap();
     let mut node = site.start();
     let began = Instant::now();
-    let mut stream = Stream::open(site.api);
+    let mut stream = Stream::open(node.api());
     let (name, snapshot) = stream.next(began + LONG);
     assert_eq!(name, "snapshot", "{snapshot}");
     assert_eq!(

@@ -1,6 +1,7 @@
 //! The order in which the parts start and stop.
 
-use std::net::TcpStream;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
@@ -139,6 +140,44 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
     assert!(super::building::Api(address).is_open().await);
     let _ = node.unwrap().stop().await;
     drop(ask);
+}
+
+/// Whoever starts the node learns the address from the log, so the line is there before the first answer. The address is
+/// the one of the socket: the file has another port. The line is written on the thread of this test, and the API would
+/// answer on another one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_has_the_address_of_the_api_before_the_api_answers_anybody() {
+    let building = Building::new().await;
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&answers);
+    let _log = on_each_line(move |line| {
+        let Some((_, address)) = line.trim_end().split_once("the API listens api=") else {
+            return;
+        };
+        let address: SocketAddr = address.parse().unwrap();
+        let mut client = TcpStream::connect(address).unwrap();
+        let request = format!("GET /api/v0/points HTTP/1.1\r\nHost: {address}\r\n\r\n");
+        client.write_all(request.as_bytes()).unwrap();
+        client.set_read_timeout(Some(SECOND / 2)).unwrap();
+        let early = client.read(&mut [0; 16]).map_err(|error| error.kind());
+        seen.lock().unwrap().push((address, client, early));
+    });
+    let node = building.try_start("first").await.unwrap();
+    let seen = std::mem::take(&mut *answers.lock().unwrap());
+    let [(address, mut client, early)] = <[_; 1]>::try_from(seen).unwrap();
+    assert!(
+        matches!(early, Err(ErrorKind::WouldBlock | ErrorKind::TimedOut)),
+        "{early:?}"
+    );
+    assert_eq!(address, node.api.0);
+    assert_ne!(address, building.configuration().api());
+    // The same request has its answer now.
+    client.set_read_timeout(Some(30 * SECOND)).unwrap();
+    let mut answer = [0; 8];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1");
+    drop(client);
+    let _ = node.node.stop().await;
 }
 
 /// Told to stop at the latest moment before each part, the start goes no further and stops what is there.

@@ -160,7 +160,8 @@ impl Configuration {
         &self.store
     }
 
-    /// The loopback address that the API listens on, with a port that is not 0.
+    /// The loopback address that the API listens on. With port 0 the operating system chooses a port that is free, and
+    /// the log says which.
     #[must_use]
     pub const fn api(&self) -> SocketAddr {
         self.api.address

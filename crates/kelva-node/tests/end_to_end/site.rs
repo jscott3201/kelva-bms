@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -37,23 +37,21 @@ pub fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 
-fn free_tcp_port() -> u16 {
-    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    free.local_addr().unwrap().port()
-}
-
 fn free_udp_port() -> u16 {
     let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     free.local_addr().unwrap().port()
 }
 
-/// What is there without the node: its folder, the device, and the ports that are free for it.
+/// The address of the API in the file of the node. The operating system chooses the port, so that no other program can
+/// have it, and [`Node::api`] knows which.
+pub const API: &str = "127.0.0.1:0";
+
+/// What is there without the node: its folder, the device, and the port of the network that is free for it.
 pub struct Site {
     pub folder: PathBuf,
     /// Which folder this made at `folder`.
     pub made: Identity,
     pub device: SimulatedDevice,
-    pub api: SocketAddr,
     own_port: u16,
 }
 
@@ -81,7 +79,6 @@ impl Site {
             folder,
             made,
             device: device.unwrap(),
-            api: (Ipv4Addr::LOCALHOST, free_tcp_port()).into(),
             own_port: free_udp_port(),
         }
     }
@@ -110,7 +107,7 @@ impl Site {
         let bundle = open_control_library::bundle("AHU-0039").unwrap();
         let rule = kelva_runtime::rule::FaultRule::load(bundle).unwrap();
         let key = rule.identity().key;
-        let (api, own_port, store) = (self.api, self.own_port, self.store());
+        let (own_port, store) = (self.own_port, self.store());
         let address = self.device.udp_address().unwrap();
         format!(
             r#"
@@ -179,7 +176,7 @@ points = ["{fan}"]
 path = {store:?}
 
 [api]
-address = "{api}"
+address = "{API}"
 "#
         )
     }
@@ -201,13 +198,13 @@ address = "{api}"
         if let Err(refused) = node_user::hand_over(&self.folder, self.made) {
             panic!("{:?} is not handed over: {refused}", self.folder);
         }
-        Node::spawn(node_user::as_the_node_user(command), self.api)
+        Node::spawn(node_user::as_the_node_user(command))
     }
 
     /// Starts `command` as it is, as the user of this test, and so as root when the test is root. Only the test of the
     /// refusal of root wants that; every other test starts its node by [`Site::spawn`].
     pub fn spawn_as_the_test_user(&self, command: &mut Command) -> Node {
-        Node::spawn(command, self.api)
+        Node::spawn(command)
     }
 
     fn path_of_the_file(&self) -> PathBuf {
@@ -285,7 +282,6 @@ pub struct Node {
     lines: Receiver<String>,
     /// What came from `lines` so far.
     pub log: Vec<String>,
-    api: SocketAddr,
 }
 
 impl Drop for Node {
@@ -298,7 +294,7 @@ impl Drop for Node {
 impl Node {
     /// Starts `command` as it is. Tests go through [`Site::spawn`] or, for the refusal of root only,
     /// [`Site::spawn_as_the_test_user`].
-    fn spawn(command: &mut Command, api: SocketAddr) -> Self {
+    fn spawn(command: &mut Command) -> Self {
         let command = command.stdin(Stdio::null()).stdout(Stdio::null());
         let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
         let stderr = BufReader::new(process.stderr.take().unwrap());
@@ -313,7 +309,6 @@ impl Node {
             process,
             lines,
             log: Vec::new(),
-            api,
         }
     }
 
@@ -374,6 +369,16 @@ impl Node {
         lines.filter(|line| line.contains(words)).collect()
     }
 
+    /// Where the API listens, by the one line that says so. Wait for that line first.
+    pub fn api(&self) -> SocketAddr {
+        let lines = self.lines_with(" api=");
+        let [line] = &*lines else {
+            panic!("{lines:?} in {:#?}", self.log);
+        };
+        let (_, address) = line.split_once("INFO the API listens api=").unwrap();
+        address.parse().unwrap()
+    }
+
     pub fn get(&self, path: &str) -> (u16, Json) {
         self.ask(&format!("GET {path} HTTP/1.1"), "")
     }
@@ -421,9 +426,9 @@ impl Node {
     }
 
     fn ask(&self, head: &str, body: &str) -> (u16, Json) {
-        let mut stream = TcpStream::connect(self.api).unwrap();
+        let host = self.api();
+        let mut stream = TcpStream::connect(host).unwrap();
         stream.set_read_timeout(Some(LONG)).unwrap();
-        let host = self.api;
         let request = format!("{head}\r\nHost: {host}\r\nConnection: close\r\n\r\n{body}");
         stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();

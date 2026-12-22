@@ -6,7 +6,7 @@ use std::process::Command;
 
 use rustix::process::Signal;
 
-use crate::site::{LONG, Node, Site};
+use crate::site::{API, LONG, Node, Site};
 
 /// The last line before the end, when the node did not start.
 fn refusal(node: &mut Node) -> String {
@@ -35,10 +35,11 @@ async fn a_file_that_fails_the_check_starts_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_that_another_program_has_is_named_and_nothing_starts() {
     let site = Site::new().await;
-    let _other = TcpListener::bind(site.api).unwrap();
-    let mut node = site.launch();
+    let other = TcpListener::bind(API).unwrap();
+    let taken = other.local_addr().unwrap().to_string();
+    let mut node = site.launch_from(&site.file().replace(API, &taken));
     let refused = refusal(&mut node);
-    let words = format!("it cannot take the port of its API, {}", site.api);
+    let words = format!("it cannot take the port of its API, {taken}");
     assert!(refused.contains(&words), "{refused}");
     assert!(node.lines_with("started part=").is_empty());
     assert!(!site.store().exists());
