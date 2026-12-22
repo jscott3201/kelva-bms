@@ -138,11 +138,15 @@ part of the node itself.
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-hangs) says why. |
-| `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
+| `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. `before` is the state that the part had. |
+| `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node stops in order and ends with 1. |
 | `a look at the parts came late` | The machine slept, or it was too busy for the node. The look came `late_ms` milliseconds late. No part counts as hanging for that. |
 | `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node does not try again. The next record says how many are missing. |
+| `too many changes wait, and the journal misses this one` | The disk does not answer, and there is no more room for changes that wait for it. The next record counts this one too. |
+| `nobody stores the changes any more, and the journal misses this one` | The part of the node that writes these records has failed. The journal has none until the next start. |
+| `the journal misses the last changes of the parts` | The node stops, and `missing` counts the records that the disk did not take and that no later record tells of. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
-| `it did not stop in time, and is given up part=journal` | The disk did not answer for 10 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
+| `it did not stop in time, and is given up part=journal` | The disk did not answer for 12 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
 
 The state of a device or of the network can change many times in a second. It has at most one line in a second then.
 `held_back` counts the changes since the line before that have none of their own.
@@ -162,7 +166,8 @@ it with an `ERROR` line. It neither stops the part nor starts it again.
 | `moved_again` | `running` | The part goes on. |
 | `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
 
-A slow device does not make a part `stalled`.
+A slow device does not make a part `stalled`. The node waits for as long as a write or a release may take with a device
+that is slow at each step, which is 106 seconds. So one that hangs shows after 116 seconds and not after 10.
 
 If a part stays `stalled`:
 

@@ -7,14 +7,15 @@ use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::store::{Store, StoreError};
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 use super::*;
+use crate::node::Why;
 use crate::node::journal;
 use crate::node::parts::{Parts, Recorded, RunningDriver};
 use crate::node::specs;
 use crate::node::tests::building::{Building, Folder, Log, SECOND, boot, until};
-use crate::node::tests::recording::changes;
+use crate::node::tests::recording::{changes, last, runs_before};
 
 /// Parts that only a test marks for, and the clock that their looks go by.
 struct Watched {
@@ -125,6 +126,19 @@ fn a_part_that_starts_or_stops_is_never_stalled() {
     assert_eq!(watched.state(Part::Api), ChildState::Starting);
 }
 
+#[test]
+fn a_stalled_part_that_ends_was_stalled_before_also_when_its_stop_finds_that() {
+    let (mut watched, _heartbeat) = Watched::with_driver();
+    assert!(watched.stalls_after(Part::Driver).is_some());
+    let stopping = (ChildState::Stopping, Cause::NodeStops);
+    watched.children.go(Part::Driver, stopping.0, stopping.1);
+    // The second time it is as before.
+    for _ in 0..2 {
+        let before = watched.children.ended(Part::Driver);
+        assert_eq!(before, Some(ChildState::Stalled));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_that_blocks_its_worker_and_one_that_waits_for_a_lock_for_good_are_stalled() {
     let mut watched = Watched::new();
@@ -135,19 +149,20 @@ async fn a_task_that_blocks_its_worker_and_one_that_waits_for_a_lock_for_good_ar
     let _guard = never_free.lock().await;
     let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
 
+    // Each of them has had work, and says so after its last mark.
     let (tells, lock) = (tell.clone(), Arc::clone(&never_free));
     tokio::spawn(async move {
-        blocks.while_idle(async { tells.send(()).unwrap() }).await;
+        blocks.while_idle(async {}).await;
+        tells.send(()).unwrap();
         let _ = held.recv();
     });
     tokio::spawn(async move {
-        waits.while_idle(async { tell.send(()).unwrap() }).await;
+        waits.while_idle(async {}).await;
+        tell.send(()).unwrap();
         let _guard = lock.lock().await;
         waits.mark();
     });
-    // Both have had work, and the last mark after it may still come.
     let _ = (told.recv().await, told.recv().await);
-    std::thread::sleep(SECOND / 10);
     watched.look_after(SECOND);
     let after = watched.stalls_after(Part::Commands).unwrap();
     assert!((10..=12).contains(&after), "{after}");
@@ -199,6 +214,76 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     assert_eq!(told, [missing]);
 }
 
+/// It ends when it hears that nobody has it any more. A panic would end it as well.
+fn end_of_the_supervisor(parts: &mut Parts) -> impl Future<Output = ()> + use<> {
+    parts.supervisor._stop = channel().0;
+    parts.supervisor.end()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_supervisor_is_gone_stops_in_order_and_its_last_entry_says_what_ended() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let mut node = node.node;
+    end_of_the_supervisor(&mut node.parts).await;
+    // It can be asked again.
+    for _ in 0..2 {
+        assert_eq!(node.until_it_is_to_stop().await, Why::Unwatched);
+    }
+    let told = "ERROR nobody watches the parts of the node any more, and the node stops";
+    assert_eq!(log.with("nobody watches"), [told, told]);
+
+    let stopped = node.stop().await;
+    assert!(stopped.is_in_order());
+    assert_eq!(stopped.steps.len(), 8);
+    let entry = last(&building);
+    assert_eq!(
+        (&entry["cause"], &entry["part"]),
+        (&json!("part_ended"), &json!("supervisor"))
+    );
+    let given_up = entry["given_up"].as_object().unwrap();
+    assert!(!given_up.contains_key("supervisor"));
+    assert!(given_up.values().all(|is_so| *is_so == false), "{entry}");
+    assert_eq!(changes(&building), Vec::<Json>::new());
+    drop(stopped);
+
+    let next = building.start("second").await;
+    assert!(next.node.stop().await.is_in_order());
+    let before = runs_before(&building);
+    assert_eq!(before[1], json!({"ended": "stopped", "entry": 2}));
+}
+
+/// Each look finds its limit over, as if it hung.
+#[tokio::test(start_paused = true)]
+async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    let mut node = node.node;
+    let children = Arc::clone(&node.parts.supervisor.children);
+    until("the collection is stalled", || {
+        let mut children = lock(&children);
+        let mut all = children.list.iter_mut();
+        let child = all.find(|child| child.part == Part::Collection).unwrap();
+        child.spec.stall_limit = Duration::ZERO;
+        child.state == ChildState::Stalled
+    })
+    .await;
+    node.parts.collection.as_ref().unwrap().cut_off();
+    assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
+    let told = log.with("ended without being asked");
+    let words = "part=collection before=stalled cause=";
+    assert!(told.len() == 1 && told[0].contains(words), "{told:?}");
+    let _ = node.stop().await;
+    let changes = changes(&building).into_iter();
+    let states = changes.map(|change| ["part", "before", "after"].map(|it| change[it].clone()));
+    let expected = [
+        ["collection", "running", "stalled"],
+        ["collection", "stalled", "stopping"],
+    ];
+    assert!(states.eq(expected.map(|states| states.map(Json::from))));
+}
+
 fn silence(parts: &Parts, part: Part, passed: Duration) -> Duration {
     let mut children = lock(&parts.supervisor.children);
     let child = children.list.iter_mut().find(|child| child.part == part);
@@ -237,9 +322,7 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     let (_building, mut running) = Building::with_node().await;
     let parts = &mut running.node.parts;
     // Its own looks would take the marks away from this test.
-    parts.supervisor._stop = channel().0;
-    let watching = Arc::clone(&parts.supervisor.children);
-    until("the supervisor ends", || Arc::strong_count(&watching) == 2).await;
+    end_of_the_supervisor(parts).await;
 
     only_these_are_silent(parts, &[]).await;
     let Recorded { recording, .. } = parts.recording.take().unwrap();

@@ -6,6 +6,11 @@ use std::time::Duration;
 
 use kelva_base::supervision::ChildSpec;
 
+/// The stop has a step more than there are parts, for its own entry in the journal. Another connection, such as that of a
+/// part that was given up, can keep the store busy for five seconds, for the try that runs and for the one of that
+/// entry. A dead disk never answers.
+pub(super) const JOURNAL: Duration = Duration::from_secs(12);
+
 const fn core(stop_limit: u64) -> ChildSpec {
     ChildSpec::core(Duration::from_secs(stop_limit))
 }
@@ -49,5 +54,19 @@ mod tests {
             // The node stops when one of them ends.
             assert_eq!(spec.restart_rule, RestartRule::Never);
         }
+    }
+
+    /// The module above has the same table.
+    #[test]
+    fn each_step_of_the_stop_has_its_time_and_two_tries_at_a_busy_store_fit_where_there_are_two() {
+        let parts = [API, SCAN, RECORDER, COMMANDS, DRIVER, COLLECTION, STORE];
+        let limits = parts.map(|spec| spec.stop_limit.as_secs());
+        assert_eq!(limits, [12, 3, 12, 182, 5, 2, 5]);
+        assert_eq!(JOURNAL.as_secs(), 12);
+        for limit in [RECORDER.stop_limit, JOURNAL] {
+            assert!(limit > 2 * BUSY_TIMEOUT + Duration::from_secs(1));
+        }
+        let whole = parts.iter().map(|spec| spec.stop_limit).sum::<Duration>() + JOURNAL;
+        assert!(whole < Duration::from_secs(4 * 60));
     }
 }

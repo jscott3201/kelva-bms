@@ -142,6 +142,32 @@ fn a_change_without_room_is_counted_in_the_next_entry() {
     assert!(told.iter().all(|(_, missing)| *missing == 0));
 }
 
+/// The two causes are told apart, because only one of them passes.
+#[test]
+fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
+    let log = Log::new();
+    let folder = Folder::new();
+    let mut all = Entries::start().unwrap();
+    all.stamps = Some(journal(&folder).stamps());
+    for _ in 0..=ROOM {
+        all.put(stalled(Part::Driver));
+    }
+    // The thread gets no journal any more, and ends.
+    all.hand_over = channel().0;
+    let began = Instant::now();
+    while !all.keeper.is_finished() {
+        assert!(began.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(1));
+    }
+    all.put(stalled(Part::Api));
+    let expected = [
+        "ERROR too many changes wait, and the journal misses this one part=driver after=stalled",
+        "ERROR nobody stores the changes any more, and the journal misses this one part=API after=stalled",
+    ];
+    assert_eq!(log.with("misses this one"), expected);
+    assert!(all.stop(last()).is_err());
+}
+
 /// One more try is all that the stop has time for.
 #[test]
 fn what_waits_at_the_stop_after_one_more_try_is_counted_and_the_stop_is_the_last_entry() {

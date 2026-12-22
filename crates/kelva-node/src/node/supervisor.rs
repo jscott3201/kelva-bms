@@ -21,6 +21,10 @@
 //! Every change of a state has one line in the log, with its cause. Those that belong to no ordinary start or stop of
 //! the node have an [entry in the journal](super::entries) too. When a part ends without being asked, the line says so in
 //! words, because only the log has the text of the cause.
+//!
+//! # When it ends itself
+//!
+//! Nobody would see a part that hangs. So its end counts like that of a part, and the node stops.
 
 use std::io;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -30,6 +34,7 @@ use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::supervision::{ChildSpec, ChildState, Heartbeat, Pulse};
+use tokio::sync::watch;
 use tracing::{error, info};
 
 use super::Part;
@@ -81,6 +86,8 @@ pub(super) struct Supervisor {
     children: Arc<Mutex<Children>>,
     /// Nothing is ever sent. The thread hears that it is gone.
     _stop: Sender<()>,
+    /// Nothing is ever sent here either. The thread has the other end, for as long as it runs.
+    looks: watch::Receiver<()>,
 }
 
 impl Supervisor {
@@ -95,18 +102,28 @@ impl Supervisor {
             ..Children::default()
         }));
         let (stop, stopped) = channel::<()>();
+        let (is_there, looks) = watch::channel(());
         let watched = Arc::clone(&children);
-        let looks = move || {
+        let look = move || {
+            // It goes when the thread ends, also by a panic.
+            let _is_there = is_there;
             while stopped.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
                 lock(&watched).look(clock.now().monotonic());
             }
         };
         let name = "kelva-watch".to_owned();
-        thread::Builder::new().name(name).spawn(looks)?;
+        thread::Builder::new().name(name).spawn(look)?;
         Ok(Self {
             children,
             _stop: stop,
+            looks,
         })
+    }
+
+    /// Waits until nobody looks at the parts any more, which is not to happen. It can be asked again.
+    pub(super) fn end(&self) -> impl Future<Output = ()> + use<> {
+        let mut looks = self.looks.clone();
+        async move { while looks.changed().await.is_ok() {} }
     }
 
     /// Takes a part that is being started, and gives the heartbeat for it.
@@ -133,9 +150,11 @@ impl Supervisor {
 
     /// The part has ended without being asked. Whoever calls this has the text of the cause, and writes the line of the
     /// log. When it was found only at the stop of the part, the entry has the state from before that. The second time
-    /// this does nothing.
-    pub(super) fn ended(&self, part: Part) {
-        lock(&self.children).ended(part);
+    /// this changes nothing.
+    ///
+    /// Gives the state from before.
+    pub(super) fn ended(&self, part: Part) -> Option<ChildState> {
+        lock(&self.children).ended(part)
     }
 
     /// Lets the changes from now on have their entries in this journal.
@@ -228,11 +247,11 @@ impl Children {
         }
     }
 
-    fn ended(&mut self, part: Part) {
-        let child = self.list.iter_mut().find(|child| child.part == part);
-        let Some(child) = child.filter(|child| !child.has_ended) else {
-            return;
-        };
+    fn ended(&mut self, part: Part) -> Option<ChildState> {
+        let child = self.list.iter_mut().find(|child| child.part == part)?;
+        if child.has_ended {
+            return Some(child.before);
+        }
         child.has_ended = true;
         if child.state == ChildState::Stopping {
             // It was no ordinary stop.
@@ -242,6 +261,7 @@ impl Children {
         if let Some(entries) = &mut self.entries {
             entries.put(change);
         }
+        Some(change.before)
     }
 }
 

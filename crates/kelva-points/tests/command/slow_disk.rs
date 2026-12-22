@@ -25,7 +25,7 @@ use tokio::time::{sleep, timeout};
 use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
 
 /// How many claims end together.
-const COUNT: u8 = 8;
+pub const COUNT: u8 = 8;
 
 /// A device that does at once what it is asked. Its slots outlive the node.
 #[derive(Clone, Default)]
@@ -72,7 +72,7 @@ impl Slots {
         let after = Ok(self.levels(place));
         let takes = self.takes;
         Box::pin(async move {
-            sleep(takes).await;
+            pass(takes).await;
             Ok(Report {
                 before,
                 taken: true,
@@ -84,6 +84,13 @@ impl Slots {
 
     fn released(&self) -> Vec<Instant> {
         self.released.lock().unwrap().clone()
+    }
+}
+
+/// A device that takes no time answers at once. A sleep of no time still lets others go first.
+async fn pass(time: Duration) {
+    if !time.is_zero() {
+        sleep(time).await;
     }
 }
 
@@ -159,7 +166,7 @@ impl WriteHalf for Slots {
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
         let (levels, takes) = (self.levels(&place), self.takes);
         Box::pin(async move {
-            sleep(takes).await;
+            pass(takes).await;
             Ok(levels)
         })
     }
@@ -297,7 +304,11 @@ fn claims_end_also_while_a_call_to_the_disk_never_returns() {
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch(NEVER_ENDS).unwrap();
         all_are_released(&slots, end).await;
-        assert_eq!(commands.open_claims(), []);
+        // The device had taken the last release before the path took its answer.
+        while !commands.open_claims().is_empty() {
+            assert!(end.elapsed() < 10 * SECOND, "{:?}", commands.open_claims());
+            sleep(SECOND / 50).await;
+        }
         assert!(commands.storage_error().is_some());
         let answer = commands.write(request(COUNT + 1, AskedEnd::Default)).await;
         assert_eq!(refused_with(&answer.outcome), "storage_failed");

@@ -544,3 +544,44 @@ async fn call<T: TransportPort + 'static>(
         came => Ok(came),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::UNIX_EPOCH;
+
+    use kelva_base::clock::SimulatedClock;
+    use kelva_base::supervision::{Pulse, ROUND};
+
+    use super::super::board::tests::board;
+    use super::*;
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// An order hangs in its turn, so the network's own read behind it never gets one.
+    #[tokio::test(start_paused = true)]
+    async fn a_network_that_waits_behind_an_order_for_good_is_silent_once_the_order_is_overdue() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let _order = board.line.stand(Wants::ToBeAlone);
+        let place = board.line.stand(Wants::ToRead);
+        let mut pulse = board.heartbeat.pulse();
+        let limit = board.settings.limits.longest_order();
+        let silence_after = async |time: Duration, pulse: &mut Pulse| {
+            let mut longest = Duration::ZERO;
+            for _ in 0..time.as_secs() {
+                sleep(SECOND).await;
+                longest = longest.max(pulse.look(SECOND));
+            }
+            longest
+        };
+        let looks = async {
+            let before = silence_after(limit, &mut pulse).await;
+            (before, silence_after(10 * SECOND, &mut pulse).await)
+        };
+        let (before, after) = tokio::select! {
+            () = turn(&board, &place) => unreachable!("nobody gave the turn up"),
+            silences = looks => silences,
+        };
+        assert!(before <= ROUND, "{before:?}");
+        assert!(after >= 10 * SECOND - ROUND, "{after:?}");
+    }
+}

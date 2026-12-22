@@ -42,6 +42,10 @@ const STARTED: &str = "node.process.started";
 const PART_CHANGED: &str = "node.part.changed";
 const STOPPED: &str = "node.process.stopped";
 
+/// What the entry of a stop calls the supervisor. It is none of the [parts](Part): it has no state and no step of the
+/// stop, so no other entry has this word.
+const SUPERVISOR: &str = "supervisor";
+
 /// What a start that was counted needs for its later entries.
 pub(super) struct Journal {
     /// Open from the start on, so that the stop makes no table that somebody took away.
@@ -208,7 +212,7 @@ struct PartChanged {
     before: &'static str,
     after: &'static str,
     cause: &'static str,
-    /// How many such changes before this one, and after the last one with an entry, are not in the journal.
+    /// How many such changes of any part before this one, and after the last one with an entry, are not in the journal.
     not_stored_before: u64,
 }
 
@@ -242,12 +246,13 @@ impl Stopped {
     pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
         let (cause, part) = match cause {
             Cause::Asked => ("asked", None),
-            Cause::PartEnded(part) => ("part_ended", Some(part)),
-            Cause::StartFailed(part) => ("start_failed", Some(part)),
+            Cause::PartEnded(part) => ("part_ended", Some(part.code())),
+            Cause::SupervisorEnded => ("part_ended", Some(SUPERVISOR)),
+            Cause::StartFailed(part) => ("start_failed", Some(part.code())),
         };
         Self {
             cause,
-            part: part.map(Part::code),
+            part,
             given_up: GivenUp::of(steps),
             claims_left: Count(claims.map(ClaimsLeft::on_the_equipment)),
             ends_not_stored: Count(claims.map(ClaimsLeft::not_recorded)),
@@ -262,6 +267,8 @@ pub(super) enum Cause {
     Asked,
     /// This part ended without being asked.
     PartEnded(Part),
+    /// What watches the parts ended without being asked.
+    SupervisorEnded,
     /// It did not start, because of this part.
     StartFailed(Part),
 }
@@ -435,6 +442,7 @@ mod tests {
             for cause in [
                 Cause::Asked,
                 Cause::PartEnded(part),
+                Cause::SupervisorEnded,
                 Cause::StartFailed(part),
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
@@ -450,6 +458,17 @@ mod tests {
             run_before: RunBefore::Stopped { entry: u64::MAX },
         };
         entry(STARTED, stamps().now(), id(), started).unwrap();
+    }
+
+    /// The entry of a stop alone can say that it was the supervisor.
+    #[test]
+    fn what_watches_the_parts_has_a_word_that_no_part_has() {
+        let stopped = Stopped::of(Cause::SupervisorEnded, &[], None);
+        assert_eq!(
+            (stopped.cause, stopped.part),
+            ("part_ended", Some("supervisor"))
+        );
+        assert!(PARTS.iter().all(|part| part.code() != SUPERVISOR));
     }
 
     /// The store and the entry itself come after it, so it says nothing of those.

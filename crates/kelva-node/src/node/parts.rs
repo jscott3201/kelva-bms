@@ -29,9 +29,6 @@ const fn seconds(count: u64) -> Duration {
 /// which goes on by itself. The releases have the rest of the time of command authority.
 const PATH: Duration = seconds(2);
 
-/// A part that was given up can hold the store for five seconds, and a dead disk never answers.
-const JOURNAL: Duration = seconds(10);
-
 /// The parts that were started and not stopped yet.
 pub(super) struct Parts {
     /// It has the state of each, and the journal once this start is counted.
@@ -273,7 +270,7 @@ impl Stopping {
     /// Writes the last entry of this start by `write`, where it may block. Nothing else of the stop depends on it.
     async fn journal(&mut self, write: impl FnOnce() -> Result<(), String> + Send + 'static) {
         let write = spawn_blocking(write);
-        let end = match timeout(JOURNAL, write).await {
+        let end = match timeout(specs::JOURNAL, write).await {
             Ok(Ok(Ok(()))) => StepEnd::InOrder,
             Ok(Ok(Err(why))) => StepEnd::NotStored(why),
             Ok(Err(error)) => StepEnd::NotStored(cause_of(error)),

@@ -24,8 +24,9 @@
 //! - Not whether what the part does is right.
 //! - Nothing of a task beside that loop. The API marks where it accepts connections, so a reader of the points that
 //!   hangs beside that is not seen.
-//! - Nothing of another part that this one waits for, until the wait is over its limit. Command authority marks while
-//!   the driver carries out its order, and the heartbeat of a driver that hangs is the first to fall silent.
+//! - Nothing of another part that this one waits for, until the wait is over its limit. When an order hangs in the
+//!   driver, command authority falls silent first, because it began to wait first. The task of the network follows once
+//!   it has waited as long for its turn behind that order.
 //!
 //! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor".
 

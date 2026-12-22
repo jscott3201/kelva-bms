@@ -6,13 +6,12 @@
 //!
 //! The last entry of the node is that of its stop, so the thread gives the journal back then. The try that runs at that
 //! moment, or else one more, is its last. What still waits after it is counted, and the log says how many are missing.
-//! A try takes 5 s at most, and so does that for the entry of the stop. Together that is all the time that the step of
-//! the journal has.
+//! A try takes 5 s at most, and so does that for the entry of the stop. The step of the journal has the time for both.
 
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::thread::{self, JoinHandle};
 
 use kelva_base::journal::{Stamp, Stamps};
@@ -98,13 +97,20 @@ impl Entries {
             change,
             no_room_before: self.no_room,
         };
-        if self.queue.try_send(waiting).is_ok() {
-            self.no_room = 0;
-        } else {
-            self.no_room += 1;
-            let after = change.after;
-            error!(part = %change.part, %after, "too many changes wait, and the journal misses this one");
+        let (part, after) = (change.part, change.after);
+        match self.queue.try_send(waiting) {
+            Ok(()) => {
+                self.no_room = 0;
+                return;
+            }
+            Err(TrySendError::Full(_)) => {
+                error!(%part, %after, "too many changes wait, and the journal misses this one");
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                error!(%part, %after, "nobody stores the changes any more, and the journal misses this one");
+            }
         }
+        self.no_room += 1;
     }
 
     /// Ends the thread and writes the last entry of this start. It may block, for two tries at the store.

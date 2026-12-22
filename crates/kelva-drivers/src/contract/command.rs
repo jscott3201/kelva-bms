@@ -115,7 +115,7 @@ pub trait WriteHalf: Send + Sync {
 
     /// How long [`apply`](Self::apply), [`release`](Self::release) and [`inspect`](Self::inspect) may take at most,
     /// with the wait for their turn. One that takes longer is a defect of the driver, and whoever waits for it may count
-    /// it as one that never comes back.
+    /// it as one that never comes back. Nobody sees before that it hangs, so this is no longer than it has to be.
     fn longest_order(&self) -> Duration;
 
     /// Where a write of `point` goes. It asks no device.

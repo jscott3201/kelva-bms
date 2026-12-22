@@ -62,7 +62,7 @@ async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Bui
     let Ended { cause, .. } = ended;
     let told = log.with("ended without being asked");
     assert_eq!(told.len(), 1, "{told:?}");
-    let words = format!("part={part} cause=\"{cause}\"");
+    let words = format!("part={part} before=running cause=\"{cause}\"");
     assert!(
         told[0].starts_with("ERROR") && told[0].contains(&words),
         "{told:?}"

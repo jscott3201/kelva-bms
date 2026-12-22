@@ -47,7 +47,7 @@ fn last_two(building: &Building) -> Vec<String> {
 const OF_THE_SECOND_START: [&str; 2] = ["2 node.process.stopped", "2 node.process.started"];
 
 /// What each entry of a start says of the run before it.
-fn runs_before(building: &Building) -> Vec<Json> {
+pub fn runs_before(building: &Building) -> Vec<Json> {
     let bodies =
         "SELECT body FROM base_journal WHERE kind = 'node.process.started' ORDER BY sequence";
     let bodies = ask(building, bodies).into_iter();
