@@ -86,7 +86,7 @@ The HTTP door and the MCP door both call the same application functions. Neither
 
 The gate holds the catalog still. The OpenAPI document, the tool list and the error code list are checked in, and the gate fails when the build produces something different. A change to the surface is then always a visible diff with a changelog fragment.
 
-`kelva-api` is the only crate that depends on the web framework and the MCP library. The services below it expose plain Rust functions and know nothing about HTTP.
+`kelva-api` is the only crate that depends on the web framework and the MCP library. The framework is axum, for routing only. The node drives hyper itself, because its limits, its doors and the site link's byte streams need the connection, which a framework's own server does not hand over. rmcp's Tower service mounts on the same router. The services below it expose plain Rust functions and know nothing about HTTP.
 
 ## Style, transport and conventions
 
@@ -130,10 +130,13 @@ The owner decided the protocol versions on 2026-12-22 (AIO-1044). The rest is th
 | JSON body | 64 KiB, 10 s | The same; the flow control windows are set so that one connection never makes the node hold more than 1 MB of unread body |
 | A whole request | 60 s, except a stream and a file | The same |
 | A reader that takes nothing | 10 s on a stream; the file rule below for a file | The same, for each request |
+| Answer bytes the node holds because the client has not read them | 8 MB for one caller, 32 MB for the node | The same |
 | A connection with no open request | Closed after 60 s | The same, after a notice (`GOAWAY`) |
 | Requests a client starts and resets | Not possible | More than 100 in 10 s closes the connection |
 
 No limit of the HTTP library is left at its default: the defaults are made for servers with other callers.
+
+**Unread answers.** A client over HTTP/2 can ask for a hundred pages on one connection and read none. The 60 seconds end that and do not bound it: on a test server, 20 such connections held 169 MB, and the whole API has 128 MB ([performance-budget.md](performance-budget.md)). So the node counts the bytes of every answer from the moment it makes them until the client takes them, stream buffers and the part of a file in memory included. Past either cap a new read gets `503` with `Retry-After`; a release and a stop switch are still taken, because their answers are small and have room of their own. The time limit on a reader that takes nothing sits on each answer and not on the connection: over HTTP/2 one stalled answer leaves the rest of the connection moving.
 
 **Places.** The node holds at most 128 connections. One source, an IPv4 address or an IPv6 /64, has at most 32, except a proxy the site has named. When no place is free, connections with no open request are closed first, the oldest one first. Sixteen places are kept back: a connection that takes one must send a request with a person's valid session within 5 seconds, or it is closed. So callers who hold connections cannot keep a person from a release or a stop switch; the reserved lane of the supervision note then admits the act itself. The local sockets have places of their own.
 

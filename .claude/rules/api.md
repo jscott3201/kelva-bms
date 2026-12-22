@@ -46,7 +46,8 @@ lead moves the rules in when the release opens.
   its catalog entry and a required length; a second operation reads the file, as a job in the child
   process.
 - From v0.4: HTTP/2 or HTTP/1.1 by ALPN. A limit belongs to a request, never only to a connection, and
-  is the same in both; no library default stands. A download gives a finished file with its length and
+  is the same in both; no library default stands. Unread answer bytes are capped for a caller and the
+  node, and the slow-reader limit sits on each answer. A download gives a finished file with its length and
   digest, takes a range, and is bounded by progress, not by the 60 seconds.
 - The router is built from the catalog and the note's closed list of routes that are no operation
   (static files, sign-in, `/healthz`), and from nothing else. An entry names who uses it.
