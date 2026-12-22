@@ -20,6 +20,7 @@ use serde::Deserialize;
 
 use self::card::Card;
 pub use self::identity::{ProgramIdentity, ProgramKey};
+use crate::continuity::Grid;
 use crate::period::Period;
 
 /// The output that every fault rule has, and that its answer comes from.
@@ -45,7 +46,7 @@ pub struct FaultRule {
     id: String,
     identity: ProgramIdentity,
     program: Arc<Program>,
-    period: Period,
+    grid: Grid,
     settling: Duration,
     severity: Severity,
     timers: Vec<Timer>,
@@ -124,7 +125,18 @@ impl FaultRule {
         card: &str,
         diagnostics: &[&str],
     ) -> Result<Self, RuleError> {
-        let period = period_of(vectors)?;
+        Self::at_period(id, graph, period_of(vectors)?, card, diagnostics)
+    }
+
+    /// The rule of these parts, with its frames due at `period`.
+    fn at_period(
+        id: &str,
+        graph: &[u8],
+        period: Period,
+        card: &str,
+        diagnostics: &[&str],
+    ) -> Result<Self, RuleError> {
+        let grid = Grid::new(period).map_err(|error| RuleError::Cadence(Box::new(error)))?;
         let card = Card::read(card)?;
 
         let mut engine = Engine::new();
@@ -147,7 +159,7 @@ impl FaultRule {
             id: id.to_owned(),
             identity: ProgramIdentity::new(graph, &content_id),
             program: Arc::new(program),
-            period,
+            grid,
             settling,
             severity: card.severity,
             timers,
@@ -169,7 +181,7 @@ impl FaultRule {
     /// The period the rule runs at: the step its vectors were verified at, and no other.
     #[must_use]
     pub const fn period(&self) -> Period {
-        self.period
+        self.grid.period()
     }
 
     /// The severity on the rule's card.
@@ -196,6 +208,10 @@ impl FaultRule {
     /// The names of the rule's inputs. Each of them needs a point.
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
         self.program.inputs.iter().map(|input| &*input.name)
+    }
+
+    pub(crate) const fn grid(&self) -> Grid {
+        self.grid
     }
 
     pub(crate) fn program(&self) -> &Arc<Program> {
@@ -300,6 +316,9 @@ pub enum RuleError {
     Vectors(Box<dyn Error + Send + Sync>),
     /// The vectors were verified at a step, in seconds, that the host does not run.
     NoSuchPeriod(f64),
+    /// The engine can build no cadence of the rule's period, so that nothing could say whether its frames
+    /// follow one another. No period that the host runs is one of those.
+    Cadence(Box<dyn Error + Send + Sync>),
     /// The card cannot be read. The text says what is wrong with it.
     Card(String),
     /// The card gives this timer a length that the program does not have.
@@ -330,6 +349,7 @@ impl fmt::Display for RuleError {
                 f,
                 "the rule was verified at a step of {step} s, which the host does not run"
             ),
+            Self::Cadence(_) => write!(f, "the engine has no cadence for the rule's period"),
             Self::Card(wrong) => write!(f, "the rule's card cannot be read: {wrong}"),
             Self::CardDisagrees(timer) => write!(
                 f,
@@ -342,7 +362,9 @@ impl fmt::Display for RuleError {
 impl Error for RuleError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Program(source) | Self::Vectors(source) => Some(&**source),
+            Self::Program(source) | Self::Vectors(source) | Self::Cadence(source) => {
+                Some(&**source)
+            }
             _ => None,
         }
     }

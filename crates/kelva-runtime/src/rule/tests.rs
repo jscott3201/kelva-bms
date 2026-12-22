@@ -182,3 +182,20 @@ fn every_error_says_what_is_wrong_in_words() {
         assert!(error.to_string().contains(words), "{error}");
     }
 }
+
+#[test]
+fn a_rule_whose_period_has_no_cadence_is_refused_with_the_engines_reason() {
+    // The host runs no such period. This is what holds if it ever takes one that the engine does not.
+    let admit = |seconds| {
+        let (graph, period) = (graph().to_string(), Period::of_seconds(seconds));
+        FaultRule::at_period("MADE-UP", graph.as_bytes(), period, CARD, DESCRIPTIONS)
+    };
+    assert_eq!(admit(5).unwrap().period().seconds(), 5);
+    let refused = admit(0).unwrap_err();
+    assert!(matches!(refused, RuleError::Cadence(_)), "{refused:?}");
+    let reason = refused.source().unwrap().to_string();
+    assert_eq!(
+        reason,
+        "the period is not above zero and within the frame-time limit"
+    );
+}

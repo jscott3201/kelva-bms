@@ -3,6 +3,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::io;
+use std::sync::{Arc, Mutex};
+
 use kelva_points::sample::Value;
 
 use super::*;
@@ -70,6 +73,84 @@ fn a_late_frame_tells_the_program_when_it_really_ran() {
 }
 
 #[test]
+fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_the_hosts_own() {
+    // From just past the quarter to just before the next frame. The last two are nearest to that one.
+    for late_by in [1_250_000_001, 2_345_678_901, 4_900_000_000, 4_999_999_999] {
+        let late_by = Duration::from_nanos(late_by);
+        let table = Table::new();
+        let mut instance = start(&table);
+        for _ in 0..2 {
+            frame(&mut instance, &table, HIGH);
+            table.clock.advance(PERIOD);
+        }
+        table.clock.advance(late_by);
+        let late = frame(&mut instance, &table, HIGH);
+        assert_eq!(
+            (late.run.cause, late.continuous),
+            (RunStart::FrameLate, false)
+        );
+        // The record has the time that the program saw.
+        assert_eq!(late.engine_time, late_by);
+        assert_eq!(told(&late).to_bits(), late_by.as_secs_f64().to_bits());
+
+        // Nothing was lost up to the next instant, says the tracker.
+        let on_time = instance.rule.grid.place(1, Duration::ZERO).unwrap();
+        let Running {
+            continuity, engine, ..
+        } = &mut instance.program;
+        let last = engine.as_ref().unwrap().0.last_frame_time();
+        assert_eq!(last, Some(told(&late)));
+        assert!(continuity.judge(&on_time, last).continuous, "{late_by:?}");
+
+        table.clock.advance(PERIOD - late_by);
+        let next = frame(&mut instance, &table, HIGH);
+        assert_eq!((next.number, next.run.number), (0, late.run.number + 1));
+        assert_eq!(
+            (next.run.cause, next.continuous),
+            (RunStart::FrameLate, true)
+        );
+        assert_eq!(told(&next), 0.0);
+        table.clock.advance(PERIOD);
+        let after = frame(&mut instance, &table, HIGH);
+        assert_eq!((after.number, after.run), (1, next.run));
+    }
+}
+
+#[test]
+fn an_instant_that_is_missed_after_a_late_frame_is_why_the_next_run_begins() {
+    // The second one ran nearest to the instant that is missed, and the tracker counts it for that.
+    for late_by in [2000, 4500].map(Duration::from_millis) {
+        let table = Table::new();
+        let mut instance = start(&table);
+        table.clock.advance(late_by);
+        frame(&mut instance, &table, HIGH);
+        table.clock.advance(PERIOD * 2 - late_by);
+        let next = frame(&mut instance, &table, HIGH);
+        assert_eq!((next.skipped, next.number), (1, 0));
+        assert_eq!(next.run.cause, RunStart::FrameMissed);
+    }
+}
+
+#[test]
+fn a_late_frame_that_the_engine_refuses_leaves_its_instant_empty() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    frame(&mut instance, &table, HIGH);
+    let late_by = Duration::from_secs(3);
+    table.clock.advance(PERIOD + late_by);
+    let refused = frame(&mut instance, &table, 0.0);
+    assert!(matches!(
+        refused.answer,
+        Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+    ));
+    assert_eq!(refused.run.cause, RunStart::FrameLate);
+    table.clock.advance(PERIOD - late_by);
+    let next = frame(&mut instance, &table, HIGH);
+    assert_eq!(next.run.cause, RunStart::FrameMissed);
+    assert_eq!((next.number, next.continuous), (0, true));
+}
+
+#[test]
 fn a_frame_that_the_engine_refuses_holds_the_instance_and_the_next_run_is_fresh() {
     let table = Table::new();
     let mut instance = start(&table);
@@ -93,7 +174,7 @@ fn a_frame_that_the_engine_refuses_holds_the_instance_and_the_next_run_is_fresh(
     table.clock.advance(PERIOD);
     let next = frame(&mut instance, &table, HIGH);
     assert_eq!((next.number, next.run.number), (0, 2));
-    assert_eq!(next.run.cause, RunStart::NotContinuous(Reason::Missed));
+    assert_eq!(next.run.cause, RunStart::FrameMissed);
     for settling in 0..3 {
         let restarted = if settling == 0 {
             next.clone()
@@ -177,12 +258,50 @@ fn a_loss_that_the_host_reports_starts_the_program_fresh() {
     // Every frame was on time by the clock, and the clock had stood still.
     instance.report(Break::ClockStep);
     let next = frame(&mut instance, &table, HIGH);
-    let lost = RunStart::NotContinuous(Reason::Pending(Break::ClockStep));
-    assert_eq!((next.number, next.run.cause), (0, lost));
+    assert_eq!((next.number, next.run.cause), (0, RunStart::ClockStep));
     assert_eq!(next.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
 
     table.clock.advance(PERIOD);
     assert!(frame(&mut instance, &table, HIGH).continuous);
+}
+
+#[test]
+fn a_loss_without_a_word_of_its_own_starts_the_program_fresh_too() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    frame(&mut instance, &table, HIGH);
+    instance.report(Break::Other);
+    table.clock.advance(PERIOD);
+    let next = frame(&mut instance, &table, HIGH);
+    assert_eq!((next.number, next.run.cause), (0, RunStart::NotContinuous));
+    table.clock.advance(PERIOD);
+    assert_eq!(frame(&mut instance, &table, HIGH).run, next.run);
+}
+
+#[test]
+fn a_loss_that_the_host_reports_after_a_late_frame_is_why_the_next_run_begins() {
+    // The second one runs past the next instant, so that the engine would not take the next frame.
+    for late_by in [2000, 5500].map(Duration::from_millis) {
+        let table = Table::new();
+        let mut instance = start(&table);
+        table.take(HIGH, None);
+        let mut readings = 0;
+        let late = instance.step(
+            || {
+                readings += 1;
+                if readings == 2 {
+                    table.clock.advance(late_by);
+                }
+                table.now()
+            },
+            &table.latest,
+        );
+        assert_eq!(late.unwrap().late_by(), late_by);
+        instance.report(Break::ClockStep);
+        table.clock.advance(PERIOD.saturating_sub(late_by));
+        let next = frame(&mut instance, &table, HIGH);
+        assert_eq!((next.number, next.run.cause), (0, RunStart::ClockStep));
+    }
 }
 
 #[test]
@@ -202,8 +321,7 @@ fn a_loss_that_the_host_reports_is_not_forgotten_when_the_next_frames_are_held()
     }
     table.clock.advance(PERIOD);
     let next = frame(&mut instance, &table, HIGH);
-    let lost = RunStart::NotContinuous(Reason::Pending(Break::ClockStep));
-    assert_eq!((next.run.number, next.run.cause), (2, lost));
+    assert_eq!((next.run.number, next.run.cause), (2, RunStart::ClockStep));
 
     // It was said once. The next hold has its own cause.
     table.clock.advance(PERIOD);
@@ -286,6 +404,87 @@ fn no_value_stays_in_the_instance_between_frames() {
     let mut instance = start(&table);
     frame(&mut instance, &table, HIGH);
     assert!(instance.values.is_empty());
+}
+
+/// The lines of the log.
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_instance_whose_clock_leaves_the_cadence_stops_for_good_and_the_log_says_so_once() {
+    let lines = Lines::default();
+    let writer = lines.clone();
+    let log = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_target(false)
+        .with_writer(move || writer.clone());
+    let _log = tracing::subscriber::set_default(log.finish());
+
+    let table = Table::new();
+    let mut instance = start(&table);
+    for _ in 0..4 {
+        frame(&mut instance, &table, HIGH);
+        table.clock.advance(PERIOD);
+    }
+    let century = PERIOD * (101 * 366 * 24 * 3600 / 5);
+    table.clock.advance(century);
+    let why = "its cadence has no place for the frame: the time is after the last window, or the \
+               index after the last instant";
+    let stopped = Answer::NotEvaluated(NotEvaluated::EngineRefused(why.to_owned()));
+    // The last one has an input that does not pass the gate, which is no reason any more.
+    for (more, x) in [HIGH, HIGH, f64::NAN].into_iter().enumerate() {
+        let due = instance.next_due();
+        let frame = frame(&mut instance, &table, x);
+        assert_eq!(frame.answer, stopped);
+        // It is a record like any other, of the run that was.
+        assert_eq!((frame.run.number, frame.continuous), (1, false));
+        assert_eq!((frame.outputs.len(), frame.inputs.len()), (0, 1));
+        assert_eq!(
+            frame.engine_time,
+            PERIOD * 4 + century + PERIOD * more as u32
+        );
+        assert_eq!(frame.due, frame.read_at.monotonic());
+        assert!(more == 0 || frame.due == due);
+        table.clock.advance(PERIOD);
+    }
+
+    let lines = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+    let line = "ERROR a fault rule has stopped: its clock or the first instant of its run is wrong \
+                rule=\"MADE-UP\" run=1 error=the time is after the last window, or the index after \
+                the last instant";
+    assert_eq!(lines.trim(), line);
+}
+
+#[test]
+fn a_held_instance_whose_clock_leaves_the_cadence_stops_too() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    frame(&mut instance, &table, HIGH);
+    table.clock.advance(PERIOD);
+    frame(&mut instance, &table, f64::NAN);
+    table.clock.advance(PERIOD * (101 * 366 * 24 * 3600 / 5));
+    for x in [f64::NAN, HIGH, HIGH] {
+        let frame = frame(&mut instance, &table, x);
+        assert!(
+            matches!(
+                frame.answer,
+                Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+            ),
+            "{frame:?}"
+        );
+        table.clock.advance(PERIOD);
+    }
 }
 
 #[test]

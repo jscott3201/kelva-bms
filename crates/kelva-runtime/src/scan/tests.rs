@@ -6,7 +6,6 @@ use std::num::NonZeroUsize;
 use std::sync::mpsc::RecvTimeoutError;
 
 use super::*;
-use crate::continuity::Reason;
 use crate::frame::{Answer, Frame, NotEvaluated, RunStart};
 use crate::made_up_rule::Table;
 use crate::sink::frame_queue;
@@ -82,13 +81,34 @@ fn a_machine_that_slept_through_frames_makes_none_up_and_starts_fresh_on_the_nex
         panic!("{fresh:?}");
     };
     assert_eq!(first.run.cause, RunStart::Load);
-    assert_eq!(woken.run.cause, RunStart::NotContinuous(Reason::Missed));
+    assert_eq!(woken.run.cause, RunStart::FrameMissed);
     assert_eq!(
         (woken.skipped, woken.late_by()),
         (719, Duration::from_secs(2))
     );
-    assert_eq!(next.run.cause, RunStart::NotContinuous(Reason::Missed));
+    // It woke more than a quarter of the period after the tick, and then missed nothing.
+    assert_eq!(next.run.cause, RunStart::FrameLate);
     assert_eq!((next.skipped, next.late_by()), (0, Duration::ZERO));
+}
+
+#[test]
+fn an_instance_that_has_stopped_does_not_end_the_scan() {
+    // The clock jumps ahead by more than the cadence has instants for.
+    let century = Duration::from_secs(101 * 366 * 24 * 3600);
+    let frames = frames(
+        5 * 6,
+        |number, asked| if number == 7 { century } else { asked },
+    );
+    let is_refused = |frame: &Frame| {
+        matches!(
+            frame.answer,
+            Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+        )
+    };
+    let refused: Vec<bool> = frames.iter().map(is_refused).collect();
+    let (ran, stopped) = refused.split_at(2);
+    assert_eq!(ran, [false; 2]);
+    assert_eq!(stopped, [true; 5]);
 }
 
 #[test]
@@ -100,7 +120,7 @@ fn an_answer_of_the_wrong_shape_does_not_end_the_scan() {
     let mut instance = Instance::start(table.bound(), table.now());
     let high = ("high", "Reals.GreaterThreshold", &[("t", 0.1)][..]);
     let nothing = crate::made_up_rule::program(&[high], &[("x", "high.u")]);
-    instance.answer_with(crate::made_up_rule::engine_of(&nothing));
+    instance.answer_with(crate::made_up_rule::engine_of(&nothing), 20.0);
     let mut frames = Vec::new();
     let mut waited = 0;
     scan(
