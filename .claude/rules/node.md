@@ -38,7 +38,8 @@ lead moves the rules in when the release opens.
   of the core parts are constants. A child marks progress on its heartbeat; a silent child is
   stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s. The store has no heartbeat.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
-  store cannot take is logged, not tried again, and counted in the next one. At most one entry a minute for each
+  store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
+  (AIO-745). At most one entry a minute for each
   part, with the count of those held back; ended unasked, parked and stopped by a person go at once.
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
