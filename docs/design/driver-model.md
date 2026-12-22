@@ -37,7 +37,7 @@ These are settled and are not reopened here.
 | One shape: network, device, point; read half and write half; write half held only by command authority | [Driver binding (AIO-8)](driver-binding.md) | The model widens this contract; it does not replace it |
 | Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow, loader after three drivers | AIO-8, owner decision 6 | Every rule here must hold for a plugin too |
 | BACnet first, Haystack in the first release, Modbus TCP reads in the first release (owner, 2026-12-21), oBIX dropped | Owner | Modbus is the second implementation. It waits for its stack refresh, and v0.11.1 takes the read half only |
-| Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
+| Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, start counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
 | Haystack served read-only on the API listener from v0.15 Integrate (owner, 2026-12-20 and 2026-12-22, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
@@ -118,7 +118,7 @@ A driver is a protocol brain that the node lends I/O, time and a request budget 
 
 ### One intake
 
-Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the boot counter and a sequence number beside the receive time the sample brings, replaces the latest entry and puts the sample on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
+Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the start counter and a sequence number beside the receive time the sample brings, replaces the latest entry and puts the sample on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
 
 ### API-fed networks
 

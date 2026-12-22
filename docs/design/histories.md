@@ -107,7 +107,7 @@ The queue never blocks the driver. If it fills, the recorder drops the oldest wa
 
 ### Clocks
 
-Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the boot counter and a sequence number. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is recorded as a clock event, with the time lost once the loss is confirmed (AIO-405). A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
+Every live sample is stamped with the node’s receive time on its wall clock, which follows NTP, plus the start counter and a sequence number. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is recorded as a clock event, with the time lost once the loss is confirmed (AIO-405). A backward step larger than 2 seconds is recorded as a clock event, samples are stored with the times they were given, and the sequence number keeps two samples at one wall time apart. Replay frames carry their nominal instant and a wall label (AIO-7). A device-supplied time is used only for device logs (see backfill), with the measured offset between the device clock and the node clock recorded beside it.
 
 ## The store
 
@@ -139,7 +139,7 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
 
-The in-memory index covers up to 1.25 days of rows, since a day closes 6 hours after its midnight: about 73 MB at the mid-size site and 3 GB at 100,000 points (performance budget, finding 2). It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the boot counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting.
+The in-memory index covers up to 1.25 days of rows, since a day closes 6 hours after its midnight: about 73 MB at the mid-size site and 3 GB at 100,000 points (performance budget, finding 2). It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the start counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting.
 
 ### Sealed files
 
@@ -475,7 +475,7 @@ The thin slice (v0.1) needs no history. Two more issues come from the use cases 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the data flow review (DF), its boundary items agreed with the command and safety review, and the loose ends doc. No owner decision of this note was changed; the disk-full rule (stop recording with gap marks) already matched and now governs the command authority note too (DF16).
 
 1. Quality and device flags are stored as two fields, quality “bad” replaces “fault”, and the replay gate is the live gate byte for byte, so an overridden point is not refused in replay, and a point whose device reports a fault is held unless the binding passes it (DF6, DF9; AIO-118, AIO-62, AIO-69).
-2. Samples carry the node’s receive time, boot counter and sequence number; device time is for logs only; hot rows are laid in arrival order with the sequence number in each row; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
+2. Samples carry the node’s receive time, start counter and sequence number; device time is for logs only; hot rows are laid in arrival order with the sequence number in each row; replay frames carry nominal instants (DF10; AIO-118). Replay computes frame continuity from rows and gap marks, as the live node does (decided by the owner, 2026-12-19; AIO-62).
 3. Values are stored in the point’s own unit with the unit recorded; display units convert only at the API and the workspace (DF11).
 4. Epochs cite the site revision number and model section digest, and the binding by its bn\_ id (DF2, DF3).
 5. A series is the point id plus its epoch number, with no prefix (DF4; AIO-109).

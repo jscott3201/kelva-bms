@@ -398,7 +398,7 @@ Everything that acts on the node is a principal with its own id, and every act i
 | Person | `us_` | The company identity provider, or a local account | Linked to the provider by issuer and subject, never by email |
 | Agent | `ag_` | A token issued to it | Has a sponsor, an expiry and an autonomy level. Never holds more than its sponsor holds now |
 | Application | `ap_` | A token | An integration, a script, a tenant app. Occupants act through one: the application is the principal and passes the occupant as an attribute |
-| Node service | `sv_` | Minted inside the node; has no credential an outside caller could present | The runtime, the scheduler, demand response. Set in the command authority note |
+| Node service | `sv_` | Minted inside the node; has no credential an outside caller could present | One row for each in `base_service` ([data-and-service-patterns.md](data-and-service-patterns.md), “Who acts when nobody asked”). The runtime, the scheduler and demand response are such services |
 
 ### Signing in
 
@@ -637,7 +637,7 @@ The node keeps a single audit trail for every change of authority, configuration
 
 ### One record
 
-Every record has the same envelope: a sequence number, wall time and a boot counter, the principal’s id and its display name at that moment, the session or token id, the origin, the operation name from the catalog, the ids it touched, the outcome with its reason code, and the hash of the record before it. The body is typed per operation.
+Every record has the same envelope: a sequence number, wall time, the start counter and the boot id with its clock reading, the principal’s id and its display name at that moment, the session or token id, the origin, the operation name from the catalog, the ids it touched, the outcome with its reason code, and the hash of the record before it. The body is typed per operation.
 
 The record is written in the same transaction as the change. A change with no record cannot exist, and a node that cannot write a record refuses changes that raise authority and still performs those that lower it.
 
