@@ -824,6 +824,8 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -884,6 +886,7 @@ dependencies = [
  "rusqlite",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

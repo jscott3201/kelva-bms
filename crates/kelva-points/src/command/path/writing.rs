@@ -6,8 +6,6 @@ use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
-use tracing::field::display;
-use tracing::info;
 
 use super::CommandPath;
 use crate::collection::device_unit;
@@ -41,7 +39,11 @@ impl CommandPath {
             // The same request may have been carried out already.
             Err(LedgerError::Store(error)) => {
                 let text = format!("the ledger cannot be read: {error}");
-                return unrecorded(storage_failed(&error, text));
+                return Answer::unrecorded(
+                    request.point,
+                    request.level,
+                    storage_failed(&error, text),
+                );
             }
         };
         let is_another = match known {
@@ -50,7 +52,11 @@ impl CommandPath {
         };
         let Some(mut claim) = self.draft(&request, now) else {
             let text = "the operating system gives no random numbers for an id";
-            return unrecorded(refused(Refusal::StorageFailed, text));
+            return Answer::unrecorded(
+                request.point,
+                request.level,
+                refused(Refusal::StorageFailed, text),
+            );
         };
         let why = if let Some(row) = unreadable {
             let text = format!(
@@ -89,16 +95,7 @@ impl CommandPath {
         };
         match made {
             Ok((target, length)) => self.make(claim, target, length, now).await,
-            Err(why) => {
-                let rule = why.rule;
-                let answer = self.not_made(claim, None, why).await;
-                if rule == Refusal::NotOnLoopback {
-                    let claim = answer.claim.as_ref().map(|claim| display(claim.id));
-                    let (point, device) = (request.point, device.map(display));
-                    info!(claim, %point, device, rule = rule.code(), "a write is refused");
-                }
-                answer
-            }
+            Err(why) => self.not_made(claim, None, why).await,
         }
     }
 
@@ -334,7 +331,7 @@ impl CommandPath {
     ) -> Answer {
         // Nothing was tried to be stored then either.
         if !self.ledger.has_room() {
-            return unrecorded(why);
+            return Answer::unrecorded(claim.point, claim.level, why);
         }
         // The wait counts from now, and the table may be put right later. So both are for this answer alone.
         let (wait, altered_table) = (why.try_again_in.take(), why.altered_table.take());
@@ -359,14 +356,6 @@ fn storage_failed(error: &StoreError, text: String) -> Refused {
     Refused {
         altered_table,
         ..refused(Refusal::StorageFailed, text)
-    }
-}
-
-const fn unrecorded(why: Refused) -> Answer {
-    Answer {
-        outcome: Outcome::Refused(why),
-        sent: Sent::No,
-        claim: None,
     }
 }
 

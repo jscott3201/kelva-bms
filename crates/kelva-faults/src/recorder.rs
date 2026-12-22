@@ -33,6 +33,12 @@
 //!
 //! Sometimes nobody can know whether an event was stored, because the file went away at that moment. It
 //! waits like the others, and the next try looks first whether it is there. So no event is in the file twice.
+//!
+//! # The log
+//!
+//! Each event has one line at INFO, once it is stored. An event is a change of the answer, so an answer that stays
+//! as it is has none, and neither has one that is given up, although it may be in the file when nobody knew whether
+//! it was stored. A storage that fails is said by whoever reads the [`Status`].
 
 mod changes;
 mod monitor;
@@ -52,6 +58,7 @@ use kelva_runtime::frame::Frame;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::FrameReceiver;
 use rusqlite::{Connection, OptionalExtension, params};
+use tracing::info;
 
 use self::changes::{Change, Changes};
 use self::monitor::Live;
@@ -164,10 +171,12 @@ impl Recorder {
     fn store_next(&mut self) -> Option<Result<(), StoreError>> {
         let stored = self.waiting.front_mut().map(|next| {
             let stored = self.writer.change(|transaction| {
-                if next.may_be_stored && store::is_the_last(transaction, &next.event)? {
-                    return Ok(());
-                }
-                store::insert(transaction, &next.event)
+                let is_there = if next.may_be_stored {
+                    store::number_of(transaction, &next.event)?
+                } else {
+                    None
+                };
+                is_there.map_or_else(|| store::insert(transaction, &next.event), Ok)
             });
             stored.map_err(|error| match error {
                 ChangeError::NotStored(error) => error,
@@ -177,13 +186,25 @@ impl Recorder {
                 }
             })
         });
-        if stored == Some(Ok(())) {
-            self.waiting.pop_front();
+        if let Some(Ok(number)) = stored
+            && let Some(Change { event, .. }) = self.waiting.pop_front()
+        {
+            tell(number, &event);
         }
         // Also when nothing waits, so that it is known before there is an event to lose.
         self.file_is_gone = !self.writer.has_its_files();
-        stored
+        stored.map(|stored| stored.map(|_| ()))
     }
+}
+
+/// The one line of the log for an event, once it is stored. It has the number that the API gives the event, so whoever
+/// reads the line finds the rest there.
+fn tell(number: u64, event: &AnswerEvent) {
+    let Subject {
+        rule, equipment, ..
+    } = &event.subject;
+    let answer = store::answer_code(&event.answer);
+    info!(event = number, rule, %equipment, answer, "a fault event is stored");
 }
 
 /// Makes `event` tell what one before it, which is not going to be stored, told of.

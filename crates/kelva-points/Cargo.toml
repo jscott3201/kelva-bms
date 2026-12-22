@@ -28,6 +28,7 @@ kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tokio = { version = "1.54.2", features = ["test-util"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 
 [lints]
 workspace = true

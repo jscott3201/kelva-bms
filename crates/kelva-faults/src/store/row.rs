@@ -24,8 +24,13 @@ pub(crate) const COLUMNS: &str = "sequence, session, rule, equipment, program_ke
     out_of_service_input, inputs, outputs, last_evaluated_utc_us, not_evaluated_since_utc_us, \
     frames_refused, frames_lost, events_lost";
 
-/// Stores one event. SQLite gives it the next number.
-pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<(), StoreError> {
+/// The word for an answer in the file and in the log. For one that says nothing it does not say why.
+pub(crate) fn answer_code(answer: &Answer) -> &'static str {
+    Said::from(answer).answer
+}
+
+/// Stores one event, and gives the number that it gets from SQLite.
+pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<u64, StoreError> {
     let said = Said::from(&event.answer);
     let inputs: Vec<StoredInput> = event.inputs.iter().map(StoredInput::from).collect();
     let outputs: Vec<StoredOutput> = event.outputs.iter().map(StoredOutput::from).collect();
@@ -75,25 +80,27 @@ pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<(),
         },
     );
     stored.map_err(|error| why(connection, error))?;
-    Ok(())
+    Ok(connection.last_insert_rowid().unsigned_abs())
 }
 
-/// Whether the last event of this rule and equipment is this one. No two events of a session were due at the
-/// same time.
-pub(crate) fn is_the_last(
+/// The number of this event, if it is the last one of its rule and equipment. No two events of a session were due at
+/// the same time.
+pub(crate) fn number_of(
     connection: &Connection,
     event: &AnswerEvent,
-) -> Result<bool, StoreError> {
-    let last: Option<(i64, i64)> = connection
+) -> Result<Option<u64>, StoreError> {
+    let last: Option<(i64, i64, i64)> = connection
         .query_row(
-            "SELECT session, due_ns FROM faults_event \
+            "SELECT sequence, session, due_ns FROM faults_event \
              WHERE rule = ? AND equipment = ? ORDER BY sequence DESC LIMIT 1",
             params![event.subject.rule, event.subject.equipment.to_string()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(|error| why(connection, error))?;
-    Ok(last == Some((count(event.session), nanos(event.due))))
+    let this = (count(event.session), nanos(event.due));
+    let last = last.filter(|(_, session, due)| (*session, *due) == this);
+    Ok(last.map(|(sequence, ..)| sequence.unsigned_abs()))
 }
 
 /// The event in a row that has the [`COLUMNS`].

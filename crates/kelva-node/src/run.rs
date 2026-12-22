@@ -156,7 +156,7 @@ async fn run_to_the_end(
             return Some((was_asked, *not_started.stopped));
         }
     };
-    info!(api = %address, "the node runs");
+    info!("the node runs");
     let was_asked = node.until_it_is_to_stop().await == Why::Asked;
     Some((was_asked, node.stop().await))
 }

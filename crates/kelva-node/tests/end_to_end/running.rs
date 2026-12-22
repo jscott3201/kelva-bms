@@ -52,6 +52,30 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     assert_eq!(node.log.iter().find(bad), None);
 }
 
+/// A program that starts a node learns from the log where its API is. It need not wait for anything after that line, and
+/// two nodes never get in each other's way.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_nodes_that_start_together_get_a_port_each_and_answer_as_soon_as_the_log_has_it() {
+    let sites = [Site::new().await, Site::new().await];
+    let mut nodes = sites.each_ref().map(Site::launch);
+    let addresses = nodes.each_mut().map(|node| {
+        node.until_line("the API listens");
+        assert!(node.lines_with("the node runs").is_empty());
+        let fan: PointId = id(1);
+        let (status, point) = node.get(&format!("/api/v0/points/{fan}"));
+        assert_eq!(status, 200, "{point}");
+        node.api()
+    });
+    assert_ne!(addresses[0], addresses[1]);
+    for (node, address) in nodes.iter_mut().zip(addresses) {
+        assert!(address.ip().is_loopback() && address.port() != 0);
+        node.until_line("the node runs");
+        node.signal(Signal::TERM);
+        assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+        assert_eq!(node.api(), address);
+    }
+}
+
 /// Each line has a time, and the first one says which version runs from which file.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_log_says_what_the_node_goes_by() {

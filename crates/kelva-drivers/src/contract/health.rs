@@ -17,6 +17,9 @@ pub struct NetworkHealth {
     pub state: NetworkState,
     /// Since when.
     pub since: Moment,
+    /// How often its state has changed since the driver started. Whoever looks only now and then learns from it
+    /// what came and went in between.
+    pub changes: u64,
     /// How often the driver's task failed and was started again.
     pub restarts: u64,
     /// How often the driver closed its link and opened it again because a device stayed silent. It
@@ -125,6 +128,8 @@ pub struct DeviceHealth {
     pub state: DeviceState,
     /// Since when.
     pub since: Moment,
+    /// How often its state has changed since the driver started, as in [`NetworkHealth::changes`].
+    pub changes: u64,
     /// When its last answer arrived, if it ever gave one since the driver started.
     pub last_answer: Option<Moment>,
     /// How many regular reads in a row it has left unanswered, until its next answer to any of them.

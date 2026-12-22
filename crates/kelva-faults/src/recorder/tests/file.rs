@@ -116,7 +116,7 @@ fn store_and_leave_in_doubt(folder: &Folder, recorder: &mut Recorder) {
     waits.may_be_stored = true;
     let mut writer = store::open_to_record(&folder.store()).unwrap();
     let stores = writer.change(|transaction| store::insert(transaction, &waits.event));
-    assert_eq!(stores, Ok(()));
+    assert!(stores.is_ok(), "{stores:?}");
 }
 
 #[test]

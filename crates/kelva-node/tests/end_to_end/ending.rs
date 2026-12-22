@@ -121,6 +121,33 @@ async fn a_terminal_that_closes_stops_the_node_in_order() {
     }
 }
 
+/// Whoever reads the log may stop reading, such as a terminal that is paused. The equipment must not notice.
+#[tokio::test(flavor = "multi_thread")]
+async fn while_the_log_takes_no_line_a_write_a_release_and_the_stop_take_as_long_as_before() {
+    /// Each of them takes a part of a second. The process waits a second more for its last lines.
+    const SOON: Duration = Duration::from_secs(10);
+    let site = Site::new().await;
+    let (mut node, stuck) = site.launch_with_a_log_that_gets_stuck();
+    let took = |began: Instant| assert!(began.elapsed() < SOON, "{:?}", began.elapsed());
+    for key in ["one", "two", "three"] {
+        let began = Instant::now();
+        let claim = node.turn_on_the_fan_once(key);
+        assert!(site.fan_is_held().await);
+        let (status, released) = node.release(&claim);
+        assert_eq!(status, 200, "{released}");
+        assert!(site.fans_slot_is_empty().await);
+        took(began);
+    }
+    node.turn_on_the_fan_once("four");
+    assert!(site.fan_is_held().await);
+    let began = Instant::now();
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(SOON), Some(0));
+    took(began);
+    assert!(site.fans_slot_is_empty().await);
+    assert!(stuck.has_stayed_full());
+}
+
 /// Somebody presses Ctrl+C and closes the terminal while the node is still at its releases. That is no second signal,
 /// however late it comes.
 #[tokio::test(flavor = "multi_thread")]

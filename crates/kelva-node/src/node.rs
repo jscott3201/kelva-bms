@@ -15,7 +15,8 @@
 //! 4. The [collection](Part::Collection) of the points. From here on the driver reads.
 //! 5. The [recorder](Part::Recorder) of the fault events, and the [scan thread](Part::Scan) with the rule.
 //! 6. The [API](Part::Api). Its port is taken before the first part starts and listens only now, so nobody
-//!    can even connect before everything behind it is there.
+//!    can even connect before everything behind it is there. The log has the address that it listens on before
+//!    anybody gets an answer, because the operating system may have chosen the port.
 //!
 //! A start that fails, or that is told to stop, stops what it had started, in the order below. It looks whether
 //! it is told to between two steps.
@@ -232,10 +233,11 @@ impl Node {
         Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
     {
         let mut parts = Parts::default();
+        let clock = outside.clock.clone();
         match start::start(&configuration, outside, &asked, &mut parts).await {
             Ok(sources) => Ok(Self {
                 parts,
-                health: Told::new(sources),
+                health: Told::new(sources, clock),
                 asked,
             }),
             Err(why) => Err(NotStarted {

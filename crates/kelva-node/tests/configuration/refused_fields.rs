@@ -320,7 +320,7 @@ fn an_address_that_is_not_one_station_is_refused() {
             "[api]",
             "api",
             "address",
-            "127.0.0.1 127.0.0.1:0 localhost:8080 8080 :8080 http://127.0.0.1:8080",
+            "127.0.0.1 127.0.0.1:65536 localhost:8080 8080 :8080 http://127.0.0.1:8080",
         ),
     ] {
         for value in values.split(' ').chain([""]) {

@@ -1,17 +1,26 @@
 //! What the log says of the parts while a node runs.
 
 use std::io;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
+use kelva_base::cases::{Failure, UnderTest, after, at_once, run};
+use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
+use kelva_base::id::{DeviceId, PointId};
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
-use kelva_drivers::contract::LastError;
+use kelva_drivers::contract::{
+    CallError, Cause, CollectionState, DeviceState, FoundDevice, Inventory, LastError,
+    NetworkHealth, NetworkState, Pending, PointSource, ReadHalf, Sample, ScanScope, Updates,
+    WatchRefused,
+};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
 use super::building::{Building, DEVICE, Log, Running, SECOND};
 use crate::node::Why;
-use crate::node::health::tell_device;
+use crate::node::health::{Pace, held_back, tell_device};
 
 impl Running {
     /// Lets the node run for a while.
@@ -62,17 +71,22 @@ async fn a_device_that_is_lost_and_comes_back_has_a_line_each_time() {
     let told = log.with(&device);
     assert_eq!(told.len(), 1, "{:?}", log.with("device"));
     assert!(told[0].starts_with("WARN") && told[0].contains("error="));
-    assert_eq!(log.with("network id").len(), 2, "{:?}", log.with("network"));
+    assert_eq!(
+        log.with("network network").len(),
+        2,
+        "{:?}",
+        log.with("network")
+    );
     assert_eq!(log.with("state=\"degraded\"").len(), 1);
 
     building.device.resume_answering();
     node.run_for(600).await;
-    let last = log.with("device id").pop().unwrap();
+    let last = log.with("device device").pop().unwrap();
     assert!(
         last.starts_with("INFO") && last.contains("state=\"online\""),
         "{last}"
     );
-    let last = log.with("network id").pop().unwrap();
+    let last = log.with("network network").pop().unwrap();
     assert!(
         last.starts_with("INFO") && last.contains("state=\"up\""),
         "{last}"
@@ -132,6 +146,224 @@ async fn a_store_that_is_gone_has_a_line_for_each_part_that_stores() {
     node.end().await;
 }
 
+/// How long each state of a [`Flapping`] driver lasts.
+const FLAP: Duration = Duration::from_millis(100);
+
+/// The read half of a driver whose device goes down and comes back all the time, and its network half as often, for
+/// whoever asks how they are.
+struct Flapping {
+    read: Arc<dyn ReadHalf>,
+    clock: Clock,
+    /// It begins when a test says so, at this time.
+    from: Arc<Mutex<Option<MonotonicTime>>>,
+    /// The changes of the device that it told of last.
+    told: Arc<AtomicU64>,
+}
+
+impl ReadHalf for Flapping {
+    fn health(&self) -> NetworkHealth {
+        let mut health = self.read.health();
+        let Some(from) = *self.from.lock().unwrap() else {
+            return health;
+        };
+        let since = self.clock.now().monotonic().checked_duration_since(from);
+        let flaps = since.unwrap().as_nanos() / FLAP.as_nanos();
+        let flaps = u64::try_from(flaps).unwrap();
+        self.told.store(flaps, Ordering::Relaxed);
+        let of_network = flaps / 2;
+        if of_network % 2 == 1 {
+            health.state = NetworkState::Degraded;
+        }
+        if flaps % 2 == 1 {
+            health.devices[0].state = DeviceState::Offline;
+        }
+        health.changes += of_network;
+        health.devices[0].changes += flaps;
+        health
+    }
+
+    fn scan(
+        &self,
+        scope: ScanScope,
+        cause: Cause,
+    ) -> Pending<'_, Result<Vec<FoundDevice>, CallError>> {
+        self.read.scan(scope, cause)
+    }
+
+    fn inventory(
+        &self,
+        device: DeviceId,
+        cause: Cause,
+    ) -> Pending<'_, Result<Inventory, CallError>> {
+        self.read.inventory(device, cause)
+    }
+
+    fn watch(&self, points: Vec<PointSource>) -> Result<Updates, WatchRefused> {
+        self.read.watch(points)
+    }
+
+    fn unwatch(&self, points: &[PointId]) {
+        self.read.unwatch(points);
+    }
+
+    fn read_now(
+        &self,
+        points: &[PointId],
+        cause: Cause,
+    ) -> Pending<'_, Result<Vec<Sample>, CallError>> {
+        self.read.read_now(points, cause)
+    }
+
+    fn collection(&self, point: PointId) -> Option<CollectionState> {
+        self.read.collection(point)
+    }
+}
+
+impl Building {
+    /// Starts a node on a [`Flapping`] driver, and waits until it has read its points.
+    async fn start_flapping(
+        &self,
+        from: &Arc<Mutex<Option<MonotonicTime>>>,
+        told: &Arc<AtomicU64>,
+    ) -> Running {
+        let connect = self.connect();
+        let (from, told) = (Arc::clone(from), Arc::clone(told));
+        let connect = move |settings, clock: Clock| {
+            let mut driver = connect(settings, clock.clone())?;
+            driver.read = Arc::new(Flapping {
+                read: driver.read,
+                clock,
+                from,
+                told,
+            });
+            Ok(driver)
+        };
+        let (ask, asked) = watch::channel(false);
+        let node = self.start_with("first", connect, ask, asked).await;
+        let node = node.unwrap();
+        node.until_it_has_read().await;
+        node
+    }
+}
+
+/// Ten changes a second have one line a second, and each of the others is counted in one. The network changes half as
+/// often as its device, and each has its own count.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_flaps_ten_times_a_second_has_a_line_a_second_that_counts_the_rest() {
+    let log = Log::new();
+    let building = Building::new().await;
+    let (from, told) = (Arc::default(), Arc::default());
+    let mut node = building.start_flapping(&from, &told).await;
+    node.run_for(10).await;
+    let parts = [("device device=", 1), ("network network=", 2)];
+    let before = parts.map(|(part, _)| log.with(part).len());
+
+    *from.lock().unwrap() = Some(building.clock.clock().now().monotonic());
+    node.run_for(60).await;
+    let flaps = told.load(Ordering::Relaxed);
+    assert!((580..=600).contains(&flaps), "{flaps}");
+    for ((part, flaps_for_each), before) in parts.into_iter().zip(before) {
+        let lines = log.with(part).split_off(before);
+        assert!((55..=61).contains(&lines.len()), "{part} {}", lines.len());
+        let held_back = |line: &String| {
+            let count = line.split_once("held_back=");
+            let count = count.map_or("0", |(_, rest)| rest.split(' ').next().unwrap());
+            count.parse::<u64>().unwrap()
+        };
+        let all: u64 = lines.iter().map(|line| 1 + held_back(line)).sum();
+        assert_eq!(all, flaps / flaps_for_each, "{part}");
+    }
+    node.end().await;
+}
+
+/// Whether there is a line, and the changes that it counts beside its own.
+#[derive(Debug, PartialEq)]
+struct Line {
+    held_back: Option<u64>,
+}
+
+/// A device that has changed so many times.
+struct Changing {
+    pace: Pace,
+    told: Option<u64>,
+}
+
+impl UnderTest for Changing {
+    type Stored = ();
+    type Inputs = u64;
+    type Output = Line;
+
+    fn start((): (), clock: Clock, _: BootId) -> Self {
+        let pace = Pace::by(clock);
+        Self { pace, told: None }
+    }
+
+    fn stop(self) {}
+
+    fn step(&mut self, changes: &mut u64) -> Option<Line> {
+        if !self.pace.left().is_zero() {
+            return None;
+        }
+        let before = self.told.replace(*changes);
+        (before != self.told).then(|| Line {
+            held_back: held_back(before, *changes),
+        })
+    }
+}
+
+/// A change waits for the end of the second in which there was a look, and is not lost. What came about before the
+/// first look was never held back.
+#[test]
+fn a_line_waits_for_the_end_of_the_second_and_counts_what_it_stands_for() -> Result<(), Failure> {
+    let changes = |count: u64| move |changes: &mut u64| *changes = count;
+    let line = |held_back| Line { held_back };
+    let part = Duration::from_millis;
+    let rows = [
+        at_once().set(changes(7)).expect(line(None)),
+        at_once().set(changes(8)).expect_nothing(),
+        after(part(999)).set(changes(10)).expect_nothing(),
+        after(part(1)).expect(line(Some(2))).because("8 and 9"),
+        after(part(500)).expect_nothing(),
+        after(part(500))
+            .expect_nothing()
+            .because("nothing is new, and this was a look"),
+        after(part(999)).set(changes(11)).expect_nothing(),
+        after(part(1)).expect(line(None)).because("one change"),
+        after(3600 * SECOND).set(changes(13)).expect(line(Some(1))),
+        after(part(999)).set(changes(14)).expect_nothing(),
+    ];
+    run::<Changing>(UNIX_EPOCH + 1_800_000_000 * SECOND, (), rows)
+}
+
+/// The clock that the node was given stands still, and the timers of the process go on. Nothing says that a second is
+/// over, so there is no line more.
+#[tokio::test(start_paused = true)]
+async fn a_second_between_two_lines_is_one_of_the_clock_that_the_node_was_given() {
+    let log = Log::new();
+    let building = Building::new().await;
+    let (from, told) = (Arc::default(), Arc::default());
+    let mut node = building.start_flapping(&from, &told).await;
+    let still = SimulatedClock::starting_at(UNIX_EPOCH + 1_800_000_000 * SECOND);
+    node.node.health.pace = Pace::by(still.clock());
+    node.run_for(1).await;
+    let before = log.with("device device=").len();
+
+    *from.lock().unwrap() = Some(building.clock.clock().now().monotonic());
+    node.run_for(60).await;
+    assert_eq!(log.with("device device=").len(), before);
+    still.advance(SECOND);
+    node.run_for(2).await;
+    let lines = log.with("device device=").split_off(before);
+    let flaps = told.load(Ordering::Relaxed);
+    assert!(flaps > 590, "{flaps}");
+    let [line] = &*lines else {
+        panic!("{lines:?}");
+    };
+    let held_back = format!(" held_back={}", flaps - 1);
+    assert!(line.contains(&held_back), "{line} without{held_back}");
+    node.end().await;
+}
+
 /// The node waits for its network. An interface can come up later than the node does.
 #[tokio::test(start_paused = true)]
 async fn a_link_that_does_not_open_has_a_line_and_the_node_runs() {
@@ -158,7 +390,7 @@ async fn a_link_that_does_not_open_has_a_line_and_the_node_runs() {
         "{told:?}"
     );
     node.until_it_has_read().await;
-    let last = log.with("network id").pop().unwrap();
+    let last = log.with("network network").pop().unwrap();
     assert!(last.contains("state=\"up\""), "{last}");
     node.end().await;
 }
@@ -175,7 +407,7 @@ async fn a_text_of_a_device_cannot_write_a_line_of_its_own_or_move_the_cursor() 
         text: "bad\nERROR the node has stopped\r\u{1b}[2J\u{9b}2J\u{202e}".to_owned(),
     });
     let before = log.with("").len();
-    tell_device(&device);
+    tell_device(&device, None);
     let lines = log.with("").split_off(before);
     let [line] = &*lines else {
         panic!("{lines:?}");

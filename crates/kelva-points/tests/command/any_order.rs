@@ -29,6 +29,7 @@ use kelva_points::sample::Value;
 use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
+use crate::log::Log;
 use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, fan, lasting, set, setpoint, turn,
 };
@@ -212,12 +213,18 @@ struct World {
     has_disk: bool,
     /// The values that somebody else wrote to the slots of the configured device, and when.
     foreign: Vec<(ObjectIdentifier, PropertyValue, MonotonicTime)>,
+    log: Log,
+    /// How often the node has lost its power.
+    crashes: usize,
 }
 
 impl World {
     async fn new() -> Self {
+        let log = Log::new();
         let (site, node) = Site::with_node().await;
         Self {
+            log,
+            crashes: 0,
             site,
             node: Some(node),
             boots: 0,
@@ -352,6 +359,7 @@ impl World {
                     self.site.pass(5 * SECOND).await;
                 }
                 self.node.take().unwrap().crash(&self.site).await;
+                self.crashes += 1;
                 self.calls.clear();
                 // What was only in its memory is gone with it, such as an end that the disk did not take.
                 self.told.retain(|_, claim| claim.is_recorded);
@@ -664,9 +672,47 @@ impl World {
         assert_eq!(self.node().commands.open_claims(), []);
         assert_eq!(self.node().commands.storage_error(), None);
         self.agree().await;
-        for [claim, state, outcome, _] in self.site.rows() {
+        for [claim, state, outcome, cause] in self.site.rows() {
             assert!(["over", "refused"].contains(&&*state), "{claim} {state}");
             assert_ne!(outcome, "unknown", "{claim}");
+            self.the_log_tells(&claim, &state, &cause);
+        }
+    }
+
+    /// Whoever reads only the log knows of `claim` that it began, and how it came to an end, once each. A crash may
+    /// keep a line back, or have the node find out once more what it had not stored.
+    fn the_log_tells(&self, claim: &str, state: &str, cause: &str) {
+        let count = |words: &str, with: &str| {
+            let lines = self.log.of(claim, words);
+            lines.iter().filter(|line| line.contains(with)).count()
+        };
+        let may_be = |count: usize| (1..=1 + self.crashes).contains(&count);
+        let accepted = count("a write is accepted", "");
+        let refused = count("a write is refused", "");
+        assert!(accepted <= 1, "{claim}");
+        if state == "refused" {
+            assert!(may_be(refused), "{claim}: {refused}");
+            return;
+        }
+        // One is refused when nobody knows whether the disk has it, and a start that finds it there goes on with it.
+        assert!((accepted, refused) == (1, 0) || self.crashes > 0, "{claim}");
+        let why = format!(" cause=\"{cause}\"");
+        let ended = count("a write has ended", &why);
+        let failed = count("a write has failed", &why);
+        if cause == "replaced" {
+            // It may have been in force again in between.
+            let again = count("a write is in force again", "");
+            assert!(
+                ended.abs_diff(1 + again) <= self.crashes,
+                "{claim}: {ended} {again}"
+            );
+        } else {
+            let last = if ended > 0 { ended } else { failed };
+            assert!(may_be(last), "{claim} {cause}: {ended} {failed}");
+        }
+        // Nothing ends that was not to end, but by somebody else, by a loss or by a later claim.
+        if ["released", "expired", "restarted"].contains(&cause) {
+            assert!(may_be(count("a write is to end", &why)), "{claim} {cause}");
         }
     }
 

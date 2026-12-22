@@ -210,6 +210,10 @@ where
     };
     go_on(asked)?;
     let listener = port.listen(BACKLOG).map_err(StartFailed::Listen)?;
+    // The one that the socket has: the file may leave the port to the operating system. A program that starts the node
+    // waits for this line, so it comes before the first answer.
+    let address = listener.local_addr().map_err(StartFailed::Listen)?;
+    info!(api = %address, "the API listens");
     let (stop, stopped) = oneshot::channel();
     let stopped = async move {
         // It is told to stop, or nobody can tell it any more.
