@@ -38,7 +38,15 @@
 //! A service takes a [`Clock`] when it is built and reads time from nothing else. `kelva-node`
 //! makes the production clock; a test makes a `SimulatedClock` and steps it. `SystemTime::now`,
 //! `Instant::now` and the `elapsed` of either read the operating system's clock around this port,
-//! and break every run on simulated time.
+//! and break every run on simulated time. The gate refuses them in the crates of the node, and what
+//! else it knows to read a clock (`disallowed-methods` in `clippy.toml`). It does not see what a
+//! dependency reads for itself, nor code for another target than the one it runs on, which in CI is
+//! x86-64 Linux. `docs/testing.md`, "Clock reads", says what else is left to a reviewer.
+//!
+//! A place that has to stay says why, with `#[expect(clippy::disallowed_methods, reason = "...")]`
+//! at the function or the statement. It is one that measures a wait, a limit of I/O or an order
+//! within this process, on the clock that its timers run by. What a person or a record sees, and
+//! what decides about a value, an age or a claim, comes from here.
 //!
 //! # Waiting
 //!
@@ -49,7 +57,9 @@
 //! # The simulated clock
 //!
 //! `SimulatedClock` is behind the cargo feature `simulated-clock`, and a build without the feature
-//! does not contain it. A crate of the node enables the feature in its `[dev-dependencies]` only.
+//! does not contain it. A crate of the node enables the feature in its `[dev-dependencies]` only, and
+//! the gate refuses it anywhere else, and once more in the build of each binary that a site runs. So
+//! nothing is ever packaged from a build of the tests, which has it.
 //!
 //! The design is the simulation bench note, `docs/design/simulation-bench.md` (AIO-212).
 
@@ -79,7 +89,8 @@ enum Source {
 }
 
 impl Clock {
-    /// The operating system's clock. Only `kelva-node` needs it: a service is given its clock.
+    /// The operating system's clock. A binary makes it once, where it starts, and hands it on: a service
+    /// is given its clock. The gate refuses this call too.
     ///
     /// On Linux the monotonic time keeps counting through a suspend that the operating system itself
     /// goes through, so the node sees the gap when it resumes. On other systems, where the node is

@@ -12,6 +12,12 @@ fixed-resource = { max-threads = 1 }
 filter = 'test(/fixed_port/)'
 test-group = 'fixed-resource'
 
+# On Linux this test starts itself again in a time namespace, and says whether the system let it. So its output
+# is shown when it passes too.
+[[profile.default.overrides]]
+filter = 'package(kelva-base) and test(/^time_namespace::/)'
+success-output = 'final'
+
 [profile.default]
 fail-fast = true
 # Name a slow test while it runs; Tokio's paused clock keeps timing tests fast.
