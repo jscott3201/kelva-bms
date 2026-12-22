@@ -220,13 +220,7 @@ fn publish_one<'a>(
     let was = documents(&as_json(&new));
     let mut sections = documents(&as_json(&merged));
     sections.retain(|section| !was.contains(section));
-    prop_assert_eq!(
-        answer,
-        Ok(ToPublish {
-            draft,
-            base: Some(2),
-            sections
-        })
-    );
+    let answer = answer.map(|it| (it.draft, it.base.number(), it.sections));
+    prop_assert_eq!(answer, Ok((draft, Some(2), sections)));
     Ok(&ends.sections)
 }

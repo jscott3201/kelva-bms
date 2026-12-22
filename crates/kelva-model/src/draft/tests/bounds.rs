@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::canonical::{MAX_DEPTH, Reason};
+use crate::canonical::Reason;
 use crate::record::FieldRefused;
 
 /// Texts that no line has, whatever its length.
@@ -40,7 +40,7 @@ fn line(bytes: usize) -> String {
 
 /// The bytes of the canonical text of a row.
 fn bytes_of(row: &Fields) -> usize {
-    canonical::write_row(row, canonical::MAX_BYTES)
+    canonical::write_row(row, canonical::MAX_BYTES, canonical::DEPTH_OF_A_ROW)
         .unwrap()
         .len()
 }
@@ -172,15 +172,15 @@ fn a_record_or_a_field_that_nobody_declared_or_that_is_operated_is_refused() {
 fn a_row_that_no_revision_could_have_is_refused() {
     let mut site = Site::new();
     let draft = site.open(1);
-    // The document, the rows of the record and the row are three objects already.
     let nested = |lists| (0..lists).fold(json!(1), |value, _| json!([value]));
-    let deepest = fields(json!({ "range": nested(MAX_DEPTH - 3) }));
-    let deeper = fields(json!({ "range": nested(MAX_DEPTH - 2) }));
+    let deepest = fields(json!({ "range": nested(DEEPEST_ROW - 1) }));
+    let deeper = fields(json!({ "range": nested(DEEPEST_ROW) }));
     // Both are a `null` by the time that somebody has made JSON of them.
     let infinite = json!({ "range": [f64::INFINITY] });
     let no_number = json!({ "range": f64::NAN });
+    let why = refusal(&mut site, draft, point("pt_1", Some(&deeper)));
+    assert_eq!(why, NotAChange::TooDeep);
     for (row, reason) in [
-        (deeper, Reason::TooDeep),
         (fields(json!({ "name": null })), Reason::Null),
         (fields(infinite), Reason::Null),
         (fields(no_number), Reason::Null),

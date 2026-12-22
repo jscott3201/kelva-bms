@@ -12,10 +12,11 @@ use rusqlite::{Error, OptionalExtension, Row, Transaction, named_params};
 use serde_json::Value;
 
 use super::{
-    Bound, Draft, DraftChange, DraftRef, DraftRefused, LARGEST_CALL, LARGEST_DRAFT, LONGEST_PAGE,
+    Draft, DraftChange, DraftRef, DraftRefused, LARGEST_CALL, LARGEST_DRAFT, LONGEST_PAGE,
     LONGEST_REASON, LONGEST_ROW, MOST_IN_A_DRAFT, Made, NewRow, Source, State,
 };
 use crate::canonical;
+use crate::load;
 use crate::record::Record;
 use crate::revision::time_from_micros;
 use crate::rows::{Fields, RowId};
@@ -57,7 +58,7 @@ CREATE TABLE model_draft (
 /// There is no index by the row that a change is of. The rows of a call come in no order, so each would write another
 /// page of it, and all that while nobody else can write: it made a full call hold the lock up to five times as long.
 /// Whoever looks for a row reads through the changes of its draft, for which nobody has to wait.
-const CHANGES: Shape = Shape {
+pub(super) const CHANGES: Shape = Shape {
     name: "model_draft_change",
     table: "\
 CREATE TABLE model_draft_change (
@@ -415,45 +416,71 @@ fn change(declared: &[Record], row: &Row<'_>) -> Result<DraftChange, DraftRefuse
     })
 }
 
-/// What the draft makes of each row that it changes. A change that was taken back counts for nothing.
-///
-/// Whoever calls this has asked for the [`size`] of the draft in the same moment, once for everything that they read.
-pub(crate) fn drafted(
-    moment: &Transaction<'_>,
-    id: DraftId,
-) -> Result<BTreeMap<RowId, Drafted>, DraftRefused> {
+/// What a draft makes of each row that it changes, as the texts that the store has. A change that was taken back counts
+/// for nothing.
+pub(crate) struct Texts(BTreeMap<RowId, Text>);
+
+/// The first change of a row says what its author has read, and the last one what is wanted.
+struct Text {
+    read_in: Option<u64>,
+    read: Option<String>,
+    after: Option<String>,
+}
+
+/// The texts of the draft with this id. Whoever calls this has asked for the [`size`] of it in the same moment.
+pub(crate) fn texts(moment: &Transaction<'_>, id: DraftId) -> Result<Texts, DraftRefused> {
     let sql = "\
 SELECT record, key, read_in, before, after FROM model_draft_change
 WHERE draft = ? AND taken_back_by IS NULL ORDER BY ordinal";
     let why = |error| CHANGES.why(moment, error);
     let mut query = moment.prepare(sql).map_err(why)?;
     let mut rows = query.query([id.to_string()]).map_err(why)?;
-    let mut texts: BTreeMap<RowId, (Option<u64>, [Option<String>; 2])> = BTreeMap::new();
+    let mut texts = BTreeMap::new();
     while let Some(row) = rows.next().map_err(why)? {
-        // The first one says what its author has read, and the last one what is wanted.
+        let after = column(row, "after")?;
         match texts.entry(row_id(row)?) {
-            Entry::Vacant(place) => {
-                let read_and_after = [column(row, "before")?, column(row, "after")?];
-                place.insert((read_in(row)?, read_and_after));
-            }
-            Entry::Occupied(mut found) => found.get_mut().1[1] = column(row, "after")?,
+            Entry::Vacant(place) => drop(place.insert(Text {
+                read_in: read_in(row)?,
+                read: column(row, "before")?,
+                after,
+            })),
+            Entry::Occupied(mut found) => found.get_mut().after = after,
         }
     }
-    let mut values = 0;
-    let drafted = texts.into_iter().map(|(row, (read_in, [read, after]))| {
-        let read = fields(read.as_deref(), "before")?;
-        let after = fields(after.as_deref(), "after")?;
-        let rows = [&read, &after].into_iter().flatten();
-        values += rows.map(canonical::values_of).sum::<usize>();
-        Bound::ValuesInADraft.holds(values)?;
-        let drafted = Drafted {
-            read_in,
-            read,
-            after,
-        };
-        Ok((row, drafted))
-    });
-    drafted.collect()
+    Ok(Texts(texts))
+}
+
+impl Texts {
+    /// The rows, in the order in which they come out of everything here.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = &RowId> {
+        self.0.keys()
+    }
+
+    /// What the rows take in memory once they are read, as [`load`] counts it.
+    pub(crate) fn weight(&self) -> usize {
+        let texts = self.0.values().flat_map(|it| [&it.read, &it.after]);
+        let texts = texts.flatten().map(|text| load::weight(text));
+        self.0.len() * load::ROW + texts.sum::<usize>()
+    }
+
+    /// Each row as it is to be.
+    pub(crate) fn after(self) -> Result<BTreeMap<RowId, Option<Fields>>, DraftRefused> {
+        let rows = self.0.into_iter();
+        let rows = rows.map(|(row, text)| Ok((row, fields(text.after.as_deref(), "after")?)));
+        rows.collect()
+    }
+
+    /// Each row with all that is known of it.
+    pub(crate) fn drafted(self) -> impl Iterator<Item = Result<(RowId, Drafted), DraftRefused>> {
+        self.0.into_iter().map(|(row, text)| {
+            let drafted = Drafted {
+                read_in: text.read_in,
+                read: fields(text.read.as_deref(), "before")?,
+                after: fields(text.after.as_deref(), "after")?,
+            };
+            Ok((row, drafted))
+        })
+    }
 }
 
 /// The newest open drafts other than this one, at most `most` of them, and how many there are in all.
@@ -573,7 +600,7 @@ fn fields(text: Option<&str>, name: &'static str) -> Result<Option<Fields>, Draf
         Ok(Value::Object(fields)) => fields,
         _ => return Err(DraftRefused::Altered(name)),
     };
-    match canonical::write_row(&fields, text.len()) {
+    match canonical::write_row(&fields, text.len(), canonical::DEPTH_OF_A_ROW) {
         Ok(written) if written == text => Ok(Some(fields)),
         _ => Err(DraftRefused::Altered(name)),
     }

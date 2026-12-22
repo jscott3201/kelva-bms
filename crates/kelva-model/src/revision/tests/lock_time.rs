@@ -78,10 +78,11 @@ fn measure(points: u32, touches_model: bool, writes_out: bool) {
         if touches_model {
             sections.push(model(points, edit));
         }
+        let base = writer.read(Base::read).unwrap();
         made.push(since(start));
         let checked_by = build();
         let publication = Publication {
-            base: Some(u64::from(edit) + 1),
+            base: &base,
             at: clock.now(),
             publisher: "J. Meyer",
             summary: "One point renamed",

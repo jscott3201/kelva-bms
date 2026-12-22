@@ -51,8 +51,9 @@ fn a_debug_form_shows_what_names_a_revision_and_nothing_that_somebody_wrote() {
     let head = head_of(&mut writer).unwrap().unwrap();
     let record = writer.read(head_record).unwrap().unwrap();
     let checked_by = build();
+    let base = base_of(&mut writer, Some(3)).unwrap();
     let publication = Publication {
-        base: Some(3),
+        base: &base,
         at: Clock::system().now(),
         publisher: "J. Meyer",
         summary: "Supply fan renamed",
@@ -64,7 +65,10 @@ fn a_debug_form_shows_what_names_a_revision_and_nothing_that_somebody_wrote() {
     let named = [
         (format!("{head:?}"), "revision: 3"),
         (format!("{record:?}"), "revision: 3"),
-        (format!("{publication:?}"), "base: Some(3)"),
+        (
+            format!("{publication:?}"),
+            "base: Some(Digests { revision: 3",
+        ),
     ];
     for (shown, name) in named {
         assert!(shown.contains(name), "{shown}");

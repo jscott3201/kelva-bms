@@ -126,6 +126,11 @@ fn a_refusal_says_what_is_wrong_and_what_there_may_be() {
             "the change 2, counted from 0: a row has at most 65536 bytes".to_owned(),
         ),
         (
+            change(NotAChange::TooDeep),
+            "the change 2, counted from 0: the lists and objects of a row stand at most 8 deep in each other"
+                .to_owned(),
+        ),
+        (
             change(NotAChange::RowMoved { row, head: 9 }),
             "the change 2, counted from 0: somebody has changed the row \"operator\" of the record role since you \
              read it: read it in the site revision 9"

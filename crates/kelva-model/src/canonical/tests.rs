@@ -284,14 +284,6 @@ proptest! {
     }
 
     #[test]
-    fn a_row_has_as_many_values_as_are_counted_when_it_is_written(document in document()) {
-        let row = json!({ "name": "Fan", "value": document });
-        let mut writer = Writer::up_to(MAX_BYTES);
-        writer.value(&row, 0).unwrap();
-        prop_assert_eq!(values_of(row.as_object().unwrap()), writer.values);
-    }
-
-    #[test]
     fn a_number_comes_back_as_the_same_double_or_is_refused(bits in any::<u64>()) {
         let number = f64::from_bits(bits);
         prop_assume!(number.is_finite());

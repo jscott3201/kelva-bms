@@ -1,22 +1,23 @@
 //! The largest drafts: an honest one is planned, and one that is made to fill the memory is refused.
 //!
-//! The tests that are ignored measure the memory of a plan. It is that of the whole process, so each runs alone, and the
-//! first one says how much there is without a plan. On macOS, in the release build and from the folder of the crate:
+//! The tests that are ignored measure the memory of a plan and of the publish after it. It is that of the whole process,
+//! so each runs alone, and the first one says how much there is without a plan. On macOS, in the release build and from the
+//! folder of the crate:
 //!
 //! ```text
-//! /usr/bin/time -l <the test program> --exact plan::tests::size::memory_of_the_most_values --ignored
+//! /usr/bin/time -l <the test program> --exact plan::tests::size::memory_of_the_heaviest_head --ignored --nocapture
 //! ```
 //!
-//! They measure the draft alone, on a site without a revision. The head comes on top, and it has a bound of its own: no
-//! section is larger than one document.
+//! What they have shown is with the [limit](crate::load::HEAVIEST_LOAD).
 
-use std::ops::RangeInclusive;
+use std::fmt::Write as _;
 
 use kelva_base::clock::Clock;
 
 use super::*;
 use crate::canonical;
-use crate::draft::{Bound, LARGEST_DRAFT, MOST_IN_A_DRAFT, MOST_VALUES_IN_A_DRAFT};
+use crate::draft::{self, MOST_IN_A_DRAFT};
+use crate::load::{HEAVIEST_HEAD, HEAVIEST_LOAD};
 use crate::revision::tests::by_hand;
 use crate::tests::lock_time::since;
 
@@ -35,74 +36,50 @@ fn ordinary(name: &str) -> Value {
     })
 }
 
-/// Drafts changes without this crate, each of a row of its own that says the same.
-fn fill(site: &Site, draft: DraftRef, ordinals: RangeInclusive<usize>, row: (&str, &str)) {
-    let ((record, after), id) = (row, draft.id);
-    let (first, last) = ordinals.into_inner();
+/// Rows of a draft that all say the same, each of a key of its own.
+struct Rows<'a> {
+    record: &'a str,
+    count: usize,
+    before: Option<&'a str>,
+    after: Option<&'a str>,
+}
+
+/// So many new rows.
+fn new<'a>(record: &'a str, count: usize, after: &'a str) -> Rows<'a> {
+    Rows {
+        record,
+        count,
+        before: None,
+        after: Some(after),
+    }
+}
+
+/// Drafts changes without this crate, after the `first` ones that the draft has. Gives how many it has then.
+fn fill(site: &Site, draft: DraftRef, first: usize, rows: &Rows<'_>) -> usize {
+    let text = |row: Option<&str>| row.map_or_else(|| "NULL".to_owned(), |row| format!("'{row}'"));
+    let (before, after, record) = (text(rows.before), text(rows.after), rows.record);
+    let (id, count) = (draft.id, rows.count);
     let does = format!(
-        "WITH RECURSIVE number (n) AS (SELECT {first} UNION ALL SELECT n + 1 FROM number WHERE n < {last}) \
-         INSERT INTO model_draft_change (draft, ordinal, at_utc_us, actor, source, record, key, after) \
-         SELECT '{id}', n, 0, '{{\"kind\":\"at_the_device\"}}', 'node', '{record}', \
-         printf('pt_%026d', n - {first}), '{after}' FROM number"
+        "WITH RECURSIVE number (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < {count}) \
+         INSERT INTO model_draft_change (draft, ordinal, at_utc_us, actor, source, record, key, before, after) \
+         SELECT '{id}', n + {first}, 0, '{{\"kind\":\"at_the_device\"}}', 'node', '{record}', \
+         printf('pt_%026d', n - 1), {before}, {after} FROM number"
     );
     by_hand(&site.folder, &does);
+    first + count
 }
 
-/// Neither the most changes nor the most bytes of such rows has more values than a plan reads.
-#[test]
-fn a_draft_full_of_ordinary_points_has_fewer_values_than_a_plan_reads() {
-    let row = fields(ordinary("AHU-12 supply air temperature 480"));
-    let (bytes, values) = (
-        canonical::write_row(&row, canonical::MAX_BYTES)
-            .unwrap()
-            .len(),
-        canonical::values_of(&row),
-    );
-    assert!((280..=320).contains(&bytes), "{bytes}");
-    assert!(
-        values * MOST_IN_A_DRAFT <= MOST_VALUES_IN_A_DRAFT,
-        "{values}"
-    );
-    assert!(
-        LARGEST_DRAFT / bytes * values <= MOST_VALUES_IN_A_DRAFT,
-        "{values}"
-    );
-}
-
-/// Each value is two bytes of text and takes many times that in memory.
-#[test]
-fn a_draft_with_more_values_than_a_plan_reads_is_refused_until_enough_is_taken_back() {
-    let list = |values: usize| format!(r#"{{"range":[{}1]}}"#, "1,".repeat(values - 3));
-    let mut site = Site::empty();
-    let draft = site.open(1);
-    let each = 32_000;
-    fill(&site, draft, 1..=31, ("point", &list(each)));
-    let rest = MOST_VALUES_IN_A_DRAFT - 31 * each;
-    fill(&site, draft, 32..=32, ("device", &list(rest)));
-    assert!(site.planned(draft).is_ok());
-    // One value more. A row of only one, which is the row itself.
-    fill(&site, draft, 33..=33, ("point_meaning", "{}"));
-    let too_much = PlanRefused::Draft(DraftRefused::TooMuch(Bound::ValuesInADraft));
-    assert_eq!(site.planned(draft), Err(too_much));
-    let draft = site.take_back(draft, 33);
-    assert!(site.planned(draft).is_ok());
-}
-
-/// What a row was takes as much memory as what it is to be.
-#[test]
-fn the_values_that_a_row_had_before_count_as_well() {
-    let row = format!(r#"{{"range":[{}1]}}"#, "1,".repeat(29_997));
-    let most = MOST_VALUES_IN_A_DRAFT / 30_000;
-    let mut site = Site::empty();
-    let draft = site.open(1);
-    fill(&site, draft, 1..=most, ("point", &row));
-    assert!(site.planned(draft).is_ok());
-    by_hand(
-        &site.folder,
-        "UPDATE model_draft_change SET before = replace(after, '1]', '2]') WHERE ordinal = 1",
-    );
-    let too_much = PlanRefused::Draft(DraftRefused::TooMuch(Bound::ValuesInADraft));
-    assert_eq!(site.planned(draft), Err(too_much));
+/// A section with so many rows, of the same keys as in [`fill`]. It is written into one text, so that not much is left
+/// over from here in what is measured.
+fn section(section: Section, record: &str, count: usize, row: &str) -> SectionDocument {
+    let mut text = String::with_capacity(count * (row.len() + 40) + 100);
+    text += &format!("{{\"{record}\":{{");
+    for number in 0..count {
+        let comma = if number == 0 { "" } else { "," };
+        write!(text, "{comma}\"pt_{number:026}\":{row}").unwrap();
+    }
+    text += "}}";
+    SectionDocument::with(section, text)
 }
 
 /// Each row is right, and all of them together are more than a section has room for. The plan says so before anybody
@@ -118,7 +95,7 @@ fn a_draft_that_makes_a_section_too_large_is_refused_until_enough_is_taken_back(
     let most = (canonical::MAX_BYTES - 11) / each;
     let mut site = Site::empty();
     let draft = site.open(1);
-    fill(&site, draft, 1..=most + 1, ("point", &row));
+    fill(&site, draft, 0, &new("point", most + 1, &row));
     let (section, reason) = (Section::Drivers, canonical::Reason::TooLong);
     let refused = DocumentRefused::Form(canonical::Refused { reason, at: None });
     let too_large = PlanRefused::Content { section, refused };
@@ -130,93 +107,317 @@ fn a_draft_that_makes_a_section_too_large_is_refused_until_enough_is_taken_back(
     assert!(sections[0].text().len() > canonical::MAX_BYTES - each);
 }
 
-/// Plans a draft with this many new points, as many rows that say what they mean, and an entry of the allow list for
-/// some of them. All of it is right.
-fn plan_of_new_points(count: usize, allowed: usize) {
-    let mut site = Site::empty();
-    site.head(
-        None,
-        &json!({ "device": { text_id::<kind::Device>(1): { "name": "AHU-12" } } }),
-    );
-    let draft = site.open(1);
-    let mut point = ordinary("AHU-12 supply air temperature 480");
+/// A point and what it means, with nothing wrong, as large as they are in the measurements of the revisions.
+fn point_and_meaning(name: &str) -> [String; 2] {
+    let mut point = ordinary(name);
     // These have no type of their own among the records for the tests.
     for untyped in ["address", "range", "enabled"] {
         point[untyped] = Value::String(canonical::write(&point[untyped]).unwrap());
     }
     drop(point.as_object_mut().unwrap().remove("tags"));
+    drop(point.as_object_mut().unwrap().remove("device"));
     let meaning = json!({
         "class": "Supply_Air_Temperature_Sensor",
         "owner": text_id::<kind::Equipment>(1),
         "source": "naming rule",
         "basis": "the name ends in SAT and the unit is a temperature",
     });
-    let [point, meaning] = [point, meaning].map(|row| canonical::write(&row).unwrap());
-    fill(&site, draft, 1..=count, ("point", &point));
-    fill(
-        &site,
-        draft,
-        count + 1..=2 * count,
-        ("point_meaning", &meaning),
-    );
-    let all = 2 * count + allowed;
-    fill(
-        &site,
-        draft,
-        2 * count + 1..=all,
-        ("allow_list_entry", "{}"),
-    );
+    [point, meaning].map(|row| canonical::write(&row).unwrap())
+}
+
+/// A site with this head and a draft with these rows.
+fn site_with(head: &[SectionDocument], rows: &[Rows<'_>]) -> (Site, DraftRef) {
+    let mut site = Site::empty();
+    if !head.is_empty() {
+        publish_on(&mut site.writer, None, head).unwrap();
+    }
+    let draft = site.open(1);
+    let mut count = 0;
+    for rows in rows {
+        count = fill(&site, draft, count, rows);
+    }
+    (site, draft)
+}
+
+/// Plans the draft and works out what is published of it, when somebody else has published `then` meanwhile.
+fn measure((mut site, draft): (Site, DraftRef), then: Option<&[SectionDocument]>) {
+    let base = site.writer.read(revision::Base::read).unwrap();
+    let head = base.weight_with(&[]).unwrap();
+    let load = site
+        .writer
+        .read(|moment| draft::texts(moment, draft.id))
+        .unwrap()
+        .weight();
     let (clock, start) = (Clock::system(), Clock::system().now());
-    let plan = site.plan(draft);
-    assert_eq!(plan.rows.len(), all);
-    assert!(plan.findings.is_empty(), "{}", plan.findings);
+    let plan = site.planned(draft);
     let planned = since(&clock, start);
-    assert_eq!(site.sections_for(&plan.token).unwrap().sections.len(), 3);
+    let plan = plan.map(|plan| (plan.token, plan.findings.first().len()));
     println!(
-        "{all} rows, {count} of them points: plan {planned:?}, with sections {:?}",
-        since(&clock, start)
+        "head {head}, changes {load}: {planned:?}, {:?}",
+        plan.as_ref().map(|it| it.1)
     );
+    let Ok((token, 0)) = plan else { return };
+    if let Some(then) = then {
+        publish_on(&mut site.writer, Some(1), then).unwrap();
+    }
+    let start = clock.now();
+    let sections = site.sections_for(&token);
+    let sections = sections.map(|it| it.sections.len());
+    println!("to publish {:?}, {sections:?}", since(&clock, start));
 }
 
 #[test]
 #[ignore = "it measures and checks nothing"]
 fn memory_of_nothing() {
-    plan_of_new_points(1, 1);
+    measure(
+        site_with(&[], &[new("point", 1, r#"{"name":"Fan"}"#)]),
+        None,
+    );
 }
 
 #[test]
 #[ignore = "it measures and checks nothing"]
 fn memory_of_the_most_points() {
+    measure(most_points(), None);
+}
+
+/// 60,000 changes on a site without a revision.
+fn most_points() -> (Site, DraftRef) {
     // No section has room for many more of these points.
     let points = 25_000;
-    plan_of_new_points(points, MOST_IN_A_DRAFT - 2 * points);
+    let [point, meaning] = point_and_meaning("AHU-12 supply air temperature 480");
+    let rows = [
+        new("point", points, &point),
+        new("point_meaning", points, &meaning),
+        new("allow_list_entry", MOST_IN_A_DRAFT - 2 * points, "{}"),
+    ];
+    site_with(&[], &rows)
+}
+
+/// How many points the head has of which a draft edits most.
+const POINTS: usize = 27_000;
+
+/// 24,000 edited points on a head of 27,000 with what they mean.
+fn edited_points() -> (Site, DraftRef) {
+    let [point, meaning] = point_and_meaning("AHU-12 supply air temperature 480");
+    let [after, _] = point_and_meaning("AHU-12 supply air temperature 481");
+    let head = [
+        section(Section::Drivers, "point", POINTS, &point),
+        section(Section::Model, "point_meaning", POINTS, &meaning),
+    ];
+    let edited = Rows {
+        before: Some(&point),
+        ..new("point", 24_000, &after)
+    };
+    site_with(&head, &[edited])
 }
 
 #[test]
 #[ignore = "it measures and checks nothing"]
-fn memory_of_the_most_values() {
-    let mut site = Site::empty();
-    let draft = site.open(1);
-    // Objects of one member in each other: nothing takes more for a value.
-    let deep = (0..27).fold("{}".to_owned(), |inside, _| format!("{{\"a\":{inside}}}"));
-    let values = 28;
-    let row = format!("{{\"range\":[{}]}}", vec![deep.as_str(); 300].join(","));
-    let rows = MOST_VALUES_IN_A_DRAFT / (300 * values + 2);
-    let half = rows / 2;
-    fill(&site, draft, 1..=half, ("point", &row));
-    fill(
-        &site,
-        draft,
-        half + 1..=2 * half,
-        ("point_meaning", &row.replace("range", "tags")),
+fn memory_of_edited_points() {
+    measure(edited_points(), None);
+}
+
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_edited_points_on_a_head_that_moved() {
+    let [point, _] = point_and_meaning("AHU-12 supply air temperature 480");
+    let theirs = section(Section::Drivers, "point", POINTS + 1, &point);
+    measure(edited_points(), Some(&[theirs]));
+}
+
+/// A row that takes the most memory for its length: objects of one member in each other, as deep as a row may be.
+fn heaviest_row(objects: usize) -> String {
+    let deep = (0..5).fold("{}".to_owned(), |inside, _| format!("{{\"\":{inside}}}"));
+    format!(
+        "{{\"range\":[{}]}}",
+        vec![deep.as_str(); objects / 5].join(",")
+    )
+}
+
+/// The heaviest head, and a draft that is new and as heavy as may be beside it.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_head() {
+    let row = heaviest_row(1000);
+    let each = crate::load::weight(&row);
+    let count = (HEAVIEST_HEAD - 1_000_000) / each;
+    let sections = [
+        (Section::Drivers, "point"),
+        (Section::Model, "point_meaning"),
+        (Section::Access, "role"),
+        (Section::Command, "allow_list_entry"),
+    ];
+    let head = sections.map(|(it, record)| section(it, record, count / 4, &row));
+    let new = new(
+        "device",
+        (HEAVIEST_LOAD - HEAVIEST_HEAD) / (each + 600),
+        &row,
     );
-    let (clock, start) = (Clock::system(), Clock::system().now());
-    let answer = site.planned(draft);
-    println!(
-        "{} values, {} bytes: {:?}, {:?}",
-        2 * half * (300 * values + 2),
-        2 * half * row.len(),
-        since(&clock, start),
-        answer.map(|plan| (plan.rows.len(), plan.findings.first().len()))
+    measure(site_with(&head, &[new]), None);
+}
+
+/// The heaviest draft of new rows, on a site without a revision.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_new_rows() {
+    let row = heaviest_row(1000);
+    let count = HEAVIEST_LOAD / (crate::load::weight(&row) + 600);
+    measure(site_with(&[], &[new("point", count, &row)]), None);
+}
+
+/// The heaviest draft of edited rows, which are in memory three times.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_edited_rows() {
+    let row = heaviest_row(1000);
+    let after = row.replacen("[{", "[1,{", 1);
+    let count = HEAVIEST_LOAD / 3 / (crate::load::weight(&row) + 600);
+    let head = section(Section::Drivers, "point", count, &row);
+    let edited = Rows {
+        before: Some(&row),
+        ..new("point", count, &after)
+    };
+    measure(site_with(&[head], &[edited]), None);
+}
+
+/// The most rows, each with as many small values as fit.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_most_rows() {
+    let of = |members: usize| {
+        let members = (0..members).map(|at| format!("\"{}\":1", char::from(b'0' + at as u8)));
+        format!("{{{}}}", members.collect::<Vec<_>>().join(","))
+    };
+    let members = (1..60)
+        .take_while(|it| MOST_IN_A_DRAFT * (crate::load::weight(&of(*it)) + 600) < HEAVIEST_LOAD);
+    let row = of(members.last().unwrap());
+    measure(site_with(&[], &[new("point", MOST_IN_A_DRAFT, &row)]), None);
+}
+
+/// A head of nothing but the shortest rows there are, and one of nothing but text.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_a_head_of_the_shortest_rows() {
+    let rows = 220_000;
+    let head = [
+        section(Section::Command, "allow_list_entry", rows, "{}"),
+        section(Section::Drivers, "point", rows, "{}"),
+    ];
+    measure(site_with(&head, &[new("device", 1, "{}")]), None);
+}
+
+/// The shortest rows with nothing wrong, which take the most for their length, and other ones for them.
+const SHORT: [(Section, &str, [&str; 2]); 2] = [
+    (
+        Section::Drivers,
+        "point",
+        [r#"{"name":"F"}"#, r#"{"name":"G"}"#],
+    ),
+    (
+        Section::Access,
+        "role",
+        [r#"{"rights":["r"]}"#, r#"{"rights":["s"]}"#],
+    ),
+];
+
+/// So many short rows in each of the two sections.
+fn short_rows(count: usize) -> [SectionDocument; 2] {
+    SHORT.map(|(it, record, [row, _])| section(it, record, count, row))
+}
+
+/// What the rows of [`short_rows`] take for each that both sections have, and what an edit of both takes.
+fn weights_of_short_rows() -> [usize; 2] {
+    let head = short_rows(1000).map(|it| it.weight()).into_iter();
+    let edits = SHORT.iter().flat_map(|(_, _, rows)| rows);
+    let edits = edits.map(|row| crate::load::weight(row) + crate::load::ROW / 2);
+    [head.sum::<usize>() / 1000, edits.sum()]
+}
+
+/// A site with so many short rows in both sections, and a draft that edits so many in both.
+fn edited_short_rows(count: usize, edits: usize) -> (Site, DraftRef) {
+    let edits = SHORT.map(|(_, record, [row, after])| Rows {
+        before: Some(row),
+        ..new(record, edits, after)
+    });
+    site_with(&short_rows(count), &edits)
+}
+
+/// The heaviest head that is right, and a draft that edits as many of its rows as may be.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_head_that_is_right() {
+    let [each, edit] = weights_of_short_rows();
+    let count = HEAVIEST_HEAD / each;
+    let edits = (HEAVIEST_LOAD - count * each) / edit - 1;
+    measure(edited_short_rows(count, edits), None);
+}
+
+/// The heaviest two heads that are right, which a publish on one that has moved compares, and the draft beside them.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_head_that_moved() {
+    let [each, edit] = weights_of_short_rows();
+    let edits = 5_000;
+    let count = (HEAVIEST_LOAD - edits * edit) / each / 2 - 2;
+    measure(
+        edited_short_rows(count, edits),
+        Some(&short_rows(count + 1)),
     );
+}
+
+/// What so many rows take in a section, worked out from a few, so that nothing large is made before what is measured.
+fn weight_of_rows(it: Section, record: &str, count: usize, row: &str) -> usize {
+    section(it, record, 1000, row).weight().div_ceil(1000) * count
+}
+
+/// A role with so many rights, of which the first is another one when it is edited.
+fn role(rights: usize, is_edited: bool) -> String {
+    let first = if is_edited { b'z' } else { b'a' };
+    let others = (1..rights).map(|at| b'a' + at as u8);
+    let rights = std::iter::once(first).chain(others);
+    let rights = rights.map(|it| format!("\"{}\"", char::from(it)));
+    format!("{{\"rights\":[{}]}}", rights.collect::<Vec<_>>().join(","))
+}
+
+/// The most rows that a draft can have, all of them edited roles that are right, on a head with as many others as there is
+/// room for.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_edited_rows_that_are_right() {
+    let count = MOST_IN_A_DRAFT;
+    let of = |rights| {
+        let [row, after] = [false, true].map(|it| role(rights, it));
+        let head = weight_of_rows(Section::Access, "role", count, &row);
+        let drafted = [&row, &after].map(|row| crate::load::weight(row));
+        let load = head + count * (crate::load::ROW + drafted.iter().sum::<usize>());
+        (row, after, head, load)
+    };
+    let fitting = (1..26).map(of).take_while(|it| it.3 < HEAVIEST_LOAD);
+    let (row, after, head, load) = fitting.last().unwrap();
+    let others = (HEAVIEST_LOAD - load) / head.div_ceil(count);
+    let head = section(Section::Access, "role", count + others, &row);
+    let edited = Rows {
+        before: Some(&row),
+        ..new("role", count, &after)
+    };
+    measure(site_with(&[head], &[edited]), None);
+}
+
+/// The most rows that a draft can have, all of them new and right, as heavy as the head may be that comes of them: half of
+/// them roles with the most rights that their section has room for, and half of them points with long names.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_new_rows_that_are_right() {
+    let count = MOST_IN_A_DRAFT / 2;
+    let role = role(canonical::MAX_VALUES / count - 3, false);
+    let point = |letters: usize| format!("{{\"name\":\"{}\"}}", "n".repeat(letters));
+    let head = |letters| {
+        weight_of_rows(Section::Drivers, "point", count, &point(letters))
+            + weight_of_rows(Section::Access, "role", count, &role)
+    };
+    let letters = (1..225).take_while(|it| head(*it) < HEAVIEST_HEAD).last();
+    let point = point(letters.unwrap());
+    let rows = [new("point", count, &point), new("role", count, &role)];
+    measure(site_with(&[], &rows), None);
 }

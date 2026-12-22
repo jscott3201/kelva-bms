@@ -70,10 +70,14 @@
 //! One that is not declared at all is refused in a [document](crate::document) and by [`Record::operated`], so
 //! there is no way to store it.
 
+mod classes;
+
 use std::error::Error;
 use std::fmt;
 
 use kelva_base::id::EntityKind;
+
+pub use self::classes::{ClassCounts, Classes};
 
 use crate::section::Section;
 use crate::value::{KeyType, ValueType, visible};
