@@ -1,13 +1,12 @@
 //! What a draft would do to the site configuration, and what is published of it.
 //!
-//! [`plan`] is a dry run: it compares, checks and changes nothing. It puts the changes of a draft on the head, compares
+//! A [`Plan`] is a dry run: it compares, checks and changes nothing. It puts the changes of a draft on the head, compares
 //! the two row by row, and checks the result [as a whole](crate::check). Nothing of it is stored. It is named by a
 //! [`PlanToken`]: the draft and its revision, the head and its digest, the digest of the changes and their classes.
 //!
-//! [`to_publish`] takes that name back from whoever has read the plan and wants it published. It works all of it out once
-//! more, and gives the sections of the next revision, or says why there is none.
-//!
-//! Both can take [much memory](crate::load), so whoever calls them does one at a time.
+//! Whoever has read the plan and wants it published gives that name back. All of it is worked out once more then, and what
+//! comes out is what [to publish](ToPublish), or [why there is nothing](PlanRefused). The [publisher](crate::publish) does
+//! both, one at a time, because either can take [much memory](crate::load).
 //!
 //! # The class of a change
 //!
@@ -28,10 +27,8 @@
 //! [three values](PlannedField) there: what the author read, what the head has by now, and what the draft would set. It
 //! goes on doing so when the author edits the row once more, until those changes are taken back and made again.
 //!
-//! The sections that come out belong to one head, which comes with them. [`publish`](crate::revision::publish) refuses
-//! them on any other one, and [`published`](crate::draft::published) refuses a draft that somebody has changed since.
-//! Both are in one change of the store, and so nothing can move in between that nobody notices. Whoever is refused
-//! there asks here again.
+//! The sections that come out belong to one head, which comes with them. The change that publishes them refuses any other
+//! one, and a draft that somebody has changed since. So nothing can move in between that nobody notices.
 //!
 //! # Other drafts
 //!
@@ -216,8 +213,20 @@ pub struct ToPublish {
     pub draft: DraftRef,
     /// The head that the sections are for.
     pub base: Base,
+    /// The digest of all changes of the draft, from the same read of the store.
+    pub changes: Digest,
+    /// Every row that the draft changes, with the classes of the change.
+    pub rows: Vec<(RowId, Classes)>,
     /// The sections that are other ones then, each whole.
     pub sections: Vec<SectionDocument>,
+}
+
+impl ToPublish {
+    /// How many rows of each class it changes.
+    #[must_use]
+    pub fn classes(&self) -> ClassCounts {
+        self.rows.iter().map(|(_, classes)| *classes).collect()
+    }
 }
 
 /// Without what the sections say, because this goes into the log.
@@ -228,6 +237,8 @@ impl fmt::Debug for ToPublish {
         f.debug_struct("ToPublish")
             .field("draft", &self.draft)
             .field("base", &self.base.number())
+            .field("changes", &self.changes)
+            .field("rows", &self.rows.len())
             .field("sections", &sections.collect::<Vec<_>>())
             .finish()
     }
@@ -235,25 +246,26 @@ impl fmt::Debug for ToPublish {
 
 /// What a site is held to.
 #[derive(Clone, Copy)]
-struct Rules {
+pub(crate) struct Rules {
     /// The records that there are.
-    declared: &'static [Record],
+    pub(crate) declared: &'static [Record],
     /// How much a plan or a publish loads at most.
-    heaviest_load: usize,
+    pub(crate) heaviest_load: usize,
     /// How large a head is at most.
-    heaviest_head: usize,
+    pub(crate) heaviest_head: usize,
 }
 
 impl Rules {
     /// Those of the node.
-    const OF_THE_NODE: Self = Self {
+    pub(crate) const OF_THE_NODE: Self = Self {
         declared: RECORDS,
         heaviest_load: HEAVIEST_LOAD,
         heaviest_head: HEAVIEST_HEAD,
     };
 }
 
-/// The plan of the draft with this id, as it is now, on the head.
+/// The plan of the draft with this id, as it is now, on the head, and what would be published of it: nothing while there
+/// is a finding, or when it changes nothing.
 ///
 /// It reads whole sections, and the changes of other drafts. Ask for it in a [read](kelva_base::store::Writer::read),
 /// which keeps nobody from writing, and never in a change.
@@ -263,12 +275,11 @@ impl Rules {
 /// [`PlanRefused::Draft`] when the draft is not open or cannot be read, [`PlanRefused::Unreadable`] when the head cannot,
 /// and those that say that there is too much. What is wrong with the changes themselves is in the
 /// [findings](Plan::findings).
-pub fn plan(moment: &Transaction<'_>, draft: DraftId) -> Result<Plan, PlanRefused> {
-    plan_of(&Rules::OF_THE_NODE, moment, draft)
-}
-
-/// Like [`plan`], by these rules.
-fn plan_of(rules: &Rules, moment: &Transaction<'_>, draft: DraftId) -> Result<Plan, PlanRefused> {
+pub(crate) fn plan_of(
+    rules: &Rules,
+    moment: &Transaction<'_>,
+    draft: DraftId,
+) -> Result<(Plan, Option<ToPublish>), PlanRefused> {
     let declared = rules.declared;
     let found = draft::read_open(moment, draft)?;
     let base = Base::read(moment)?;
@@ -286,13 +297,24 @@ fn plan_of(rules: &Rules, moment: &Transaction<'_>, draft: DraftId) -> Result<Pl
         open_ends.extend(places.into_iter().flatten());
     }
     let site = Rows::of(moment, base.digests());
-    let Changed { rows, findings, .. } = changed(rules, site, drafted, &base)?;
+    let Changed {
+        rows,
+        sections,
+        findings,
+    } = changed(rules, site, drafted, &base)?;
     let token = PlanToken {
         draft: found.at,
         head: base.digests().map(HeadRef::from),
         changes,
         classes: rows.iter().map(|it| it.classes).collect(),
     };
+    let to_publish = (!sections.is_empty()).then(|| ToPublish {
+        draft: found.at,
+        base,
+        changes,
+        rows: classes(&rows),
+        sections,
+    });
     // What the rows are to be went into the site, which is gone by now. To have them twice at a time would take twice the
     // memory.
     let drafted = draft::texts(moment, draft)?.drafted().zip(rows);
@@ -308,14 +330,15 @@ fn plan_of(rules: &Rules, moment: &Transaction<'_>, draft: DraftId) -> Result<Pl
         })
     });
     let rows = rows.collect::<Result<Vec<_>, DraftRefused>>()?;
-    Ok(Plan {
+    let plan = Plan {
         token,
         title: found.title,
         other_drafts: others::find(moment, draft, &rows)?,
         rows,
         findings,
         not_checked: open_ends,
-    })
+    };
+    Ok((plan, to_publish))
 }
 
 /// What to publish for the plan with this name, on the head that there is now.
@@ -328,12 +351,7 @@ fn plan_of(rules: &Rules, moment: &Transaction<'_>, draft: DraftId) -> Result<Pl
 ///
 /// [`PlanRefused`]. What may be published is planned again then. On a head that moved, any finding refuses, whether the
 /// plan had it or not.
-pub fn to_publish(moment: &Transaction<'_>, plan: &PlanToken) -> Result<ToPublish, PlanRefused> {
-    to_publish_of(&Rules::OF_THE_NODE, moment, plan)
-}
-
-/// Like [`to_publish`], by these rules.
-fn to_publish_of(
+pub(crate) fn to_publish_of(
     rules: &Rules,
     moment: &Transaction<'_>,
     plan: &PlanToken,
@@ -406,6 +424,8 @@ fn to_publish_of(
     Ok(ToPublish {
         draft,
         base,
+        changes: plan.changes,
+        rows: classes(&rows),
         sections,
     })
 }
@@ -413,6 +433,11 @@ fn to_publish_of(
 /// By how much `found` is more than there may be.
 fn more_than(most: usize, found: usize) -> Option<usize> {
     found.checked_sub(most).filter(|by| *by > 0)
+}
+
+fn classes(rows: &[ChangedRow]) -> Vec<(RowId, Classes)> {
+    let rows = rows.iter().map(|it| (it.row.clone(), it.classes));
+    rows.collect()
 }
 
 /// What comes of a draft on a head.
@@ -669,4 +694,4 @@ fn megabytes(bytes: usize) -> String {
 impl Error for PlanRefused {}
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

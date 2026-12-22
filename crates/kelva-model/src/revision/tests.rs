@@ -75,7 +75,7 @@ pub(crate) fn by_hand(folder: &Folder, does: &str) {
     other.execute_batch(does).unwrap();
 }
 
-fn build() -> Build {
+pub(crate) fn build() -> Build {
     let pins = [("engine", "2fc24871"), ("library", "37b6f1f4")];
     let pins = pins.map(|(name, pin)| (name.to_owned(), pin.to_owned()));
     Build {

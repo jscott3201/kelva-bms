@@ -11,7 +11,8 @@
 //! draft and a number that counts from 1. One that somebody takes back is marked, with who did it and when, and stays.
 //!
 //! The [journal](kelva_base::journal) has an entry when a draft is opened and when it is discarded, stored with it or
-//! not at all. A draft that is [published] gets none here: the entry of the publication names it. The
+//! not at all. A draft that is published gets none here: the entry of the
+//! [publication](crate::publish) names it, and [a read](changes) holds the changes against that one. The
 //! changes have none either, because their own rows say who made them and when.
 //!
 //! # Every step in two parts
@@ -53,6 +54,7 @@
 //! says so.
 
 mod digest;
+mod entry;
 mod refused;
 mod table;
 
@@ -65,6 +67,8 @@ use rusqlite::Transaction;
 use serde_json::{Value, json};
 
 pub(crate) use self::digest::digest;
+pub(crate) use self::entry::publication;
+pub use self::entry::{NotAsPublished, altered_since};
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
 pub(crate) use self::table::{numbers_and_rows, other_open, texts};
@@ -596,8 +600,8 @@ impl Prepared {
 
 /// Says of `draft` that it is the revision with these digests. Nothing else makes a draft a published one.
 ///
-/// It belongs in the change in which its caller [publishes](crate::revision::publish) the revision that was made from
-/// this draft, and nowhere else. It sees only that the revision is the head, and not what that was made from: called on
+/// It belongs in the change in which the [publisher](crate::publish) makes the revision from this draft, and nowhere
+/// else. It sees only that the revision is the head, and not what that was made from: called on
 /// its own, it would take a head that somebody has published for something else.
 ///
 /// It writes no entry into the journal, because the one of the publication names the draft.
@@ -607,7 +611,7 @@ impl Prepared {
 /// [`DraftRefused`], also when somebody has changed the draft since the sections of the revision were made.
 /// [`DraftRefused::NotTheHead`] when the revision is not the head, and [`DraftRefused::IsAnotherDraft`] when another draft
 /// is this revision already. The change is to be given up then, and the revision with it.
-pub fn published(
+pub(crate) fn published(
     change: &Transaction<'_>,
     draft: DraftRef,
     revision: &Digests,
@@ -671,19 +675,27 @@ pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
 }
 
+/// Some of the changes of a draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// The changes, in their order.
+    pub changes: Vec<DraftChange>,
+    /// That these are not what was published: the draft is altered since. Whoever shows the changes shows this with
+    /// them. It is `None` for a draft that is not published, because nobody can tell there.
+    pub altered: Option<NotAsPublished>,
+}
+
 /// The changes of the draft with this id after the one with the number `after`, in their order, also those that were
 /// taken back. `after` is 0 for the first ones, and then the last number that came, until nothing comes.
 ///
-/// At most [`LONGEST_PAGE`] come at a time, and fewer when they have [`LARGEST_CALL`] bytes before that.
+/// At most [`LONGEST_PAGE`] come at a time, and fewer when they have [`LARGEST_CALL`] bytes before that. Of a published
+/// draft all changes are held against the journal each time, also those that are not in the page.
 ///
 /// # Errors
 ///
-/// Those of [`read`](fn@read). A page that would leave out a change, or have one that is altered, is an error.
-pub fn changes(
-    moment: &Transaction<'_>,
-    id: DraftId,
-    after: u64,
-) -> Result<Vec<DraftChange>, DraftRefused> {
+/// Those of [`read`](fn@read). A page that would leave out a change, or have one that the node cannot have written, is an
+/// error.
+pub fn changes(moment: &Transaction<'_>, id: DraftId, after: u64) -> Result<Page, DraftRefused> {
     changes_of(RECORDS, moment, id, after)
 }
 
@@ -693,10 +705,13 @@ fn changes_of(
     moment: &Transaction<'_>,
     id: DraftId,
     after: u64,
-) -> Result<Vec<DraftChange>, DraftRefused> {
-    read(moment, id)?;
+) -> Result<Page, DraftRefused> {
+    let draft = read(moment, id)?;
     let after = i64::try_from(after).unwrap_or(i64::MAX);
-    table::changes(declared, moment, id, after)
+    Ok(Page {
+        changes: table::changes(declared, moment, id, after)?,
+        altered: altered_since(moment, &draft)?,
+    })
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 //! The site revisions: the one stream of numbered revisions that all site configuration is in.
 //!
 //! A revision has the [document](crate::document) of every [section](crate::section), a digest for each, and one
-//! digest over the list of those. [`publish`] adds the next one, and nothing in the node changes or removes one.
+//! digest over the list of those. A [publish](crate::publish) adds the next one, and nothing in the node changes or
+//! removes one.
 //!
 //! # The tables
 //!
@@ -45,10 +46,10 @@
 //!
 //! # Outside of a transaction
 //!
-//! Everything here runs in a transaction of the caller. For [`publish`] it is that of a
-//! [change](kelva_base::store::Writer::change), in which the caller can store what belongs to the revision with
-//! it. A document is made before that, and those that stay are [read](Base) before that, because the lock of the change
-//! is that of the whole node store.
+//! Everything here runs in a transaction of the caller. The next revision is stored in a
+//! [change](kelva_base::store::Writer::change), with the draft that it was and its entry in the journal. Its documents
+//! are made before that, and those that it keeps are [read](Base) before that, because the lock of the change is that of
+//! the whole node store.
 
 mod row;
 
@@ -92,7 +93,7 @@ pub struct Build {
 
 /// What is to become the next revision. Its debug form shows no more than that of a [`RevisionRecord`].
 #[derive(Clone, Copy)]
-pub struct Publication<'a> {
+pub(crate) struct Publication<'a> {
     /// The head that this was made and checked against.
     pub base: &'a Base,
     /// When it is published.
@@ -165,8 +166,8 @@ impl Digests {
 
 /// The head as the base of the next revision: each section of it was read and held against its digest.
 ///
-/// That takes time, so it is done before the change that publishes. [`publish`] takes a section that nobody touches from
-/// one of these and from nowhere else, and so whoever is told of a new revision can read it. Somebody who
+/// That takes time, so it is done before the change that publishes. That one takes a section that nobody touches from one
+/// of these and from nowhere else, and so whoever is told of a new revision can read it. Somebody who
 /// alters the file by hand after this reading is not noticed there, as nobody is who does it after the publication.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Base {
@@ -312,7 +313,7 @@ impl Revision {
 /// # Errors
 ///
 /// [`NotPublished`]. The change is to be given up then.
-pub fn publish(
+pub(crate) fn publish(
     change: &Transaction<'_>,
     publication: &Publication<'_>,
 ) -> Result<Digests, NotPublished> {
@@ -340,6 +341,17 @@ pub fn publish(
     }
     row.insert(change)?;
     row.digests().map_err(NotPublished::Unreadable)
+}
+
+/// What will name the revision that [`publish`] makes of `publication`, for whoever has to say so before the change.
+///
+/// # Errors
+///
+/// Those of [`publish`] that come from the publication and not from the store.
+pub(crate) fn digests_of(publication: &Publication<'_>) -> Result<Digests, NotPublished> {
+    next(publication)?
+        .digests()
+        .map_err(NotPublished::Unreadable)
 }
 
 /// The row of the revision that comes of `publication`. It needs nothing of the store.

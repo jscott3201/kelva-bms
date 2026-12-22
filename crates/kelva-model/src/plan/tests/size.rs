@@ -182,7 +182,7 @@ fn memory_of_the_most_points() {
 }
 
 /// 60,000 changes on a site without a revision.
-fn most_points() -> (Site, DraftRef) {
+pub(crate) fn most_points() -> (Site, DraftRef) {
     // No section has room for many more of these points.
     let points = 25_000;
     let [point, meaning] = point_and_meaning("AHU-12 supply air temperature 480");
@@ -198,7 +198,7 @@ fn most_points() -> (Site, DraftRef) {
 const POINTS: usize = 27_000;
 
 /// 24,000 edited points on a head of 27,000 with what they mean.
-fn edited_points() -> (Site, DraftRef) {
+pub(crate) fn edited_points() -> (Site, DraftRef) {
     let [point, meaning] = point_and_meaning("AHU-12 supply air temperature 480");
     let [after, _] = point_and_meaning("AHU-12 supply air temperature 481");
     let head = [

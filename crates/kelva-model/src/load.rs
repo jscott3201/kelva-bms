@@ -18,13 +18,13 @@ use crate::draft::{LARGEST_CALL, MOST_IN_A_CALL};
 ///
 /// | What is planned and published | MB |
 /// | --- | --- |
-/// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 131 |
+/// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 136 |
 /// | 24,000 edited points on a head with 27,000 points and what they mean | 153 |
-/// | The same on a head that has moved | 159 |
-/// | The heaviest new rows, as many as there can be | 160 |
+/// | The same on a head that has moved | 160 |
+/// | The heaviest new rows, as many as there can be | 167 |
 /// | The heaviest two heads that a publish compares | 196 |
-/// | The heaviest head with the most edits beside it | 216 |
-/// | The heaviest edited rows, as many as there can be | 238 |
+/// | The heaviest head with the most edits beside it | 222 |
+/// | The heaviest edited rows, as many as there can be | 242 |
 ///
 /// Rows that are not right can be heavier for their length, and nothing is published of them:
 ///
