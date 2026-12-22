@@ -77,7 +77,7 @@ Nothing is interpolated or filled in storage. Filling is a choice a reader makes
 
 ## Collection
 
-The recommendation is that every enabled point is recorded from the moment it is enabled, with a policy chosen from its class, and that a person changes the policy only where the default is wrong. This is owner question 1.
+The recommendation is that every enabled point is recorded from the publish that enables it, with a policy chosen from its class, and that a person changes the policy only where the default is wrong. This is owner question 1.
 
 In some building management systems (BMS) a point has no history until someone adds one to it, and each history has a record capacity that rolls over. That costs engineering hours and loses data nobody thought to trend. With no retention cap on site, the cheaper mistake is to record too much.
 
@@ -357,7 +357,7 @@ Nothing moves from the left column to the right later. The commercial side is bu
 
 ## History as replay frames
 
-Stored history becomes replay input through one adapter in `kelva-history` that produces the columns the engine’s replay crate already accepts. This section answers AIO-62.
+Stored history becomes replay input through one adapter in `kelva-history` that produces the columns the engine’s replay crate already accepts. The run itself belongs to `kelva-runtime`, which defines the frame source as a port; the adapter implements it and the node binary joins the two, so the runtime never depends on history ([runtime-host.md](runtime-host.md), AIO-916). This section answers AIO-62.
 
 The engine side is fixed and not touched: `oce-replay` takes frames as rows by input slot, `(t, values)` with a missing value allowed, from owned typed columns, a bounded CSV reader or per-input change lists. `oce-verify` runs the commissioning comparison from CSV bytes. Both were read at engine `a6f44d6f`.
 

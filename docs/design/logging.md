@@ -104,7 +104,7 @@ values most likely to carry a secret have types whose written form is already sa
 | URL | Scheme, host, port and path; userinfo dropped; each query value replaced by `***` |
 | HTTP request | The route template (`/api/points/{id}`), never the raw path or query; header names, never header values |
 | Error chain | Each cause's typed kind and the register's text; the source error's own text only when its type is declared safe |
-| Exchange record | The driver's record with password parameters (DeviceCommunicationControl, ReinitializeDevice) removed before it reaches the record type |
+| Exchange record | The driver's record with its secrets removed before it reaches the record type: BACnet password parameters (DeviceCommunicationControl, ReinitializeDevice), SNMP community strings, and SNMP v3 authentication and privacy keys |
 | Destination answer | Status code and a closed error kind, never the body |
 
 Never logged in any form: an OpenID Connect `code` or token, a session cookie, a custom header value, the
@@ -114,7 +114,7 @@ configuration notes say; it is written straight to those two places and never th
 never reaches the log store, a destination or the journal copy.
 
 Protocol stacks stay out by default, as v0.1 decided. A driver may forward a stack's events for one
-network at debug, during a raise, through a bridge that rate-limits them, strips password parameters and
+network at debug, during a raise, through a bridge that rate-limits them, strips the same secrets and
 marks their text as field text.
 
 **Cleaning.** Field text is cleaned with `kelva-base`'s field-text classes when it is written, and again
@@ -413,7 +413,7 @@ cases 78 to 81 join the settings register.
 | --- | --- | --- | --- |
 | LG1 | A device floods a network and the driver logs thousands of events a second | Never block a writer; repeated events summarised; warn and worse kept through the reserved lane | AIO-798 |
 | LG2 | A device name holds a line break, an RFC 5424 bracket, an escape, a C1 control or a bidirectional override | Keep it as a field, never in a message; cleaned at write and at every terminal; escaped in syslog; never a second record | AIO-798, AIO-806 |
-| LG3 | A secret reaches a log call, classed or misclassed: a URL with userinfo, a token in a query, a DeviceCommunicationControl password in an exchange record, an OpenID Connect code, a header value, a destination's error body | Fail the build for class secret; the self-redacting types write none of them | AIO-798 |
+| LG3 | A secret reaches a log call, classed or misclassed: a URL with userinfo, a token in a query, a DeviceCommunicationControl password or, once the SNMP driver ships, a community string or v3 key in an exchange record, an OpenID Connect code, a header value, a destination's error body | Fail the build for class secret; the self-redacting types write none of them | AIO-798 |
 | LG4 | A 7-day raise is forgotten | End by itself; banner and health until then | AIO-800 |
 | LG5 | The disk fills | Stop the log store at its own floor, before history and the journal; warnings reach the system journal | AIO-799 |
 | LG6 | A power cut mid-segment | Keep every synced record; skip the torn tail with a gap record; a new epoch | AIO-799 |

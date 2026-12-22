@@ -50,7 +50,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | Class | Members | On a panic, a stall or an unasked end | When it keeps failing |
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
-| Restartable core child | One driver network; one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds once, then parks (AIO-195) | Network: down, points down, alarm. Instance: parked |
+| Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds once, then parks (AIO-195) | Network: down, points down, alarm. Instance: parked |
 | Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part.not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 
@@ -290,10 +290,11 @@ Work is protected in this order and shed from the bottom:
 3. Alarm evaluation and the journal.
 4. Fault rules and history writes; history writes down its gaps.
 5. API reads and streams, notifications, reports, diagnostics, graph builds and live logic reads ([graph-views.md](graph-views.md)), agents.
+6. Replay runs, the first thing shed: a running one is paused, and a new one is refused with the reason ([histories.md](histories.md)).
 
 Each signal is a health point: how late each runtime's heartbeat runs, worker busy share and global queue depth from
 Tokio's stable runtime metrics, scan load, queue depths and drop counts, writer lag, and memory against the unit's
-`MemoryHigh`. When the service runtime runs late past a limit, the API answers new calls of the last group (reads, streams,
+`MemoryHigh`. When the service runtime runs late past a limit, the API answers new calls of the last two groups (replay, reads, streams,
 reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`, the outbox
 holds notifications in its bounded queue, slow stream readers are cut off as the API note already says, and the
 reserved lane still passes.
