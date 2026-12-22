@@ -103,6 +103,9 @@ decision, the note wins: tell the lead so this file is corrected.
   a request shows the node's plan first, which says whether the air keeps running for others. The
   occupant reference and caller text show only with the right to them. Request types are edited on
   their own page in Settings (`occupant-services.md`).
+- A PDF is opened only for a floor plan picture (v0.8.1), in a worker inside the sealed frame, never in
+  the workspace page and never on the node. The page takes back pixels, a page count and an error code,
+  makes the PNG itself, keeps the clock and stops the worker before it removes the frame (AIO-1066).
 - Phones use the same responsive workspace, installable, with no offline building data. A phone keeps
   only the person's own unsent observations, instrument readings, notes and photos, sent once with
   the time typed and the time received. Commands, test writes, releases, acknowledgements,

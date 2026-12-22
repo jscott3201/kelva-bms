@@ -151,7 +151,7 @@ TLS on the HTTPS listener is version 1.3 only by default, with hybrid post-quant
 
 The workspace is served under rules the operator workspace note (AIO-175) relies on:
 
-- **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; the page cannot be framed by another site. HSTS is sent on every response.
+- **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; the page cannot be framed by another site. One static page has a policy of its own, stricter than this: the sealed frame that draws a page of a PDF, from v0.8.1. It is sandboxed, may connect to nothing, and holds one script that the policy names by its hash ([operator-workspace.md](operator-workspace.md), “A page of a PDF as the picture”). HSTS is sent on every response.
 - **Session cookie:** `__Host-` prefixed, `Secure`, `HttpOnly`, `SameSite=Strict`, holding only the opaque session id (AIO-17). The workspace keeps no token in browser storage.
 - **Uploads:** images (floor plans, photos) are raster only (PNG, JPEG, WebP, at most 8 MB and 8,000 px a side), and the node decodes each in the limited child process and keeps only the image it wrote itself; SVG and anything else are refused. A PDF (at most 50 MB) is kept as it came, never parsed, and always sent as a download. An upload is one raw `application/octet-stream` body with a stated length, never a form ([file-store.md](file-store.md)).
 - **Stop switch reset:** with node administration, behind the Administrator right and a fresh sign-in, never in the header.

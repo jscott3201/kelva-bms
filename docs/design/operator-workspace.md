@@ -24,6 +24,8 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended on 2026-12-21 (owner, AIO-924).** From v0.8.1 a person can issue a findings report on chosen fault cases ([fault-detection.md](fault-detection.md), “The findings report”). The report shape gains a statement, blocks and a self-contained HTML file for the kinds that ask for one (“One report view”).
 
+**Amended on 2026-12-22 (design lead; AIO-1066).** A person may pick a PDF and use one of its pages as the floor plan picture, from v0.8.1. The PDF opens in a sealed frame and never reaches the node (“A page of a PDF as the picture”).
+
 ## Summary
 
 The operator workspace is one web application, served by the node, that shows the building by place and puts what needs a person first. It is built from six shared parts that every screen reuses (the shell, the point display, the “why” panel, the attention list, the trend view and the report view), so a value, an alarm or a report looks and behaves the same everywhere. The engineering workspace (AIO-176) builds on the same shell and parts.
@@ -201,11 +203,45 @@ Templates are code and data shipped with the node release, versioned with it. Si
 
 A floor plan is an uploaded image of one floor or space with markers placed on it.
 
-- **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side (about 7,000 by 7,000 for a picture with transparency, which takes more memory), checked by the node on upload and kept in its file store, as every image is ([file-store.md](file-store.md)). SVG is refused in the first release because it can carry script; a person exports the drawing to PNG.
+- **Image.** PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side (about 7,000 by 7,000 for a picture with transparency, which takes more memory), checked by the node on upload and kept in its file store, as every image is ([file-store.md](file-store.md)). SVG is refused in the first release because it can carry script; a person exports the drawing to PNG. From a PDF, a person chooses a page and the workspace makes the picture (next section).
 - **Markers.** Each marker is a point or a space, at a position stored as fractions of the image’s width and height, with an optional short label. A space marker shows that space’s representative value, usually its temperature.
 - **Colour by value.** A marker is coloured against a band: the space’s setpoint plus or minus its deadband where both exist, otherwise the point’s display range. The value is always printed in the marker as well, so colour is never the only signal. A marker whose value is not ok, or a page that is not live, is grey and hatched with its age.
 - **Editing.** Placing markers is a presentation edit: live, journaled, with the Edit floor plans right, and saved as a numbered revision with author and time (owner question 2). Floor plans and their markers are part of the configuration export and the backup bundle (AIO-17).
 - **Later.** Shaded zone regions, layers and symbols come with the drawn editor after the first release.
+
+#### A page of a PDF as the picture (AIO-1066, v0.8.1)
+
+Building drawings arrive as PDF sets, so the upload also takes a PDF. The person sees its pages, chooses one, crops and turns it, checks the preview, and the workspace uploads a PNG as if they had picked that. The node gets the picture through the ordinary image upload and never the PDF. The picture is a proposal like any other: nothing is read out of the drawing.
+
+A PDF is hostile input, and a parser of hostile input must not run in the page that holds the person's session. It runs in a **sealed frame**:
+
+- **One document of its own.** The node serves one static page for the frame, with the reader inside it. The iframe has `sandbox="allow-scripts"` and nothing else, and the page's own policy says the same, so it is sealed even when somebody opens its address directly. It has an origin of its own that matches nothing: no session cookie, no storage, no way into the workspace page.
+- **Its policy.** `sandbox allow-scripts; default-src 'none'; script-src '<hash of its one script>'; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`. The build writes the hash. The script stands inside the document because a separate file would arrive at the node as a cross-site request, which the door refuses. The workspace page's policy gains `frame-src 'self'` and nothing else.
+- **The PDF is opened and drawn in a worker** inside the frame. The frame's own script starts the worker, passes messages and never looks at the PDF. So hostile code would have to live in the worker, which has no document, no address to change and no peer connection.
+- **Only pixels come back.** The worker hands over an `ImageBitmap`. The workspace page checks its type and size, draws it on a canvas of its own, crops it there and makes the PNG itself. It shows the preview on that canvas, so images still come only from the node. A page count and an error code are the only other answers it accepts. It words every message itself and never shows text from the PDF or the reader.
+- **The page keeps the clock.** Opening and drawing get 20 seconds each. When the time is up, or the person cancels, the page tells the frame to stop its worker and then removes the frame. Removing the frame alone left the worker running in the trial.
+
+| Limit | Value | What the person reads |
+| --- | --- | --- |
+| Size of the PDF | 50 MB, as for a document | The file is too large. Export the one sheet, or upload a picture |
+| Pages offered | The first 500, each thumbnail drawn when it scrolls into view | The set has more pages. Split it, or export the one sheet |
+| Picture | 8,000 pixels a side and 8 MB, the node's limits. The scale steps down until both hold, and the preview shows the result | The size it was made at |
+| Time to open, and to draw | 20 seconds each | The page took too long. Export the one sheet as a picture |
+| Password, damaged file, no such page | Refused | Which of the three it is, and that a picture works |
+
+50 MB, 500 pages and 20 seconds are guesses to confirm in AIO-1066. A PDF whose only password is the owner's opens, as in any reader. Links, forms, attachments and scripts in a PDF are not drawn and not run. A browser that cannot start the frame says so and offers the picture upload, which always stays.
+
+**The reader** is pdf.js (`pdfjs-dist`, Apache-2.0, 6.5.438 in the trial), about 2.1 MB, loaded only when a person picks a PDF. Evaluating code and WebAssembly are both off, with its JavaScript decoders for JPEG 2000 and JBIG2 built in. The page hands it the standard fonts and character maps, because the frame can fetch nothing. The build pins the version like any package, and a new one runs the hostile files again.
+
+**What the trial showed** (2026-12-22, Chromium 159 on Linux, a throwaway page and server, not Kelva's code):
+
+- Six sheets from six real drawing sets came out right at 6,000 pixels, five in under 2 seconds and one, full of JPEG 2000 images, in 5. Four matched pdf.js in an ordinary page to within one pixel. One differed in 196 scattered pixels, and one mostly by a vertical line one pixel wide. One PNG came to 8.2 MB, so the scale does have to step down.
+- With hostile code put in place of the worker, and then of the frame's script, neither could read the cookie, storage or the workspace page, and nothing it sent reached the node with a session. The worker reached nothing at all. The frame's script could send one request without a session by changing its own address, which the door refuses as cross-site, and could make the browser send STUN packets. No PDF byte is read in that script, which is why the worker matters.
+- Encrypted, truncated and mislabelled files, a page of 9,000,000,000 points, an image claiming 60,000 by 60,000 pixels and a false page count were refused or drawn within the limits. Two files that never finish were stopped by the clock. The longest pause in the workspace page was under 0.05 seconds while the frame worked, and under 0.15 seconds while the page made the PNG.
+- **Memory is not bounded.** A 2 MB file that unpacks to 2 GB took 4.2 GB. With the browser's own defaults the frame had a process of its own: when that process was killed, the workspace page went on and the next PDF opened. Where a browser keeps the frame in the page's process, such a file can end the page. The person reloads it, and control on the node is not touched.
+- Not tried: Firefox, Safari, phones and tablets, a real scan, Kelva's own server and policy.
+
+**Set aside.** Opening the PDF in the workspace page itself, or in a plain worker of the node's origin: the policy would then be the only wall. Sending the PDF to the node: it parses none ([file-store.md](file-store.md)). A command in `kelva-cli` that makes the picture stays the fallback if the frame fails on a browser a site needs: the `hayro` crate (MIT or Apache-2.0) drew the same six sheets, five in under a second and the JPEG 2000 one in 33. The person would need the command line tool for it, so it is not the first choice. Of two other Rust projects looked at, `pdf` (pdf-rs, MIT) reads a file and draws nothing, and `pdf-inspector` (MIT) reads text and tables and draws a page only with a separate C++ library. Neither makes a floor plan picture. The second is a candidate for reading equipment schedules later.
 
 ## The point display and “why is this value”
 
@@ -553,7 +589,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 2. **No optimistic writes.** A write shows “pending” until the node reports applied, shadowed, refused or failed. The value shown is always the device’s, read back.
 3. **No stale value looks live.** The “not live” rule in the shell, and the age rule in the point display.
 4. **Text is text.** Device, site and proposer text is rendered as text; raw HTML insertion is banned by lint. Untrusted fields keep their marking from the API.
-5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from.
+5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from. The one frame it may hold is the node's own sealed PDF page, which has a stricter policy (“A page of a PDF as the picture”).
 6. **Nothing in the browser decides authority.** The workspace hides what a role cannot do, as AIO-17 says, but every check happens on the node; the tests include a client that shows a hidden action and is refused.
 7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage. It keeps no building data there either, and a person's own unsent input is the only content it does keep (“Unsent input on a phone”).
 
@@ -715,6 +751,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W10 | Override dialog with plan preview, write outcomes, and the register page | Web workspace | v0.6 Command |
 | W11 | Stop switches in the header: confirmation sheet with what each undoes, the band, release progress | Web workspace | v0.6 Command |
 | W12 | Floor plans: upload, markers, colour by value, revisions | Web workspace | v0.8.1 Operate |
+| W22 | A page of a PDF as the floor plan picture: the sealed frame, its limits and refusals, page choice, crop and preview (AIO-1066, added 2026-12-22) | Web workspace | v0.8.1 Operate |
 | N4 | Floor plan storage: image checks, markers, revisions, configuration export and backup | Site model | v0.8.1 Operate |
 | W13 | Site summary for the owner and the facility manager; the audit reader was split out as AIO-523, v0.8.1 Operate | Web workspace | v0.8.1 Operate |
 | W20 | My visit: my jobs, what I still hold, this visit, Finish visit (AIO-945, added 2026-12-21), with the work item sheet (AIO-944); its report is N7 | Web workspace | v0.9 Notify |
