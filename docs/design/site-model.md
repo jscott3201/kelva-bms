@@ -260,7 +260,7 @@ The model changes in drafts and takes effect in published revisions.
 
 Publishing checks the whole model, not only the changes: every classified point has an accepted owner, no class is missing from the pack, no population has a retired member, no device is placed in a retired space, no two drafts changed the same row. A failed check blocks the publish and lists the rows. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
 
-A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later portfolio service would collect.
+A revision is immutable. The node keeps every revision’s change list, and stores the model section in parts of canonical JSON, with the section's digest over the list of parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). Two nodes holding the same digest hold the same model. Those records are the content of the export and the backup, and what a later portfolio service would collect. A section is read part by part or record by record, because a large one is far bigger than any one document that the node reads.
 
 Undo is a new draft that reverses a revision’s changes. There are no branches in the first release.
 
@@ -460,7 +460,7 @@ open-building-model is a separate, paused repository (owner decision, 2026-12-18
 | Point id form: `pt_` plus a ULID | Specified | Take it, and extend it to the other entities |
 | Four reading states: offered, not offered, failed, withheld | Specified and implemented | Take the vocabulary for `device_fact`. “Not asked” and “not there” mean different things to a proposer |
 | Field text treated as untrusted: bounded, checked, hex when unsafe | Specified and implemented | Take the rule for every name and description a device supplies |
-| One canonical encoding and a digest per document | Specified for evidence | Take it for the revision document |
+| One canonical encoding and a digest per document | Specified for evidence | Take the encoding, with a digest for each part and one for each section |
 | `obm-evidence` crate | Complete, waiting to be frozen | Do not link it in the first release. The node’s evidence lives in its own tables. An export in that format can be added if another tool needs it |
 | `obm-profile` pin | Pins Brick 1.5.0 only | Do not use. The node’s pack follows the ontology repository’s pins, which also cover the extension and QUDT |
 | Rule binding | Planned | Do not wait for it. The engine’s binder exists and is the one the library qualifies against |
