@@ -224,16 +224,24 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   release builds beside their check builds, so a warm run compiles only the workspace's own crates
   in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
-  toolchain and lockfile; it never caches the workspace's own crates. Each Rust job's key also
-  names the root `Cargo.toml`, which rust-cache does not hash itself, so a profile change there
-  saves a new cache instead of restoring the old one as a full match. The cost, accepted: any edit
-  to the root `Cargo.toml`, a new workspace dependency included, is a full cold miss on both Rust
-  jobs, with no partial restore, taking about 6 minutes for lint against its 20-minute timeout and
-  about 9 for test against its 30. Only runs on `development`
-  save caches (each merge, in its own run, and the gate's daily run). A pull request or a push to
-  `main` restores `development`'s cache and saves nothing, so new branches start warm and neither
-  can evict `development`'s entries from the repository's 10 GB, seven-day cache. The web job
-  caches npm's download cache.
+  toolchain, lockfile and the crates' own manifests; it never caches the workspace's own crates. It
+  does not hash the root `Cargo.toml`, so each Rust job's key also names a digest of the build
+  profiles there (`scripts/check-profiles.py --digest`).
+  - A changed profile restores no cache of the old one, which would count as a full match. Both Rust
+    jobs then start cold, about 6 minutes for lint against its 20-minute timeout and about 9 for test
+    against its 30.
+  - A dependency that a crate gains or loses, or a new version of one, changes the lockfile. The jobs
+    then restore the newest cache of the same profiles and build what is missing from it. rust-cache
+    first drops from it what was built more than a week ago.
+  - A feature that the root `Cargo.toml` turns on for a dependency changes neither, unless it brings
+    in another crate. The old cache then counts as a full match and is not saved again, so every run
+    builds what the feature changed until the lockfile or a crate's manifest changes. That costs time
+    and is never a wrong build: cargo builds a dependency again when its features differ.
+
+  Only runs on `development` save caches (each merge, in its own run, and the gate's daily run). A
+  pull request or a push to `main` restores `development`'s cache and saves nothing, so new branches
+  start warm and neither can evict `development`'s entries from the repository's 10 GB, seven-day
+  cache. The web job caches npm's download cache.
 - **Tools.** nextest, cargo-deny and cargo-llvm-cov are installed as pinned prebuilt binaries, not
   compiled.
 - **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):

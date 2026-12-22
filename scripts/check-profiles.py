@@ -9,6 +9,8 @@ wrap into a wrong value in the field (docs/testing.md, "Build profiles").
                                                     (gate hygiene)
     python3 scripts/check-profiles.py --self-test   check the rules below against fixed cases
                                                     (gate hygiene)
+    python3 scripts/check-profiles.py --digest      print a hash of every build profile, which names
+                                                    the Rust caches (gate.yml)
 
 Each rule is one function that takes the parsed manifest and returns its failures, each led by the
 key it refuses:
@@ -19,10 +21,16 @@ key it refuses:
   write code that the shipped binary is built from, so a value one of them wraps ends up there.
 
 A manifest that cannot be read is a failure.
+
+The digest covers every `[profile.*]` table and nothing else. It is taken from the parsed values, so
+comments, spaces and the order of keys do not change it, and a value of another type does. A manifest
+that gives none is a failure with nothing on stdout: an empty key would match every other empty one.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -30,6 +38,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 WHY = "it must stay true, so that an overflow that fails a test does not wrap in the field"
 
 
@@ -112,13 +121,27 @@ def failures_of(manifest: dict) -> list[str]:
     return list(dict.fromkeys(failure for rule in RULES for failure in rule(manifest)))
 
 
+def manifest_in(root: Path) -> dict:
+    """The parsed root manifest under root; it raises when the file cannot be read or is no TOML."""
+    return tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+
+
 def failures_in(root: Path) -> list[str]:
     """Every failure of the root manifest under root, each led by `FAIL: `."""
     try:
-        manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        manifest = manifest_in(root)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         return [f"FAIL: Cargo.toml cannot be read, so its profiles were not checked: {error}"]
     return [f"FAIL: {failure}" for failure in failures_of(manifest)]
+
+
+def digest_of(manifest: dict) -> str:
+    """A hash of every build profile. JSON keeps the type of a value: `1`, `"1"` and `true` differ.
+
+    It raises TypeError for a date or a time, which JSON lacks and no profile takes.
+    """
+    form = json.dumps(manifest.get("profile", {}), sort_keys=True)
+    return hashlib.sha256(form.encode()).hexdigest()
 
 
 GOOD = '[profile.release]\noverflow-checks = true\npanic = "unwind"\ndebug-assertions = false\n'
@@ -192,6 +215,32 @@ CASES: dict[str, tuple[str, list[str]]] = {
     ),
 }
 
+PROFILES = (
+    WORKSPACE
+    + '[workspace.dependencies]\nserde = "1"\n'
+    + '[profile.dev.package."*"]\ndebug = 1\nopt-level = 1\n'
+    + GOOD
+)
+# Each case is one edit of the manifest above, and whether the digest stays the same.
+EDITS: dict[str, tuple[str, str, bool]] = {
+    "a_dependency_added": ('serde = "1"\n', 'serde = "1"\nlog = "0.4"\n', True),
+    "a_comment_and_spaces": ("debug = 1\n", "\n# Line tables.\ndebug  =  1  # only\n", True),
+    "keys_in_another_order": ("debug = 1\nopt-level = 1\n", "opt-level = 1\ndebug = 1\n", True),
+    "tables_in_another_order": (PROFILES, GOOD + PROFILES.removesuffix(GOOD), True),
+    "a_release_setting_changed": ('panic = "unwind"', 'panic = "abort"', False),
+    "a_package_table_changed": ("debug = 1\n", "debug = 2\n", False),
+    "a_package_table_for_another_package": ('package."*"', "package.serde", False),
+    "a_build_override_added": (
+        GOOD,
+        GOOD + "[profile.release.build-override]\nopt-level = 3\n",
+        False,
+    ),
+    "a_profile_of_our_own_added": (GOOD, GOOD + '[profile.site]\ninherits = "release"\n', False),
+    "a_number_as_text": ("opt-level = 1", 'opt-level = "1"', False),
+    "a_truth_value_as_text": ("overflow-checks = true", 'overflow-checks = "true"', False),
+    "a_truth_value_for_a_number": ("debug = 1\n", "debug = true\n", False),
+}
+
 
 def self_test() -> None:
     failures = []
@@ -205,6 +254,15 @@ def self_test() -> None:
         if got != ["profile.release"]:
             failures.append(f"FAIL: check-profiles {rule.__name__} alone: got {got}")
 
+    digest = digest_of(tomllib.loads(PROFILES))
+    for case, (old, new, same) in EDITS.items():
+        edited = PROFILES.replace(old, new)
+        if edited == PROFILES:
+            failures.append(f"FAIL: check-profiles {case}: the edit changes nothing")
+        elif (digest_of(tomllib.loads(edited)) == digest) != same:
+            want = "the same digest" if same else "another digest"
+            failures.append(f"FAIL: check-profiles {case}: want {want}")
+
     with tempfile.TemporaryDirectory() as folder:
         # The whole program, started in another folder than the root of its tree.
         program = Path(folder, "scripts", "check-profiles.py")
@@ -212,12 +270,15 @@ def self_test() -> None:
         program.write_bytes(Path(__file__).read_bytes())
         manifest = Path(folder, "Cargo.toml")
 
-        def run(name: str, text: bytes | None, status: int, says: str) -> None:
+        def start(text: bytes | None, *arguments: str) -> subprocess.CompletedProcess[str]:
             manifest.unlink(missing_ok=True)
             if text is not None:
                 manifest.write_bytes(text)
-            command = [sys.executable, program]
-            done = subprocess.run(command, cwd=program.parent, capture_output=True, text=True)
+            command = [sys.executable, program, *arguments]
+            return subprocess.run(command, cwd=program.parent, capture_output=True, text=True)
+
+        def run(name: str, text: bytes | None, status: int, says: str) -> None:
+            done = start(text)
             if done.returncode != status or says not in done.stdout + done.stderr:
                 failures.append(
                     f"FAIL: check-profiles {name}: want status {status} and {says!r}, got status "
@@ -232,22 +293,48 @@ def self_test() -> None:
         run("a_manifest_that_is_no_toml", b"[profile.release\n", 1, unread)
         run("a_manifest_that_is_no_text", b"\xff\xfe", 1, unread)
         run("a_tree_without_a_manifest", None, 1, unread)
+
+        # The digest is one line of hex, or a status and an empty stdout.
+        done = start(PROFILES.encode(), "--digest")
+        alone = done.stdout == f"{digest}\n" and re.fullmatch(r"[0-9a-f]{64}", digest)
+        if done.returncode != 0 or not alone:
+            failures.append(f"FAIL: check-profiles the_digest_alone_on_stdout: got {done}")
+        for name, text in {
+            "no_digest_of_a_manifest_that_is_no_toml": b"[profile.release\n",
+            "no_digest_of_a_manifest_that_is_no_text": b"\xff\xfe",
+            "no_digest_of_a_date": b"[profile.release]\nopt-level = 2026-12-22\n",
+            "no_digest_without_a_manifest": None,
+        }.items():
+            done = start(text, "--digest")
+            named = done.stderr.startswith("FAIL: Cargo.toml gives no digest of its profiles: ")
+            if done.returncode != 1 or done.stdout or not named:
+                failures.append(f"FAIL: check-profiles {name}: got {done}")
     if failures:
         sys.exit("\n".join(failures))
     print("Profile rules hold.")
 
 
 def check() -> None:
-    failures = failures_in(Path(__file__).resolve().parents[1])
+    failures = failures_in(ROOT)
     if failures:
         sys.exit("\n".join(failures))
     print("The release profile keeps overflow checks on.")
 
 
+def print_digest() -> None:
+    try:
+        digest = digest_of(manifest_in(ROOT))
+    except (OSError, ValueError, TypeError) as error:
+        sys.exit(f"FAIL: Cargo.toml gives no digest of its profiles: {error}")
+    print(digest)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         self_test()
+    elif sys.argv[1:] == ["--digest"]:
+        print_digest()
     elif not sys.argv[1:]:
         check()
     else:
-        sys.exit("usage: python3 scripts/check-profiles.py [--self-test]")
+        sys.exit("usage: python3 scripts/check-profiles.py [--self-test | --digest]")
