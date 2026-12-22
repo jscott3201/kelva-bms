@@ -126,7 +126,7 @@ decision, the note wins: tell the lead so this file is corrected.
   token as `BEARER authToken` (remote only under the grant's remote flag), or SCRAM SHA-256 against
   a node-made 256-bit secret (salt, iterations >= 4,096, stored and server keys under the data key;
   never the secret). SCRAM: refused on a remote road; 64 open handshakes, 4 per source, 30 s, single
-  use; stable fake salt for unknown names; its own failure counts until AIO-155 (10 failed proofs
+  use; stable fake salt for unknown names; its own failure counts, of which AIO-155 may take over the per-source one only (10 failed proofs
   per source or 5 per application in 15 min refuse SCRAM there for 15 min; a source is an IPv4
   address or IPv6 /64; at most 4,096 tracked, a full table refuses new sources with 429 and drops
   no count; tokens keep working); unknown-name salt by HMAC under the view's salt key; PLAINTEXT, BASIC, SHA-512 refused; its token only on

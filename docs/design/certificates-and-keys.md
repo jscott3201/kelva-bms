@@ -142,7 +142,7 @@ The node signing key becomes a pair, Ed25519 and ML-DSA-65 (owner question 4). E
 | --- | --- | --- |
 | The commissioning handover package | A person hands it to the owner | v0.12 |
 | Audit exports and their chain head | Evidence that leaves the box; unsigned and marked so before v0.11.2 | v0.11.2 |
-| The decommission record | Proof of what the old box did at its end | v0.11.2 |
+| The decommission record | Proof of what the old box did at its end | v0.12 |
 | The support bundle's manifest | A person sends it to someone who must trust its contents | v0.12 |
 | The signing batch | The site authority signs only batches that carry both signatures | v0.15 |
 | The listener key statement ([site-link.md](site-link.md)) | Lets clients through a relay check the listener key | With the site link |
@@ -305,10 +305,12 @@ Nothing is asked of the engine, library or ontology.
 | v0.4 Serve | AIO-264 HTTPS listener | Uses the policy; its certificate is in the key register |
 | v0.4 Serve | New: the key register | `ky_` and `ce_`, read operation, `kelva certs list` and `show` |
 | v0.4 Serve | AIO-551 rights register | Manage certificates |
+| v0.6 Command | AIO-1027 data key | In a root-only key file, with the secrets table; AIO-265 seals it to the TPM and rotates it at v0.11.2 Harden |
 | v0.12 First release | AIO-115 bundle and recovery key | `age::pq` only, `legacy` off; recovery key rotation |
 | v0.11.2 Harden | AIO-471 node authority | Console rotation, 90-day listener certificates |
 | v0.11.2 Harden | AIO-472 node signing key | The Ed25519 and ML-DSA-65 pair and its rotation statement |
-| v0.11.2 Harden | AIO-267 site CA certificates | Signing batch, revocation lists, outside-life ceiling |
+| v0.11.2 Harden | AIO-267 site CA certificates | One signing request for the listener, the upload checked against its key, names and chain, expiry alarms |
+| v0.15 Integrate | New: the signing batch on the node (AIO-1025) | Batch export and import with every pending request, the reply's revocation lists and what a missing or old one means, the ceiling on lives when an outside CA issues; built with the authority that signs the batch |
 | v0.15 Integrate | New: the offline authority | `kelva authority`, split out of AIO-277 |
 | v0.15 Integrate | AIO-277 BACnet/SC node | Settings per network, session report as a device fact |
 | v0.15 Integrate | New: the certificates and keys page | Page, signing batch sheet, alarms, the bill of materials, with AIO-278's posture rows |

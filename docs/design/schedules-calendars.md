@@ -545,7 +545,7 @@ Asked one at a time as decision cards, in this order.
 | 4 | May the node correct controller clocks? | It always checks and alarms on drift. It sends time synchronisation only to devices a person has opted in. The alternatives are never, or always. | Decided 2026-12-19: opt-in per device |
 | 5 | What may an agent do to a schedule? | Add bounded one-off changes directly, inside agent limits; propose everything else for a person to save. The alternative is propose only. | Decided 2026-12-19: bounded one-off changes |
 | 6 | File the requests in the next section publicly now? | Yes: two in RB, two in OCL. Technical content only. | Decided 2026-12-19: the two OCL requests only |
-| 7 | Build following schedules (site, building, zone), flattened at save? | Yes, in v0.8 Operate | Decided 2026-12-20: yes, in v0.8 Operate |
+| 7 | Build following schedules (site, building, zone), flattened at save? | Yes, in v0.8 Schedules | Decided 2026-12-20: yes, in v0.8 Schedules |
 | 8 | One time vocabulary: personal quiet hours as a schedule, every time limit a window with one Ending soon list? | Yes | Decided 2026-12-20: one vocabulary |
 | 9 | Ship one occupancy mode set (occupied, standby, unoccupied) with fixed names, state numbers mapped per target? | Yes | Decided 2026-12-20: ship the three modes |
 
@@ -591,7 +591,7 @@ Made on 2026-12-19 from the engine lead’s review of fifteen OCE, OCL and ontol
 
 ## Implementation issues to cut
 
-Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; Linear places the clock trust state (AIO-83) in v0.2 Core, the property write entry (AIO-85) in v0.6 Command, calendar-origin refusal (AIO-89) in v0.10 Sequences, agent proposals (AIO-108) in v0.11 Agents and every other row in v0.8 Operate; the issue's milestone wins.
+Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; Linear places the clock trust state (AIO-83) in v0.2 Core, the property write entry (AIO-85) in v0.6 Command, calendar-origin refusal (AIO-89) in v0.5.1 Faults, agent proposals (AIO-108) in v0.11 Agents and every other row in v0.8 Schedules, but for the tenant and after-hours records at v0.14 Tenants; the issue's milestone wins.
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
@@ -608,7 +608,7 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 11 | Rights, limits and revisions; API for schedules, calendars, preview and timeline | API and agents | v0.8 |
 | 12 | Workspace: site timeline, schedule editor, 14 day preview, equipment timeline | Web workspace | v0.8 |
 | 13 | iCalendar import into a calendar | Site services | v0.8 |
-| 14 | Refusal of programs with calendar-origin classes at admission (AIO-89, with the time-origin confirmation; moved 2026-12-21 because fault rules are admitted from v0.5) | Runtime and sequences | v0.5 |
+| 14 | Refusal of programs with calendar-origin classes at admission (AIO-89, with the time-origin confirmation; moved 2026-12-21 because fault rules are admitted from v0.5.1) | Runtime and sequences | v0.5.1 |
 | 15 | Agent proposals and bounded agent one-off changes | API and agents | v0.11 |
 | 16 | Bench: simulated controller with Schedule and Calendar objects and an adjustable clock | Simulation bench | v0.8 |
 | 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |

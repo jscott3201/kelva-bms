@@ -35,7 +35,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   command mismatch, no data.
 - Controller alarms are polled; notifications are only a hint. Acknowledging on a controller is off
   by default. A controller's recipient lists change only by the alarm recipient entry device action
-  (v0.7): the node's own entry, one list element at a time, never the whole list.
+  (v0.7 Diagnose): the node's own entry, one list element at a time, never the whole list.
 - Alarms never command equipment. Agents may not acknowledge or shelve alarms.
 - Shelving needs a reason and an end time (default 8 hours, ceiling 7 days).
 - The node journal is append-only and hash-chained, and lives in the bottom crate, `kelva-base`
@@ -71,7 +71,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - The workspace is the truth; every other channel is a copy. A message never carries a credential
   and never changes an alarm on its own. Acknowledging needs a signed-in session.
 - Only alarms escalate. Everything else is a subscription told once or folded into a digest.
-- The monthly site summary is the one scheduled report (v0.10, AIO-948): email only, opt-in by the
+- The monthly site summary is the one scheduled report (v0.9, AIO-948): email only, opt-in by the
   person alone (no role default, no Administrator), with a site switch. One due row per report, person
   and channel; access, verified address and switches are checked again at the send. Not an alarm:
   never escalated, never folded, no fallback channel, retried 7 days, once and marked late after an
@@ -95,7 +95,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   A change to the mail relay is told through the old relay too, and a restore or rollback compares both
   stores and carries unsent notices over. A new way into the node adds its row.
 - A route step names a person, a role, a rota or "responsible for this place", resolved when the
-  step runs. Rotas are built in (v0.10 Sequences).
+  step runs. Rotas are built in (v0.9 Notify).
 - Channels: workspace, web push, email, signed webhook, work item. SMS, voice, chat and paging go
   only through a service the site runs, by webhook (owner, 2026-12-19). All outbound traffic goes
   through the one egress guard.

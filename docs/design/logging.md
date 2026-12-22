@@ -460,8 +460,8 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 | AIO-800 | v0.4 Serve | Levels as operated site settings with their order, and timed raises |
 | AIO-801 | v0.4 Serve | `logs.read` with its search budget, `logs.tail`, the Read logs right, `kelva logs` |
 | AIO-802 | v0.6 Command | The flight recorder and triggers |
-| AIO-803 | v0.7 Commission | The Logs viewer and the Logs tab on device, network and equipment pages |
-| AIO-804 | v0.8 Operate | The Logging, Destinations and Triggers pages; the raise dialog and banner |
+| AIO-803 | v0.7 Diagnose | The Logs viewer and the Logs tab on device, network and equipment pages |
+| AIO-804 | v0.8.1 Operate | The Logging, Destinations and Triggers pages; the raise dialog and banner |
 | AIO-805 | v0.9 Notify | The export engine, the OpenTelemetry destination, delivery, bounds, pausing, trust purposes |
 | AIO-806 | v0.9 Notify | Syslog destinations |
 | AIO-807 | v0.11.2 Harden | The journal copy |

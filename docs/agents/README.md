@@ -22,7 +22,7 @@ crates.
 | `kelva-command` | `crates/kelva-points` | Points and commands (`command`) | rusty-bacnet `bacnet-ops` write calls | 44 |
 | `kelva-control` | `crates/kelva-runtime`, `crates/kelva-faults`, `ENGINE_PIN` | Runtime and sequences, `fdd` issues, bench plant issues | engine, library, ontology | 35 |
 | `kelva-model` | `crates/kelva-model` | Site model (`model`) | ontology, engine `oce-bind`, library point dictionaries | 30 |
-| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-energy` (from v0.10), `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | 111 |
+| `kelva-services` | `crates/kelva-alarms`, `crates/kelva-energy` (from v0.11.1), `crates/kelva-history`, `crates/kelva-schedules` | Site services (`services`) | rusty-bacnet trend logs and schedules | 111 |
 | `kelva-api` | `crates/kelva-api` | API and agents (`api`, `ai`) | rmcp | 67 |
 | `kelva-web` | `web/` | Web workspace (`ui`) | none | 105 |
 | `kelva-platform` | `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`, `scripts/`, root manifests | Node platform (`host`, `config`) | none | 168 |
@@ -55,7 +55,7 @@ was learned in and stays out of the repository.
 Up to three slots, filled by milestone from the open issue counts. The milestones are the releases the
 owner set on 2026-12-22, listed under "Milestone names" in [the design index](../design/README.md).
 A release opens only when all its issues are shaped, and design works one release ahead of the build,
-two at most.
+two at most (owner, 2026-12-22).
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
 several crates carries most of a milestone, two slots hold the same specialist on issues in different
 crates.
@@ -69,7 +69,7 @@ crates.
 | v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 27, web 5 |
 | v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
 | v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
-| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 10, web 7, field 3, API 1 |
+| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 11, web 7, field 3, API 1 |
 | v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
 | v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | model 9, platform 9, web 7, services 4, command 3, field 3, API 1 |
 | v0.8 Schedules | `kelva-services` | `kelva-web` | `kelva-command`, then `kelva-field` | services 11, web 3, command 2, field 2, platform 1, API 1 |
@@ -79,10 +79,10 @@ crates.
 | v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 13, platform 3, command 3, model 2, web 2, services 1 |
 | v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
 | v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |
-| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 25, API 5, services 5, field 2, web 2, control 1 |
+| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 26, API 5, services 5, field 2, web 2, control 1 |
 | v0.13 Savings | `kelva-services` | `kelva-api` | `kelva-web` | services 4, API 1, web 1 |
 | v0.14 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
-| v0.15 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 10, field 5, API 5, model 1, services 1 |
+| v0.15 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
 
 The counts are the issues of each release on 2026-12-22, without the simulation bench's, whose closing
 test each release has.

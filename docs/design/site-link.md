@@ -323,7 +323,7 @@ A node behind a proxy reaches the authority and the monitor through that proxy. 
 
 ## When it is built
 
-After the first release (decided 2026-12-20). The spike (AIO-356) runs during v0.7 Commission, so the
+After the first release (decided 2026-12-20). The spike (AIO-356) runs during v0.7.1 Commission, so the
 relay can be built and measured before the node side starts (decided 2026-12-20, owner question 6). Build issues are cut
 when the link is scheduled: the link task and pairing, the site-link listener and origin,
 `kelva-relay`, the link health points (AIO-382) and the off-site lag alarm.
@@ -337,7 +337,7 @@ when the link is scheduled: the link task and pairing, the site-link listener an
 | 3 | Who pairs a node with a relay, and from where? | An Administrator on site, with a one-time code; a separate site-link key | Decided 2026-12-20, as recommended |
 | 4 | What happens to a person's override placed through the link when it drops? | It keeps its own end date; agent writes release by lease | Decided 2026-12-20, as recommended |
 | 5 | How strict is post-quantum key exchange? | Outer tunnel prefers hybrid; inner sessions between our own ends require it | Decided 2026-12-20, as recommended |
-| 6 | When is the link built? | After the first release; the spike runs during v0.7 Commission | Decided 2026-12-20, as recommended |
+| 6 | When is the link built? | After the first release; the spike runs during v0.7.1 Commission | Decided 2026-12-20, as recommended |
 | 7 | Where does the relay's code live? | In this repository, as the open `kelva-relay` binary | Decided 2026-12-20, as recommended |
 | 8 | Is the relay operator's reach over browser sessions on a relay-domain name accepted? | Accept it: our own clients pin the node's key; a site's own name is optional | Decided 2026-12-20, as recommended |
 

@@ -440,7 +440,7 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | 4 | May a person edit or delete stored samples? | No. A person may mark a span invalid with a reason; raw data stays. | Decided 2026-12-19: no edits, mark invalid only |
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
 | 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.12 with the pilot run, not for v0.5 | Decided 2026-12-19: built for v0.12 |
-| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.6. Haystack pull from a BMS in v0.12. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.6, BMS pull v0.12 |
+| 7 | When does import of existing history arrive, and by which routes? | General file import in v0.6. Haystack pull from a BMS in v0.12. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.6 (v0.8.1 since the releases were re-cut), BMS pull v0.12 |
 | 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket |
 | 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
 
@@ -450,16 +450,16 @@ These are named here and cut in the Site services project once the note is accep
 
 | Milestone | Issue | Outcome |
 | --- | --- | --- |
-| v0.3 Collect | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
-| v0.3 Collect | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
-| v0.3 Collect | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
+| v0.5 Watch | History catalog and hot store | `series`, `series_epoch`, `hot_sample` tables; writer thread; start-up gap marks |
+| v0.5 Watch | Recorder and default policies | On-change and on-interval recording from the sample stream; status marks, heartbeat, overflow marks; the default policy table |
+| v0.5 Watch | Seal to Parquet with manifest | Daily sealed files, catalog files, digest chain, late files; format documented at revision 1 |
 | v0.5 Watch | Read call: raw and aligned | Merged reads with hold and unknown states, limits and typed refusals |
 | v0.5 Watch | Export: bundle and CSV | History bundle, long and wide CSV, export audit record |
 | v0.5 Watch | Bench measurement | Bytes per sample by class, seal time, one-year read time on x86; replaces the estimates in this note |
-| v0.6 Command | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
-| v0.6 Command | Annotations | Mark-invalid spans and notes, honoured by reads |
-| v0.6 Command | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
-| v0.6 Command | File import with draft and accept | CSV and Parquet import with a mapping file |
+| v0.8.1 Operate | Rollup files and rollup reads | 15-minute rollups with coverage; local-time day and month buckets |
+| v0.8.1 Operate | Annotations | Mark-invalid spans and notes, honoured by reads |
+| v0.8.1 Operate | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
+| v0.8.1 Operate | File import with draft and accept | CSV and Parquet import with a mapping file |
 | v0.10 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
 | v0.10 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
 | v0.10 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
@@ -468,7 +468,7 @@ These are named here and cut in the Site services project once the note is accep
 | v0.12 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
 | v0.12 First release | ARM measurement | Size, write volume and read time on the chosen board (waits on AIO-21) |
 
-The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.5, and timed fast capture for commissioning in v0.6.
+The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.8.1 (AIO-124), and timed fast capture for commissioning in v0.7.1 (AIO-129).
 
 ## Amendments after the cross-feature reviews
 

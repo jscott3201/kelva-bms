@@ -2,13 +2,13 @@
 
 Status: accepted by the owner on 2026-12-20, with all five owner questions answered as recommended (see Owner decisions). Design only: nothing here is built or measured, and every figure is a starting value. Tracked on AIO-785. The build lead's first review (2026-12-20) settled five conflicts with [certificates-and-keys.md](certificates-and-keys.md) and added the source change rule, the ACME client's bounds and egress, the threat rows and the register entries. Two of its rulings narrow owner answer 1: ACME challenges only from servers on the site network, and no site ACME server without an external account binding key. No other answer changed.
 
-This note builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and amends it in four places, each listed under "Amendments to the accepted notes": ACME for the listener moves into the first release, on the site network only; a hand-renewed site's BACnet/SC leaves live a year; enrolment compares the whole fingerprint; a renewal round signs one site's batches together after one review of the list; and the listener's source and profile chosen at console setup wait for the first Administrator. The offline site authority, the separate BACnet/SC issuing CA, 90-day node-issued and SC lives, revocation lists, the key register and the origin rules stand. It shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`.
+This note builds on [certificates-and-keys.md](certificates-and-keys.md) (AIO-576) and amends it in four places, each listed under "Amendments to the accepted notes": ACME for the listener moves in from “after the first release”, on the site network only (planned then for v0.12, at v0.15 Integrate since 2026-12-22 with the rest of this note's build, `kelva certs doctor` apart; “Phasing”); a hand-renewed site's BACnet/SC leaves live a year; enrolment compares the whole fingerprint; a renewal round signs one site's batches together after one review of the list; and the listener's source and profile chosen at console setup wait for the first Administrator. The offline site authority, the separate BACnet/SC issuing CA, 90-day node-issued and SC lives, revocation lists, the key register and the origin rules stand. It shares one `kelva` binary and one terminal shell with the release tooling of `releases-and-channels.md`.
 
 ## Summary
 
 Certificates get easy when a person makes three choices once and the tools carry them from then on: where each certificate comes from, which crypto profile the site follows, and who renews.
 
-1. **The node is an ACME client for its listener** (RFC 8555, with renewal information from RFC 9773) from v0.12, against an ACME server that reaches the node on the site network. It answers `tls-alpn-01` on port 443, so it needs no port 80 and no DNS credential (owner question 1). A hosted ACME server waits for the DNS challenge or device attestation, both after the first release.
+1. **The node is an ACME client for its listener** (RFC 8555, with renewal information from RFC 9773) from v0.15, against an ACME server that reaches the node on the site network. It answers `tls-alpn-01` on port 443, so it needs no port 80 and no DNS credential (owner question 1). A hosted ACME server waits for the DNS challenge or device attestation, both after the first release.
 2. **Named crypto profiles align post-quantum settings across a deployment:** `Standard`, the default on every node, and `Post-quantum strict`. In plain terms: **post-quantum key exchange, classical certificates**, until question 5 of the certificates note turns ML-DSA on (the owner confirmed this on 2026-12-20). Enrolment carries the profile; the node proposes it as a draft; the posture view shows every value that differs and what still stops strict (owner question 2).
 3. **A hand-renewed choice** for sites with no network path to any issuer: one-year authority-issued BACnet/SC leaves, kept visible on the posture view. 90 days stays the default for SC leaves (owner question 3).
 4. **`kelva authority` gets a terminal console on the laptop** that holds many sites, each with its own root and passphrase, and runs a renewal round for one site at a time (owner question 4).
@@ -18,7 +18,7 @@ Certificates get easy when a person makes three choices once and the tools carry
 
 | Note | Was | Now |
 | --- | --- | --- |
-| [certificates-and-keys.md](certificates-and-keys.md), [node-lifecycle-security.md](node-lifecycle-security.md) | ACME for the listener after the first release, by DNS challenge | ACME with `tls-alpn-01` at v0.12, only against a server that reaches the node on the site network (owner question 1); the DNS challenge still after the first release |
+| [certificates-and-keys.md](certificates-and-keys.md), [node-lifecycle-security.md](node-lifecycle-security.md) | ACME for the listener after the first release, by DNS challenge | ACME with `tls-alpn-01` at v0.15, only against a server that reaches the node on the site network (owner question 1); the DNS challenge still after the first release |
 | [certificates-and-keys.md](certificates-and-keys.md), "Lifecycle" | BACnet/SC operational certificate: 90 days, ceiling 398 | Unchanged by default; a site set to hand-renewed issues one-year SC leaves, batch ready 60 days before the end (owner question 3). The site-issued listener certificate keeps its one year |
 | [certificates-and-keys.md](certificates-and-keys.md), `kelva authority enrol` | The person compares the signing key fingerprints | Kept, and made exact: the whole SHA-256 fingerprint of each key is compared, as a word list or by scanning the node console's QR code, never a short excerpt |
 | [certificates-and-keys.md](certificates-and-keys.md), `kelva authority sign` (questions 3 and 7) | The person approves each request | In a renewal round, the person reviews the whole list of one site's requests and approves renewals that keep their names as one list; any request that is new or changes names is approved on its own row. Site keys are never unlocked while the tool talks to a node |
@@ -29,7 +29,7 @@ Certificates get easy when a person makes three choices once and the tools carry
 | --- | --- |
 | The site authority runs offline on a laptop; the node never signs for other devices ([certificates-and-keys.md](certificates-and-keys.md), question 3) | Kept. An ACME server is another party; the node is only ever its client. Kelva ships no online CA server before BACnet's automated enrolment annex is published |
 | Every chain must reach an anchor already trusted for its purpose; adding trust is local only (same note; [remote-administration.md](remote-administration.md)) | Applied to every source below; adding an ACME server counts as adding trust |
-| Batch and CA interchange archive enrolment at v0.12; network enrolment after the first release (question 7) | Unchanged. The renewal round makes the batch path quicker |
+| Batch and CA interchange archive enrolment at v0.15; network enrolment after the first release (question 7) | Unchanged. The renewal round makes the batch path quicker |
 | Certificates and cryptography is a safety group with fixed floors ([settings-and-rights.md](settings-and-rights.md)) | A crypto profile is only a set of values for that group |
 | No inbound path from the internet ([threat-model.md](threat-model.md), A5 and L1) | Rules out `tls-alpn-01` from a hosted server |
 | No plain HTTP (fixed floor) | Rules out `http-01` |
@@ -165,11 +165,11 @@ Rows for [threat-model.md](threat-model.md):
 | Milestone | Work | Lands on |
 | --- | --- | --- |
 | v0.4 Serve | Key register gains `source`, the `acme account` purpose and the `sc hub peer` purpose | AIO-578 |
-| v0.7 Commission | `kelva certs doctor` beside the `diag` group | AIO-791 |
+| v0.7 Diagnose | `kelva certs doctor` beside the `diag` group | AIO-791 |
 | v0.15 Integrate | ACME client for the listener | AIO-789 |
 | v0.15 Integrate | Crypto profiles, drift and the what-stops-strict list | AIO-790; amends AIO-549, AIO-278 |
 | v0.15 Integrate | `kelva authority` console, rounds and the hand-renewed choice | Amends AIO-579 |
-| v0.12 First release | Certificates step, Certificates pane, trust kit, SC enrolment kit | Amends AIO-390, AIO-391, AIO-580 |
+| v0.15 Integrate | Certificates step, Certificates pane, trust kit, SC enrolment kit, beside the sources they offer | AIO-580; adds to the screens AIO-390 and AIO-391 ship at v0.12, where the console shows the listener's certificate and its days left |
 | After the first release | DNS challenge; device attestation; the automated enrolment annex client and `kelva authority serve` as its pass-through server | Not cut |
 
 ## Options rejected
@@ -190,7 +190,7 @@ Rows for [threat-model.md](threat-model.md):
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| 1 | Should the node renew its listener certificate by ACME from the first release? | Yes, against any ACME server, `tls-alpn-01`, renewal information; adding a server is local only | Decided 2026-12-20, as recommended. Narrowed by the build lead's review: only servers that reach the node on the site network, and an external account binding key required |
+| 1 | Should the node renew its listener certificate by ACME from the first release? | Yes, against any ACME server, `tls-alpn-01`, renewal information; adding a server is local only | Decided 2026-12-20, as recommended. Narrowed by the build lead's review: only servers that reach the node on the site network, and an external account binding key required. At v0.15 since 2026-12-22, after the pilot |
 | 2 | Should named crypto profiles carry post-quantum settings across a deployment? | Yes: `Standard` and `Post-quantum strict`, carried in enrolment, applied as a draft, drift on the posture view, not a floor | Decided 2026-12-20, as recommended |
 | 3 | Should setup offer a one-year life for sites renewed by hand? | Yes, as a named choice with a posture row; the default stays 90 days | Decided 2026-12-20, as recommended |
 | 4 | Should one `kelva authority` install manage many sites? | Yes: one directory and one root per site, one console, renewal rounds | Decided 2026-12-20, as recommended |

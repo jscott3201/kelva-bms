@@ -4,15 +4,15 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all six decisions answered (a seventh was added and answered on 2026-12-21); build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue AIO-176.
 
-**Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Commission; the editor stays at v0.10. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the v0.10 editor.
+**Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Diagnose; the editor stays at v0.10. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the v0.10 editor.
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The local witness must be local by the same definition: console or site network, never a remote road. Device actions may be used remotely by whoever holds the right; a local witness per action is a site setting, off by default.
 
-**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** Classification review by equipment, accepting or rejecting proposed facts one at a time, arrives in v0.5 Watch with a proposer for device profiles and naming rules; template apply, bulk accept by template and the exception list stay in v0.7. From v0.7, Drivers offers a guided "Add a device" flow through scan, accept, enable, describe, publish and bind for one device or one profile batch, writing the same records as the tab pages. The device page carries a computed onboarding strip, the per-device twin of the readiness board.
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** Classification review by equipment, accepting or rejecting proposed facts one at a time, arrives in v0.5.1 Faults with a proposer for device profiles and naming rules; template apply, bulk accept by template and the exception list stay in v0.7.1. From v0.7.1, Drivers offers a guided "Add a device" flow through scan, accept, enable, describe, publish and bind for one device or one profile batch, writing the same records as the tab pages. The device page carries a computed onboarding strip, the per-device twin of the readiness board.
 
-**Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
+**Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7.1 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
 
-**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.10; importing them starts nothing (“Fault rule choices in a pack”). File packs are listed at v0.10 Sequences, where AIO-260 already was.
+**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.15; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.15 Integrate, after the pilot (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
 
 ## Summary and recommendation
 
@@ -96,7 +96,7 @@ The board is the job’s main screen: one row per piece of equipment, one column
 
 A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
 
-The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7 Commission. Before it lands, from v0.5 Watch, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
+The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7.1 Commission. Before it lands, from v0.5.1 Faults, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
 
 Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”.
 
@@ -141,7 +141,7 @@ The defaults are guesses, not measurements; a site may change them per class. A 
 
 ### Sensor checks
 
-Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7 Commission. Fault rules and sequences act on these readings, and a sensor that is wrong looks like a room that is wrong: in a 2022 study of field fault data, a faulty zone temperature sensor or an abnormal zone temperature was reported on 46% of air terminal units at some point. The study does not separate the two, and its sample does not represent the whole country (["What We Learned From Analyzing 18 Million Rows of Commercial Buildings' HVAC Fault Data"](https://eta-publications.lbl.gov/sites/default/files/what_we_learned_from_analyzing_18_0.pdf)).
+Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7.1 Commission. Fault rules and sequences act on these readings, and a sensor that is wrong looks like a room that is wrong: in a 2022 study of field fault data, a faulty zone temperature sensor or an abnormal zone temperature was reported on 46% of air terminal units at some point. The study does not separate the two, and its sample does not represent the whole country (["What We Learned From Analyzing 18 Million Rows of Commercial Buildings' HVAC Fault Data"](https://eta-publications.lbl.gov/sites/default/files/what_we_learned_from_analyzing_18_0.pdf)).
 
 **Which points.** Every enabled point in scope whose accepted class is a measured input, whether or not it is on the allow list. Four kinds are left out: a point the node calculates or takes from a service, a point whose value is a setpoint or a command, a point whose class has no tolerance and no states to match until the site sets one (“Tolerances” below), and a feedback point that a current, passing output checkout judged. That last one has already been seen to follow its output. Where a person overrode the feedback judgement, the feedback sensor is in doubt, so it is listed.
 
@@ -353,16 +353,16 @@ Alarm rule fields are refused here with a typed error, in the filter edit and in
 
 ### Templates, naming rules and profiles
 
-The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text:
+The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text: naming rules from v0.5.1 Faults, and templates of their own from v0.15 Integrate, with the packs that carry them (AIO-260). Until then a site applies the generated templates.
 
 - **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
 - **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends. A failed check names the line.
 - **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
-- **Carried between sites.** Templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts. There is no registry or market for them in the first release. A pack can also carry fault rule choices, below.
+- **Carried between sites.** From v0.15 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). There is no registry or market for them. A pack can also carry fault rule choices, below.
 
 #### Fault rule choices in a pack
 
-A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951, at v0.10). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
+A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951; at v0.15 since 2026-12-22). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
 
 **What the part holds**, one row per rule and equipment class: the rule’s bundle id and content id, the suggested gate it ran with, named by its digest, and each tuned parameter with its unit, the card’s default and the value. The part has its own format, `kelva/fault-choices/v1`. A site that has tuned nothing, which is every site until a rule can be tuned there (AIO-950), exports choices only.
 
@@ -464,7 +464,7 @@ The package always carries the photos of its records and the balancing contracto
 
 The report is the package rendered for a person: a summary (what was commissioned, what is open), one table per equipment class, and the exceptions. It uses the operator workspace’s one report view (AIO-175), so it shows in the node and exports as JSON and CSV like every other report.
 
-Decided (owner, 2026-12-19, question 5): the package also carries the report as one self-contained HTML file that prints cleanly from any browser. An owner expects a document to file, and this gives one without PDF generation on the node, which stays with reports in FS-16 (Next). It is an addition to the operator workspace’s report view (which exports JSON whole, CSV per table and prints through a print style sheet), not a second report system. The findings report has the same file from v0.8, and one renderer makes both ([operator-workspace.md](operator-workspace.md), “One report view”; owner, 2026-12-21, AIO-924).
+Decided (owner, 2026-12-19, question 5): the package also carries the report as one self-contained HTML file that prints cleanly from any browser. An owner expects a document to file, and this gives one without PDF generation on the node, which stays with reports in FS-16 (Next). It is an addition to the operator workspace’s report view (which exports JSON whole, CSV per table and prints through a print style sheet), not a second report system. The findings report has the same file from v0.8.1, and one renderer makes both ([operator-workspace.md](operator-workspace.md), “One report view”; owner, 2026-12-21, AIO-924).
 
 ### Acceptance
 
@@ -500,7 +500,7 @@ The accepted notes name about a dozen commands across two binaries. This note ma
 | Handover | `kelva handover build`, `kelva handover verify` (digest check, offline) | Both | This note |
 | Backup and update | `kelva bundle verify`; `kelva preflight <bundle> --to <version>`, the requalification check run from a bundle on any machine | Offline | AIO-17, AIO-64 |
 | At the box | `kelva setup`, the network part of first setup; `kelva console`, a live status screen that only reads | Console socket | AIO-390, AIO-391 |
-| Diagnostics | `kelva diag trace`, `health`, `exchanges`, `run` and `capture`; `kelva diag watch`, a live screen, at v0.7 Commission | Online; `decode` and `open-pcap` offline | AIO-301, AIO-392 |
+| Diagnostics | `kelva diag trace`, `health`, `exchanges`, `run` and `capture`; `kelva diag watch`, a live screen, at v0.7 Diagnose | Online; `decode` and `open-pcap` offline | AIO-301, AIO-392 |
 | Any operation | `kelva api <operation>` | Online | AIO-18 catalog |
 
 **Output.** Human text goes to stderr and a JSON document to stdout, with exit codes 0 (yes), 1 (no: findings or a refusal) and 2 (error), the convention the engine’s `oce` tool already uses. A script or an agent branches on stable codes.
@@ -529,16 +529,19 @@ An agent’s proposed facts about the site model land in the classification revi
 
 ## Screens by milestone, and what is shared
 
-The release plan needs fault rules live in v0.5, so the model and binding screens come first, before this note’s own v0.6 deadline.
+The release plan needs fault rules live in v0.5.1, so the model and binding screens come first, before this note’s own v0.6 deadline.
 
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
-| v0.7 Commission | Template apply with its exception list and bulk accept (classification review by equipment and naming rules arrive at v0.5 Watch, [device-onboarding.md](device-onboarding.md)); drafts, plan and publish; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site` commands |
-| v0.7 Commission | Allow list editor; slot survey and level table confirmation; point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
-| v0.7 Commission | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
-| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results; integrator template authoring and file packs, with fault rule choices (AIO-260, AIO-951) | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
+| v0.5.1 Faults | Classification review by equipment and naming rules as checked text ([device-onboarding.md](device-onboarding.md)); drafts, plan and publish | Proposers for device profiles and naming rules; the publish plan in the API |
+| v0.7.1 Commission | Template apply with its exception list and bulk accept; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site plan` and `apply` |
+| v0.6 Command | Allow list editor; slot survey and level table confirmation (AIO-253) | The slot survey (AIO-144) and the level table |
+| v0.7.1 Commission | Point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
+| v0.7 Diagnose | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
+| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
 | v0.12 First release | Handover report and acceptance; the `kelva` tool complete | Package builder, with the handover report in the one HTML form; `kelva preflight` |
+| v0.15 Integrate | An integrator’s own templates, copied, changed and checked; file packs that carry them, naming rules and device profiles to another site, with fault rule choices (AIO-260, AIO-951) | Pack export and import, each kind with its own check |
 
 ### Shared with the operator workspace (AIO-175)
 
@@ -550,7 +553,7 @@ This note draws no shell of its own. It uses, from the operator workspace note:
 - the one report view with JSON and CSV export, for checkout, test runs, coverage, divergence and the handover report;
 - the proposals inbox, where the assistant’s `pr_` proposals land; its proposed facts go to the classification review.
 
-The Drivers pages (discover, review, enable) are that note’s, in v0.5 Watch.
+The Drivers pages (discover, review, enable) are that note’s, in v0.5.1 Faults.
 
 ### Where the code lives
 
@@ -601,7 +604,7 @@ Seven questions, each brought to the owner as its own decision card, in this ord
 | 4 | Is the first release’s sequence editor the text form with a read-only graph, or a drawn block editor? | Text form with the read-only graph; a drawn editor after the first release | A canvas editor is large work. The text form diffs, reviews and suits agents; the graph gives the picture that engineers of building management systems expect to read | Decided 2026-12-19: drawn block editor in v1 (not as recommended) |
 | 5 | Does the handover package carry a printable report, or JSON and CSV only until PDF reports arrive? | A self-contained printable HTML report beside the JSON and CSV | Owners file a document. HTML needs no PDF engine on the node and keeps FS-16 in Next | Decided 2026-12-19: printable HTML beside JSON and CSV (as recommended) |
 | 6 | Does a balancing workflow belong in the first release? | No. The node attaches the contractor’s report to the package and takes design airflows through a draft | Balancing contractors bring their own tools; the gaps review proposed the same | Decided 2026-12-19: no, attach the balancing report (as recommended) |
-| 7 | Does point checkout also check sensors, and does readiness count it? | Yes, at v0.7, with a tolerance per class; a person can waive with a reason | Rules and sequences act on sensor readings, and equipment could be signed off with none proven | Decided 2026-12-21: yes, at v0.7 (as recommended) |
+| 7 | Does point checkout also check sensors, and does readiness count it? | Yes, at v0.7.1, with a tolerance per class; a person can waive with a reason | Rules and sequences act on sensor readings, and equipment could be signed off with none proven | Decided 2026-12-21: yes, as recommended; at v0.7.1 since 2026-12-22 |
 
 After each answer: a “Decision (owner, date)” comment on AIO-176 (AIO-929 for question 7), and the Status cell here.
 
@@ -611,25 +614,25 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.7 Commission |
-| Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.5 Watch |
-| Workspace: classification review by equipment and naming rules as checked text (split from AIO-249, [device-onboarding.md](device-onboarding.md)) | Web workspace | v0.5 Watch |
-| Workspace: template apply with its exception list and bulk accept (AIO-249) | Web workspace | v0.7 Commission |
-| Workspace: drafts, the publish plan and publish (AIO-487) | Web workspace | v0.5 Watch |
-| Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.5 Watch |
-| Workspace: readiness board and worklist | Web workspace | v0.7 Commission |
-| Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7 Commission |
-| Sensor check against an instrument, judged by a tolerance per class (AIO-929, added 2026-12-21) | Points and commands | v0.7 Commission |
-| Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.7 Commission |
-| Workspace: point checkout on a phone | Web workspace | v0.7 Commission |
-| Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.7 Commission |
+| Commissioning job, waivers, sign-offs and the computed readiness board | Node platform | v0.7.1 Commission |
+| Equipment in commissioning: alarms out of service, fault rules held in trial, the marker | Site services | v0.7.1 Commission |
+| Workspace: classification review by equipment and naming rules as checked text (split from AIO-249, [device-onboarding.md](device-onboarding.md)) | Web workspace | v0.5.1 Faults |
+| Workspace: template apply with its exception list and bulk accept (AIO-249) | Web workspace | v0.7.1 Commission |
+| Workspace: drafts, the publish plan and publish (AIO-487) | Web workspace | v0.5.1 Faults |
+| Workspace: coverage worklist, bulk binding and binding by hand | Web workspace | v0.7.1 Commission |
+| Workspace: readiness board and worklist | Web workspace | v0.7.1 Commission |
+| Checkout record with the physical effect, feedback judgement and batch pacing (extends AIO-185) | Points and commands | v0.7.1 Commission |
+| Sensor check against an instrument, judged by a tolerance per class (AIO-929, added 2026-12-21) | Points and commands | v0.7.1 Commission |
+| Workspace: allow list editor, slot survey and level table confirmation | Web workspace | v0.6 Command |
+| Workspace: point checkout on a phone | Web workspace | v0.7.1 Commission |
+| Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.7.1 Commission |
 | Functional test script format, check and runner | Runtime and sequences | v0.10 Sequences |
 | Promotion preconditions computed and enforced in the API | Runtime and sequences | v0.10 Sequences |
 | Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.10 Sequences |
 | Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
-| Integrator templates, naming rules and profiles as file packs | Site model | v0.10 Sequences |
+| Integrator templates, naming rules and profiles as file packs | Site model | v0.15 Integrate |
 | Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
-| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 for site commands; complete by v0.12 |
+| The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 Diagnose for site commands (AIO-262), `plan` and `apply` at v0.7.1 (AIO-468); complete by v0.12 |
 
 The agent side needs no issue of its own: the proposals ride on AIO-158 and the agent operations already cut in API and agents.
 

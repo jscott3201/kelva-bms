@@ -24,7 +24,7 @@ wins: tell the lead so this file is corrected.
 - Every class, owner and relation row is proposed or accepted, with its source and basis in words
   and no confidence score. Only people accept (in bulk by template). Only accepted facts reach the
   binder, the graph or automation. Device profile and naming rule proposers and review by equipment
-  arrive in v0.5, templates and bulk accept in v0.7; agents get vocabulary lookup, a proposal check
+  arrive in v0.5.1, templates and bulk accept in v0.7.1; agents get vocabulary lookup, a proposal check
   (acceptance checks and SHACL as a dry run), a rule trial, a template fit and draft writes, all on
   the pinned pack (`device-onboarding.md`). The proposal check runs the acceptance checks, which decide,
   and where the graph is on validates a trial neighbourhood graph against the shapes as advice; it is

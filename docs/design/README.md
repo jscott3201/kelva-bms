@@ -136,7 +136,7 @@ Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands f
 | [Operator workspace](operator-workspace.md) | AIO-175 | One web application served by the node that shows the building by place and puts what needs a person first, built from six shared parts |
 | [Workspace theme](workspace-theme.md) | AIO-175 | The workspace's look (colours, type, spacing and the parts every page is built from) and how `web/` builds it; the theme's files are in [`workspace-theme/`](workspace-theme/) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | Commissioning as one job per site that ends in a handover the owner accepts: point checkout, functional tests, a readiness board and the handover package |
-| [A field device from discovery to running](device-onboarding.md) | AIO-871 | One path for a field device in thirteen stages, each ending in a record the node already keeps; the computed onboarding strip, the guided "Add a device" flow, classification from v0.5, and point tagging with AI off and AI on with the agent's five tools |
+| [A field device from discovery to running](device-onboarding.md) | AIO-871 | One path for a field device in thirteen stages, each ending in a record the node already keeps; the computed onboarding strip, the guided "Add a device" flow, classification from v0.5.1, and point tagging with AI off and AI on with the agent's five tools |
 | [Graph views across the workspace](graph-views.md) | AIO-258 | One graph component with edit, live, diff and replay modes; only a program is edited on it, every other graph is generated and read-only, and no canvas writes to equipment; the fault case "Why" tab and the point lineage tab |
 
 Also read: [Alarm handling](alarm-handling.md) for the alarm pages,
@@ -149,7 +149,7 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
-| [Simulation bench](simulation-bench.md) | AIO-212 | How v0.1 to v0.11 are proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
+| [Simulation bench](simulation-bench.md) | AIO-212 | How v0.1 to v0.11.2 are proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
 | [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | A pinned Haystack server as the nightly interop target and conformance oracle for the Haystack driver, never a dependency |
 
 ## How the notes are kept
@@ -202,9 +202,11 @@ v0.5 Watch, v0.5.1 Faults, v0.6 Command, v0.7 Diagnose, v0.7.1 Commission, v0.8 
 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden and v0.12 First
 release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
 minor numbers because the store layout may change only at a minor version once a site is installed.
-Read an older name in a note this way:
+The notes were converted the same day: every line that says when something ships carries today's name.
+A line that records what was decided, amended or first planned keeps the name it had then. Read one
+of those this way:
 
-| A note says | The work is now in |
+| A dated line says | The work is now in |
 | --- | --- |
 | v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
 | v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
@@ -213,7 +215,5 @@ Read an older name in a note this way:
 | v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
 | v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.15 Integrate |
 
-The notes that would have been wrong about what a release holds were changed the same day. Many
-others still say v0.5 Watch, v0.7 Commission or v0.8 Operate, and the table reads them.
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
 issue's milestone wins.

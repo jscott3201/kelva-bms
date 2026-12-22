@@ -100,11 +100,11 @@ Versions have no dates. Each ships when its work is proven.
 | v0.7.1 Commission | The commissioning job, readiness and point checkout |
 | v0.8 Schedules | Schedules and calendars, maintenance and out-of-use marks, and manual readings |
 | v0.8.1 Operate | What an operator needs to run the building day to day without an integrator |
-| v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person |
-| v0.10 Sequences | Control sequences in shadow, then active, with rollback; on-call rotas, web push and the morning brief |
+| v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person; on-call rotas, web push and the morning brief |
+| v0.10 Sequences | Control sequences in shadow, then active, with rollback |
 | v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
-| v0.11.2 Harden | Certificates, passkeys, encrypted secrets and the audit export |
+| v0.11.2 Harden | Certificates, passkeys, secrets sealed to the box's TPM and the audit export |
 | v0.12 First release | Project Haystack reads, backup and updates, and the first run in a real building |
 | v0.13 Savings | Energy savings measured against a weather baseline |
 | v0.14 Tenants | Occupant requests, after-hours use and tenant records |

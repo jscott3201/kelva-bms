@@ -401,9 +401,9 @@ Made in the same pull request:
 | v0.4 Serve | The read-only token marked as an agent's (AIO-630) |
 | v0.5 Watch | The job record (AIO-985), with the history export (AIO-122) as its first user |
 | v0.6 Command | The agent road field in the catalog and on named actions, with plan and commit; Stop agents refuses the marked token |
-| v0.7 Commission | Surveys and captures as jobs |
+| v0.7 Diagnose | Surveys and captures as jobs |
 | v0.11 Agents | The tools and the wider `kelva_watch` (AIO-160); proposal kinds and limits (AIO-158); alarm notes and proposals (AIO-103); schedule proposals (AIO-108); leases and `commands.renew` on the write path (AIO-187); suspension (AIO-157) |
-| v0.12 First release | `kelva_energy`, with the ledger's last pieces |
+| v0.11.1 Energy | `kelva_energy`, with the energy operations (AIO-972) |
 
 ## Cases the tests must cover
 

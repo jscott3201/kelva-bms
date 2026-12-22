@@ -76,18 +76,18 @@ These match the workspace's page templates, so a canvas reads like the rest of t
 
 | View | Mode | Built from | Where it lives | Issue, milestone |
 | --- | --- | --- | --- | --- |
-| Read-only canvas (the base of every view) | All | A graph and an optional layout | Shared component | AIO-877, v0.7 Commission |
-| Live logic, and the fault case "Why" tab | Live | The deployment's topology and the engine's `watch`; for a case, the snapshot recorded on it | The "why" panel's Logic tab (fault rules from v0.7, sequences from v0.10), the case page | AIO-878, AIO-879, v0.7 Commission |
-| Networks map | Read-only | Driver evidence | Engineering › Drivers, network page | AIO-311, v0.7 Commission |
-| Point lineage: who reads, who writes | Read-only | Bindings, consumers, claim ledger, priority array | The "why" panel's Lineage tab | AIO-880, v0.8 Operate |
+| Read-only canvas (the base of every view) | All | A graph and an optional layout | Shared component | AIO-877, v0.7 Diagnose |
+| Live logic, and the fault case "Why" tab | Live | The deployment's topology and the engine's `watch`; for a case, the snapshot recorded on it | The "why" panel's Logic tab (fault rules from v0.7 Diagnose, sequences from v0.10), the case page | AIO-878, AIO-879, v0.7 Diagnose |
+| Networks map | Read-only | Driver evidence | Engineering › Drivers, network page | AIO-311, v0.7 Diagnose |
+| Point lineage: who reads, who writes | Read-only | Bindings, consumers, claim ledger, priority array | The "why" panel's Lineage tab | AIO-880, v0.8.1 Operate |
 | Sequence editor | Edit | Program draft and layout record | Engineering › Sequences | AIO-881, v0.10 Sequences |
 | Text view, findings, vectors and diff | Edit, Diff | Program revisions | Engineering › Sequences | AIO-882, v0.10 Sequences |
 | Replay, sandbox forcing, shadow values on wires | Replay | History through `oce-replay` | Engineering › Sequences, the case page | AIO-883, v0.10 Sequences |
 | Forms as blocks | Live | Programs the share-a-value and event action forms generate | The form's result page | AIO-884, v0.10 Sequences |
 | Equipment relations, alarm routes, site automation map | Read-only | Site model, alarm routes, writers by equipment | Model, Administration | AIO-885, after the first release |
 
-The read-only half ships first, at v0.7, and the editor follows at v0.10 (owner, 2026-12-21,
-question 1). Fault rules are live from v0.5 Watch and the networks map needs the component at v0.7
+The read-only half ships first, at v0.7 Diagnose, and the editor follows at v0.10 (owner, 2026-12-21,
+question 1). Fault rules are live from v0.5.1 Faults and the networks map needs the component at v0.7 Diagnose
 anyway, so the canvas is proven on real graphs before anyone edits on it.
 
 ### Live mode

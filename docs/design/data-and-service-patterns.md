@@ -265,7 +265,7 @@ The tables are the truth and the ontology is how the node describes them to othe
 ### Where terms leave the node
 
 - The **model graph**, generated per site revision into Oxigraph (AIO-9, AIO-205).
-- The **RDF export** of each published model with the pinned module files (AIO-286, v0.7).
+- The **RDF export** of each published model with the pinned module files (AIO-286, v0.7.1).
 - The **class IRI on every API resource** and the vocabulary lookup for agents (v0.4).
 - The **Haystack view** generated from Brick and its tags (AIO-9), and later the Haystack alignment graph (ontology #48).
 
@@ -339,13 +339,13 @@ Fourteen findings. Only D14 needed the owner, and it is decided. Each finding is
 | D5 | No rule says which records get a minted id | The four-step identity rule | Note amendment to `configuration-identity.md` | With this note’s pull request |
 | D6 | Nineteen records with no prefix | Each prefix registered by the issue that builds its record | AIO-81 (`ao_`), AIO-112 (`ss_`), AIO-159 (`oq_`), AIO-224 (`vw_`), AIO-227 (`fp_`), AIO-985 (`jb_`), the commissioning issues (`cj_`, `ck_`, `sk_`, `tr_`), the notification issues (`ds_`, `ro_`), AIO-925 (`te_`), AIO-926 (`ah_`), AIO-979 (`at_`), AIO-984 (`co_`), AIO-325 (`cc_`), AIO-1002 (`es_`), AIO-1003 (`im_`) | As each is built |
 | D7 | Wording: “node-local id” for program and deployment; journal table called `event` | `pg_`, `dp_`; `base_journal` | Docs sweep | Any time |
-| D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.7 (AIO-286), v0.11 (AIO-205) |
-| D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.7, beside AIO-285 and AIO-286 | v0.7 |
-| D10 | Kelva has ten case states, the ontology six plus verified | Mapping table with an exhaustive match and a test | AIO-210 | v0.5 |
+| D8 | Operations facts are not revisioned and cannot sit in the per-revision graph | As-of snapshot graph labelled with journal sequence and site revision | AIO-286, AIO-205 | v0.7.1 (AIO-286), v0.11 (AIO-205) |
+| D9 | Nothing checks that an emitted IRI is a released term at the pin | Term ledger file plus a gate check and a generator refusal | New issue, Site model, v0.7.1, beside AIO-285 and AIO-286 | v0.7.1 |
+| D10 | Kelva has ten case states, the ontology six plus verified | Mapping table with an exhaustive match and a test | AIO-210 | v0.5.1 |
 | D11 | Ontology #43 cites a case’s rule by content id without the engine version | Ask the ontology lead to add the engine version, as #46 does | Relay, public-safe | Before #43 merges |
 | D12 | Ontology #44 has no outcome for a write that got no answer | Ask for an *unknown* outcome | Relay, public-safe | Before #44 merges |
 | D13 | Dangling cross-crate references can only come from a bug, and nothing would notice | Walk cross-crate references in the daily store check; node health alarm | The node health and daily check issue (AIO-177 follow-ups) | v0.3 |
-| D14 | Kelva has no namespace for its own terms; the export (v0.7) needs one for the claim levels | Owner decision, next section | AIO-281 | Before AIO-286 |
+| D14 | Kelva has no namespace for its own terms; the export (v0.7.1) needs one for the claim levels | Owner decision, next section | AIO-281 | Before AIO-286 |
 
 The record-kind rules and the new-crate checklist are restated for the specialists in the path rule `.claude/rules/data.md`.
 

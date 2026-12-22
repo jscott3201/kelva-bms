@@ -509,8 +509,8 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | 4 | Which roles change which groups? | Decided 2026-12-20: Engineer tunes most groups, Administrator the rest, as recommended |
 | 5 | May agents change settings? | Decided 2026-12-20: no; they read, explain and draft, as recommended |
 | 6 | May a site tighten the shipped bounds? | Decided 2026-12-20: yes, site ranges and locks, as recommended |
-| 7 | Do site-defined roles move into the first release? | Decided 2026-12-20: yes, in `v0.12`, as recommended |
-| 8 | Can settings move between sites as a profile? | Decided 2026-12-20: yes, in `v0.8`, as recommended |
+| 7 | Do site-defined roles move into the first release? | Decided 2026-12-20: yes, as recommended; at `v0.11.2` since 2026-12-22 |
+| 8 | Can settings move between sites as a profile? | Decided 2026-12-20: yes, as recommended; at `v0.15` since 2026-12-22 |
 | 9 | Does a role exist that can cut off access and never grant it? | Decided 2026-12-21: yes, the End access right and a Security administrator role, as recommended |
 | 10 | Does the first release ship a ready-made Owner role? | Decided 2026-12-21: yes, as recommended |
 | 11 | Do providers and energy managers get a role with no equipment writes? | Decided 2026-12-21: yes, one shared Analyst role, as recommended. Until a site splits it with site-defined roles (`v0.11.2`), an outside fault firm that holds it can also change energy records |
@@ -525,13 +525,13 @@ These stay constants, listed as fixed floors: the ledger's pauses and queue size
 | The `kelva` tool's device code sign-in, and `kelva settings list`, `explain` and `change` over those three operations: the way a person reads and changes settings until the workspace pages arrive (AIO-814) | `v0.4` |
 | Box settings in the store, Administer node, the drop-in written by the node updater | With the supervision work |
 | Remaining compiled-in tunables moved to the register, one issue per crate owner | `v0.4` to `v0.6` |
-| Site ranges and locks, changed from default, posture rows | `v0.8` |
-| Workspace settings pages and personal preferences, generated from the register | `v0.8` |
+| Site ranges and locks, changed from default, posture rows | `v0.8.1` |
+| Workspace settings pages and personal preferences, generated from the register | `v0.8.1` |
 | Settings profiles | `v0.15` |
-| Security administrator, Owner and Analyst with the other starter roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5`, Accept handover and Energy work with theirs) | `v0.4` |
+| Security administrator, Owner and Analyst with the other starter roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5.1`, Accept handover and Energy work with theirs) | `v0.4` |
 | Site-defined roles | `v0.11.2` |
 | The provider sign-in limit (AIO-269), linking (AIO-469), and roles from a provider group with the list of rights a group never gives, its forbid rule and its proof (AIO-953); cases 173 to 212 and 226 to 228 | `v0.15` |
 
-The settings pages stay at `v0.8` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but no real site runs before `v0.12`, so until `v0.8` they are read and changed with `kelva settings`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.
+The settings pages stay at `v0.8.1` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but no real site runs before `v0.12`, so until `v0.8.1` they are read and changed with `kelva settings`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.
 
 The supervision, node updater, remote administration and certificates notes take their settings groups from this note.

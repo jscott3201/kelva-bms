@@ -331,7 +331,7 @@ rusty-bacnet.
 | Milestone | Work |
 | --- | --- |
 | v0.4 Serve | The read-only token marked as an agent's (AIO-630) |
-| v0.7 Commission | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
+| v0.7 Diagnose | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
 | v0.11 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
 | v0.12 First release | Alarm watch, Fault analyst and Network doctor |
 | v0.15 Integrate | Browser sign-in for sponsored agents (AIO-574) |

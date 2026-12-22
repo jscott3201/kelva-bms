@@ -241,7 +241,7 @@ The node ships a default **site alarm philosophy** as a settings page: the four 
 | --- | --- | --- |
 | One rule: through the API from v0.5 (AIO-656), and on the point page from v0.9 with the rule editor (AIO-488) | Operator for limits, delays and deadbands; engineer for the rest | Live, journaled, with a reason |
 | An equipment template (v0.10, AIO-117) | Engineer | Proposed for each unit the template is applied to; a person accepts, singly or in bulk |
-| A selection of points or units (v0.10, AIO-117) | Engineer | A bulk edit of alarm rules: a plan first, then one act with a group id. The site model’s bulk edit (v0.7, AIO-255) refuses alarm rule fields |
+| A selection of points or units (v0.10, AIO-117) | Engineer | A bulk edit of alarm rules: a plan first, then one act with a group id. The site model’s bulk edit (v0.7.1, AIO-255) refuses alarm rule fields |
 | A manual point (O4) | As for one rule | The same five algorithms; “no data” means a round was missed |
 | A Haystack or Modbus alarm point | Engineer | A State rule on the bound point (next section) |
 | A file pack (AIO-260) | Engineer | Imported as templates, then applied as above |
@@ -538,7 +538,7 @@ The actor is always one of: a named person, an agent (with its role and grant), 
 - **Per person and per agent**: what each acknowledged, shelved, changed and proposed.
 - **Per handover**: the sheet, who gave it and who took it.
 
-Anyone with Read audit reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node signing pair ([certificates-and-keys.md](certificates-and-keys.md)) with the chain head from v0.12 First release, as the node lifecycle note set. Before then (from the audit reader at v0.8 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
+Anyone with Read audit reads all of these. Nothing is edited or deleted; a correction is a new note. Export is a filtered read as JSON lines or CSV, signed with the node signing pair ([certificates-and-keys.md](certificates-and-keys.md)) with the chain head from v0.11.2 Harden, as the node lifecycle note set. Before then (from the audit reader at v0.8.1 Operate, AIO-523) the export is the same read, unsigned, and says so in the file and on screen; nothing is pruned until the signed export exists (design lead, 2026-12-21). There is no retention cap. The design keeps 21 CFR Part 11 in view without a claim: an acknowledgement is a record of who saw what, not an electronic signature.
 
 ## The seam with notifications and escalation
 
@@ -650,11 +650,11 @@ Most of this note lands in alarm issues already cut from the accepted note; four
 | AIO-93 classes, acknowledgement, operations | Owner, pass to and take over (A4); the full class fields; the site alarm philosophy page (A8) |
 | AIO-95 workspace alarm list (v0.5 Watch) | Owner column, end cause in the detail |
 | AIO-987 attention list during a flood (v0.9 Notify, with AIO-102) | Flood grouped view and first-out (K5) |
-| AIO-97 shelving and suppression (v0.7 Commission) | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
+| AIO-97 shelving and suppression (v0.7.1 Commission) | The eight causes and two overlays; “in commissioning” as its own cause (K6); Critical alarms stay live during maintenance unless named by a person with the Shelve Critical right (owner, 2026-12-19) (K1) |
 | AIO-98 routes and delivery | Moves to the notifications note’s issues; keeps the class’s route id |
 | AIO-100 attention list across cases | Acknowledge on a case row acknowledges the alarm only; “Acknowledge and take” as two acts (A5, K8) |
 | AIO-102 chatter, flood, stale (v0.9 Notify) | End rules (A2, A3) |
-| AIO-923 monthly alarm report (v0.10 Sequences) | The metric set and counting rules (A11) |
+| AIO-923 monthly alarm report (v0.9 Notify) | The metric set and counting rules (A11) |
 | AIO-103 agent access | Bounds, proposal expiry, pace, the answer to owner question 2 (K3) |
 | AIO-986 publish and alarm rules (v0.5 Watch) | Orphaned rules named before a publish; the Shelve Critical right on a publish that ends an active Critical occurrence |
 | AIO-117 rules on templates (v0.10 Sequences) | Bulk edit plan, “changed from template” view |

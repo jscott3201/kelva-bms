@@ -409,7 +409,7 @@ Until these land, v0.1's rule stands: any part that ends stops the node in order
 | AIO-544 | The parser child process | v0.4 Serve |
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
-| AIO-545 | The node page in the workspace | v0.8 Operate |
+| AIO-545 | The node page in the workspace | v0.8.1 Operate |
 
 Restricted start lands in v0.6 Command, the milestone that first lets the node write to a device off loopback; before
 it, a crash loop can leave no automated write on real equipment.
