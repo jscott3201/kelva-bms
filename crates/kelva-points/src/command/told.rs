@@ -5,6 +5,10 @@
 //! none. A claim whose device is lost has none either, and none when the device is back and the slot is as it was. The
 //! device has a line for that, once for all of its claims.
 //!
+//! A start knows of the log before it only what the ledger has. For a claim whose device was lost when the node ended,
+//! that is not which slot decided. So the first read after such a start has a line that says it, once, also when it is
+//! as it was.
+//!
 //! | Line | What has happened | Beside `claim`, `point` and `level` |
 //! | --- | --- | --- |
 //! | `a write is accepted` | its claim is stored, and the device is asked now | `reason_length`, `reason` |
@@ -13,12 +17,12 @@
 //! | `a write is unconfirmed` | nobody knows yet whether the value is there | |
 //! | `a write has landed` | an unconfirmed one was found in its slot | `outcome`, `shadowed_by` |
 //! | `a write has failed` | it was sent or may have been, and is not in force | `cause` |
-//! | `a write is shadowed` | a stronger slot decides from now on | `shadowed_by` |
-//! | `a write is in control` | no stronger slot does any more | |
+//! | `a write is shadowed` | a stronger slot decides from now on, or one does at the first read after a start | `shadowed_by` |
+//! | `a write is in control` | no stronger slot does any more, or none does at the first read after a start | |
 //! | `a write is to end` | its end is decided, and its slot is to be released | `cause`, `reason_length`, `reason` |
 //! | `a write has not ended for a day` | a person should look at it | `cause` |
 //! | `a write has ended` | nothing of it is left in its slot, or a later write is there | `cause`, `outcome` |
-//! | `a write is in force again` | the one that took its place never landed | `state` |
+//! | `a write is in force again` | the one that took its place is not in force | `state`, `shadowed_by`, `cause` |
 //!
 //! What a person should look at is a warning. The words `a claim` are in none of them: a stop uses those for what it
 //! leaves on the equipment.
@@ -26,7 +30,7 @@
 //! A line is about the equipment and not about the store. An end that the disk does not take has its line all the same.
 //!
 //! What a caller wrote is in no line, with one exception: of a reason its length in characters and its first
-//! [64](MOST_OF_A_REASON), which are clean, because it is a [`FieldText`].
+//! [64](MOST_OF_A_REASON), which are clean, because it is a [`FieldText`]. The length is of what the node keeps of it.
 //!
 //! **The command path does not wait for the log**, as long as whoever takes the lines does not wait. That is for the
 //! node to see to.
@@ -59,25 +63,36 @@ struct Said {
     state: ClaimState,
     /// Whether it says what came of the write.
     has_outcome: bool,
-    /// The stronger slot that decides, by what was read last.
-    shadowed_by: Option<u8>,
+    decides: Decides,
     /// Why it is to end, once that is decided.
     ending: Option<EndCause>,
 }
 
+/// Which slot decides on the point of a claim, by what the log says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Decides {
+    /// It has not said it yet.
+    #[default]
+    NotSaid,
+    /// The slot of the claim.
+    Its,
+    /// This stronger one.
+    Stronger(u8),
+}
+
 impl Said {
     fn of(claim: &Claim, before: Option<&Self>) -> Self {
-        let shadowed_by = match claim.state {
-            ClaimState::Shadowed { by } => Some(by),
-            ClaimState::Applied => None,
+        let decides = match claim.state {
+            ClaimState::Shadowed { by } => Decides::Stronger(by),
+            ClaimState::Applied => Decides::Its,
             // That nobody knows it now is no news of the other slot.
-            _ => before.and_then(|before| before.shadowed_by),
+            _ => before.map(|before| before.decides).unwrap_or_default(),
         };
         Self {
             point: claim.point,
             state: claim.state,
             has_outcome: claim.outcome != Outcome::Unknown,
-            shadowed_by,
+            decides,
             ending: claim.ending.as_ref().map(|ending| ending.cause),
         }
     }
@@ -122,6 +137,7 @@ impl Told {
         claims: impl IntoIterator<Item = &'a Claim>,
         is_recorded: bool,
     ) {
+        let mut accepted = Vec::new();
         for claim in claims {
             let before = self.claims.get(&claim.id);
             let change = change(before, claim);
@@ -141,8 +157,12 @@ impl Told {
                 tell_of(change, claim);
             }
             if change == Some(Change::Accepted) {
-                self.forget_the_replaced(claim);
+                accepted.push(claim);
             }
+        }
+        // Only now, because they can be among `claims`, and after the new one when the clock was set back.
+        for new in accepted {
+            self.forget_the_replaced(new);
         }
     }
 
@@ -189,15 +209,15 @@ fn change(before: Option<&Said>, claim: &Claim) -> Option<Change> {
         }
         state @ (ClaimState::Applied | ClaimState::Shadowed { .. } | ClaimState::Unconfirmed) => {
             let is_first = matches!(was, None | Some(ClaimState::Pending));
-            let shadowed_by = before.and_then(|before| before.shadowed_by);
+            let decides = before.map(|before| before.decides).unwrap_or_default();
             match state {
                 ClaimState::Unconfirmed => is_first.then_some(Change::Unconfirmed),
                 _ if is_first => Some(Change::Sent),
                 _ if is_outcome_new => Some(Change::Landed),
                 ClaimState::Shadowed { by } => {
-                    (shadowed_by != Some(by)).then_some(Change::Shadowed)
+                    (decides != Decides::Stronger(by)).then_some(Change::Shadowed)
                 }
-                _ => shadowed_by.map(|_| Change::InControl),
+                _ => (decides != Decides::Its).then_some(Change::InControl),
             }
         }
     }
@@ -236,6 +256,11 @@ fn tell_of(change: Change, claim: &Claim) {
         }
         Change::Unconfirmed => warn!(claim = %id, %point, level, "a write is unconfirmed"),
         Change::Landed => {
+            // Also of one that is to end, whose state does not say it.
+            let shadowed_by = match claim.outcome {
+                Outcome::Shadowed { by } => Some(by),
+                _ => None,
+            };
             info!(claim = %id, %point, level, outcome, shadowed_by, "a write has landed");
         }
         Change::Failed => {
@@ -264,7 +289,7 @@ fn tell_of(change: Change, claim: &Claim) {
             }
         }
         Change::InForceAgain => {
-            info!(claim = %id, %point, level, state, "a write is in force again");
+            info!(claim = %id, %point, level, state, shadowed_by, cause, "a write is in force again");
         }
     }
 }

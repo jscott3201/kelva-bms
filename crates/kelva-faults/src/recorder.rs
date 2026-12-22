@@ -37,7 +37,8 @@
 //! # The log
 //!
 //! Each event has one line at INFO, once it is stored. An event is a change of the answer, so an answer that stays
-//! as it is has none. A storage that fails is said by whoever reads the [`Status`].
+//! as it is has none, and neither has one that is given up, although it may be in the file when nobody knew whether
+//! it was stored. A storage that fails is said by whoever reads the [`Status`].
 
 mod changes;
 mod monitor;

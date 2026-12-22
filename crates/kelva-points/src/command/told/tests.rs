@@ -197,10 +197,12 @@ fn from_any_state_to_any_other_there_is_one_line_or_none() {
             "ended" => &["INFO a write has ended cause=\"released\" outcome=\"applied\""],
             "replaced" => &["INFO a write has ended cause=\"replaced\" outcome=\"applied\""],
             "again" => &["INFO a write is in force again state=\"applied\""],
-            "again 5" => &["INFO a write is in force again state=\"shadowed\""],
-            "again 6" => &["INFO a write is in force again state=\"shadowed\""],
+            "again 5" => &["INFO a write is in force again state=\"shadowed\" shadowed_by=5"],
+            "again 6" => &["INFO a write is in force again state=\"shadowed\" shadowed_by=6"],
             "again ?" => &["INFO a write is in force again state=\"unconfirmed\""],
-            "again to end" => &["INFO a write is in force again state=\"ending\""],
+            "again to end" => {
+                &["INFO a write is in force again state=\"ending\" cause=\"released\""]
+            }
             other => panic!("{other}"),
         }
     };
@@ -258,9 +260,11 @@ fn from_any_state_to_any_other_there_is_one_line_or_none() {
             ],
         ),
         (
+            // The log has not said yet which slot decides, and neither has it in the two rows after this one.
             Some(Unconfirmed),
             [
-                "-", "refused", "-", "by 5", "by 6", "-", "to end", "to end", "ended", "replaced",
+                "-", "refused", "control", "by 5", "by 6", "-", "to end", "to end", "ended",
+                "replaced",
             ],
         ),
         (
@@ -268,13 +272,13 @@ fn from_any_state_to_any_other_there_is_one_line_or_none() {
                 is_abandoned: false,
             }),
             [
-                "-", "refused", "-", "by 5", "by 6", "-", "-", "marked", "ended", "replaced",
+                "-", "refused", "control", "by 5", "by 6", "-", "-", "marked", "ended", "replaced",
             ],
         ),
         (
             Some(Ending { is_abandoned: true }),
             [
-                "-", "refused", "-", "by 5", "by 6", "-", "-", "-", "ended", "replaced",
+                "-", "refused", "control", "by 5", "by 6", "-", "-", "-", "ended", "replaced",
             ],
         ),
         (
@@ -446,6 +450,63 @@ fn a_write_that_nobody_was_sure_of_says_once_that_it_landed_or_failed() {
     assert_eq!(says(&log, &mut told, &over), [line]);
 }
 
+/// A write that is to end lands late under a stronger slot. Its line is the only one that can say so.
+#[test]
+fn a_write_that_lands_when_it_is_to_end_says_which_slot_decides() {
+    let log = Log::new();
+    let mut told = Told::default();
+    let to_end = Claim {
+        outcome: Outcome::Unknown,
+        ..in_state(ClaimState::Ending {
+            is_abandoned: false,
+        })
+    };
+    says(&log, &mut told, &to_end);
+    let lands = Claim {
+        outcome: Outcome::Shadowed { by: 5 },
+        ..to_end
+    };
+    let landed = "INFO a write has landed outcome=\"shadowed\" shadowed_by=5";
+    assert_eq!(says(&log, &mut told, &lands), [landed]);
+}
+
+/// Claims come in the order of their ids, which begin with the time. With the wall clock set back the new one comes
+/// before those that the disk did not have yet.
+#[test]
+fn an_end_is_told_once_when_the_clock_is_set_back_before_the_next_write() {
+    let log = Log::new();
+    let mut told = Told::default();
+    let numbered = |number, replaces: Option<u8>, state| Claim {
+        id: id(number),
+        replaces: replaces.map(id),
+        ..in_state(state)
+    };
+    let replaced = ClaimState::Over(EndCause::Replaced);
+    let applied = ClaimState::Applied;
+    // The third takes the place of the second, which took that of the first.
+    told.tell(&[numbered(8, None, replaced)], false);
+    told.tell(&[numbered(9, Some(8), applied)], false);
+    log.lines.lock().unwrap().clear();
+    let shown = [
+        numbered(1, Some(9), ClaimState::Pending),
+        numbered(8, None, replaced),
+        numbered(9, Some(8), replaced),
+    ];
+    told.tell(&shown, true);
+    let text = String::from_utf8(log.lines.lock().unwrap().clone()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let [accepted, ended] = &*lines else {
+        panic!("{lines:?}");
+    };
+    let begins = |line: &str, words: &str, number| {
+        let begins = format!("INFO {words} claim={} ", id(number));
+        assert!(line.trim().starts_with(&begins), "{line}");
+    };
+    begins(accepted, "a write is accepted", 1);
+    begins(ended, "a write has ended", 9);
+    assert_eq!(told.claims.len(), 2, "{told:?}");
+}
+
 /// A person may end a write that a later one took the place of, so that it does not come back.
 #[test]
 fn a_write_that_was_replaced_says_once_that_it_is_to_end_for_good() {
@@ -514,6 +575,23 @@ fn a_claim_that_a_start_finds_has_a_line_only_for_what_comes_next() {
     assert_eq!(says(&log, &mut told, &in_doubt), <[&str; 0]>::default());
     let landed = "INFO a write has landed outcome=\"applied\"";
     assert_eq!(says(&log, &mut told, &applied), [landed]);
+
+    // The ledger does not say which slot decided when the device of this one was lost.
+    let shadowed = in_state(ClaimState::Shadowed { by: 5 });
+    let in_doubt = Claim {
+        state: ClaimState::Unconfirmed,
+        ..in_state(ClaimState::Shadowed { by: 5 })
+    };
+    for (first, line) in [
+        (&shadowed, "INFO a write is shadowed shadowed_by=5"),
+        (&applied, "INFO a write is in control"),
+    ] {
+        let mut told = Told::found([&in_doubt]);
+        assert_eq!(says(&log, &mut told, first), [line]);
+        for claim in [first, &in_doubt, first] {
+            assert_eq!(says(&log, &mut told, claim), <[&str; 0]>::default());
+        }
+    }
 }
 
 /// A reason is clean before it gets here, and may be as long as a field can be. A line has its beginning, cut between

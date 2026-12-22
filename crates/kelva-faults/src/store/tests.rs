@@ -16,8 +16,8 @@ use rusqlite::ErrorCode;
 use super::code::Code;
 use super::*;
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject};
-use crate::fan::{Folder, equipment, held, rule, start};
 use crate::reader::EventReader;
+use crate::tests::fan::{Folder, equipment, held, rule, start};
 
 fn event(answer: Answer) -> AnswerEvent {
     AnswerEvent {

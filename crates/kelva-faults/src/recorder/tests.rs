@@ -19,8 +19,8 @@ use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
 use super::*;
 use crate::event::{Lost, StoredEvent};
-use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule};
 use crate::reader::EventReader;
+use crate::tests::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule};
 
 const SHORT: Duration = Duration::from_millis(1);
 

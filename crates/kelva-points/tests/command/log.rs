@@ -211,6 +211,20 @@ async fn a_write_that_is_refused_without_a_claim_has_its_line_too() {
     assert_eq!(log.take(), NOTHING);
 }
 
+/// Nobody knows then whether the ledger has a claim for the request already, so none is made for it.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_is_refused_because_the_ledger_cannot_be_read_has_its_line_too() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    site.edit_ledger("ALTER TABLE points_claim RENAME COLUMN request_key TO other_key");
+    let answer = site.write(&node, set("a", 21.0)).await;
+    assert!(matches!(answer.outcome, Outcome::Refused(_)), "{answer:?}");
+    assert_eq!(answer.claim, None);
+    let ids = format!("point={} level=\"operator\"", id(1));
+    let line = format!("INFO a write is refused {ids} rule=\"storage_failed\"");
+    assert_eq!(log.take(), [line]);
+}
+
 /// The line of a release is about the equipment. That the disk does not take it is said elsewhere.
 #[tokio::test(start_paused = true)]
 async fn while_the_disk_takes_nothing_a_write_is_refused_and_every_end_has_its_line_once() {
@@ -337,4 +351,59 @@ async fn after_a_crash_in_the_middle_of_a_write_the_log_says_what_came_of_it() {
     let landed = " outcome=\"applied\"";
     let landed = line("INFO", "a write has landed", claim, 1, landed);
     assert_eq!(log.take(), [landed]);
+}
+
+/// The node ends while a write takes the place of another, and nothing of it was sent. The next start has both from
+/// the ledger, and says that the first one goes on.
+#[tokio::test(start_paused = true)]
+async fn after_a_crash_before_a_write_was_sent_the_one_that_it_replaced_is_in_force_again() {
+    let log = Log::new();
+    let (site, node) = Site::with_node().await;
+    let first = site.claim(&node, set("a", 20.0)).await.id;
+    node.halt(Halt::BeforeWrite);
+    let _never = tokio::spawn(node.commands.write(set("b", 21.0)));
+    site.pass(5 * SECOND).await;
+    let second = node.commands.open_claims()[0].id;
+    assert_ne!(first, second);
+    node.crash(&site).await;
+    log.take();
+    let _node = site.start_node(boot("first", false)).await;
+    site.pass(MINUTE).await;
+    let failed = " cause=\"write_not_confirmed\"";
+    let failed = line("WARN", "a write has failed", second, 1, failed);
+    let again = " state=\"applied\"";
+    let again = line("INFO", "a write is in force again", first, 1, again);
+    assert_eq!(log.take(), [failed, again]);
+}
+
+/// The device is away when the node ends, so the ledger does not have which slot decided last. The next start asks the
+/// device, and the log says what it finds, once.
+#[tokio::test(start_paused = true)]
+async fn after_a_start_with_a_lost_device_the_log_says_once_which_slot_decides() {
+    let log = Log::new();
+    for is_emptied in [true, false] {
+        let (site, node) = Site::with_node().await;
+        let claim = site.claim(&node, set("a", 21.0)).await.id;
+        let another = PropertyValue::Real(18.0);
+        site.foreign_write(SETPOINT, 5, another).await;
+        site.pass(2 * MINUTE).await;
+        let shadowed = line("INFO", "a write is shadowed", claim, 1, " shadowed_by=5");
+        let [accepted, sent] = lands(claim, 1);
+        assert_eq!(log.take(), [accepted, sent, shadowed.clone()]);
+        site.device.stop_answering();
+        site.pass(MINUTE).await;
+        let now = site.look_up(&node, claim).await;
+        assert_eq!(now.state, ClaimState::Unconfirmed);
+        node.crash(&site).await;
+
+        if is_emptied {
+            site.foreign_write(SETPOINT, 5, PropertyValue::Null).await;
+        }
+        site.device.resume_answering();
+        let _node = site.start_node(boot("first", false)).await;
+        site.pass(10 * MINUTE).await;
+        let in_control = line("INFO", "a write is in control", claim, 1, "");
+        let expected = if is_emptied { in_control } else { shadowed };
+        assert_eq!(log.take(), [expected]);
+    }
 }
