@@ -4,6 +4,7 @@ use std::net::{Ipv4Addr, UdpSocket};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings, start};
 use kelva_drivers::contract::{
@@ -88,7 +89,7 @@ async fn a_device_on_udp_is_read_lost_and_read_again() {
         ..Limits::default()
     };
     let (device, settings) = device(limits).await;
-    let driver = start(free_port(), settings, Clock::system()).unwrap();
+    let driver = start(free_port(), settings, Clock::system(), Heartbeat::default()).unwrap();
     let mut updates = driver.read.watch(sources(&READ)).unwrap();
 
     let air = next(&mut updates, first_read).await;
@@ -118,7 +119,13 @@ async fn a_new_driver_opens_the_port_of_one_that_ended_while_a_call_of_it_is_kep
         let (device, settings) = device(limits).await;
         device.refuse_multiple();
         let port = free_port();
-        let first = start(port, settings.clone(), Clock::system()).unwrap();
+        let first = start(
+            port,
+            settings.clone(),
+            Clock::system(),
+            Heartbeat::default(),
+        )
+        .unwrap();
         until(|| first.read.health().state == NetworkState::Up).await;
         let mut kept = first.read.inventory(device_id(), person());
         let begun = timeout(Duration::from_secs(1), &mut kept).await;
@@ -135,7 +142,7 @@ async fn a_new_driver_opens_the_port_of_one_that_ended_while_a_call_of_it_is_kep
             assert!(is_free());
         }
         device.answer_truly();
-        let second = start(port, settings, Clock::system()).unwrap();
+        let second = start(port, settings, Clock::system(), Heartbeat::default()).unwrap();
         let mut updates = second.read.watch(sources(&READ)).unwrap();
         let air = next(&mut updates, first_read).await;
         assert_eq!(air.value, Ok(Value::Number(13.0)));

@@ -38,7 +38,8 @@ lead moves the rules in when the release opens.
   of the core parts are constants. A child marks progress on its heartbeat; a silent child is
   stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s. The store has no heartbeat.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
-  store cannot take is logged, not tried again, and counted in the next one. At most one entry a minute for each
+  store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
+  (AIO-745). At most one entry a minute for each
   part, with the count of those held back; ended unasked, parked and stopped by a person go at once.
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
@@ -48,8 +49,11 @@ lead moves the rules in when the release opens.
   without one trusts no chip) and at most 30 minutes earlier than the newest entry, by sequence number, of an
   earlier boot. No service decides on its own.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
-  them. A service fault restarts the service in place; past its limit it is parked and the core
-  runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+  them. The supervisor's own thread takes that exit (code 3) and sends the watchdog ping: no lock of a part, no wait
+  for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can
+  be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
+  only when the whole stop passes four minutes. A service fault restarts the service in place; past its limit it is
+  parked and the core runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
   update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a
@@ -61,8 +65,8 @@ lead moves the rules in when the release opens.
   the node. In a restricted start, record the stop and run the release sweep with only the driver
   write half running, before collection, the scan threads and the services; no start-up grace. The
   unit never gives up restarting. The start log is hostile input to its root reader.
-- Core and services run on two Tokio runtimes; the console socket and the watchdog ping are on the
-  core one. The ping goes out only while every core child shows progress.
+- Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
+  while every core child shows progress, or a stop is inside its four minutes.
 - The node heartbeat object advances only when the watchdog ping goes out.
 - The log writer is never parked or stopped by a person (`part_not_stoppable`); after three abandoned
   threads it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.

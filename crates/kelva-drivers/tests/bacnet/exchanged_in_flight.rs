@@ -11,6 +11,7 @@ use bacnet_types::enums::ConfirmedServiceChoice;
 use bacnet_types::error::Error;
 use bytes::Bytes;
 use kelva_base::clock::Clock;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, SimulatedDevice};
 use kelva_drivers::bacnet::{Limits, start_on};
 use kelva_drivers::contract::{DeviceUnit, Driver, Value, WriteOrder};
@@ -122,12 +123,17 @@ async fn writes_after_the_answer_of_another_device() -> u32 {
     let (port, shared) = (link.clone(), Arc::clone(&exchange));
     let Driver {
         read, write, task, ..
-    } = start_on(settings(limits), Clock::system(), move || {
-        Ok(Port {
-            port: port.node_port(),
-            exchange: Arc::clone(&shared),
-        })
-    })
+    } = start_on(
+        settings(limits),
+        Clock::system(),
+        Heartbeat::default(),
+        move || {
+            Ok(Port {
+                port: port.node_port(),
+                exchange: Arc::clone(&shared),
+            })
+        },
+    )
     .unwrap();
     let mut points = vec![source(200, SETPOINT.object())];
     points.extend(inputs(100));

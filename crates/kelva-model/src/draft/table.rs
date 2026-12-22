@@ -1,6 +1,7 @@
 //! The two tables of the drafts, and every statement on them.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::time::SystemTime;
 
 use kelva_base::id::DraftId;
@@ -11,7 +12,7 @@ use rusqlite::{Error, OptionalExtension, Row, Transaction, named_params};
 use serde_json::Value;
 
 use super::{
-    Draft, DraftChange, DraftRef, DraftRefused, LARGEST_CALL, LARGEST_DRAFT, LONGEST_PAGE,
+    Bound, Draft, DraftChange, DraftRef, DraftRefused, LARGEST_CALL, LARGEST_DRAFT, LONGEST_PAGE,
     LONGEST_REASON, LONGEST_ROW, MOST_IN_A_DRAFT, Made, NewRow, Source, State,
 };
 use crate::canonical;
@@ -86,6 +87,17 @@ CREATE TABLE model_draft_change (
 
 /// The tables of the drafts.
 pub const SHAPES: [Shape; 2] = [DRAFTS, CHANGES];
+
+/// What a draft makes of a row.
+pub(crate) struct Drafted {
+    /// The site revision in which its author has read the row before the draft changed it.
+    pub(crate) read_in: Option<u64>,
+    /// The row as it is there. A change is only taken while the head has the same, and so the first change of the row
+    /// has it as what the row was.
+    pub(crate) read: Option<Fields>,
+    /// The row as it is to be.
+    pub(crate) after: Option<Fields>,
+}
 
 pub(super) fn open(
     change: &Transaction<'_>,
@@ -190,7 +202,7 @@ WHERE id = ?1";
 /// Whoever reads or compares a text of a change asks for this first: it is an error when one is longer than the node
 /// writes it, which SQLite knows without reading the text, when there are more changes or bytes than a draft can have, and
 /// also when the numbers of the changes have a gap.
-pub(super) fn size(moment: &Transaction<'_>, id: DraftId) -> Result<(usize, usize), DraftRefused> {
+pub(crate) fn size(moment: &Transaction<'_>, id: DraftId) -> Result<(usize, usize), DraftRefused> {
     let sql = "\
 SELECT count(*), coalesce(min(ordinal), 1), coalesce(max(ordinal), 0), coalesce(sum(octet_length(key)
     + ifnull(octet_length(reason), 0) + ifnull(octet_length(before), 0) + ifnull(octet_length(after), 0)), 0),
@@ -237,26 +249,25 @@ pub(super) fn made<'a>(
     id: DraftId,
     wanted: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> Result<BTreeMap<(&'a str, &'a str), Made>, DraftRefused> {
-    let id = id.to_string();
-    let why = |error| CHANGES.why(moment, error);
     let mut wanted: Vec<_> = wanted.collect();
     wanted.sort_unstable();
     wanted.dedup();
     // The number of the last change that counts of each.
     let mut last = vec![None; wanted.len()];
-    let all = "\
-SELECT record, key, ordinal FROM model_draft_change WHERE draft = ? AND taken_back_by IS NULL ORDER BY ordinal";
-    let mut query = moment.prepare(all).map_err(why)?;
-    let mut rows = query.query([&id]).map_err(why)?;
-    while let Some(row) = rows.next().map_err(why)? {
-        let [record, key] = ["record", "key"].map(|name| row.get_ref(name).map(|it| it.as_str()));
-        let (Ok(Ok(record)), Ok(Ok(key))) = (record, key) else {
-            return Err(DraftRefused::Altered("key"));
-        };
-        if let Ok(at) = wanted.binary_search(&(record, key)) {
-            last[at] = Some(column::<i64>(row, "ordinal")?);
+    let mut is_altered = false;
+    numbers_and_rows(moment, id, MOST_IN_A_DRAFT, |ordinal, row| match row {
+        Some(row) => {
+            if let Ok(at) = wanted.binary_search(&row) {
+                last[at] = Some(ordinal);
+            }
         }
+        None => is_altered = true,
+    })?;
+    if is_altered {
+        return Err(DraftRefused::Altered("key"));
     }
+    let id = id.to_string();
+    let why = |error| CHANGES.why(moment, error);
     let one = "SELECT after, read_in FROM model_draft_change WHERE draft = ? AND ordinal = ?";
     let mut query = moment.prepare(one).map_err(why)?;
     let mut made = BTreeMap::new();
@@ -373,15 +384,9 @@ pub(super) fn changes(
 }
 
 fn change(declared: &[Record], row: &Row<'_>) -> Result<DraftChange, DraftRefused> {
-    let id = RowId {
-        record: column(row, "record")?,
-        key: column(row, "key")?,
-    };
+    let id = row_id(row)?;
     if !declared.iter().any(|record| record.name == id.record) {
         return Err(DraftRefused::Altered("record"));
-    }
-    if !is_line(&id.key, LONGEST_TEXT) {
-        return Err(DraftRefused::Altered("key"));
     }
     let reason: Option<String> = column(row, "reason")?;
     if reason
@@ -408,6 +413,113 @@ fn change(declared: &[Record], row: &Row<'_>) -> Result<DraftChange, DraftRefuse
         after: after?,
         taken_back: done(row, "taken_back_by", "taken_back_utc_us")?,
     })
+}
+
+/// What the draft makes of each row that it changes. A change that was taken back counts for nothing.
+///
+/// Whoever calls this has asked for the [`size`] of the draft in the same moment, once for everything that they read.
+pub(crate) fn drafted(
+    moment: &Transaction<'_>,
+    id: DraftId,
+) -> Result<BTreeMap<RowId, Drafted>, DraftRefused> {
+    let sql = "\
+SELECT record, key, read_in, before, after FROM model_draft_change
+WHERE draft = ? AND taken_back_by IS NULL ORDER BY ordinal";
+    let why = |error| CHANGES.why(moment, error);
+    let mut query = moment.prepare(sql).map_err(why)?;
+    let mut rows = query.query([id.to_string()]).map_err(why)?;
+    let mut texts: BTreeMap<RowId, (Option<u64>, [Option<String>; 2])> = BTreeMap::new();
+    while let Some(row) = rows.next().map_err(why)? {
+        // The first one says what its author has read, and the last one what is wanted.
+        match texts.entry(row_id(row)?) {
+            Entry::Vacant(place) => {
+                let read_and_after = [column(row, "before")?, column(row, "after")?];
+                place.insert((read_in(row)?, read_and_after));
+            }
+            Entry::Occupied(mut found) => found.get_mut().1[1] = column(row, "after")?,
+        }
+    }
+    let mut values = 0;
+    let drafted = texts.into_iter().map(|(row, (read_in, [read, after]))| {
+        let read = fields(read.as_deref(), "before")?;
+        let after = fields(after.as_deref(), "after")?;
+        let rows = [&read, &after].into_iter().flatten();
+        values += rows.map(canonical::values_of).sum::<usize>();
+        Bound::ValuesInADraft.holds(values)?;
+        let drafted = Drafted {
+            read_in,
+            read,
+            after,
+        };
+        Ok((row, drafted))
+    });
+    drafted.collect()
+}
+
+/// The newest open drafts other than this one, at most `most` of them, and how many there are in all.
+pub(crate) fn other_open(
+    moment: &Transaction<'_>,
+    id: DraftId,
+    most: usize,
+) -> Result<(Vec<DraftId>, usize), StoreError> {
+    let why = |error| DRAFTS.why(moment, error);
+    let sql = "\
+SELECT id, (SELECT count(*) FROM model_draft WHERE state = 'open' AND id <> ?1)
+FROM model_draft WHERE state = 'open' AND id <> ?1 ORDER BY opened_utc_us DESC, id DESC LIMIT ?2";
+    let mut query = moment.prepare(sql).map_err(why)?;
+    let mut rows = query.query((id.to_string(), most as i64)).map_err(why)?;
+    let (mut newest, mut count) = (Vec::new(), 0);
+    while let Some(row) = rows.next().map_err(why)? {
+        count = row.get::<_, i64>(1).map_err(why)? as usize;
+        // Somebody has altered one that is no id, and nobody can name it.
+        let id = row.get_ref(0).map_err(why)?.as_str().ok();
+        newest.extend(id.and_then(|id| id.parse::<DraftId>().ok()));
+    }
+    Ok((newest, count))
+}
+
+/// Gives `each` the number of every change of the draft that counts, in their order, with the record and the key of its
+/// row, or `None` for a row that the node cannot have written. That is no error, because the draft can be another one
+/// than the caller asks about.
+///
+/// Gives how many changes there were, also of those that were taken back. It looks at no more than `most` of them.
+pub(crate) fn numbers_and_rows(
+    moment: &Transaction<'_>,
+    id: DraftId,
+    most: usize,
+    mut each: impl FnMut(i64, Option<(&str, &str)>),
+) -> Result<usize, StoreError> {
+    let sql = "\
+SELECT ordinal, taken_back_by IS NULL, CASE WHEN octet_length(record) <= ?3 THEN record END,
+    CASE WHEN octet_length(key) <= ?3 THEN key END
+FROM model_draft_change WHERE draft = ?1 ORDER BY ordinal LIMIT ?2";
+    let why = |error| CHANGES.why(moment, error);
+    let mut query = moment.prepare(sql).map_err(why)?;
+    let which = (id.to_string(), most as i64, LONGEST_TEXT as i64);
+    let mut rows = query.query(which).map_err(why)?;
+    let mut count = 0;
+    while let Some(row) = rows.next().map_err(why)? {
+        count += 1;
+        if row.get(1).map_err(why)? {
+            let [record, key] = [row.get_ref(2), row.get_ref(3)];
+            let (record, key) = (record.map_err(why)?, key.map_err(why)?);
+            let row_id = record.as_str().ok().zip(key.as_str().ok());
+            each(row.get(0).map_err(why)?, row_id);
+        }
+    }
+    Ok(count)
+}
+
+/// Which row a change is of. Whether the record is declared is not looked at.
+fn row_id(row: &Row<'_>) -> Result<RowId, DraftRefused> {
+    let id = RowId {
+        record: column(row, "record")?,
+        key: column(row, "key")?,
+    };
+    if !is_line(&id.key, LONGEST_TEXT) {
+        return Err(DraftRefused::Altered("key"));
+    }
+    Ok(id)
 }
 
 /// The value of a column. One of a kind that the node does not write there is one that somebody has altered.

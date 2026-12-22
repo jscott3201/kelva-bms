@@ -7,6 +7,7 @@
 use std::any::Any;
 use std::future::pending;
 use std::mem;
+use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -191,7 +192,7 @@ async fn watch_over<T, C>(
         tokio::select! {
             biased;
             _ = &mut stop => return,
-            () = sleep(wait) => {}
+            () = network.board.heartbeat.while_idle(sleep(wait)) => {}
         }
         wait = (wait * 2).min(LONGEST_WAIT);
     }
@@ -320,13 +321,19 @@ async fn collect<'a, T: TransportPort + 'static>(
                 None => pending().await,
             }
         };
-        let is_due = tokio::select! {
-            biased;
-            () = sleep_until(plan.next) => true,
-            () = board.news.notified() => false,
-            all = all => {
+        let next = async {
+            tokio::select! {
+                biased;
+                () = sleep_until(plan.next) => ControlFlow::Continue(true),
+                () = board.news.notified() => ControlFlow::Continue(false),
+                all = all => ControlFlow::Break(all),
+            }
+        };
+        let is_due = match board.heartbeat.while_idle(next).await {
+            ControlFlow::Continue(is_due) => is_due,
+            ControlFlow::Break(all) => {
                 let alone = board.line.stand(Wants::ToBeAlone);
-                alone.turn().await;
+                turn(board, &alone).await;
                 return Ok(Quiet((all, alone)));
             }
         };
@@ -484,7 +491,7 @@ async fn ask<T: TransportPort + 'static>(
     }
     let or_lost = |counts, reply| if counts { reply } else { Reply::Lost };
     let place = board.line.stand(Wants::ToRead);
-    place.turn().await;
+    turn(board, &place).await;
     let failed = match call(board, connection, part).await? {
         Ok(answer) => return Ok(or_lost(board.answered(answer, part), Reply::Answered)),
         Err(failed) => failed,
@@ -499,7 +506,7 @@ async fn ask<T: TransportPort + 'static>(
         return Ok(Reply::Missed);
     };
     let place = board.line.stand(Wants::ToRead);
-    place.turn().await;
+    turn(board, &place).await;
     match call(board, connection, &[proof]).await? {
         Ok(answer) => {
             let counts = board.proven(answer, proof, &failed, part);
@@ -510,6 +517,12 @@ async fn ask<T: TransportPort + 'static>(
             Ok(Reply::Lost)
         }
     }
+}
+
+/// Waits until it is the turn of `place`, for no longer than an order before it may take.
+async fn turn(board: &Board, place: &InLine) {
+    let limit = board.settings.limits.longest_order();
+    board.heartbeat.while_asking(limit, place.turn()).await;
 }
 
 /// Makes one call for `part`.
@@ -524,8 +537,51 @@ async fn call<T: TransportPort + 'static>(
         Operation::Poll
     };
     let call = board.begin(Some(board.settings.device), Cause::Collection, operation);
-    match connection.read(board, call, part).await {
+    let limit = board.settings.limits.longest_call;
+    let read = connection.read(board, call, part);
+    match board.heartbeat.while_asking(limit, read).await {
         Err(failed) if failed.why == Why::Link => Err(LinkFailed(failed.text)),
         came => Ok(came),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::UNIX_EPOCH;
+
+    use kelva_base::clock::SimulatedClock;
+    use kelva_base::supervision::{Pulse, ROUND};
+
+    use super::super::board::tests::board;
+    use super::*;
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// An order hangs in its turn, so the network's own read behind it never gets one.
+    #[tokio::test(start_paused = true)]
+    async fn a_network_that_waits_behind_an_order_for_good_is_silent_once_the_order_is_overdue() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let _order = board.line.stand(Wants::ToBeAlone);
+        let place = board.line.stand(Wants::ToRead);
+        let mut pulse = board.heartbeat.pulse();
+        let limit = board.settings.limits.longest_order();
+        let silence_after = async |time: Duration, pulse: &mut Pulse| {
+            let mut longest = Duration::ZERO;
+            for _ in 0..time.as_secs() {
+                sleep(SECOND).await;
+                longest = longest.max(pulse.look(SECOND));
+            }
+            longest
+        };
+        let looks = async {
+            let before = silence_after(limit, &mut pulse).await;
+            (before, silence_after(10 * SECOND, &mut pulse).await)
+        };
+        let (before, after) = tokio::select! {
+            () = turn(&board, &place) => unreachable!("nobody gave the turn up"),
+            silences = looks => silences,
+        };
+        assert!(before <= ROUND, "{before:?}");
+        assert!(after >= 10 * SECOND - ROUND, "{after:?}");
     }
 }

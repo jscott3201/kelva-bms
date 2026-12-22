@@ -1,6 +1,6 @@
 [package]
 name = "kelva-base"
-description = "The bottom crate of the Kelva site node: entity ids and their register, the clock port, the node store and its journal."
+description = "The bottom crate of the Kelva site node: entity ids and their register, the clock port, the node store and its journal, and how a part of the node is supervised."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,9 @@ simulated-clock = []
 # The node store and the journal in it. A crate that keeps something there enables this; the command line tool
 # does not.
 store = ["dep:rusqlite", "dep:serde", "dep:serde_json"]
+# The wait of a part that marks its heartbeat meanwhile. A part that runs on Tokio enables this; the command line
+# tool does not.
+tokio = ["dep:tokio"]
 
 [dependencies]
 rusqlite = { workspace = true, optional = true }
@@ -23,6 +26,7 @@ serde = { version = "1.0.230", optional = true }
 serde_json = { version = "1.0.157", optional = true }
 # The digest that names content. The engine uses the same version.
 sha2 = "0.10.9"
+tokio = { version = "1.54.2", optional = true, features = ["time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The monotonic clock that counts while the system is suspended, which std does not read.
@@ -31,6 +35,7 @@ rustix = { version = "1.1.6", features = ["time"] }
 [dev-dependencies]
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

@@ -187,7 +187,7 @@ The TLS layer holds at most 32 KiB to send for a connection, set by the node, si
 | Selections being read | None: one more waits its turn, and so does a caller's second one |
 | Files under way | The newest transfer of the caller with the most |
 
-**Changes leave room for reads,** because no rule takes a change away once its body is whole. They hold at most half of the requests: 96, 224 or 480. One more is refused with `node_busy`, after a change whose body is not whole has given way. The answer of a change is at most 64 KiB, and a longer result is read in pages, so all of them together hold at most 6.3 of the 24 MB on the edge. A plan counts as a read here, also one that is longer than 64 KiB, and an administer operation as a change. A caller's right is checked before the body is read. At most 8, 16 or 32 threads read the store for the API, by class, and callers take turns for them. What a release needs waits for none of them: the open claims, the state of a point, the session and the rights are in memory. The list of open claims takes its room as the answer of a release does. A sign-in reads its account on the thread of the password check, with a connection of its own. So a person can load the list that a release needs, however many slow reads the others have at work.
+**Changes leave room for reads,** because no rule takes a change away once its body is whole. They hold at most half of the requests: 96, 224 or 480. One more is refused with `node_busy`, after a change whose body is not whole has given way. The answer of a change is at most 64 KiB, and a longer result is read in pages, so all of them together hold at most 6.3 of the 24 MB on the edge. A plan counts as a read here, also one that is longer than 64 KiB, and an administer operation as a change. One plan or publish runs at a time ([configuration-identity.md](configuration-identity.md), “The steps”): a caller has one plan waiting for that place, and among the plans that wait, people go first. A caller's right is checked before the body is read. At most 8, 16 or 32 threads read the store for the API, by class, and callers take turns for them. What a release needs waits for none of them: the open claims, the state of a point, the session and the rights are in memory. The list of open claims takes its room as the answer of a release does. A sign-in reads its account on the thread of the password check, with a connection of its own. So a person can load the list that a release needs, however many slow reads the others have at work.
 
 **A change is answered,** and these rules keep it so:
 
@@ -257,7 +257,7 @@ Text that always fits in 64 KiB, such as a certificate chain, stays a field of a
 | `too_many_transfers` | 429 | The caller's two uploads or two downloads |
 | `too_many_streams` | 503 | The caller's or the node's streams |
 | `too_many_connections` | 503 | No place for the connection |
-| `node_busy` | 503 | A total of the node is full, or the overload limit of the supervision note is passed |
+| `node_busy` | 503 | A total of the node is full, the overload limit of the supervision note is passed, a plan or publish found no place in time, or the head moved twice while a publish was at work |
 | `length_required` | 411 | A body without a stated length |
 | `outcome_unknown` | 504 | A change is still at work after 60 s. It goes on |
 | `selection_gone`, `upload_gone` | 410 | The handle or the upload id has ended |
