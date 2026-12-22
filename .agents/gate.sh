@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The gate: the single source of the build, lint and test commands. Every one that CI runs is a part
 # of this script, so a green local run and a green CI run execute the same commands. Beside it, the
-# workflows run only scripts/ci-lanes.sh and scripts/ci-ok.sh, which choose the lanes and decide
-# CI OK, and the ARM64 run's check of the commit it tests.
+# workflows only install the tools and run scripts/ci-lanes.sh and scripts/ci-ok.sh, which choose the
+# lanes and decide CI OK, and the ARM64 run's check of the commit it tests.
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,

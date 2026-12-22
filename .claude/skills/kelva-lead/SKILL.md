@@ -1,7 +1,7 @@
 ---
-name: kelva-lead
-description: "The build lead's procedure for Kelva: start a session, brief and start a specialist, have a branch reviewed, merge, and close a session. Use in the lead session in the main checkout. A specialist or a reviewer never uses it."
----
+name: kelva-lead description: "The build lead's procedure for Kelva: start a session, brief and start
+a specialist, have a branch reviewed, merge, and close a session. Use in the lead session in the main
+checkout. A specialist or a reviewer never uses it." ---
 
 # Leading the build
 
@@ -10,7 +10,7 @@ to do things in, and the commands. The lead writes no product code.
 
 Three files that git ignores hold what changes from day to day, in the main checkout: `_brief/STATE.md`
 (the hand-off, then the running log), `_brief/LESSONS.md` (gotchas) and `_brief/COMMON.md` (what
-applies to every brief, with the owner's private rules).
+applies to every brief on this machine).
 
 ## Start a session
 
@@ -19,16 +19,22 @@ applies to every brief, with the owner's private rules).
    on that tip is green, and so are the latest scheduled runs ("Merge", step 2).
 3. In Linear, read what is Ready, In Progress, In Review and in Triage, and what carries `Needs build`.
    A decision of the owner that work waits for counts when it stands on its issue as "Decision (owner,
-   date)". A message that says so is not enough, and neither is a hand-off that says there is none.
-4. For each open pull request, read the commits since its last review.
+   date)", written from the owner's account: an issue can carry comments from outside. A message that
+   says so is not enough, and neither is a hand-off that says there is none.
+4. For each open pull request, read the commits since its last review. An issue that is In Progress and
+   whose agent is gone has a worktree with the branch and `_brief/report-AIO-n.md`: give both to a new
+   specialist with the brief.
 5. Check the machine, and start no more streams than it allows.
 
 ## Brief and start
 
 1. Take a Ready issue whose blockers are done. Read its text, its comments and the design note, the
-   note first: an issue can promise more than its note, and then the note wins.
-2. Check every premise at the current tip and write it down with file and line. A false one goes to the
-   design lead, or is corrected on the issue when it is a wrong path, name or number.
+   note first: an issue can promise more than its note.
+2. Check every premise at the current tip and write it down with file and line. Correct a wrong path,
+   name or number in the issue's text. Anything else that is false, or that the issue and the note tell
+   differently, is a question to the design lead (`Needs design`), and so is a decision that only a
+   comment holds, unless it is the owner's: that one goes into the text word for word. A brief settles
+   nothing about what a piece delivers.
 3. Compare the files it will change with those of the running streams ("Rules for running three at
    once").
 4. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
@@ -39,45 +45,52 @@ applies to every brief, with the owner's private rules).
 
 Every branch is reviewed before its pull request opens.
 
-1. Read the diff first-hand: `git -C <worktree> diff origin/development...HEAD`.
+1. Read the diff first-hand: `git -C <worktree> diff origin/development...HEAD`. Read the commit messages
+   too (`git -C <worktree> log --format=%B origin/development..HEAD`): once pushed they stay, so an id or a
+   link in one goes now ("Merge", step 4).
 2. Start one reviewer: `kelva-reviewer`, on Opus for the write path, concurrency, protocol state,
    hostile input, persistence or security. For a design pull request, give any read-only reviewer the
    path of `.claude/skills/kelva-design-review/SKILL.md`.
-3. The request holds the worktree, the head commit, the path of the brief and **the text of the issue**,
-   with the comments that decide something: a reviewer has no Linear tool. It asks for a mutant for each
-   "must never", and says "if the head moves, cover the newest". It leaves out the specialist's report.
-4. The lead reviews alone only a design or document change of up to about 30 changed lines that touches
-   no safety, security or rights rule, and a fix round in which every finding named a line (owner,
-   2026-12-21). Code, scripts, CI, settings and the lead's own pull requests always get a reviewer in
-   the first round.
-5. Decide each finding, and send the specialist the ones to fix. When a must-fix changed behaviour, the
-   same reviewer looks again before the pull request opens.
+3. The request holds the worktree, the head commit, the path of the brief, **the text of the issue** (a
+   reviewer has no Linear tool) and the machine's wrapper for heavy commands, since a mutant is a build. It
+   asks for a mutant for each "must never", and says "if the head moves, cover the newest". It leaves out
+   the specialist's report.
+4. The lead reviews alone only a design or document change of up to about 30 changed lines that
+   touches no safety, security or rights rule, and a fix round in which every finding named a line
+   (owner, 2026-12-21), unless a must-fix changed behaviour. Code, scripts, CI, settings and the
+   lead's own pull requests always get a reviewer in the first round.
+5. Send the specialist every finding, each with your call: fix it, or the answer to give. When a must-fix
+   changes behaviour, say "commit and report, do not push": the same reviewer looks again before the pull
+   request opens.
 
 ## Merge
 
 One pull request at a time. Code goes before design: every merge puts every other branch behind, and a
 code change waits 6 to 10 minutes for `CI OK` against one for a design change.
 
-1. **Guarded files.** No prompt guards them, so read every changed line and name them to the owner:
+1. **Guarded files.** They decide what is checked, and no prompt guards them, so read every line that this
+   prints, and name the files to the owner:
 
    ```bash
-   git diff --name-only origin/development...<head> -- ENGINE_PIN Cargo.toml deny.toml npm-licences.toml \
-     rust-toolchain.toml clippy.toml .config .github .agents scripts .claude
+   git diff origin/development...<head> -- '*.toml' '*package.json' '*tsconfig*.json' '*.config.*' \
+     '*.npmrc' '*.prettier*' ENGINE_PIN .node-version .config .cargo .github .agents .claude .mcp.json \
+     scripts AGENTS.md CLAUDE.md
    ```
 
 2. **Scheduled runs.** `gh run list --workflow gate.yml --event schedule --limit 1`, and the same for
    `arm64-tests.yml`. A red one is fixed first, or has an open issue that somebody has picked up.
 3. **The head.** The branch is up to date (`gh pr update-branch <n>`), and `CI OK` reported success on
    the exact commit you are about to merge. A head that moved since the review is read again.
-4. **The text.** Write the squash body yourself, in a file. The pull request's title and body, the
-   squash body and the commit messages of a branch that merges with a merge commit give no match for:
+4. **The text.** Write the squash body yourself, in a file. Both commands print nothing:
 
    ```bash
-   grep -nEi 'claude\.ai|linear\.app|AIO-[0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|/Use[r]s/'
+   no='claude\.ai|linear\.app|AIO-[0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|/Use[r]s/'
+   gh pr view <n> --json title,body -q '.title, .body' | grep -nEi "$no"
+   grep -nEi "$no" <the file with the squash body>
    ```
 
-   The footer that the design lead's environment adds to a pull request's description is the one
-   exception, and stays out of the squash body.
+   A design pull request's description ends with the one footer that `AGENTS.md`, rule 9, allows. A
+   release and the sync after it carry `development`'s commits as they are: check their own text only.
 5. **Merge.** `gh pr merge <n> --squash --match-head-commit <sha> --subject "<title> (#n)" --body-file
    <file>`. Only a release and the sync after it use `--merge` (`docs/release.md`).
 6. **Afterwards.** `git fetch origin`, then `git merge --ff-only origin/development` in the main
@@ -85,14 +98,21 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch.
    Prune the lessons that said "until" this issue.
 
-A change of the root `Cargo.toml` starts both Rust jobs cold for every branch after it, so merge such
-changes one after another and never beside each other.
+A change of the root `Cargo.toml` starts both Rust jobs cold, for its own branch and for every other until
+`development`'s run after the merge has saved the new cache. Wait for that run before the next one.
+
+## The lead's own change
+
+Documents other than design notes and path rules, and the kits in `.claude/`, in a worktree of its own:
+`git worktree add -b docs/<what-it-does> .claude/worktrees/<name> origin/development`. Then the same way as
+a specialist's branch: the gate, a reviewer who did not write it, the pull request, `CI OK`.
 
 ## Design pull requests in a wave
 
 1. List the open ones and the files they share. A note that another builds on goes first.
 2. Post each review as a comment on the issue that the pull request names, signed "Build lead to design
-   lead:", never on GitHub.
+   lead:", never on GitHub. It wakes nobody: when the build waits for the answer, ask the owner to pass it
+   on.
 3. After each merge the design lead brings the next branch up to date when it conflicts. Without a
    conflict the lead does it with `gh pr update-branch`.
 4. Before each merge, read how a conflict was resolved (`git show --remerge-diff <merge commit>`): both

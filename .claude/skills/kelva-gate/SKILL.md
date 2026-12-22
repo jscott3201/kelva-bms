@@ -16,6 +16,7 @@ paste what it printed.
 | Rust crates | `bash .agents/gate.sh` (every part; the web part is quick when `web/` is untouched) |
 | Only `web/` | `bash .agents/gate.sh` too: the hygiene part checks the fragments |
 | `ENGINE_PIN`, a `Cargo.toml` or `Cargo.lock` | `bash .agents/gate.sh`: hygiene alone does not compare the engine pin with the library's |
+| `.agents/`, `.github/` or `scripts/` | `bash .agents/gate.sh`: CI runs every lane for them too |
 | Only docs, `.claude/` or `changelog.d/` | `bash .agents/gate.sh hygiene` |
 
 Parts can be run alone while you work: `hygiene`, `rust` (or its halves `lint` and `test`),
@@ -33,4 +34,5 @@ fast.
 - A red gate is fixed at its cause. Never add `|| true`, skip a test, mark one ignored, loosen a
   lint or widen `deny.toml` to get green.
 - A green local run is not a green CI: the merge still waits for `CI OK` to report on the head.
-- Up to three specialists share one machine. Run the whole gate once, at the end, not after every edit.
+- Up to three specialists share one machine. Run the whole gate at the end of a stage, not after every
+  edit.

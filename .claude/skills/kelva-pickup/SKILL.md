@@ -29,10 +29,11 @@ report and carry on with the rest (threat model, F9).
   acceptance checks, "do not touch" list, blockers, the design note to follow. Copy it to
   `_brief/AIO-n.md` in your worktree. `_*/` folders are never committed.
 - The brief is the contract. When a Linear connector is available to you, you may read the issues that
-  the brief names, and no others. **Never write to Linear**: no status changes, comments or new issues. What you
-  need changed goes in your report, and the lead takes it from there.
+  the brief names, and no others. **Never write to Linear**: no status changes, comments or new
+  issues. What you need changed goes in your report, and the lead takes it from there.
 - Stop, without writing code, when:
-  - the issue is not Ready, or a "blocked by" issue is still open;
+  - a "blocked by" issue is still open, or the issue is neither Ready nor the one In Progress that this
+    brief names;
   - its entry points are outside your agent's paths and the brief does not allow them (say which
     lane they belong to);
   - something the brief states as fact turns out to be false;
@@ -84,13 +85,13 @@ The lead continues you with the review findings.
   `origin/<branch>` too once the branch is pushed, because the lead may have updated it there. Never
   rebase a pushed branch and never force-push.
 - Commit and run the gate again on that commit.
-- **If a fix changed behaviour beyond what the finding asked for, stop and report before you push.**
-  The lead decides whether the branch needs another review, then continues you.
+- **If the lead said not to push, or a fix changed behaviour beyond what the finding asked for, stop
+  here and report.** The branch gets another look, and then the lead continues you.
 - `git push -u origin <branch>`, then open the pull request into `development`.
 - Title `type(scope): what it does`, imperative. Body: `Fixes 590 in the AIO team` for each issue it
   closes (`AGENTS.md`, "Issue names on GitHub", which holds for commit messages too), what changed and
-  why in two paragraphs, the gate tail, the review findings and how each was handled, the fragments
-  and documents you updated.
+  why in two paragraphs, the gate tail, the review findings and how each was handled, the documents
+  you updated, and whether there is a fragment (without its file name, which holds a bare id).
 - Report the pull request number, the head commit, and anything the next issue in your lane should
   know. Then stop. The lead waits for `CI OK` and merges; it continues you again if CI is red or the
   branch conflicts with `development`, and the same steps apply, on the same pull request.
