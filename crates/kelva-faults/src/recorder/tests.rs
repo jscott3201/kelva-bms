@@ -8,6 +8,7 @@
 
 mod file;
 mod gaps;
+mod log;
 
 use std::num::NonZeroUsize;
 use std::time::Instant;

@@ -16,7 +16,7 @@ use kelva_points::text::FieldText;
 use rusqlite::Connection;
 
 pub(crate) use self::row::{
-    COLUMNS, insert, is_the_last, read, time_from_micros, to_the_microsecond,
+    COLUMNS, answer_code, insert, number_of, read, time_from_micros, to_the_microsecond,
 };
 
 /// The table, as SQLite keeps its text.

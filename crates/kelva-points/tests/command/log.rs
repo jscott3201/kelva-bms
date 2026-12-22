@@ -8,6 +8,8 @@ use kelva_base::id::ClaimId;
 use kelva_points::command::{Claim, ClaimState, EndCause, Outcome, WriteRequest};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
+use tracing::Dispatch;
+use tracing::subscriber::{DefaultGuard, NoSubscriber, set_default};
 use tracing_subscriber::fmt;
 
 use crate::support::{
@@ -18,7 +20,10 @@ use crate::wire::Fate;
 /// What this thread logs, for as long as it is there. The command path runs on the thread of its test.
 pub struct Log {
     lines: Arc<Mutex<Vec<u8>>>,
-    _until: tracing::subscriber::DefaultGuard,
+    _until: DefaultGuard,
+    /// A log that takes nothing. With only one log in the process, a line that another thread is the first to write,
+    /// without a log of its own, counts as unwanted by every thread from then on. With two of them each is asked.
+    _second: Dispatch,
 }
 
 struct Lines(Arc<Mutex<Vec<u8>>>);
@@ -42,8 +47,11 @@ impl Log {
             .without_time()
             .with_target(false)
             .with_writer(move || Lines(Arc::clone(&writer)));
-        let _until = tracing::subscriber::set_default(log.finish());
-        Self { lines, _until }
+        Self {
+            lines,
+            _until: set_default(log.finish()),
+            _second: Dispatch::new(NoSubscriber::new()),
+        }
     }
 
     /// Every line that begins with `words` after its level, and has `claim`.

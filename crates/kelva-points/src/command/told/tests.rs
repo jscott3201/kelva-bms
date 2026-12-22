@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::{BootId, MonotonicTime};
-use tracing::subscriber::DefaultGuard;
+use tracing::Dispatch;
+use tracing::subscriber::{DefaultGuard, NoSubscriber, set_default};
 
 use super::*;
 use crate::command::claim::{Attempt, Ending, Failed, Made, Refused, Sent};
@@ -18,6 +19,9 @@ use crate::sample::Value;
 struct Log {
     lines: Arc<Mutex<Vec<u8>>>,
     _until: DefaultGuard,
+    /// A log that takes nothing. With only one log in the process, a line that another thread is the first to write,
+    /// without a log of its own, counts as unwanted by every thread from then on. With two of them each is asked.
+    _second: Dispatch,
 }
 
 struct Lines(Arc<Mutex<Vec<u8>>>);
@@ -41,8 +45,11 @@ impl Log {
             .without_time()
             .with_target(false)
             .with_writer(move || Lines(Arc::clone(&writer)));
-        let _until = tracing::subscriber::set_default(log.finish());
-        Self { lines, _until }
+        Self {
+            lines,
+            _until: set_default(log.finish()),
+            _second: Dispatch::new(NoSubscriber::new()),
+        }
     }
 
     /// The lines since the last call, without the ids and the level, which every line has.

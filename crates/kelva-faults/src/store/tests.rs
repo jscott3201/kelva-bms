@@ -50,9 +50,9 @@ fn event(answer: Answer) -> AnswerEvent {
 /// Stores the events as the node does, and gives a connection to do what the node never does.
 fn by_hand(folder: &Folder, events: &[AnswerEvent]) -> Connection {
     let mut writer = open_to_record(&folder.store()).unwrap();
-    for event in events {
+    for (number, event) in (1..).zip(events) {
         let stored = writer.change(|transaction| insert(transaction, event));
-        assert_eq!(stored, Ok(()));
+        assert_eq!(stored, Ok(number));
     }
     Connection::open(folder.file()).unwrap()
 }
