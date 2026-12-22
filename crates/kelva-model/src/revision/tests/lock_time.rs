@@ -13,11 +13,10 @@
 //! On macOS a change is stored when the drive has it in its own cache, which a loss of power empties. So there is
 //! also a run on a connection of its own that has the drive write it out. On Linux both do that.
 
-use std::time::Duration;
-
 use rusqlite::TransactionBehavior;
 
 use super::*;
+use crate::tests::lock_time::{shown, since, writing_out};
 
 /// How many publications are measured for each size.
 const PUBLICATIONS: u32 = 50;
@@ -61,36 +60,16 @@ fn model(points: u32, edits: u32) -> SectionDocument {
     SectionDocument::of(declared::RECORDS, Section::Model, &document).unwrap()
 }
 
-fn shown(mut times: Vec<Duration>) -> String {
-    times.sort_unstable();
-    let ms = |time: Duration| time.as_secs_f64() * 1000.0;
-    let (median, largest) = (times[times.len() / 2], times[times.len() - 1]);
-    format!("median {:.1} ms, largest {:.1} ms", ms(median), ms(largest))
-}
-
 /// Publishes one change of `points` points after another, and prints how long each held the lock.
 fn measure(points: u32, touches_model: bool, writes_out: bool) {
     let clock = Clock::system();
-    let since = |start: Moment| {
-        let now = clock.now().monotonic();
-        now.checked_duration_since(start.monotonic()).unwrap()
-    };
+    let since = |start| since(&clock, start);
     let folder = Folder::new();
     let mut writer = writer(&folder);
     let first = [drivers(points, points), model(points, points)];
     publish_on(&mut writer, None, &first).unwrap();
     let bytes = first.each_ref().map(|document| document.text().len());
-    let other = Connection::open(folder.file()).unwrap();
-    // Outside of a transaction: inside of one these change nothing.
-    for (name, value) in [
-        ("synchronous", 2),
-        ("fullfsync", 1),
-        ("checkpoint_fullfsync", 1),
-    ] {
-        other.pragma_update(None, name, value).unwrap();
-        let set = other.pragma_query_value(None, name, |row| row.get::<_, i64>(0));
-        assert_eq!(set, Ok(value), "{name}");
-    }
+    let other = writing_out(&folder.file());
 
     let (mut held, mut made) = (Vec::new(), Vec::new());
     for edit in 0..PUBLICATIONS {
