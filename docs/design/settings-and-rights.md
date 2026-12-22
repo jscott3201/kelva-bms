@@ -457,6 +457,8 @@ These extend the cases of the configuration note and belong to the acceptance se
 | 114 | Administrator, outside party | Renew a colleague's flagged grant, or raise it from Technician to Administrator | Local session, fresh sign-in | Refuse: `access_needs_owner_administrator`; the same edit is allowed once the flag is off, unless the owner's side ended that access |
 | 115 | Administrator, outside party | Reset the second factor of a flagged colleague, or of an owner administrator | The site is owner-held; local session, fresh sign-in | Refuse: `access_needs_owner_administrator` |
 | 116 | An owner administrator | Turn the setting on, set the flag, or renew a flagged grant | Remote session, fresh second factor | Refuse each: `setting_remote_cannot_widen` |
+| 233 | An owner administrator | Accept an update whose preflight names a flagged grant that could do more | Remote session, fresh second factor; then local, fresh sign-in | Refuse: `setting_remote_cannot_widen`; then allow |
+| 234 | Administrator, outside party | Accept the same update | Local session, fresh sign-in; their own grant is the one named | Refuse: `access_needs_owner_administrator`; the accept is allowed once the flag is off and the preflight has run again |
 | 117 | Agent | Turn the setting on, or set the flag | Sponsor is an owner administrator | Refuse: agent |
 | 118 | An owner administrator | Set the flag for a year | Longest flag length is 90 days | Refuse: `setting_out_of_bounds` |
 | 119 | Engineer, outside party | Read a point | Remote, no window, setting on, flag not ended | Allow, inside the remote ceiling; the audit record names the standing flag |

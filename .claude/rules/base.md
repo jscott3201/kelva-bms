@@ -35,8 +35,6 @@ lead moves the rules in when the release opens.
   (AIO-79). Each crate appends its own entries in the same transaction as its change; the alarm
   service writes alarm entries and reads the rest by sequence number, with no copies. A cursor names the
   journal (`jn_`) and a number; a page ends before a damaged or missing entry (AIO-617).
-  Damage to one row never stops an append or a start: the next number is the highest of the table and its
-  index by kind, plus one (AIO-1057).
 - A service never runs its own code inside a store transaction: it hands the writer a prepared
   change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
   Every change checks its writer's generation, so an abandoned writer cannot commit.
