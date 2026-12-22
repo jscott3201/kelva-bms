@@ -343,6 +343,24 @@ CASES: dict[str, Case] = {
         {"src/tests/unix.rs": ""},
         None,
     ),
+    "a_second_file_of_one_line": (
+        LIB,
+        '#[cfg(test)]\n#[cfg_attr(unix, path = "tests/u.rs")]\n#[cfg_attr(not(unix), path = "w.rs")]\nmod a;',
+        {"src/tests/u.rs": "", "src/w.rs": ""},
+        (4, "src/w.rs"),
+    ),
+    "code_that_a_line_has_beside_a_fake": (
+        MAIN,
+        '#[path = "../../src/a.rs"]\nmod a;',
+        {"src/a.rs": "", "src/tests/fake.rs": "", LIB: '#[cfg_attr(test, path = "tests/fake.rs")]\nmod a;'},
+        None,
+    ),
+    "a_path_for_a_build_before_one_for_a_test": (
+        LIB,
+        '#[cfg_attr(not(test), path = "c.rs")]\n#[cfg_attr(test, path = "tests/b.rs")]\nmod a;',
+        {"src/a.rs": "", "src/c.rs": "", "src/tests/b.rs": ""},
+        (3, "src/a.rs"),
+    ),
     "an_attribute_without_a_path_in_a_test": (LIB, "#[cfg_attr(test, allow(x))]\nmod a;", {"src/a.rs": ""}, None),
     "a_module_of_an_integration_test": (MAIN, "mod a;", {"tests/it/a.rs": ""}, None),
     "code_that_only_an_integration_test_has": (
@@ -434,7 +452,7 @@ def main() -> None:
         )
     if misplaced or not_found:
         sys.exit(1)
-    print("Every file that only tests use has a place that no coverage counts.")
+    print("Every file that only tests can have has a place that no coverage counts.")
 
 
 if __name__ == "__main__":
